@@ -1,0 +1,12 @@
+name = "flow"
+module = "qflow_verb"
+needs = "con"
+errors = ["qflow_verb.FlowError"]
+
+[[usage]]
+text = '''  flow FUNC [--root ATOM] [--kind R,W,A,T,H,C,U,V,B] [--json] [--lazy]   where each argument / call result / loaded pointer of ONE function goes (loads and stores
+                                 at atom+offset, call arguments, returns, stores of pointers, joins as phi atoms, unmodelled uses), from the flow index or the pass run now
+                                 (tools/q/qflow_pass.py, qflow_db.py; docs/research/s111/CONSRB.md)'''
+
+[[route]]
+text = '''- what does this function do with its `this` / its pointer arguments / a call result, in one call: flow sub_X [--root a0]'''

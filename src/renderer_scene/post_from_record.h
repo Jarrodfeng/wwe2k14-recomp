@@ -31,7 +31,6 @@ struct Info {
   bool defocus = false, emboss = false, retro = false, retro_off_setting = false, cue_garbage = false;
   bool missing = false;     // Build returned false because an INPUT is missing (no row, S unreadable, a stale row, no perspective camera): the caller counts a miss / blocks READY.
                              // false + !missing = the frame genuinely has no post (module off, no effect on): drawn without post
-  bool strength_default = false;   // S+172 was outside the range the capture's yDownScale_dof c21.w sits in: the default 0.0003 is used
   uint32_t unsupported = 0;  // PostParamsFlags the pass cannot draw (tonemap, night, defocus, emboss, retro): none is in any captured frame (post_effects.md "Colour grade and film grain")
   float q = 0, nq = 0;       // the projection's depth terms read from the camera (ProjQ)
   const char* why = "";     // a string literal (no heap per frame): set when Build returns false

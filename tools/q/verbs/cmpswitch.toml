@@ -1,0 +1,13 @@
+name = "cmpswitch"
+module = "qcmpswitch"
+needs = "con"
+errors = ["qcmpswitch.CmpSwitchError", "qcmpswitch.qdecomp.DecompError"]
+
+[[usage]]
+order = 67
+text = '''  cmpswitch FUNC [--json]   a switch written as a compare-and-branch TREE (no jump table; subtract nodes, `bgt` splits): case value -> target block -> the calls (size, callee), the constant /
+                                   vtable it stores, with the counts of cases / targets / stored constants (tools/q/qcmpswitch.py; q tables points at it)'''
+
+[[route]]
+order = 152
+text = '''- the cases of a compare-and-branch tree switch (format word -> class factory): cmpswitch FUNC'''

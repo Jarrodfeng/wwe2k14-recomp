@@ -97,6 +97,33 @@ def planted():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def memo():
+    """S111 QPERF F8: a shared callee reached twice with the same atoms is scanned once (twin: memo off = 2 scans); with MORE budget left (a lower level) it is scanned again"""
+    tmp = tempfile.mkdtemp(prefix='qconsumers_memo_')
+    try:
+        S = qs.PlantSource(tmp)
+        R = 0x82400020
+        S.add(R, ['lwz r4,60(r3)', 'blr'])
+
+        def run(on, levels):
+            sc = qconsumers.Scan(S, 1)
+            sc.memo = on
+            for i, lv in enumerate(levels):
+                sc.scan(R, {('in', 'r3'): (0, '')}, lv, 'path%d' % i)
+            return sc
+        a, b = run(True, [0, 0]), run(False, [0, 0])
+        check('memo: the shared callee is scanned once', a.nscans == 1, str(a.nscans))
+        check('memo twin: memo off scans it twice', b.nscans == 2, str(b.nscans))
+        twin('memo: scanned twice with the memo on', a.nscans == 2)
+        check('memo: the read at +60 is still listed, once', len(a.hits) == 1 and len(next(iter(a.hits.values()))['paths']) == 1, str(a.hits))
+        c = run(True, [1, 0])
+        check('memo: a visit with more budget left (lower level) is scanned again', c.nscans == 2, str(c.nscans))
+        d = run(True, [0, 1])
+        check('memo: a visit with less budget left is skipped', d.nscans == 1, str(d.nscans))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def real():
     import time
     try:
@@ -121,6 +148,7 @@ def real():
 
 def main():
     planted()
+    memo()
     if '--no-real' not in sys.argv:
         real()
     nf, nt = len(qs.FAILS), len(qs.TWINS_MISSED)

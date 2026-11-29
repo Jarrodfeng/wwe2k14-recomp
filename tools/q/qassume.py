@@ -7,7 +7,7 @@ src\assets and the src\*.h hooks. Not a verdict: step 2 of the sweep sorts each 
 design / unknown). The kinds (the patterns and their sub-kinds are in qassume_rules.py):
   A literal game-id / key tables      B count rules (a count vs a literal or a Need-style name)    C caller / return-address / game-address gates
   D keep-one / pick-one / first-match E assumption comments ([U] [L] until assume fitted guess never always)   F switch-gated forks (a cvar / env switch)
-  G known diffs: the rows of `q seam --diffs` and the open rows of `q constdiff --diff`, folded in so there is ONE list
+  G known diffs: the rows of `q seam --diffs` and the DIFF rows of `q exprdiff`, folded in so there is ONE list
 Each row: kind + sub-kind, file, the ENCLOSING NAME (function / type; a line is printed only as a convenience), the game addresses cited within 3 lines,
 the seam / claims rows that cite the place (the `q seam --cites` index, by the function's span), the matched code.
 --ref REF reads the tree (src and db) as it was at a git ref (the proof on known bugs: run it at the commit before a fix). --in PATH narrows the
@@ -38,7 +38,7 @@ import qcap  # noqa: E402
 
 KIND_NAMES = {
     'A': 'literal game-id / key tables', 'B': 'count rules', 'C': 'caller / address gates', 'D': 'keep-one / pick-one / first-match',
-    'E': 'assumption comments', 'F': 'switch-gated forks', 'G': 'known diffs (seam --diffs, constdiff --diff)',
+    'E': 'assumption comments', 'F': 'switch-gated forks', 'G': 'known diffs (seam --diffs, exprdiff --flag DIFF)',
 }
 SCOPE_DIRS = ('src/renderer_scene', 'src/scene_live', 'src/renderer_adapter', 'src/renderer', 'src/assets')
 EXTS = ('.h', '.hpp', '.cpp', '.inc')
@@ -225,8 +225,8 @@ def make_rows(root, rels, kinds, seam_index, note=None):
     return rows
 
 
-def g_rows(root, ref, no_constdiff, seam_index, views_cache):
-    """kind G: the rows of `q seam --diffs` (at this root) and the open rows of `q constdiff --diff` (the working tree only)"""
+def g_rows(root, ref, no_exprdiff, seam_index, views_cache):
+    """kind G: the rows of `q seam --diffs` (at this root) and the DIFF rows of `q exprdiff --flag DIFF` (the working tree only)"""
     import qseam
     rows = []
     buf = io.StringIO()
@@ -257,32 +257,30 @@ def g_rows(root, ref, no_constdiff, seam_index, views_cache):
         rows.append({'kind': 'G', 'sub': 'G1', 'file': rel, 'name': nm, 'how': how, 'sym': '', 'line': line, 'end': line, 'addrs': addrs[:4],
                      'seam': [r.get('topic')], 'text': f'[seam {r.get("topic")} {r.get("verdict")}, {r.get("state")}] ' + re.sub(r'\s+', ' ', str(r.get('why', '')))[:200],
                      'why': 'a known diff: a seam row says ours departs from the game'})
-    if ref is None and not no_constdiff:
+    if ref is None and not no_exprdiff:
         try:
-            p = subprocess.run([sys.executable, os.path.join(HERE, 'q.py'), 'constdiff', '--diff', '--json'], capture_output=True, text=True, encoding='utf-8',
+            p = subprocess.run([sys.executable, os.path.join(HERE, 'q.py'), 'exprdiff', '--flag', 'DIFF', '--json'], capture_output=True, text=True, encoding='utf-8',
                                errors='replace', timeout=300, cwd=root)
             cd = json.loads(p.stdout) if p.returncode == 0 else {'rows': []}
         except (OSError, ValueError, subprocess.SubprocessError):
             cd = {'rows': []}
         groups = collections.OrderedDict()
         for r in cd.get('rows', []):
-            if not r.get('diff'):
+            if r.get('verdict') != 'DIFF':
                 continue
             at = (r.get('ours_at') or ['-'])[0]
-            m = re.match(r'(?:(\w+)\s+)?(\S+?):(\d+)$', at)
-            rel, line = (norm(m.group(2)), int(m.group(3))) if m else ('', 0)
-            key = (rel, line, r.get('field'), r.get('resolver'), r.get('ours'))
+            m = re.match(r'(\S+?):(\d+)', at)
+            rel, line = (norm(m.group(1)), int(m.group(2))) if m else ('', 0)
+            key = (rel, line, r.get('name'), r.get('resolver'), r.get('ours'))
             g = groups.setdefault(key, {'effects': [], 'game': [], 'row': r})
-            g['effects'].append(f'{r.get("effect")}.{r.get("stage")}.c{r.get("reg")}')
-            for gr in r.get('game_rows') or []:
-                for k in ('site', 'row'):
-                    if gr.get(k) and gr[k] not in g['game']:
-                        g['game'].append(gr[k])
+            g['effects'].append(f'{r.get("effect")}.{r.get("stage")}.c{r.get("reg")}.{r.get("lane")}')
+            if r.get('game_at') and r['game_at'] not in g['game']:
+                g['game'].append(r['game_at'])
         for (rel, line, field, res, ours), g in groups.items():
-            nm, how = name_of(rel, line) if rel else ('(constdiff: no source site)', 'file')
+            nm, how = name_of(rel, line) if rel else ('(exprdiff: no source site)', 'file')
             eff = g['effects']
             rows.append({'kind': 'G', 'sub': 'G2', 'file': rel or '(none)', 'name': nm, 'how': how, 'sym': str(field or ''), 'line': line, 'end': line, 'addrs': g['game'][:4],
-                         'seam': ['constdiff'], 'text': f'[constdiff] {field}: ours {ours} ({res}) vs game {g["row"].get("game")} in {len(eff)} inputs: ' + ', '.join(eff[:3]) + (' ...' if len(eff) > 3 else ''),
+                         'seam': ['exprdiff'], 'text': f'[exprdiff] {field}: ours {ours} ({res}) vs game {g["row"].get("game")} in {len(eff)} lanes: ' + ', '.join(eff[:3]) + (' ...' if len(eff) > 3 else ''),
                          'why': 'a known diff: a shader input ours feeds differently from the game'})
     return rows
 
@@ -343,7 +341,7 @@ def run(argv, root=None):
     ap.add_argument('--all', action='store_true', help='every row on screen (default: --limit per kind)')
     ap.add_argument('--limit', type=int, default=25, help='rows per kind on screen (default 25)')
     ap.add_argument('--out', default=None, help='write the whole listing (text, or json with --json) to FILE; print the totals')
-    ap.add_argument('--no-g', action='store_true', help='leave out kind G (seam --diffs / constdiff --diff)')
+    ap.add_argument('--no-g', action='store_true', help='leave out kind G (seam --diffs / exprdiff --flag DIFF)')
     ap.add_argument('--root', default=None, help='answer for another checkout (default: the one holding this tool)')
     a = ap.parse_args(argv)
     kinds = set()

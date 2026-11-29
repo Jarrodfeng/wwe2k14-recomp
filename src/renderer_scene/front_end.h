@@ -72,9 +72,8 @@ struct FxChoice {
 // Picks the vertex + fragment variants of an effect for a material: the simplest pair whose interpolators match and whose textures and
 // vertex inputs the front-end can supply. effect is the material class name as the file stores it ("yBG_Default", "yProp_BumpMap").
 FxChoice ChooseEffect(const std::string& effect, const MaterialWants& wants);
-// S105 C4: planted twin (the unit sets it): the pairing before the FX_SPECULAR guard, a vertex / fragment pair that disagrees on FX_SPECULAR is let through. Never set in the game.
-bool& WideGuardPlant();   // S105 C4 fix: test-only twin (the FX_SPECULAR guard without `renamed > 0`)
-bool& LoosePairPlant();
+// S111 PROPPICK: test-only twin (choice_pair_unit --plant-table-vs, technique_census --pairs): a table-picked material's vertex variant is scored against the row's pixel one (no row VS). Never set in the game.
+bool& TableVsPlant();
 // S103 L5: a stage-slot mesh (part "slot N") of a MATCH the game reads the stage light-map page for (see arena_slot_flags.md "S103 L5"): not a translucent (`a` / `s`) slot, an EntranceLmClass
 // effect, not a movie surface. The ring's slots (>= 951) are excluded: the arena-4 table has none above 397 and no stream shows the ring's choice [U]. One rule for the front-end draw and for
 // the SubModel page hand-over (rf_c_core.cpp), so a sub-model with no own-LM mesh still gets the page.
@@ -399,6 +398,9 @@ class FrontEnd {
   bool SetIdleScreens(int model, uint16_t mask);
   // S101 lane 15: a live texture of a model (an RGBA8 texture the viewer rewrites: tron video frames, the stage light-map page) gets a new picture.
   bool UpdateTexture(int model, size_t texture, uint32_t w, uint32_t h, const uint8_t* rgba, TexTag tag = TexTag::Other);
+  // S111 CARBIND (paint_bind.h): a BC1 / BC2 / BC3 texture of a model takes a new picture of exactly its shape (format, size, levels, one face) in place: the created arena's repaint, which the game
+  // writes into the same texture objects its draws keep binding. False = refused (another shape, a cube, a borrowed / shared image, a texture that did not upload): the caller rebuilds.
+  bool UpdateTextureBlocks(int model, size_t texture, const assets::Texture& t);
   uint64_t texture_updates() const { return texture_updates_; }
   // S103 UPL U2: a frame's screen pictures as ONE batch (TexTag::Screen). Pictures with equal bytes go to one image that every screen showing them is bound to (a screen already on an image that holds the
   // bytes costs nothing); an image still shown by a screen that is NOT in this batch is never overwritten (that screen keeps its picture: a free image or a new one takes the write). ok[i] = picture i was

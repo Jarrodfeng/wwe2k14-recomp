@@ -1,0 +1,51 @@
+# OURS100 lane R (S111): the static visibility rank of one of OUR functions. Read by tools\q\qoursreach.py.
+# A function's rank = the best (lowest) weight of the draw families whose seed reaches it through our own call edges (text level);
+# a function every seed reaches is `all` (rank all_rank); one no seed reaches is `unreached` (printed, never dropped).
+# The order is the owner's (Jarrod, S111): 1 ring + wrestlers + all + post, 2 crowd, 3 stage / tron / screens, 4 arena shell,
+# 5 props, 6 particles / flashes, 7 match HUD, 8 menus, 9 creation and rarer scenes, 10 unreached.
+
+[source]
+dirs = ["src"]
+# the record rows of rf::Classes: every file holding `{"name", Family::X, &ApplyX}` rows (the Classes table, and the file its c::kCRows array lives in)
+classes_files = ["src/renderer_scene/record_frame_classes.cpp", "src/renderer_scene/rf_arena_live.cpp"]
+# the stage hooks AttachFrameHooks pushes (`frame.stage_hooks.push_back(h.MEMBER.get())`) and the header declaring the members
+hooks_file = "src/renderer_scene/frame_hooks.cpp"
+hooks_fn = "AttachFrameHooks"
+hooks_header = "src/renderer_scene/frame_hooks.h"
+# DECLARED EDGE (not a call): every seed's objects / hook rows are consumed by the front-end's one record function, so every seed reaches it
+# (and what it calls). The appliers fill the frame; they do not call Record. Anchored: the function must exist.
+sink = "FrontEnd::Record"
+# a name followed by ( with more than this many definitions in src and no scope is not followed (printed in --stats as ambiguous)
+ambiguous_cap = 8
+
+[weights]
+all_rank = 1
+unreached = 10
+# Family::NAME of a ClassEntry row (or a name below) -> rank
+Ring = 1
+Wrestlers = 1
+Post = 1
+Crowd = 2
+Maps = 3
+Screens = 3
+Arena = 4
+Props = 5
+Particles = 6
+Flashes = 6
+# no seed yet (rank 7-9 families have no row in rf::Classes): kept so a later seed has its weight
+Hud = 7
+Menus = 8
+Creation = 9
+
+# member of FrameHooks (frame_hooks.h) -> the family of the hook it holds
+[hooks]
+maps_ = "Maps"
+scene2d_ = "Flashes"
+particles_ = "Particles"
+
+# the post pass: the class whose methods are its entry, and one line of code that proves FrontEnd still calls it
+[post]
+family = "Post"
+class = "PostPass"
+anchor_file = "src/renderer_scene/front_end.cpp"
+anchor_text = "post_pass_->Record"

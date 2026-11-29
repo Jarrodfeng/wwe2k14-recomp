@@ -1,0 +1,4 @@
+name = "xresult"
+order = 540
+reads = '''src\ and tools\ every XSUCCEEDED( / XFAILED( use: not on an X_RESULT (X_ERROR_*) value, the producers read from the SDK (thirdparty\rexglue-sdk-src, this checkout or the main one) and our tree; the SDK's own hits counted on an INFO line (planted twins run each time: ListContent before the fix must fail)'''
+script = 'tools/lint/xresult_lint.py'

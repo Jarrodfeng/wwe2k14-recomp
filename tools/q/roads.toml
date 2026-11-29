@@ -1,0 +1,185 @@
+# ROADTAG (S111): the ROAD table of the q maps. One place that says which game road a function is on.
+#
+# A road is a path the game takes through its code: the match road (load, entrance, in_ring, pause, replay, live_paint ...), an editor
+# (editor:caw, editor:create_arena ...), the front end, the story editor. The docs say "live paint" for two roads (the match's sub_822A5380 and the
+# editor's edit machine sub_822A5E08); no map said which road a function belongs to. tools\q\qroads.py derives it from THIS table:
+#   [[scenario]]  a coverage scenario (out\harness\coverage\coverage.json, `ran in N of 23 scenarios`) -> (road, stage): a function that ran in it is on that road ("ran").
+#   [[entry]]     a function the docs / probe notes name as the start of a road: every function reachable from it by direct call / tail-call edges
+#                 (q index `edges`; indirect calls and vtable slots are not edges) is on that road ("static"), except below a HUB.
+# HUB: a function with >= hub_callers distinct callers is shared plumbing: it is tagged but not walked through (so a road does not swallow the
+# whole image through a lock / alloc / string helper). The roads of such a function are the roads that call it directly.
+#
+# Rows below carry their source (a docs\systems page or a probe note, by name) and a mark [C] read in code / [L] likely. A road whose entry is only [L]
+# says so in `q roads --table`. Add a row = one more entry; nothing else changes.
+
+hub_callers = 40
+
+# ---------------------------------------------------------------- scenarios -> roads
+[[scenario]]
+name = "boot"
+road = "front_end"
+stage = "boot"
+[[scenario]]
+name = "title"
+road = "front_end"
+stage = "title"
+[[scenario]]
+name = "storage_notice"
+road = "front_end"
+stage = "storage_notice"
+[[scenario]]
+name = "title_to_menu"
+road = "front_end"
+stage = "menu"
+[[scenario]]
+name = "main_menu"
+road = "front_end"
+stage = "menu"
+[[scenario]]
+name = "creations_menu"
+road = "front_end"
+stage = "menu"
+[[scenario]]
+name = "options"
+road = "front_end"
+stage = "options"
+[[scenario]]
+name = "match_setup_menus"
+road = "front_end"
+stage = "match_setup"
+[[scenario]]
+name = "caw"
+road = "editor:caw"
+stage = "edit"
+[[scenario]]
+name = "logo"
+road = "editor:logo"
+stage = "edit"
+[[scenario]]
+name = "story"
+road = "editor:story"
+stage = "pages"
+[[scenario]]
+name = "story_scene"
+road = "editor:story"
+stage = "scene"
+[[scenario]]
+name = "story_cutscene"
+road = "editor:story"
+stage = "cutscene"
+[[scenario]]
+name = "match_load"
+road = "match"
+stage = "load"
+[[scenario]]
+name = "entrance_to_match_load"
+road = "match"
+stage = "load"
+[[scenario]]
+name = "entrances"
+road = "match"
+stage = "entrance"
+[[scenario]]
+name = "in_ring"
+road = "match"
+stage = "in_ring"
+[[scenario]]
+name = "pause_menu"
+road = "match"
+stage = "pause"
+[[scenario]]
+name = "replay"
+road = "match"
+stage = "replay"
+[[scenario]]
+name = "replay_play"
+road = "match"
+stage = "replay"
+# gameplay, mm, vp: the coverage routes name them but no doc says which road they are (the names are not read as a road: the three stay unmapped
+# and `q roads --scenarios` lists them, so a reader sees the gap rather than a guess).
+
+# ---------------------------------------------------------------- entries -> roads
+[[entry]]
+func = "0x8273D0C0"
+road = "match"
+stage = "load"
+mark = "C"
+source = "docs/systems/creation_suite.md (\"match load step 0 sub_8273D0C0\"); docs/systems/elimination_chamber.md"
+[[entry]]
+func = "0x8273C9E8"
+road = "match"
+stage = "load"
+mark = "C"
+source = "docs/systems/creation_suite.md (\"Match load sub_8273C9E8 -> sub_822A98C8\")"
+[[entry]]
+func = "0x827DD0B0"
+road = "match"
+stage = "load"
+mark = "C"
+source = "docs/systems/loading_screens.md (the match loading screen: \"match load sub_827DD0B0\")"
+[[entry]]
+func = "0x8233CAC8"
+road = "match"
+stage = "entrance"
+mark = "C"
+source = "docs/systems/entrances.md Entry points (entrance_cut_command_run_rows, runs a cue's rows)"
+[[entry]]
+func = "0x825B5D70"
+road = "match"
+stage = "in_ring"
+mark = "C"
+source = "docs/systems/match_state.md Entry points (judge_update, per-frame referee update)"
+[[entry]]
+func = "0x827C1B28"
+road = "match"
+stage = "in_ring"
+mark = "C"
+source = "docs/systems/match_state.md Entry points (match_clock_tick)"
+[[entry]]
+func = "0x82609670"
+road = "match"
+stage = "in_ring"
+mark = "C"
+source = "docs/systems/ring.md (\"Per-frame update (sim -> poses): sub_82609670\")"
+[[entry]]
+func = "0x8241C378"
+road = "match"
+stage = "in_ring"
+mark = "C"
+source = "docs/systems/ai_decision.md Entry points (com_component_update, per-wrestler gates then the brain tick)"
+[[entry]]
+func = "0x822A5380"
+road = "match"
+stage = "live_paint"
+mark = "C"
+source = "docs/research/s111/CLASH_LIVEPAINT.md (the manager tick sub_822A63C8 +0x34: the match's live paint road; db/claims/s111_CLASH_LIVEPAINT.json)"
+[[entry]]
+func = "0x822A5E08"
+road = "editor:create_arena"
+stage = "edit_machine"
+mark = "C"
+source = "docs/research/s111/CLASH_LIVEPAINT.md (the edit machine, tick +0x4C; idles in a match, state word 8; db/claims/s111_CLASH_LIVEPAINT.json)"
+[[entry]]
+func = "0x8336E048"
+road = "editor:create_arena"
+stage = "screen"
+mark = "C"
+source = "docs/systems/menu_exits.md exit 26 (sequence 28 `sub_8336E048(r4 1)` = Create an Arena); docs/systems/creation_suite.md section 11"
+[[entry]]
+func = "0x8337B4B0"
+road = "editor:create_arena"
+stage = "screen"
+mark = "L"
+source = "docs/research/s111/CLASH_LIVEPAINT.md (vtable 0x821B7CF8 slot 16, an arena-editor screen class; not identified by name: [L])"
+[[entry]]
+func = "0x822A5340"
+road = "match"
+stage = "live_paint"
+mark = "C"
+source = "docs/research/s111/CLASH_LIVEPAINT.md (the live road's job callback 0x822A5340 handed to sub_82250050: a callback pointer, not a call edge, so it is its own entry; +0x1C calls sub_822A39C0)"
+[[entry]]
+func = "0x822A5DC8"
+road = "editor:create_arena"
+stage = "edit_machine"
+mark = "C"
+source = "docs/research/s111/CLASH_LIVEPAINT.md (the edit machine's job callback, queued at sub_822A5E08 +0x254: a callback pointer, not a call edge; it reaches sub_822A5218)"

@@ -532,6 +532,11 @@ REXCVAR_DEFINE_BOOL(wwe2k14_step_vblank, false, "wwe2k14",
                     "rate whenever the step is applied (and back to 0 = the video mode's 60 Hz while it is held or "
                     "off), so N fps runs in real time; false = leave the vblank alone (N/60x slow motion at 60 Hz)");
 
+//@ src/tex_dump_cvars.h | - | -
+REXCVAR_DEFINE_UINT64(wwe2k14_tex_dump_frame, 0, "wwe2k14",
+                      "S111 TEXDUMP (dev / test only): a name of --wwe2k14_tex_dump is taken only at a model build (ours) / a created arena's set build (the game's copy) at or after this guest frame "
+                      "(0 = from the first). Nothing is taken when no build of it follows the frame; a later changed picture is taken anyway (up to 4 a name and side)");
+
 //@ src/tron_export.h | - | -
 REXCVAR_DEFINE_INT32(wwe2k14_tron_export_fps, 0, "wwe2k14",
                      "Tron previews: frame rate (0 = the file's own, every frame: the default)");

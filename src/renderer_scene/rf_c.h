@@ -16,6 +16,7 @@
 #include "../assets/ring_low_keys.h"  // S103 RLB2: the low ring pieces and their high twins
 #include "../assets/stage_pools.h"  // S103 L2
 #include "record_frame.h"
+#include "paint_bind.h"   // S111 CARBIND: ArenaSet::paint (a repaint into the built images in place)
 #include "stage_posed.h"   // S110 BARRICADE: PosedKeep
 #include "stage_show.h"   // S103 SCF
 
@@ -102,6 +103,7 @@ struct ArenaSet {
   // key change (the group's held key lives in the front end: FrontEnd::PageKeyOf).
   uint64_t page_group = 0;
   std::vector<int> all_models;             // every front-end model this set made (released through TakeRetired() when the set is replaced)
+  paintbind::Bound paint;                  // S111 CARBIND: which texture of which model of this set holds which picture of the stage list, and the snapshot they hold (paint_bind.h Sync)
   std::string error;                       // set when the arena could not be loaded (the frame then skips its arena classes with this reason)
   uint32_t slots_hidden = 0, twins_dropped = 0;
   // S103 C4: the ring set per KEY (arena pac entries 951-982), for the posed ring (rf_ring.cpp): `ring_rest[key]` = the key's meshes at the loader's placements (a piece drawn unposed), `ring_piece[key]` = the
@@ -124,6 +126,7 @@ struct ArenaSet {
     std::map<std::string, assets::Model> scratch;
     std::map<std::string, bool> created;
     std::map<std::string, uint64_t> hash;
+    uint64_t paint_gen = 0;   // S111 CARBIND review: the set's paint.ring_gen these posed models were made from (a repaint refreshed the stored copies: RingStateFor starts this cache afresh)
   };
 };
 

@@ -1,7 +1,8 @@
 """q's hard timeout (QTF, S103 WTA fix 5): no q call runs longer than WWE_Q_TIMEOUT seconds (default 120; 0 = off).
 
   start_watchdog(secs)   a daemon thread; when it fires it kills every child process of this process (the clang parse pool, a refresh, an overlay
-                         build) and exits 124 with a line saying so. Imported by q.py's __main__ and by tools/q/qours.py.
+                         build) and exits 124 with a line saying so. Imported by q.py's __main__ and by tools/q/qours.py. DEADLINE = when it fires
+                         (a verb that runs calls of its own, q brief, ends them before it: a call killed here exits 15 with no output, psutil's kill).
   run_with_deadline(fn, secs, cancel=None)  run fn() in a daemon thread; on expiry set `cancel`, kill the children and return (False, None) so the caller can answer from the
                          index it already has (qours: the overlay build / refresh); else (True, result) (or re-raise fn's exception).
 
@@ -13,6 +14,7 @@ import threading
 import time
 
 DEFAULT_SECS = 120
+DEADLINE = None      # time.time() at which the watchdog of this process fires (None: no watchdog); qbrief ends its pack before it
 
 
 def mark_owner():
@@ -54,9 +56,11 @@ def kill_children():
 
 
 def start_watchdog(secs=None, what='q'):
+    global DEADLINE
     secs = timeout_secs() if secs is None else secs
     if not secs or secs <= 0:
         return None
+    DEADLINE = time.time() + secs
 
     def fire():
         time.sleep(secs)

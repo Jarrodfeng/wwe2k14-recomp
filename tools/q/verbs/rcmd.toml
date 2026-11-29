@@ -1,0 +1,17 @@
+name = "rcmd"
+module = "qrcmd"
+needs = "con"
+errors = ["qrcmd.RcmdError", "qrcmd.qdecomp.DecompError"]
+
+[[usage]]
+order = 65
+text = '''  rcmd [OPCODE | --handler sub_X | --appender sub_X | --gaps | --thread] [--json]   the game's render command stream, one row per opcode: the
+                               interpreter sub_82BB53D0's case (handler or inline calls, the record words it reads), every appender that
+                               writes the opcode (size, call sites), the replay loop's own opcodes 104 / 105, and ours (the
+                               src/nf/replay_native.h row, hooks on the handler / appenders, GAP); then one `thread-direct` row per routine the render
+                               thread's loop (render_cmd_thread_main) calls itself: the release drains, the timing bracket (r3 = 0) ... with the call
+                               site, argument, guard, ours (tools/q/qrcmd.py, qrcmd_thread.py; docs/formats/render_commands.md)'''
+
+[[route]]
+order = 150
+text = '''- a render command record (opcode): its handler, layout, appenders and our replay of it: rcmd OPCODE; rcmd --appender sub_X; rcmd --gaps'''

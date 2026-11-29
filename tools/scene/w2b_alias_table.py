@@ -1,18 +1,25 @@
 """S103 W2B: the node-name alias table of sub_82BD24C8 (the game's "find the owner's node by name"), decoded from the player's own image.
 Answers: which (from, to) name pairs does the game's name lookup apply before it gives -1 (docs\\agents\\s103\\W2_ADV.md row 1b: 42 pairs at 0x8392DDC0, stride 32, to "null" = -1)?
-How: a symbolic pass over the straight-line listing of sub_82BD24C8 (the local string-address stores, then the table fill: `bl sub_82C35118(dest, src)` x 81), then the strings are read from out\\harness\\index\\image.bin.
+How: a symbolic pass over the straight-line listing of sub_82BD24C8 (the local string-address stores, then the table fill: `bl sub_82C35118(dest, src)` x 81), then the strings are read from out\\harness\\index\\image.bin
+(tools\\assets\\image_names.py).
 Run from the MAIN checkout (where generated\\ and out\\ live), read-only on the game's files, writes only to stdout:
-  py tools\\scene\\w2b_alias_table.py            -> the pairs, one per line, and a C++ initializer
+  py tools\\scene\\w2b_alias_table.py              -> the pairs, one per line (names: stdout only, never committed)
+  py tools\\scene\\w2b_alias_table.py --addresses  -> the C++ initializer of src\\assets\\node_alias.h kNodeAliasSources: each slot's (from, to) SOURCE string addresses
   py tools\\scene\\w2b_alias_table.py --listing FILE   (a saved `py tools\\analysis\\list_function.py 82BD24C8`)
-Nothing from the game is committed: tools\\scene\\w2b_alias_check.py compares this output with src\\assets\\node_alias.h. The tool exits 1 and prints '?' when any slot is unresolved (never a silent 'null').
+S111 NODENAMES: node_alias.h holds the addresses only and reads the names at run time; tools\\scene\\w2b_alias_check.py compares this tool's addresses with it.
+A `to` copied from the "null" buffer 0x8392DDB0 (16-byte ld / std copies) is given the buffer's own source: the string sub_82BD24C8's first copy (0x82BD2A68) puts there.
+The tool exits 1 and prints '?' when any slot is unresolved (never a silent 'null').
 """
+import os
 import re
-import struct
 import subprocess
 import sys
 
-IMG = r'out/harness/index/image.bin'
-BASE = 0x82000000
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets'))
+import image_names  # noqa: E402
+
+TABLE = 0x8392DDC0
+NULL_BUF = 0x8392DDB0
 
 
 def listing(path):
@@ -30,7 +37,7 @@ def main():
     path = sys.argv[sys.argv.index('--listing') + 1] if '--listing' in sys.argv else None
     reg = {}
     stack = {}
-    stack64 = {}     # 64-bit std / ld on (r1): a register saved across the table fill (r17 = "Bip R Forearm" for r_kote)
+    stack64 = {}     # 64-bit std / ld on (r1): a register saved across the table fill (r17 = the `to` string of r_kote)
     stores = {}      # std rS,off(rB) of a loaded 8-byte memory chunk: dest address -> source address (a 16-byte string copy is two of them)
     calls = []
     for line in listing(path):
@@ -86,39 +93,36 @@ def main():
                 reg[k] = None
     if "--debug" in sys.argv:
         for c in calls[-8:] + calls[:2]: print([hex(x) if x else x for x in c])
-    img = open(IMG, 'rb').read()
+    # the "null" buffer's own source: the copy whose destination is the buffer
+    null_src = [src for _, dst, src in calls if dst == NULL_BUF and isinstance(src, int)]
+    null_src = null_src[0] if len(null_src) == 1 else None
 
-    def cstr(a):
-        o = a - BASE
-        e = img.index(b'\0', o)
-        return img[o:e].decode('latin-1')
-
-    pairs = {}
-    unresolved = []
+    addrs = {}
     for addr, dst, src in calls:
-        if dst is None or not isinstance(dst, int) or not (0x8392DDC0 <= dst < 0x8392DDC0 + 32 * 84):
+        if dst is None or not isinstance(dst, int) or not (TABLE <= dst < TABLE + 32 * 84):
             continue
-        slot = (dst - 0x8392DDC0) // 32
-        half = ((dst - 0x8392DDC0) % 32) // 16
-        pairs.setdefault(slot, [None, None])[half] = cstr(src) if isinstance(src, int) else '?'
-    # the 16-byte copies done with ld / std pairs (not through sub_82C35118): a copy of memory at SRC; src == the "null" buffer 0x8392DDB0 is the string "null" (its first call, 0x82BD2A68, copies "null" there)
+        slot = (dst - TABLE) // 32
+        half = ((dst - TABLE) % 32) // 16
+        addrs.setdefault(slot, [None, None])[half] = src if isinstance(src, int) else None
+    # the 16-byte copies done with ld / std pairs (not through sub_82C35118): a copy of memory at SRC; SRC == the "null" buffer: the buffer's own source
     for d in sorted(stores):
-        if d + 8 in stores and stores[d + 8] == stores[d] + 8 and 0x8392DDC0 <= d < 0x8392DDC0 + 32 * 84:
-            slot, half = (d - 0x8392DDC0) // 32, ((d - 0x8392DDC0) % 32) // 16
-            src = stores[d]
-            pairs.setdefault(slot, [None, None])[half] = 'null' if src == 0x8392DDB0 else '?'
-    for slot in range(42):
-        for half in (0, 1):
-            if pairs.get(slot, [None, None])[half] in (None, '?'):
-                unresolved.append((slot, half))
-    if unresolved:
-        print('// UNRESOLVED slots (slot, half):', unresolved)
-        for slot in sorted(pairs):
-            print(f'  {{"{pairs[slot][0] or "?"}", "{pairs[slot][1] or "?"}"}},  // slot {slot}')
+        if d + 8 in stores and stores[d + 8] == stores[d] + 8 and TABLE <= d < TABLE + 32 * 84:
+            slot, half = (d - TABLE) // 32, ((d - TABLE) % 32) // 16
+            addrs.setdefault(slot, [None, None])[half] = null_src if stores[d] == NULL_BUF else None
+    unresolved = [(slot, half) for slot in range(42) for half in (0, 1) if addrs.get(slot, [None, None])[half] is None]
+    if unresolved or len(addrs) != 42:
+        print('// UNRESOLVED slots (slot, half):', unresolved, 'slots seen:', len(addrs))
+        for slot in sorted(addrs):
+            print('  {%s, %s},  // slot %d' % tuple([('0x%08Xu' % a) if a else '?' for a in addrs[slot]] + [slot]))
         sys.exit(1)
-    print(f'// source: sub_82BD24C8 table fill 0x82BD2A80-0x82BD2E88, table 0x8392DDC0, stride 32 (from 16 bytes, to 16 bytes); {len(pairs)} pairs decoded from {len(calls)} copies + {len(stores) // 2} ld/std copies of the null buffer')
-    for slot in sorted(pairs):
-        print(f'  {{"{pairs[slot][0]}", "{pairs[slot][1]}"}},  // slot {slot}')
+    if '--addresses' in sys.argv:
+        print('// source: sub_82BD24C8 table fill 0x82BD2A80-0x82BD2E88, table 0x%08X, stride 32; %d slots from %d copies + %d ld/std copies of the null buffer (its source 0x%08X)'
+              % (TABLE, len(addrs), len(calls), len(stores) // 2, null_src))
+        for slot in sorted(addrs):
+            print('    {0x%08Xu, 0x%08Xu},  // slot %d' % (addrs[slot][0], addrs[slot][1], slot))
+        return
+    for slot in sorted(addrs):
+        print(f'  {{"{image_names.copy16(addrs[slot][0])}", "{image_names.copy16(addrs[slot][1])}"}},  // slot {slot}')
 
 
 main()

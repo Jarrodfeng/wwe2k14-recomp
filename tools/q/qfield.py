@@ -89,19 +89,20 @@ def open_db(a, quiet=False):
     return con
 
 
-_NAMES = {}
+_NAMES = {}      # {'src': the list q.load_db_entries returned, 'by': {addr: name}}
 
 
 def fname(f):
-    if not _NAMES:
-        _NAMES[0] = None
-        try:
-            import q as qmod
-            for addr, _file, e in qmod.load_db_entries():
-                _NAMES[addr] = e.get('name')
-        except Exception:
-            pass
-    n = _NAMES.get(f)
+    # S111 QBLIND review: the map is keyed on the list the loader returned (its per-process cache, or [] under the blind switch), so a name cached
+    # by an earlier question of a `q multi` is not printed by a later --blind one
+    try:
+        import q as qmod
+        src = qmod.load_db_entries()
+    except Exception:
+        src = []
+    if _NAMES.get('src') is not src:
+        _NAMES['src'], _NAMES['by'] = src, {addr: e.get('name') for addr, _file, e in src}
+    n = _NAMES['by'].get(f)
     return f'sub_{f:08X}' + (f' ({n})' if n else '')
 
 
@@ -386,6 +387,8 @@ def main(argv=None):
     ap.add_argument('--co', type=int, default=6, help='--values: how many co-stored fields to show per store (nearest first; the rest counted)')
     ap.add_argument('--strides', action='append', metavar='TARGET', help='run q struct on TARGET (a vtable, sub_X, g:ADDR) and keep its stride rows, then answer with them (qfield_strides.py)')
     ap.add_argument('--no-strides', dest='no_strides', action='store_true', help='skip the stride rows (base + K + stride*index accesses from q struct)')
+    ap.add_argument('--record', metavar='CALLEE', help='with --writes: the stores to field OFF of a record built on the STACK and passed to CALLEE by address (qstackrec.py): per call site, the last store through sp+B+OFF before it')
+    ap.add_argument('--record-reg', dest='record_reg', metavar='rN', help='--record: only the argument register rN (default: every argument that holds a stack address)')
     ap.add_argument('--lea', action='store_true')
     ap.add_argument('--any', action='store_true', help='OFF on ANY base register: every function with a load / store at that displacement, from the listing (qfieldany.py), not the field index')
     ap.add_argument('--strict', action='store_true', help='drop what is only inferred from callers (how=callarg, via callers)')
@@ -424,6 +427,12 @@ def main(argv=None):
                 print(f'q field: another process (pid {e.holder}) is rebuilding {a.db or db}: not building in parallel', file=sys.stderr)
                 return 3
             return 0
+        if a.record:      # S111 QMISS8: a record built on the stack (no field index: the slicer's facts)
+            import qstackrec
+            try:
+                return qstackrec.main(a, parse_num, parse_func)
+            except qstackrec.RecordError as e:
+                raise FieldError(str(e))
         if a.any:      # S111 QFIX5: the listing scan over the whole image (no field index needed)
             import qfieldany
             if a.arg in ('fn', 'type', 'info'):

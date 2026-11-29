@@ -34,6 +34,7 @@ enum Off : uint32_t {
   kNight = 184,     // the third HDR flag (FX_NIGHT [L])
   kBloomC31 = 188,  // c31
   kBloomC32 = 192,  // c32
+  kBrightC16 = 196, // S111 POSTDEFAULTS: the bright pass's threshold c16.x (sub_82C1CC30); arena preset T+24 / camera-effect type 200 row, x 0.01
   kStarAngle = 200, // star glare rotation = render view +640 + +644 (set every frame by sub_827F2488)
   kMonotone = 208,  // monotone on; colour at +212..+220 (c0 = +212, c1 = +216, c2 = +220: sub_82C2A6E0 +104 / +118 / +12C [C], FXP.md adversary C)
   kAntialias = 280,   // S103 PST: antialiasing on (effect 0); the threshold (g_AntiThreshold, c1) at +284 [C COV9 2e]
@@ -61,6 +62,8 @@ enum Off : uint32_t {
   kRetroRange = 640,     // S103 FXH: g_Range (gain, offset, min, max) at +640..+652 (cue 12: .7 .3 .3 .8, cue 13: .7 .3 .3 .9) [C COV9 2d]
   kFog = 656,       // FOG on; haze values +664..+692 (c27 = +676, +680, +684, 1.0)
   kFogC27 = 676,
+  kFogC29 = 688,    // S111 POSTDEFAULTS: c29 = S+688..+700, c30 = S+692..+704 (sub_82C1B668, written with c27 only when S+656); arena preset T+40
+  kFogC30 = 692,
 };
 
 // The game's display size, the unit of S+232 / +236 (the sprite centre): [[0x83929A68]+300] x +304, 1280 x 720 expected [U: not read live; FXP.md adversary E]. The centre is a fraction of it.
@@ -113,10 +116,17 @@ struct Combine {
   float c20[4];
   float c21[4];
   float c27[4];   // fog / haze: (S676, S680, S684, 1.0)  [C]
+  float c29[4];   // S111 POSTDEFAULTS: fog / haze: (S688, S692, S696, S700)  [C sub_82C1B668]
+  float c30[4];   // ... (S692, S696, S700, S704); S+704 lies past the latched block: 0, the settings ctor's value  [C read, L the value]
   float c31, c32; // bloom: S188, S192 (the arena table stores them x 0.01 already)  [C]
+  float c16;      // S111 POSTDEFAULTS: the bright pass's threshold: S196  [C sub_82C1CC30]
+  float down_w;   // S111 POSTDEFAULTS: the DoF downsample's c21.w: S172, copied as is  [C sub_82C2B8A8]
 };
 inline Combine CombineFrom(const PostParamsRow& r) {
   Combine c{};
+  for (int i = 0; i < 4; ++i) c.c29[i] = Float(r, kFogC29 + 4 * i), c.c30[i] = Float(r, kFogC30 + 4 * i);
+  c.c16 = Float(r, kBrightC16);
+  c.down_w = Float(r, kStrength);
   c.c20[0] = 1.f / (Float(r, kDepth24) - Float(r, kDepth12));
   c.c20[1] = 1.f / (Float(r, kDepth16) - Float(r, kDepth28));
   c.c20[2] = Float(r, kDepth8);

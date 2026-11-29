@@ -1,0 +1,13 @@
+name = "roads"
+module = "qroads"
+needs = "con"
+errors = ["qroads.RoadsError"]
+
+[[usage]]
+order = 62
+text = '''  roads sub_X | 0xADDR | --table | --road NAME [--count] | --scenarios   which game road a function is on (match: load / entrance / in_ring / live_paint ..., editor:create_arena, front_end):
+                                 the coverage scenarios it ran in + the road entries (tools/q/roads.toml, each with its source) that reach it by direct calls; `q fn` / `q look` print the line (tools/q/qroads.py)'''
+
+[[route]]
+order = 148
+text = '''- which road a function is on (match vs an editor vs the front end; "live paint" is two roads): roads sub_X (the line is also in fn / look / read unit / the brief's claims)'''

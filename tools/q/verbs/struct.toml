@@ -5,10 +5,12 @@ errors = ["qstruct.StructError", "qstruct.qslice.SliceError", "qstruct.qdecomp.D
 
 [[usage]]
 order = 90
-text = '''  struct CLASS|ROOT [--range LO-HI] [--json]   an object's layout from every access in the GAME's code: one row per offset (width,
+text = '''  struct CLASS|ROOT [--range LO-HI] [--limit N] [--json] [--settled]   an object's layout from every access in the GAME's code: one row per offset (width,
                                kind / signed / float, R / W / P counts, constants written, the slot functions and callees, array rows
                                base + stride*k with their index), ctors, alloc size, subobjects, instances; names from lodged field
-                               claims else f_0xOFF_kind. CLASS = 0xVTABLE | vt:ADDR, ROOT = g:ADDR | sub_X | ctor:sub_X (tools/q/qstruct.py)'''
+                               claims else f_0xOFF_kind. CLASS = 0xVTABLE | vt:ADDR, ROOT = g:ADDR | sub_X | ctor:sub_X (tools/q/qstruct.py).
+                               S111 LAYOUTLAYER: under each row the SETTLED kind (value / POINTER / EMBEDDED object / array, [C] + note) and a
+                               `!!` flag where the accesses contradict it; --settled = only the settled facts (no scan; tools/q/qlayout.py)'''
 
 [[route]]
 order = 200

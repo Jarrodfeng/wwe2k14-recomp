@@ -10,6 +10,8 @@ row is ABOUT, so a tool can print it where an agent looks (a site, a field, a co
   field  vt:VT+OFF | g:ADDR[+OFF] | ctor:sub_X+OFF    name / meaning of that field (OFF decimal or 0xHEX, may be negative)
   embed  vt:A+OFF => vt:B                      the object of type A holds a sub-object of type B at +OFF
   enum   arg:sub_X.rN=V                        the meaning of literal V given in register rN to the consumer sub_X
+  layout vt:VT+OFF | g:ADDR+OFF | ctor:sub_X+OFF SPEC [LABEL]   what the word IS (S111 LAYOUTLAYER, tools\q\qlayout.py): value[:TYPE] | ptr[:0xVT] |
+                                               embedded:0xVT[:SIZE] | array:STRIDExCOUNT[:ELEM] [*OUTERSTRIDE]; `q struct` prints it beside the recovered offset
   when   sub_X                                 task group / phase / walk of the function (a computed answer; reserved for a later lane)
 
 EMBED NORMALISATION. A sub-object's own methods see `this` = the sub-object: sub_825A3908 reads `[in_r3-976]`, which is the character's +224
@@ -38,7 +40,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-KINDS = ("site", "role", "field", "embed", "enum", "when")
+KINDS = ("site", "role", "field", "embed", "enum", "when", "layout")
 MAX_NAME = 80
 _OFF = r"[+-](?:0x[0-9A-Fa-f]+|\d+)"
 _FN = r"sub_([0-9A-Fa-f]{8})"
@@ -90,8 +92,8 @@ def parse_key(kind, key):
             raise FactKeyError("%s key %r is not sub_XXXXXXXX" % (kind, key))
         f = int(m.group(1), 16)
         return {"kind": kind, "key": "sub_%08X" % f, "func": f}
-    if kind == "field":
-        return _field_key(key)
+    if kind in ("field", "layout"):
+        return dict(_field_key(key), kind=kind)
     if kind == "embed":
         m = re.fullmatch(r"(vt:\S+?)\s*=>\s*(vt:\S+)", key)
         if not m:
@@ -154,7 +156,25 @@ def parse_type(text):
     if name and (len(name) > MAX_NAME or "|" in name):
         raise FactKeyError("the name is at most %d characters, no '|'" % MAX_NAME)
     d["name"] = name or None
+    if kind == "layout":   # the name is `SPEC [LABEL]`: the spec grammar lives in qlayout.py (loaded by path: this file is loaded by path too)
+        try:
+            d["spec"], d["label"] = _qlayout().parse_layout_name(name)
+        except _qlayout().LayoutError as e:
+            raise FactKeyError("layout: %s" % e)
     return d
+
+
+_QLAYOUT = []
+
+
+def _qlayout():
+    if not _QLAYOUT:   # loaded once: the LayoutError class caught must be the one raised
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("qlayout", os.path.join(HERE, "qlayout.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _QLAYOUT.append(m)
+    return _QLAYOUT[0]
 
 
 def is_type_field(text):
@@ -186,7 +206,15 @@ def check_typed(t, row_addr, mark, res):
     elif kind in ("role", "when", "enum"):
         if not func_ok(t["func"]):
             errs.append("%s key %s: sub_%08X is not a function start in the index" % (kind, t["key"], t["func"]))
-    elif kind == "field":
+    elif kind in ("field", "layout"):
+        if kind == "layout" and t["spec"]["kind"] == "embedded" and t["root"] == "vt" and ix is not None and ix.known_vt(t["vt"]):
+            inner = t["spec"]["vt"]
+            if not ix.known_vt(inner):
+                errs.append("layout key %s: the embedded class 0x%08X is not a vtable a constructor stores" % (t["key"], inner))
+            elif mark == "C" and not ix.embed_ok(t["vt"], t["off"], inner) and not _qlayout().embedded_by_ctor_call(ix, t["vt"], t["off"], inner):
+                errs.append("layout %s is EMBEDDED and marked C but no constructor of 0x%08X stores the vptr 0x%08X at +%d, nor calls a function on "
+                            "this+%d that stores it (q class subobjects): an embedded object is [C] only then (use mark L)"
+                            % (t["key"], t["vt"], inner, t["off"], t["off"]))
         if t["root"] == "vt" and ix is not None and not ix.known_vt(t["vt"]):
             errs.append("field key %s: 0x%08X is not a vtable a constructor stores (q field info; q rtti NAME)" % (t["key"], t["vt"]))
         elif t["root"] == "g" and res.resolve(t["global"]) is None:
@@ -387,7 +415,10 @@ def normalise(ix, func, off):
 # ----------------------------------------------------------------------------------------------------- the typed claims
 
 def load_typed(claims_dir=None):
-    """Every lodged claim row that has a `kind` (db\\claims\\*.json of this checkout)."""
+    """Every lodged claim row that has a `kind` (db\\claims\\*.json of this checkout); [] under the blind switch (S111 QBLIND: q struct's claim names)."""
+    import qblind
+    if qblind.on():
+        return []
     d = claims_dir or os.path.join(REPO, "db", "claims")
     out = []
     for p in sorted(glob.glob(os.path.join(d, "*.json"))):

@@ -85,6 +85,6 @@ def inputs(name):
     if name == 'targetfmt':
         import qtargetfmt
         files = {f for r in qtargetfmt.ROLES for f, _fn, _var in r['ours']}
-        return tools + ('tools/q/qtargetfmt.py', 'tools/q/qconstdiff.py', 'tools/q/qargs.py') + tuple(sorted(files)), (qtargetfmt.FX_DIR + '/',)
+        return tools + ('tools/q/qtargetfmt.py', 'tools/q/qfxjoin.py', 'tools/q/qargs.py') + tuple(sorted(files)), (qtargetfmt.FX_DIR + '/',)
     import qdraworder as D
     return ('tools/q/qdraworder.py', 'tools/q/qwhen.py', D.DOC, D.RECORD, D.BODY_ORDER, D.CLASSES, D.CROWS, D.SEE, D.ATTACH, 'src/renderer_scene/frame_hooks.h'), ()

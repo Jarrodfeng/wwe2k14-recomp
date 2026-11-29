@@ -189,6 +189,73 @@ def part_bc(root):
     twin('C8 CheckPs feeds no slot 7..10', c6_editor([(cs, 'const bool known = (slot >= 0 && slot <= 10) ||', 'const bool known = (slot >= 0 && slot <= 6) ||')]))
 
 
+# ------------------------------------------------------------------ D. --picker (S111 PICKERDIFF)
+def part_d(root):
+    """The picker check on yProp_Default's game rows (T0 p0 base_vertex + base_fragment, p1 skinned_vertex + base_fragment, T1 p1 skinned_spec_vertex + spec_fragment):
+    the pre-fix CAAPOSTCAST pick skinned_spec_vertex + base_fragment is not a row = DIFF, the game's own skinned_vertex + base_fragment = OK; a judge that says OK to
+    everything (the planted twin) must fail the same case; then the real tree: the picker's feasible pairs against the player's tables (SKIP without them)."""
+    import qvariantdiff_picker as PK
+    e = 'yProp_Default'
+    table = {(f'{e}_base_vertex', f'{e}_base_fragment'): 't', (f'{e}_skinned_vertex', f'{e}_base_fragment'): 't',
+             (f'{e}_spec_vertex', f'{e}_spec_fragment'): 't', (f'{e}_skinned_spec_vertex', f'{e}_spec_fragment'): 't'}
+    old, game = (f'{e}_skinned_spec_vertex', f'{e}_base_fragment'), (f'{e}_skinned_vertex', f'{e}_base_fragment')
+
+    def case(judge):
+        got = {x['pair']: x for x in judge(e, [old, game], table)}
+        if got[old]['flag'] != 'DIFF':
+            return f"the pre-fix pick {old[0]} + {old[1]} is {got[old]['flag']}, want DIFF"
+        if got[old].get('nearest') != game:
+            return f"the nearest table pair of the pre-fix pick is {got[old].get('nearest')}, want {game}"
+        if got[game]['flag'] != 'OK':
+            return f"the game's pair {game[0]} + {game[1]} is {got[game]['flag']}, want OK"
+        return None
+    check('D1 picker: pre-fix skinned_spec_vertex + base_fragment = DIFF (nearest skinned_vertex + base_fragment), the game pair = OK', case(PK.judge))
+    twin('D2 a judge that passes every pair', case(lambda eff, ps, tb: [{'effect': eff, 'pair': p, 'flag': 'OK', 'source': 'x'} for p in ps]))
+    try:
+        rows, stems = PK.load_rows(root)
+    except OSError as ex:
+        print(f'SKIP D3 (fx_tables.h: {ex})')
+        return
+    # S111 PICKTOOLS: the table-row vertex rule for the table families: a synthetic table of yProp_Default's rows against the real fx_tables.h rows.
+    import stage_pairs as SP
+
+    def reach(effect, tb):
+        return {(v[0], f[0]) for v, f in SP.feasible_pairs(rows, stems, tb).get(effect, [])}
+
+    def table_case():
+        scored, tabled = reach(e, None), reach(e, {e.lower(): table})
+        if old not in scored:
+            return f'the scored enumeration lost the pre-fix pair {old[0]} + {old[1]} (the baseline of this case)'
+        if old in tabled:
+            return f'the table family still admits {old[0]} + {old[1]}'
+        if game not in tabled:
+            return f'the table rule lost the game pair {game[0]} + {game[1]}'
+        return None
+    check('D4 picker: the pre-fix pair is no longer admitted for a table family (the scored enumeration still lists it); the game pair stays', table_case())
+    real_is_table = SP.is_table_family
+    SP.is_table_family = lambda n: False   # the planted twin: the table rule not applied
+    try:
+        twin('D5 a table rule that treats no family as a table family', table_case())
+    finally:
+        SP.is_table_family = real_is_table
+    su = 'yBG_UVScroll'
+    sc = reach(su, None)
+    check('D6 picker: a scored family (yBG_UVScroll) enumerates the same with a table as without',
+          None if sc and sc == reach(su, {su.lower(): {(f'{su}_x_vertex', f'{su}_x_fragment'): 't'}}) else f'{len(sc)} scored pairs, changed under a table')
+    check('D7 picker: the table families are the technique_pick.h AppliesTo / ReflectFamily / AllFamily set',
+          None if all(SP.is_table_family(n) for n in ('yProp_BumpMapLM', 'yProp_Default', 'yBG_ReflectLM', 'yBG_Default', 'yDefault')) and not any(SP.is_table_family(n) for n in ('yBG_UVScroll', 'yAudience', 'yProp_PSM', 'yDefaultX')) else 'family set differs')
+    game_t, err = PK.game_rows()
+    game_t, err = PK.game_rows()
+    if game_t is None:
+        print(f'SKIP D3 (the effect tables of the player pacs: {err})')
+        return
+    res, _ = PK.compute(rows, stems, game_t, e)
+    flags = {x['pair']: x['flag'] for x in res}
+    want = {old: None, game: 'OK'}   # PICKTOOLS: the pre-fix pair is no longer a pair the picker forms (table family), so it is not judged at all
+    check('D3 picker, real tree: yProp_Default feasible pairs no longer hold the pre-fix pair, and hold the game pair as OK',
+          None if all(flags.get(k) == v for k, v in want.items()) else f'got { {k: flags.get(k) for k in want} }')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(HERE)))
@@ -196,6 +263,7 @@ def main():
     root = os.path.abspath(a.root)
     part_a()
     part_bc(root)
+    part_d(root)
     print(f'{len(FAILS)} failed, {len(CAUGHT)} planted twins not caught')
     return 2 if CAUGHT else 1 if FAILS else 0
 

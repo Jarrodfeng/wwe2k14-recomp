@@ -17,6 +17,7 @@
 // --wwe2k14_native_mem_probe (default on); off: the original.
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -158,7 +159,8 @@ inline void Log(const Probe& p, uint32_t largest) {
   }
 }
 
-inline uint32_t Ld32(uint8_t* base, uint32_t at) {
+inline uint32_t Ld32(uint8_t* base, uint32_t at WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(at, 4);
   const uint8_t* q = rex::memory::GuestPtr(base, at);
   return (uint32_t(q[0]) << 24) | (uint32_t(q[1]) << 16) | (uint32_t(q[2]) << 8) | uint32_t(q[3]);
 }

@@ -1,0 +1,170 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_skip_entrances=true --wwe2k14_launch_participants=139,343 --wwe2k14_launch_idle_frames=100000 --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S111 MOUSEROUTE: one route that drives the mouse menus with the scripted mouse verbs (mouse_move / mouse_click / mouse_wheel, 1280 x 720 space) and
+# shows each step's result in the log ("[wwe2k14][mouse]" lines) and a screenshot (mm1_* .. mm6_*). Steps: 1 main menu (hover, left click PLAY, right click back);
+# 2 a message box (SHOP's, kind 0: B is OFF on it, msgbox_b 0, so the right click is refused by the box's own rule; no reachable box with B on was found: the
+# catalogue's B-on boxes sit in the logo editor / universe dialogs); 3 the roster (SELECT SUPERSTAR) screen: hover two cells and the CUSTOM tab, left click a
+# cell, right click; 4 a CPU match: pause (START), hover RESTART MATCH / MATCH INFORMATION, left click MATCH INFORMATION, right click (page pops), right click
+# (pause closes), right click at once, reopen; 5 RESTART MATCH confirm (hover YES / NO, left click NO), VISUAL PRESENTATION > CAMERA CUTS (hover, wheel, right
+# click); 6 in play with no pause: moves / clicks / wheel press nothing. Where a mouse step is not taken (the main-menu rows read no box) a pad press with
+# `if_needed` moves the route on, so the later steps still run. Positions: pause rows (640, 292 + 24 k) for 7 rows, confirm YES (560, 428) / NO (720, 428),
+# the grid cell (column c, row r) = (199 + 44.05 (c - 1), 409 + 50 r). Run: tools\bench\run_list.ps1 -Scripts <this> -Exe tip. Marks: 1 menu, 2 box_done,
+# 3 select_screen, 4 match_clock, 6 play_after_pause.
+on_fail quit
+log bench: start scene mouse_menus_check
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+mark 1 menu
+log step1: hover 30 YEARS then PLAY, left click PLAY, right click back
+mouse_move 300 434
+wait_frames 30
+mouse_move 300 414
+wait_frames 30
+screenshot mm1_hover_play
+mouse_click left
+wait_frames 90
+log_state menu
+screenshot mm1_after_click
+press_until_state A menu 2 24 30 5 if_needed
+mouse_click right
+wait_frames 90
+log_state menu
+screenshot mm1_after_back
+press_until_state B menu 1 24 30 5 if_needed
+log step2: SHOP posts a message box (kind 0, B off); right click on it
+mouse_click left 300 554
+wait_frames 90
+log_state msgbox
+screenshot mm2_after_shop_click
+wait_frames 120
+log_state msgbox
+log_state menu
+screenshot mm2_after_shop_wait
+press_until_state A msgbox 2 10 90 5 if_needed
+wait_frames 30
+log_state msgbox_kind
+log_state msgbox_b
+log_state msgbox_text
+screenshot mm2_box
+mouse_click right 640 400
+wait_frames 60
+log_state msgbox
+screenshot mm2_box_after_right
+press_until_state A msgbox 5 10 90 5 if_needed
+wait_frames 60
+mark 2 box_done
+log step3: the roster screen
+include menu_to_play
+press_until_state A menu 7 40 30 5
+press_until_state A menu 2000 40 30 5
+wait_frames 400
+mark 3 select_screen
+press A
+wait_frames 60
+screenshot mm3_select
+mouse_move 243 409
+wait_frames 40
+screenshot mm3_hover_cell_a
+mouse_move 419 459
+wait_frames 40
+screenshot mm3_hover_cell_b
+mouse_move 200 610
+wait_frames 40
+screenshot mm3_hover_tab
+mouse_click left 243 409
+wait_frames 90
+screenshot mm3_click_cell
+mouse_click right
+wait_frames 90
+screenshot mm3_right
+press_until_state B menu 1 40 60 5 if_needed
+wait_frames 120
+log step4: launch the match
+cvar wwe2k14_launch_idle_frames 60
+wait_file INGAMELUA.PAC 1800
+wait_state match_clock >0 30000
+mark 4 match_clock
+wait_frames 300
+log step4: pause, hover RESTART MATCH and MATCH INFORMATION, left click MATCH INFORMATION, right click x2, right click at once, reopen
+press START 4 0
+wait_frames 60
+screenshot mm4_pause
+mouse_move 640 316
+wait_frames 30
+screenshot mm4_hover_restart
+mouse_move 640 412
+wait_frames 30
+screenshot mm4_hover_info
+mouse_click left
+wait_frames 90
+screenshot mm4_info_page
+mouse_click right
+wait_frames 90
+screenshot mm4_page_popped
+mouse_click right
+wait_frames 90
+screenshot mm4_pause_closed
+mouse_click right
+press START 4 0
+wait_frames 90
+screenshot mm4_reopened
+log step5: RESTART MATCH confirm, hover YES / NO, left click NO; VISUAL PRESENTATION
+mouse_move 640 316
+wait_frames 30
+mouse_click left
+wait_frames 90
+screenshot mm5_confirm
+mouse_move 560 428
+wait_frames 30
+screenshot mm5_hover_yes
+mouse_move 720 428
+wait_frames 30
+screenshot mm5_hover_no
+mouse_click left
+wait_frames 90
+screenshot mm5_after_no
+mouse_move 640 364
+wait_frames 30
+mouse_click left
+wait_frames 90
+screenshot mm5_visual
+log step5b: CAMERA CUTS (ON / OFF question): click, hover, wheel, right click
+mouse_move 640 280
+wait_frames 30
+mouse_click left
+wait_frames 90
+screenshot mm5_camera_cuts
+mouse_move 640 358
+wait_frames 30
+screenshot mm5_cc_hover_a
+mouse_move 640 386
+wait_frames 30
+screenshot mm5_cc_hover_b
+mouse_wheel -1
+wait_frames 40
+screenshot mm5_cc_wheel
+mouse_click right
+wait_frames 90
+screenshot mm5_cc_right
+log step6: close the pause, then the mouse in play presses nothing
+mouse_click right
+wait_frames 90
+mouse_click right
+wait_frames 90
+screenshot mm6_play
+mark 6 play_after_pause
+log mm6: mouse in play begins
+mouse_move 300 200
+wait_frames 20
+mouse_move 640 316
+wait_frames 20
+mouse_click left
+wait_frames 20
+mouse_click right
+wait_frames 20
+mouse_wheel 3
+wait_frames 60
+screenshot mm6_play_after_mouse
+log mm6: mouse in play ends
+quit

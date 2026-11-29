@@ -98,6 +98,9 @@ struct Material {
   // S111 UNIFY5 (UNREADNAMES.md): PS c155.w = the material's g_fSSSSinLvl and PS c201.w = its g_f4TexBis_Dif (the diffuse LOD bias), fed by ResolveChar SSS / Level. Defaults = what ours fed before
   // (0 / -1; every file record naming them holds 1.0 with its g_f3SSSSinCol.w 1.0 / -1.0): a material naming neither gets no write in the game (the register keeps the last draw's value: a 360 habit).
   float sss_sin_lvl = 0.f, tex_bis_dif = -1.f;
+  // S111 LMBIAS (arena_mip_bias.h): PS c248.x = the part's g_f4MipmapBias, the diffuse fetch's mip bias. Set for stage slot parts by LoadArena (their record's value, then the stage's
+  // 50010 bias rows when the arena record's byte 24 is set); 0 for every other model.
+  float mip_bias = 0.f;
   // Session 98 (wrestler fix 3): the gear shader's tiled detail (probe run 6816, gear draw 1405: c206 = (50, g_f4NoiseTBump, g_f4NoiseTDiff,
   // g_f4NoiseTSpec) = (50, .08, .08, .5), c208 = (0, ..TBumpF, ..TDiffF, ..TSpecF) = (0, .3, .3, .8), vertex c188 = (g_fNoiseTNear,
   // g_fNoiseTFar) = (250, 1000): the two sets are mixed by the clip depth). `detail` = g_mNoiseTilePrm (texture `noise2`, chCommon.pac).

@@ -1,0 +1,31 @@
+# Screens that our docs name by the text a player sees but that no structured source lists (the atlas and qmenu_lodge hold the list / mode / editor screens).
+# One [[screen]] per screen: name, `title` / `legend` (texts the screen shows, English strings of the game's string tables: `q text ID`) or `title_ids` / `legend_ids` (the same
+# as text ids: the repo commits no game text, so a title the lint knows as game text is given by id), `source` (the doc that says so). `q screens` joins each text to its ids
+# (equal after case / punctuation folding) and to the units whose code passes those ids to the text lookup.
+# Add a screen here when a doc names one; `q screens --missing` lists those no unit reaches.
+
+[[screen]]
+name = "select superstar grid"
+title = "SELECT SUPERSTAR"
+legend = ["LOCKED"]
+source = "docs/systems/select_screen.md (the SELECT SUPERSTAR panel); docs/systems/menus.md ('LOCKED' (40382) for a failed unlock)"
+
+[[screen]]
+name = "tournament results (King of the Ring)"
+title_ids = [32049]
+source = "docs/research/s111/MC_TOURN.md (the bracket draw titles its result panel by the bracket type word: 32049 for King of the Ring)"
+
+[[screen]]
+name = "tournament results (Gold Rush)"
+title_ids = [32050]
+source = "docs/research/s111/MC_TOURN.md (bracket type 1: 32050)"
+
+[[screen]]
+name = "tournament results (Tag Team)"
+title_ids = [32051]
+source = "docs/research/s111/MC_TOURN.md (bracket type 2: 32051)"
+
+[[screen]]
+name = "wm30 timeline"
+title = "TIMELINE MENU"
+source = "docs/systems/menus.md ('Timeline Menu' on legend 56); docs/systems/wm30.md (the 30 Years era timeline)"

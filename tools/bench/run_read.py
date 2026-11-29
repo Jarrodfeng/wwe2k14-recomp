@@ -11,7 +11,9 @@ WHOLE log, line by line (a log of hundreds of MB is never held in memory), and p
   A long run's log rotates: wwe2k14_NNN.K.log are its older parts (the highest K is the oldest and holds the run's start), wwe2k14_NNN.log the
   newest (src\\launcher_mobile\\mobile_main.cpp, part 8). Every part of the run is read, oldest first, and RUN says how many.
 
-Sections, in order: RUN, FLAGS, RENDERER, PROBLEMS, ERROR-LEVEL LINES, LOADED, SHORTFALLS, SHOTS, BLACK FRAMES, then EXPECTED / ZERO / UNSORTED.
+Sections, in order: RUN, FLAGS, RENDERER, PROBLEMS, ERROR-LEVEL LINES, LOADED, SHORTFALLS, SHOTS, BLACK FRAMES, ROUTE VALUES, then EXPECTED / ZERO / UNSORTED.
+ROUTE VALUES (S111 TOOLBATCH1, tools\\bench\\run_read_route.py): every `log_state` value the route printed (frame, script line, name = value) and the memory watch's
+`[wwe2k14][watch]` lines (slot / hit / periodic summary / armed): read them here, never grep the log. Never decides the exit code.
 BLACK FRAMES (S111 BLACKFRAME): the host's `[host] black frames` lines (src\\renderer_host\\black_spans.h), one per run of black frames: the branch that chose
 black <- the input that asked for it, the inputs and the why, timed from frames_NNN.csv beside the log when it is there. 2d_only runs (black under the game's
 2D rows: menus / loads) are counted, --full lists them. Never decides the exit code.
@@ -46,6 +48,9 @@ import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run_read_route as RT   # noqa: E402  S111 TOOLBATCH1: the ROUTE VALUES section (log_state values, the memory watch's lines)
 
 # --------------------------------------------------------------------------------------------------------------------
 # THE COUNTER TABLE: name -> meaning. A counter is a SHORTFALL when one of its counted phrases (counted_phrases: the normalized name - lower case,
@@ -96,6 +101,37 @@ LOGNAME = re.compile(r"^wwe2k14_(\d+)(?:\.(\d+))?\.log$")
 # S111 BLACKFRAME (src\renderer_host\black_spans.h): one line per run of black frames, and the exit total
 BLACK = re.compile(r"\[host\] black frames (\d+)-(\d+) \(n (\d+), held (\d+)\): (.*?) \| inputs: (.*?) \| why: (.*)$")
 BLACK_SUM = re.compile(r"\[host\] black spans (\d+) \(frames black (\d+), held (\d+)\), lines printed (\d+)")
+# S111 EVENTID (src\event_bus.h + src\event_bus_msgbox.h): the bus's `msgbox` line, `[wwe2k14][event] {"f": F, "t": T, "kind": "msgbox", "state": S, "from": P, ...}`;
+# a build before EVENTID has no id keys (the line is still listed, said so)
+MSGBOX_KEEP = 400
+
+
+def box_event(line):
+    """The msgbox bus line's JSON as a dict (the new id keys only when the line has them), or None when the line is not one."""
+    if '"kind": "msgbox"' not in line or "[wwe2k14][event] {" not in line:
+        return None
+    try:
+        e = json.loads(line[line.index("[wwe2k14][event] {") + len("[wwe2k14][event] "):])
+    except ValueError:
+        return None
+    return e if isinstance(e, dict) and e.get("kind") == "msgbox" else None
+
+
+def box_text(e, line_no=None):
+    """One printable row of a msgbox event: the state change, then the box's identity when the line carries it."""
+    s = "frame %s: state %s (from %s)" % (e.get("f"), e.get("state"), e.get("from"))
+    if "text_id" in e:
+        s += " text id %s, title id %s, kind %s, B allowed %s, poster %s (post at frame %s)" % (
+            e.get("text_id"), e.get("title_id"), e.get("box_kind"), e.get("b_allowed"), e.get("poster"), e.get("post_f"))
+    if "box_text_id" in e:
+        s += "; the box holds text id %s kind %s" % (e.get("box_text_id"), e.get("box_kind_now"))
+    if e.get("body"):
+        s += ' body "%s"' % e["body"]
+    if "text_id" not in e and "box_text_id" not in e:
+        s += " (no id keys: a build before EVENTID, or no post seen)"
+    return s + (" [line %d]" % line_no if line_no else "")
+
+
 BURST_MIN = 3
 
 
@@ -174,7 +210,7 @@ class Reader:
     def __init__(self, expects):
         self.F = {"lines": 0, "ts_first": None, "ts_last": None, "version": [], "route": [], "done": None, "quit": None, "start_seen": False,
                   "last_scene": None, "flags": [], "renderer": {}, "problems": {}, "errors": {}, "props": {}, "made": {}, "chars": {},
-                  "arenas": {}, "banks": {}, "dlc": {}, "counters": {}, "expect": {e: None for e in expects}, "black": [], "black_sum": None}
+                  "arenas": {}, "banks": {}, "dlc": {}, "counters": {}, "expect": {e: None for e in expects}, "black": [], "black_sum": None, "msgboxes": [], "msgboxes_n": 0, "route_values": RT.new()}
         self.last_tag = None
         self.cur_ts = None     # the last timestamp seen: a continuation line (no timestamp) belongs to it
         self.run = []          # the current run of consecutive error-level lines: [(ln, ts, thread, msg)]
@@ -290,6 +326,16 @@ class Reader:
             dm = re.search(r"\[dlc\] (pack \d+ .*)", line)
             if dm:
                 F["dlc"][dm.group(1)] = F["dlc"].get(dm.group(1), 0) + 1
+        # --- MESSAGE BOXES (S111 EVENTID: the bus's msgbox line with the box's identity)
+        be = box_event(line) if "msgbox" in line else None
+        if be is not None:
+            F["msgboxes_n"] += 1
+            if len(F["msgboxes"]) < MSGBOX_KEEP:
+                be["line_no"] = ln
+                F["msgboxes"].append(be)
+        # --- ROUTE VALUES (S111 TOOLBATCH1: `log_state` values, the memory watch's lines)
+        if "[wwe2k14][" in line and (": state " in line or "[wwe2k14][watch] " in line):
+            RT.feed(F["route_values"], line, ln)
         # --- BLACK FRAMES (S111 BLACKFRAME: one line per run of black frames, written when the run ended; the exit total)
         if "[host] black " in line:
             bm = BLACK.search(line)
@@ -582,6 +628,13 @@ def render(F, R, a):
         P("SHOTS: %d in %s" % (len(sh), cap))
         P("  sheet: %s; %s" % (", ".join(os.path.join(cap, n) for n in sheets) or "none",
                                ("first %s, last %s" % (rest[0], rest[-1]) if len(rest) > 1 else (rest[0] if rest else "no other picture"))))
+    P("MESSAGE BOXES (the bus's `msgbox` lines, --wwe2k14_events: which box: text / title id, kind, B, the poster's return address, the body; src\\event_bus_msgbox.h)")
+    for be in (F["msgboxes"] if full else F["msgboxes"][:12]):
+        P("  " + box_text(be, be.get("line_no")))
+    if F["msgboxes_n"] > (len(F["msgboxes"]) if full else min(12, len(F["msgboxes"]))):
+        P("  ... %d more (--full lists up to %d; --json carries them)" % (F["msgboxes_n"] - (len(F["msgboxes"]) if full else 12), MSGBOX_KEEP))
+    if not F["msgboxes_n"]:
+        P("  none (no `msgbox` bus line: the run had no message box, or the bus was off)")
     P("BLACK FRAMES (the host's runs of black frames: the branch that chose black <- the input that asked for it; src\\renderer_host\\black_spans.h; never the exit code)")
     bl = F["black"]
     menus = [b for b in bl if b["what"].startswith("2d_only")]
@@ -601,6 +654,7 @@ def render(F, R, a):
         P("  times: %s" % F["black_csv"])
     if not bl and not bs:
         P("  none (no `[host] black frames` line: no black frame, or a build before S111 BLACKFRAME)")
+    o.extend(RT.render(F["route_values"], full))
     if a.expect:
         P("EXPECTED: %d of %d found%s" % (len(R["expect_found"]), len(a.expect),
                                           " (%s)" % ", ".join("line %d" % v for v in R["expect_found"].values()) if R["expect_found"] else ""))
@@ -670,6 +724,7 @@ def main(argv=None):
                           "banks": F["banks"], "dlc": F["dlc"]},
                "shortfalls": R["shortfalls"], "unsorted": R["unsorted"],
                "black_spans": F["black"], "black_total": F["black_sum"], "black_csv": F["black_csv"],
+               "msgboxes": F["msgboxes"], "msgboxes_total": F["msgboxes_n"], "route_values": F["route_values"],
                "shots": {"dir": F["shots"][0], "files": [{"name": n, "bytes": s} for n, s in F["shots"][1]]},
                "expect_found": R["expect_found"], "expect_missing": R["expect_missing"], "zero_failed": R["zero_failed"], "zero_ok": R["zero_ok"],
                "exit": R["exit"]}

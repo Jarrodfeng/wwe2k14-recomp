@@ -1,0 +1,4 @@
+name = "android_width"
+order = 530
+reads = '''android\AndroidManifest.xml activities locked in orientation with orientation|screenSize in configChanges, their .java: a statement sized from widthPixels / heightPixels alone fails, Math.max of both passes; known cases in tools\lint\android_width_allow.txt (planted twins run each time)'''
+script = 'tools/lint/android_width_lint.py'

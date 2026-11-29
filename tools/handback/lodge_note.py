@@ -22,6 +22,13 @@ folder -> db\claims\lodged_<NOTE>.json), a JSON list with one object per row, in
   - the rows are checked twice before anything is written: claims.py check_rows (every address resolves, no game code, short) and
     tools\db\validate.py check_claim_rows (the claims file schema; validate.py applies the same check to every db\claims\*.json)
   - `q db FUNC` / `q fn FUNC` list the claims on that function or address (tools\q\q.py claims_for); `q fact WORDS` searches them (kind claim)
+  The `layout` TYPE kind (S111 LAYOUTLAYER, tools\q\qlayout.py): a SETTLED fact about an object's layout, the form that makes `q struct` / `q class`
+  print what a word IS beside each recovered offset. `| layout KEY SPEC [LABEL]` with KEY = vt:0xVT+OFF | g:0xADDR+OFF | ctor:sub_X+OFF (the class's
+  own offset) and SPEC one token: value[:u8|s8|u16|s16|u32|s32|f32|u64|f64] | ptr[:0xVT] | embedded:0xVT[:SIZE] | array:STRIDExCOUNT[:value|ptr|rec|0xVT]
+  (COUNT may be ?), a trailing *STRIDE = a member of the elements of an outer array of that stride. The row lands in the file as kind "layout",
+  key, and name = `SPEC LABEL`. An embedded row marked C is refused unless a constructor of the class stores that vptr at that offset, or calls a
+  function on this+OFF that stores it (qlayout.embedded_by_ctor_call); a word that is a pointer is `ptr`, never `embedded`. Facts no claim states:
+  tools\q\layout_overrides.json (reviewed). `q struct --settled TARGET` prints them, `q struct TARGET` flags a recovered access that contradicts one.
 Prints `changed: db/claims/FILE` when the file changed and `lodge_note: ...` summary lines. --dry: report only.
 Exit: 0 ok (also: no block, unchanged), 1 refused (a row not OK: nothing written), 2 usage / unreadable. Stdlib only; 0 game runs."""
 import argparse
@@ -72,7 +79,7 @@ def build_rows(rows, resolver, note_rel):
              "function": "0x%08X" % start if kind == "func" else None,
              "offset": "0x%X" % (r["addr"] - start) if kind == "func" else None,
              "mark": r["mark"], "claim": r["claim"], "evidence": r["evidence"], "note": note_rel.replace("\\", "/")}
-        for k in ("seam", "ours", "verdict", "system", "scope"):
+        for k in ("seam", "ours", "verdict", "system", "scope", "supersedes", "settled"):
             if r.get(k):
                 o[k] = r[k]
         if r.get("kind"):   # the TYPE column (INDEX_PLAN T2): kind / key / name, and for a site row the instruction address

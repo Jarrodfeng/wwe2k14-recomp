@@ -196,6 +196,8 @@ static void Belts(const std::string& plant) {
   fs::remove_all(root, ec);
 }
 
+// How tools\handback\check_units.py runs this unit:
+// check-args: selftest
 int main(int argc, char** argv) {
   if (argc >= 2 && std::strcmp(argv[1], "selftest") == 0) {
     const std::string plant = argc >= 4 && std::strcmp(argv[2], "--plant") == 0 ? argv[3] : "";

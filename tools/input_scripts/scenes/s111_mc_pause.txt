@@ -1,0 +1,112 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --wwe2k14_replay_mode=true --audio_mute=true --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=161,139 --wwe2k14_launch_arena=5 --wwe2k14_launch_skip_entrances=true
+# intent: owner on
+# S111 lane MC_RUNS, run 4 (docs\research\s111\MC_RUNS.md): the in-match pause menu, rows 24 and 26 of menus.md "Open". Built on scenes\s111_ramp_menu.txt (same sync: text-synced page changes, counted
+# cursor moves after a state-synced settle). G+15204 (CAMERA CUTS) = the byte at 0x8376E658 (G = 0x8376AAF4 + 15204); log_state reads 4 bytes, so the byte is the HIGH byte of the logged word.
+# Row 24 (RAMPCURSOR / RAMP CAMERA): on page 3 (VISUAL PRESENTATION) DOWN x7 = the 8th row RAMP CAMERA (shot), A opens our ON / OFF box (shot), B answers it: the ramp lines of the log
+# (`RAMP CAMERA picked`, `answer N`) give the B answer value; then DOWN / UP on the page after it (shots) show where the highlight goes from and to the 8th row.
+# Row 26 (RESTART MATCH keeps the pause's changes?): CAMERA CUTS is changed on the same page (A on row 0 opens its ON / OFF box, DOWN = the other row: the byte toggles), the byte is logged before and
+# after; B back to the pause list, DOWN to RESTART MATCH, A, LEFT (YES), A: the match restarts (flow 14). The byte is then logged every 120 frames for 1200 frames (flow 10 runs in them) with the match clock.
+on_fail quit
+log bench: start scene s111_mc_pause
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_state match_clock >0 30000
+wait_frames 120
+log mcp: G+15204 before any pause
+log_state 0x8376E658
+screenshot mcp_match_before
+log mcp: pause
+press_until_text START 4 60 4 RETURN TO GAME
+log_text 12
+wait_state match_clock >0 600 20
+screenshot mcp_pause_list
+log mcp: DOWN x3 to VISUAL PRESENTATION
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+log mcp: A on VISUAL PRESENTATION
+press_until_text A 1 120 5 CAMERA CUTS
+log_text 12
+wait_state match_clock >0 600 20
+screenshot mcp_vp_page
+log mcp: DOWN x7 to the 8th row RAMP CAMERA
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+screenshot mcp_vp_row8
+log mcp: A on RAMP CAMERA (the box)
+press_until_text A 1 120 5 OFF
+log_text 8
+wait_state match_clock >0 600 20
+screenshot mcp_box
+log mcp: B in the box
+press B 6 20
+wait_frames 60
+log_text 12
+screenshot mcp_after_b
+log mcp: the page after B: run 7375 showed the cursor stays on RAMP CAMERA (A re-opened our box); DOWN wraps to row 0 (CAMERA CUTS), A opens its own box (opens on ON, byte 1)
+log_state 0x8376E658
+press DOWN 6 20
+wait_frames 40
+screenshot mcp_on_cuts
+press_until_text A 1 120 5 OFF
+log_text 8
+wait_state match_clock >0 600 20
+screenshot mcp_cuts_box
+log mcp: DOWN = OFF, A
+press DOWN 6 20
+screenshot mcp_cuts_box_down
+press_until_text A 1 120 5 CAMERA CUTS
+wait_state match_clock >0 600 20
+log mcp: G+15204 after the change
+log_state 0x8376E658
+screenshot mcp_cuts_after
+log mcp: B back to the pause list
+press_until_text B 1 120 5 RETURN TO GAME
+wait_state match_clock >0 600 20
+log_state 0x8376E658
+screenshot mcp_pause_back
+log mcp: the list reopens on the row just chosen (VISUAL PRESENTATION, row 3): UP x2 to RESTART MATCH, A
+press UP 6 20
+press UP 6 20
+screenshot mcp_on_restart
+press_until_text A 1 120 5 YES
+log_text 8
+screenshot mcp_restart_box
+log mcp: LEFT (YES; the box opens on NO, run 7375: a LEFT 20 frames after the open did not take), A
+wait_frames 60
+press LEFT 6 40
+wait_frames 40
+screenshot mcp_restart_yes
+press A 6 20
+log mcp: restart answered
+wait_frames 120
+log_state 0x8376E658
+log_state match_clock
+screenshot mcp_restart_120
+wait_frames 120
+log_state 0x8376E658
+log_state match_clock
+wait_frames 120
+log_state 0x8376E658
+log_state match_clock
+wait_frames 120
+log_state 0x8376E658
+log_state match_clock
+screenshot mcp_restart_480
+wait_frames 240
+log_state 0x8376E658
+log_state match_clock
+wait_frames 240
+log mcp: G+15204 after the restart and flow 10
+log_state 0x8376E658
+log_state match_clock
+screenshot mcp_restart_end
+log bench: done
+wait_frames 60
+quit

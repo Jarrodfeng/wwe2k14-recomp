@@ -197,6 +197,8 @@ def main(argv, con, resolve):
             print(f'  slot {s["slot"]:>3} (+{s["offset"]:<4}) {s["target"]}' + (f' [{s["db_name"]}]' if s['db_name'] else '') + f'  {s["first"]}')
         return 0
     r = slots_of(con, img, parse_addr(a.addr), a.slots, a.slot, not a.no_summary)
+    import qstackrec      # S111 QMISS8: an object built on the stack stores its vptr at sp+N (no constructor)
+    r['stack_built'] = qstackrec.builders_for(con, parse_addr(a.addr))
     if a.json:
         print(json.dumps(r, indent=1))
         return 0
@@ -205,4 +207,7 @@ def main(argv, con, resolve):
         print(f'  slot {s["slot"]:>3} (+{s["offset"]:<4}) word {s["word"]}  -> {s["target"]}' + (f'  [{s["db_name"]}]' if s['db_name'] else ''))
         if s['summary']:
             print(f'        {s["summary"]}')
+    if r['stack_built']:
+        for ln in qstackrec.class_lines(r['stack_built']):
+            print(ln)
     return 0

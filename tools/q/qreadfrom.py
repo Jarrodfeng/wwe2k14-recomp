@@ -4,6 +4,9 @@ r"""q read pick --from (S111 lane SYSPICK): every function unit a game SYSTEM re
 
 ENTRY = a function address (0x82866D80, sub_82866D80, 82866D80). Mechanical, no model: the point is to hand the whole system to
 cheap sheet-readers (.claude/agents/sheet-reader.md) before narrow probes settle the parts.
+    --callers-of / --from also take LO-HI (every function starting in [LO, HI): 82CA0000-82D00000) and @FILE (a list of addresses and
+    ranges, whitespace / comma separated, `#` comments); --range LO-HI is --callers-of LO-HI. S111 REACHSCALE: 1240 gates, depth 3, count in
+    seconds: the call graph and the unit map load once per call, the closure is set-based, the class tables load by one sorted pass.
 
   seeds     the entry functions; their units are the first units of the batch.
   walk      callees of each reached function, level by level up to --depth: direct edges (index.db call / tail), OBSERVED indirect
@@ -31,6 +34,7 @@ cheap sheet-readers (.claude/agents/sheet-reader.md) before narrow probes settle
 SOUNDNESS: reached = "the index shows a call path of <= depth edges from an entry"; it is NOT "belongs to the system". An edge the
 index cannot see (an indirect call no run observed, no static resolution) is a miss; a library unit is a guess by fan-in.
 """
+import bisect
 import collections
 import os
 import re
@@ -169,19 +173,54 @@ def via_text(res, u, d):
     return 'depth %d (entry)' % d if p is None else 'depth %d via sub_%08X%s' % (d, p, ' (class slot)' if u in res.get('viaclass', ()) else '')
 
 
-def caller_seeds(g, gates):
+def caller_seeds(g, gates, up=1, k=None, mw=None, stats=None):
     """S111 GATEPICK: -> ([func] seeds, {func: text}): per gate the gate itself, then every function that CALLS it (index.db call / tail, observed
-    and static indirect: g.inn holds all three sources), sorted. Not a walk: the callers' own bodies are the seeds."""
+    and static indirect: g.inn holds all three sources), sorted. Not a walk: the callers' own bodies are the seeds.
+    S111 REACHUP: up = N levels of callers (callers of callers ...), each level a set built from the level below (up 1 = the seeds above).
+    A caller of level 2 and up whose unit is middleware (mw) or whose unit is called from more than k distinct units (a helper with huge fan-in:
+    the library cut, here on the caller's OWN fan-in, never on how many gates reach it) is cut: not a seed, not climbed through.
+    stats (a dict, optional) gets level {func: level} (gates 0), cut_lib [unit], cut_mw [unit]."""
     seeds, why = [], {}
+    level = {}
+    cut_lib, cut_mw = [], []
+    cutu = set()
+    cur = []
     for gt in gates:
         for f in [gt] + sorted(g.inn.get(gt, ())):
             if f not in why:
                 why[f] = ('caller of sub_%08X' % gt) if f != gt else ('the gate sub_%08X' % gt)
+                level[f] = 0 if f == gt else 1
                 seeds.append(f)
+                if f != gt:
+                    cur.append(f)
+    for lv in range(2, up + 1):
+        nxt = []
+        for f in cur:
+            for c in sorted(g.inn.get(f, ())):
+                if c in why:
+                    continue
+                u = g.uof.get(c)
+                if u is not None and u in cutu:
+                    continue
+                if u is not None and mw and u in mw:
+                    cutu.add(u)
+                    cut_mw.append(u)
+                    continue
+                if u is not None and k is not None and len(g.ucallers.get(u, ())) > k:
+                    cutu.add(u)
+                    cut_lib.append(u)
+                    continue
+                why[c] = 'caller (level %d) of sub_%08X' % (lv, f)
+                level[c] = lv
+                seeds.append(c)
+                nxt.append(c)
+        cur = nxt
+    if stats is not None:
+        stats.update(level=level, cut_lib=cut_lib, cut_mw=cut_mw)
     return seeds, why
 
 
-def reach_set(entries, depth=DEPTH, k=LIB_K, classes='on', expand='all', slot_k=SLOT_K, ctx=None, middleware='on', callers_of=()):
+def reach_set(entries, depth=DEPTH, k=LIB_K, classes='on', expand='all', slot_k=SLOT_K, ctx=None, middleware='on', callers_of=(), up=1):
     """the real index's reach of entries [func] -> (ctx, graph, entries (owners; with callers_of: + the gates and their callers), result)"""
     import qsheet
     ctx = ctx or qsheet.Ctx()
@@ -210,7 +249,8 @@ def reach_set(entries, depth=DEPTH, k=LIB_K, classes='on', expand='all', slot_k=
             if a not in g.uof and a not in g.inn:
                 import qnames
                 gates[i] = qnames.owner(ctx.ix, a) or a
-        seeds, g.why = caller_seeds(g, gates)
+        g.upstats = {}
+        seeds, g.why = caller_seeds(g, gates, up, k, g.mw, g.upstats)
         entries = entries + [f for f in seeds if f not in entries]
     return ctx, g, entries, run(g, entries, depth, k)
 
@@ -224,6 +264,7 @@ class Graph:
         self.inn = {}          # {func: set(caller func)}, only for the report of units cut by direction
         self.mw = None         # {unit} of middleware (Havok) cut from the walk, see reach
         self.why = None        # {seed func: text} callers of a gate (see reach)
+        self.upstats = None    # caller_seeds stats (REACHUP): level / cut_lib / cut_mw
 
 
 def make_graph(edges, uof):
@@ -255,10 +296,17 @@ def load_classes(ix, slot_k=SLOT_K):
     library cut: it is not a slot of any class here (None = keep all)."""
     slots = collections.defaultdict(list)
     held = collections.defaultdict(set)
-    for st, v in ix.execute("select t.start,p.value from tables t join ptrs p on p.at>=t.start and p.at<t.start+4*t.len "
-                            "where t.rule in ('rtti','code') and p.kind='func' order by t.start,p.at"):
-        slots[st].append(v)
-        held[v].add(st)
+    # S111 REACHSCALE: the func words are read ONCE in address order and each table takes its run by bisect. The old join
+    # (tables t join ptrs p on p.at >= t.start and p.at < t.start + 4*t.len) made sqlite build an automatic index on ptrs.kind and
+    # rescan every func word for each of the ~6000 tables: 57 s, and it ran twice per call (load_graph and reach_set).
+    pat, pval = [], []
+    for at, v in ix.execute("select at,value from ptrs where kind='func' order by at"):
+        pat.append(at)
+        pval.append(v)
+    for st, ln in ix.execute("select start,len from tables where rule in ('rtti','code') order by start"):
+        for v in pval[bisect.bisect_left(pat, st):bisect.bisect_left(pat, st + 4 * ln)]:
+            slots[st].append(v)
+            held[v].add(st)
     if slot_k is not None:
         slots = {st: [v for v in vs if len(held[v]) <= slot_k] for st, vs in slots.items()}
     cls = collections.defaultdict(list)
@@ -289,9 +337,7 @@ def load_graph(ctx):
     edges = list(ctx.ix.execute("select src,dst from edges where kind in ('call','tail')"))
     edges += list(ctx.seen.execute('select func,target from seen'))
     edges += list(ctx.vc.execute('select i.func,t.target from icall_target t join icall i on i.site=t.site'))
-    g = make_graph(edges, uof)
-    g.cls = load_classes(ctx.ix)
-    return g
+    return make_graph(edges, uof)       # the classes are loaded once, by reach_set (with its slot_k)
 
 
 def run(g, entries, depth=DEPTH, k=LIB_K):
@@ -348,15 +394,48 @@ def load_middleware(ctx):
     return middleware_units(cand, members, fev, qlib.db_names())
 
 
-def parse_entries(text):
+RANGE_RE = re.compile(r'(?:0x)?([0-9A-Fa-f]{8})-(?:0x)?([0-9A-Fa-f]{8})')
+
+
+def functions_in(lo, hi, ix=None):
+    """S111 REACHSCALE: every function that STARTS in [lo, hi) of the real index (index.db funcs), ascending"""
+    if ix is None:
+        import qnames
+        ix = qnames.ro(qnames.INDEX_DB)
+    return [a for (a,) in ix.execute('select addr from funcs where addr>=? and addr<? order by addr', (lo, hi))]
+
+
+def parse_entries(text, ix=None):
+    """a list of function addresses: ENTRY[,ENTRY..] (0x82866D80, sub_82866D80, 82866D80), LO-HI (every function starting in
+    [LO, HI), the real index), @FILE (whitespace / comma separated words of the same forms; `#` starts a comment): S111 REACHSCALE,
+    1240 addresses do not ride on a command line"""
     ents = []
+    words = []
     for w in re.split(r'[,\s]+', text.strip()):
+        if w.startswith('@'):
+            try:
+                with open(w[1:], encoding='utf-8') as fh:
+                    body = re.sub(r'#[^\n]*', '', fh.read())
+            except OSError as e:
+                raise ValueError('cannot read the address list %s: %s' % (w[1:], e))
+            words += [x for x in re.split(r'[,\s]+', body) if x]
+        else:
+            words.append(w)
+    import qxdk      # S111 XDKLIB: lib:d3d,xg = every function the XDK labeller (qxdk) gives those libraries
+    libs, words = qxdk.take_libs([w for w in words if w])
+    if libs:
+        ents += qxdk.functions_labelled(libs)
+    for w in words:
         if not w:
             continue
         m = re.fullmatch(r'(?:0x|sub_)?([0-9A-Fa-f]{8})', w)
-        if not m:
-            raise ValueError('entry %r is not a function address (0x82866D80)' % w)
-        ents.append(int(m.group(1), 16))
+        if m:
+            ents.append(int(m.group(1), 16))
+            continue
+        r = RANGE_RE.fullmatch(w)
+        if not r:
+            raise ValueError('entry %r is not a function address (0x82866D80), a range (82CA0000-82D00000) or @FILE' % w)
+        ents += functions_in(int(r.group(1), 16), int(r.group(2), 16), ix)
     if not ents:
         raise ValueError('--from / --callers-of needs at least one function address')
     return ents
@@ -410,11 +489,12 @@ def recall(g, entries, res, path, depth, k, names=None):
 
 def read_purposes():
     import qread
+    import qreadbest
     c = qread.open_ro(None)
     if c is None:
         return {}
     try:
-        return {u: p or '' for u, p in c.execute('select unit_id,purpose from unit_read order by id')}
+        return {u: b['purpose'] or '' for u, b in qreadbest.best_rows(c).items()}      # the BEST reading's purpose (qreadbest.py)
     finally:
         c.close()
 
@@ -441,14 +521,21 @@ def main(rest):
     def opt(flag, default=None):
         return rest[rest.index(flag) + 1] if flag in rest and rest.index(flag) + 1 < len(rest) else default
     gates = parse_entries(opt('--callers-of')) if '--callers-of' in rest else []
+    if '--range' in rest:                    # S111 REACHSCALE: every function starting in LO-HI is a gate
+        gates += parse_entries(opt('--range', ''))
     entries = parse_entries(opt('--from')) if '--from' in rest else []
     depth = int(opt('--depth', DEPTH if entries else 1))
+    up = int(opt('--up', 1))
+    if up < 1:
+        raise ValueError('--up is 1 or more (1 = the gates and their direct callers)')
     k = int(opt('--k', LIB_K))
     outdir = opt('--out')
-    ctx, g, entries, res = reach_set(entries, depth, k, opt('--classes', 'on'), opt('--expand', 'all'), int(opt('--slot-k', SLOT_K)), qsheet.Ctx(), opt('--middleware', 'on'), gates)
+    ctx, g, entries, res = reach_set(entries, depth, k, opt('--classes', 'on'), opt('--expand', 'all'), int(opt('--slot-k', SLOT_K)), qsheet.Ctx(), opt('--middleware', 'on'), gates, up)
     answered, _rs = qreadpick.read_state()
     purposes = read_purposes() if '--with-read' in rest else {}
-    ctx.hooks()
+    build_sheets = '--count' not in rest or '--bytes' in rest       # S111 REACHSCALE: a count builds no sheet (its bytes line needs --bytes)
+    if build_sheets:
+        ctx.hooks()          # the source scan (13 s) feeds the sheets only
 
     def nm(f):
         return (ctx.game[f][0] if f in ctx.game else (ctx.db[f][0] if f in ctx.db else None))
@@ -462,7 +549,7 @@ def main(rest):
         os.makedirs(outdir, exist_ok=True)
     total = 0
     sizes = {}
-    for u, d in unread:
+    for u, d in (unread if build_sheets else ()):
         text, fl = qsheet.build(ctx, u, earlier=False)
         sizes[u] = fl['bytes']
         total += fl['bytes']
@@ -470,22 +557,35 @@ def main(rest):
             text = with_reached(text, reached_line(res, g.uof, u, d))
             with open(os.path.join(outdir, '%d.txt' % u), 'w', encoding='utf-8') as fh:
                 fh.write(text)
-    batch = []
+    batch, sheet_rows = [], []
     for u, d in res['units']:
         if u in answered:
             if '--with-read' in rest:
                 batch.append('read\tunit %d\tdepth %d\t%d reached of %d funcs\t%s\n' % (u, d, nreach[u], len(g.members.get(u, ())), (purposes.get(u) or '(no purpose)').replace('\n', ' ')))
         else:
-            batch.append('%d.txt\tunit %d\tdepth %d\t%d reached of %d funcs\t%d B\t%s\n' % (u, u, d, nreach[u], len(g.members.get(u, ())), sizes[u], top(u)))
+            batch.append('%d.txt\tunit %d\tdepth %d\t%d reached of %d funcs\t%d B\t%s\n' % (u, u, d, nreach[u], len(g.members.get(u, ())), sizes.get(u, 0), top(u)))
+            sheet_rows.append((batch[-1], sizes.get(u, 0)))
     if outdir and '--count' not in rest:
         with open(os.path.join(outdir, 'batch.txt'), 'w', encoding='utf-8') as fh:
             fh.writelines(batch)
+        import qbatches                                          # S112 BATCHSPLIT: batch_list_NN by count and bytes (sheets only: a `read` row has no sheet)
+        qbatches.write_lists(outdir, sheet_rows)
     print('from %s  depth %d  library cut k=%d' % (','.join('%08X' % a for a in entries), depth, k))
     if gates:
         print('callers of %s: %d seed functions in %d units (the gate + every function that calls it; entries at depth 0)' % (
             ','.join('%08X' % a for a in gates), len(g.why or ()), len({g.uof[f] for f in (g.why or ()) if f in g.uof})))
-    print('units %d (%d to read, %d already read), functions reached %d, sheet bytes %d' %
-          (len(res['units']), len(unread), len(isread), len(res['funcs']), total))
+        st = g.upstats or {}
+        if st.get('level') is not None:
+            first = {}
+            for f, lv in st['level'].items():
+                u = g.uof.get(f)
+                if u is not None and (u not in first or lv < first[u]):
+                    first[u] = lv
+            cnt = collections.Counter(first.values())
+            print('up %d: units per up-level (0 = the gates, first level a unit appears at): %s; cut in the upward walk: %d library units (fan-in > %d), %d middleware units' % (
+                up, ' '.join('%d:%d' % kv for kv in sorted(cnt.items())), len(st['cut_lib']), k, len(st['cut_mw'])))
+    print('units %d (%d to read, %d already read), functions reached %d, sheet bytes %s' %
+          (len(res['units']), len(unread), len(isread), len(res['funcs']), total if build_sheets else 'not built (--count; add --bytes)'))
     bydepth = collections.Counter(d for _u, d in res['units'])
     print('units by depth: %s' % ' '.join('%d:%d' % kv for kv in sorted(bydepth.items())))
     print('cut as library (%d): %s%s' % (len(res['cut']), '; '.join('unit %d %s' % (u, top(u)[:60] or '(unnamed)') for u in res['cut'][:40]),

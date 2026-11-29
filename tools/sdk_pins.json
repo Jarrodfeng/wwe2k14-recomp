@@ -13581,6 +13581,34 @@
           "size": 11953152
         }
       ]
+    },
+    {
+      "id": "s111-xresult",
+      "sdk_commit": "e85dc3366032b7ad79faa6540483aa016e727bf1",
+      "sdk_branch": "wwe2k14-local",
+      "patch": "120-session111-xresult-succeeded.diff",
+      "patch_match": "named by the main session: export_series.py PASS (upstream f5337cd + 119 diffs = wwe2k14-local e85dc336); the id / patch / note were fixed by hand after a Start-Process argument split the -Pin note into words",
+      "date": "2026-11-28",
+      "built": "build_sdk.ps1 -Run s111xres, 2026-11-28T17:23:11 (log C:\\Users\\Jarrod\\wwe2k14-recomp\\logs\\sdk_build_s111xres.log)",
+      "verified": "SDK tree clean at pin time (submodule working-tree noise ignored)",
+      "note": "S111 XSUCCEEDED (Jarrod's yes 2026-11-28 17:2x): patch 120 XRESULT_SUCCEEDED for Win32 X_ERROR results, six sites (ListContent: headerless save folders were listed with stale data, a shared save lost its created superstars, box 50331)",
+      "files": [
+        {
+          "name": "rexglue.exe",
+          "sha256": "555455b8e8e22388d1d7eab528f8eaf941f6cde0075bf317f29033d0a817d63d",
+          "size": 3647488
+        },
+        {
+          "name": "rexgpu-xenos.dll",
+          "sha256": "e162fc40631b273d878533847f651f78bf5b2339b631ceb421a41ce0074cd931",
+          "size": 19508224
+        },
+        {
+          "name": "rexruntime.dll",
+          "sha256": "56ead4c6c490f2521e652734266641d7871815ce32afa460cbe5ad14ee48d999",
+          "size": 11954176
+        }
+      ]
     }
   ]
 }

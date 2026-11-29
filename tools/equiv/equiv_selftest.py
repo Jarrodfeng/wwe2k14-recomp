@@ -9,7 +9,8 @@ window, no game thread); build the DLL first (tools\\equiv\\build_equiv.ps1 -Sta
 exe without the seam (--static-exe, a lane exe of the default preset); without it that one check is listed as not run.
 Plants (EQUIV_PLANT, each run in a child process on the unit checks): every plant must fail exactly its own checks, so each check is seen to
 fail on wrong code.
-    py -I tools\\equiv\\equiv_selftest.py [--exe COVEXE] [--static-exe EXE]   all checks + the plants
+    py -I tools\\equiv\\equiv_selftest.py [--exe COVEXE] [--static-exe EXE] [--plant-exe COVEXE]   all checks + the plants (--plant-exe: the
+        switch_seq plants' exe, an EQUIVSAFE cov-build holding switch_seq's closure, when --exe does not; default --exe)
     py -I tools\\equiv\\equiv_selftest.py --units    unit checks only (what a plant run executes)
 """
 import argparse
@@ -25,11 +26,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import equiv as E  # noqa: E402
 
 PLANTS = {
-    'closure_ignores_hooks': {'closure.hooked'},
-    'closure_ignores_imports': {'closure.import', 'closure.seen_above'},
+    'closure_ignores_hooks': {'closure.hooked', 'closure.hooked_stub', 'passthrough.allowed', 'passthrough.dropped'},   # the pass-through checks read the closure's hook refusal
+    'closure_ignores_imports': {'closure.import', 'closure.seen_above', 'indirect.declared_allowed', 'indirect.import_target'},   # an allowed target's import is refused
+    'closure_ignores_indirect': {'indirect.undeclared', 'indirect.declared_stub', 'indirect.declared_allowed', 'indirect.stale', 'indirect.unplaced',
+                                 'indirect.empty', 'indirect.import_target'},
     'proven_ignores_coverage': {'verdict.uncovered', 'verdict.no_counts', 'steer.loop'},
+    'seen_ignores_entries': {'seen.undeclared', 'seen.unseen', 'seen.verdict', 'seen.site'},   # S111 EQUIVSAFE: compare() sees nothing
     'coverage_ignores_false_arm': {'coverage.arms'},
-    'passthrough_ignores_flags': {'passthrough.dropped'},
+    'passthrough_ignores_flags': {'passthrough.dropped', 'passthrough.native'},
 }
 
 RESULTS = []
@@ -72,8 +76,57 @@ def units():
     hk = {'func': 'sub_A', 'callees': [node('sub_82C79000', node('sub_K'))]}
     f5, _, r5 = E.closure(hk, [], {'sub_82C79000': 'src\\nf\\memcpy_fwd.h'})
     f6, s6, r6 = E.closure(hk, [0x82C79000], {'sub_82C79000': 'src\\nf\\memcpy_fwd.h'})
-    check('closure.hooked', len(r5) == 1 and 'sub_82C79000 is hooked' in r5[0] and 'memcpy_fwd.h' in r5[0] and not r6 and 'sub_K' not in f6
-          and s6 == ['sub_82C79000'], f'{r5} / {r6} {f6}')
+    check('closure.hooked', len(r5) == 1 and 'sub_82C79000 is hooked' in r5[0] and 'memcpy_fwd.h' in r5[0], f'{r5}')
+    # S111 EQUIVSAFE review: a stub on a hooked function never answers (the game's calls bind to our hook, which has no coverage prologue;
+    # the stub answers only in the original's prologue, if the hook calls it): refused like the hook, unless the hook is a listed pass-through
+    check('closure.hooked_stub', len(r6) == 1 and 'sub_82C79000 is hooked' in r6[0] and 'never answers' in r6[0] and 'sub_K' not in f6
+          and s6 == [], f'{r6} {f6} {s6}')
+
+    # ---- declared indirect calls (S111 EQUIVINDIRECT): a site the test does not name still refuses; a named one is a stub or a game function
+    # the test lets run (entered with its own callees and its own indirect sites); a declaration that names no site is stale
+    tr = {'func': 'sub_A', 'callees': [node('sub_B')]}
+    at = {'sub_B': [0x10]}
+    sites_at = lambda f: at.get(f, [])   # noqa: E731
+    _, _, i1 = E.closure(tr, [], {}, {}, sites_at)
+    check('indirect.undeclared', len(i1) == 1 and 'indirect call / tail jump in sub_B at +10' in i1[0] and 'sub_A -> sub_B' in i1[0], f'{i1}')
+    _, i2s, i2 = E.closure(tr, [0xE], {}, {('sub_B', 0x10): [0xE]}, sites_at)
+    check('indirect.declared_stub', not i2 and i2s == ['sub_0000000E'], f'{i2s} {i2}')
+    ex = {'sub_0000000F': {'func': 'sub_0000000F', 'callees': [node('sub_G', node('__imp__Z'))]}}
+    i3f, _, i3 = E.closure(tr, [], {}, {('sub_B', 0x10): [0xF]}, sites_at, lambda n: ex[n])
+    check('indirect.declared_allowed', 'sub_0000000F' in i3f and 'sub_G' in i3f and len(i3) == 1 and '__imp__Z' in i3[0]
+          and 'sub_A -> sub_B -> sub_0000000F -> sub_G' in i3[0], f'{i3f} {i3}')
+    _, _, i4 = E.closure(tr, [0xE], {}, {('sub_B', 0x10): [0xE], ('sub_B', 0x20): [0xE]}, sites_at)
+    _, _, i5 = E.closure(tr, [0xE], {}, {('sub_B', 0x10): [0xE], ('sub_Q', 0x10): [0xE]}, sites_at)
+    check('indirect.stale', len(i4) == 1 and 'sub_B+20' in i4[0] and len(i5) == 1 and 'sub_Q+10' in i5[0], f'{i4} {i5}')
+    _, _, i6 = E.closure(tr, [0xE], {}, {}, lambda f: [None] if f == 'sub_B' else [])
+    check('indirect.unplaced', len(i6) == 1 and 'a site q does not place' in i6[0], f'{i6}')
+    # a declaration with no target says "never reached", which nothing checks (the runtime knows functions, not sites): refused
+    _, _, i7 = E.closure(tr, [], {}, {('sub_B', 0x10): []}, sites_at)
+    check('indirect.empty', len(i7) == 1 and 'names no target' in i7[0] and 'sub_B+10' in i7[0], f'{i7}')
+    # S111 EQUIVSAFE review: a declared target that is a kernel import's thunk (q names sub_<thunk> __imp__X) is the import, stubbed or not
+    # (the table maps the thunk to the kernel function: no prologue, so a stub there never answers)
+    imp_name = lambda n: '__imp__XGetGameRegion' if n == 'sub_0000000E' else n   # noqa: E731
+    i8f, i8s, i8 = E.closure(tr, [0xE], {}, {('sub_B', 0x10): [0xE]}, sites_at, alias=imp_name)
+    check('indirect.import_target', len(i8) == 1 and 'kernel import __imp__XGetGameRegion' in i8[0] and 'sub_A -> sub_B' in i8[0] and not i8s
+          and '__imp__XGetGameRegion' not in i8f, f'{i8f} {i8s} {i8}')
+    check('indirect.parse', E.indirect.parse_decl('0x8225E790+0x80=0x82000010,0x82000020;0x82000040+0x4=0x82000050', E.fname)
+          == {('sub_8225E790', 0x80): [0x82000010, 0x82000020], ('sub_82000040', 4): [0x82000050]} and E.indirect.parse_decl('', E.fname) == {}, '')
+    # the sites q gives (EQUIVINDIRECT review): an indirect tail jump (bctr without a jump table, `tail *(` in q decomp) is a site like a
+    # bctrl; a jump table (`switch (`) is not; a bctr q places neither way, and a count above the distinct rows (a row printed twice), is None
+    counts = {'sub_000000A0': (2, 0), 'sub_000000B0': (0, 2), 'sub_000000C0': (0, 1), 'sub_000000D0': (0, 1)}
+    rows = {'sub_000000A0': '  +28  vcall#28 *([[in_r3]+36])(r3=in_r3)\n    +28  vcall#28 *([[in_r3]+36])(r3=in_r3)\n',
+            'sub_000000B0': '    +20  switch (0x822AA258[0x822AA1F4]) -> @822AA258\n  +C  tail *([[in_r3]+48])(r3=in_r3)\n',
+            'sub_000000C0': '', 'sub_000000D0': '  +20  switch (0x822AA258[0x822AA1F4]) -> @822AA258\n'}
+
+    def fake_q(verb, *qs):
+        if qs[0].startswith('callees'):
+            return ''.join(f'{q.split()[1]}: indirect calls (bctrl) {counts[q.split()[1]][0]}, indirect jumps (bctr) {counts[q.split()[1]][1]}\n'
+                           for q in qs)
+        return ''.join(f'== [{i}/{len(qs)}] q {q}\n{q.split()[1]}  0x0  size 4\n{rows[q.split()[1]]}' for i, q in enumerate(qs, 1))
+    st = E.indirect.Sites(fake_q)
+    st.load(list(counts))
+    got = {f: st(f) for f in counts}
+    check('indirect.sites', got == {'sub_000000A0': [0x28, None], 'sub_000000B0': [0xC], 'sub_000000C0': [None], 'sub_000000D0': []}, f'{got}')
 
     # ---- hook scan
     texts = {'a.h': 'REX_HOOK_RAW(sub_825D99C8) {\n}', 'b.h': '#define MYHOOK(fn) \\\n  REX_HOOK_RAW(fn) { x(); }\nMYHOOK(sub_82000010)\n',
@@ -105,6 +158,18 @@ def units():
     real = E.src_texts()
     ok_real, bad_real = E.hook_passthrough.allowed(E.hooked_functions(real), real)
     check('passthrough.table', set(ok_real) == set(E.hook_passthrough.TABLE) and not bad_real, f'{sorted(ok_real)} {bad_real}')
+    # S111 EQUIVSAFE review: a native function (WWE2K14_NATIVE_FN) passes through with --wwe2k14_nf_all=off, checked against native_fn.h's
+    # dispatch; the twins: the flag dropped, and a spec its dispatch may skip whole (kSkinSkippable)
+    nat = dict(real, **{'n.h': 'struct Spec { static native_fn::Mode GetMode() { return native_fn::ModeFromCvar(REXCVAR_GET(wwe2k14_nf_x)); } };\n'
+                               'WWE2K14_NATIVE_FN(sub_82000060, wwe2k14::nf_x::Spec)\n',
+                        's.h': 'struct Spec { static constexpr bool kSkinSkippable = true;\n  static native_fn::Mode GetMode() { return native_fn::ModeFromCvar(REXCVAR_GET(wwe2k14_nf_y)); } };\n'
+                               'WWE2K14_NATIVE_FN(sub_82000070, wwe2k14::nf_y::Spec)\n'})
+    nh = {'sub_82000060': 'n.h', 'sub_82000070': 's.h'}
+    n_ok, n_bad = E.hook_passthrough.allowed(nh, nat, {'sub_82000060': {'file': 'n.h', 'native': True, 'flags': {'wwe2k14_nf_all': 'off'}}})
+    n_tw, n_twbad = E.hook_passthrough.allowed(nh, nat, {'sub_82000060': {'file': 'n.h', 'native': True, 'flags': {}}})
+    n_sk, n_skbad = E.hook_passthrough.allowed(nh, nat, {'sub_82000070': {'file': 's.h', 'native': True, 'flags': {'wwe2k14_nf_all': 'off'}}})
+    check('passthrough.native', n_ok == {'sub_82000060': {'wwe2k14_nf_all': 'off'}} and not n_bad and not n_tw and 'sub_82000060' in n_twbad
+          and not n_sk and any('kSkinSkippable' in w for w in n_skbad.get('sub_82000070', [])), f'{n_ok} {n_bad} / {n_tw} {n_twbad} / {n_sk} {n_skbad}')
 
     # ---- branch rows and steering
     t = fixture_test()
@@ -166,6 +231,34 @@ def units():
     v5, l5 = E.verdict('fx', [eq], ([], 3), None, ['kernel import __imp__X reached through sub_A'])
     check('verdict.not_isolable', v5 == 'NOT-ISOLABLE' and '__imp__X' in l5[0], f'{l5}')
 
+    # ---- S111 EQUIVSAFE: declared indirect targets against the entries a run saw (tools\equiv\indirect_seen.py)
+    decl = {('sub_82000100', 0x20): [0x82000200, 0x82000300]}
+    site_lr = 0x82000100 + 0x20 + 4
+    ent_ok = {(0x82000100, 0), (0x82000200, site_lr), (0x82000300, site_lr)}
+    check('seen.agrees', E.indirect_seen.compare(decl, ent_ok) == ([], []), str(E.indirect_seen.compare(decl, ent_ok)))
+    und, uns = E.indirect_seen.compare(decl, ent_ok | {(0x82000400, site_lr)})
+    check('seen.undeclared', len(und) == 1 and '0x82000400' in und[0] and not uns, f'{und} {uns}')
+    und, uns = E.indirect_seen.compare(decl, {(0x82000100, 0), (0x82000200, site_lr)})
+    check('seen.unseen', not und and len(uns) == 1 and '0x82000300' in uns[0], f'{und} {uns}')
+    check('seen.no_entries', E.indirect_seen.compare(decl, set()) == ([], []), '')   # an exe without the seam: nothing to compare
+    rep_bad = dict(eq, entries=ent_ok | {(0x82000400, site_lr)})
+    vs1, ls1 = E.verdict('fx', [rep_bad], ([], 3), None, declared=decl)
+    rep_part = dict(eq, entries={(0x82000100, 0), (0x82000200, site_lr)})
+    vs2, ls2 = E.verdict('fx', [rep_part], ([], 3), None, declared=decl)
+    vs3, _ = E.verdict('fx', [dict(eq, entries=ent_ok)], ([], 3), None, declared=decl)
+    # S111 EQUIVSAFE review: a declared target no input reached is an arm of the indirect call that never ran: not PROVEN (AGREES-UNCOVERED)
+    check('seen.verdict', vs1 == 'NOT-ISOLABLE' and '0x82000400' in ls1[0] and vs2 == 'AGREES-UNCOVERED' and '0x82000300' in ' '.join(ls2) and vs3 == 'PROVEN',
+          f'{vs1} {ls1} {vs2} {ls2} {vs3}')
+    # at a bctrl site a target counts as reached there only with lr = site + 4 (entered from elsewhere: not this arm); a bctr tail jump leaves
+    # the outer lr, so its targets count by any entry
+    elsewhere = {(0x82000100, 0), (0x82000200, site_lr), (0x82000300, 0x82000904)}
+    und9, uns9 = E.indirect_seen.compare(decl, elsewhere)
+    und10, uns10 = E.indirect_seen.compare(decl, elsewhere, tails={('sub_82000100', 0x20)})
+    check('seen.site', not und9 and len(uns9) == 1 and '0x82000300' in uns9[0] and not und10 and not uns10, f'{und9} {uns9} / {und10} {uns10}')
+    # a run that logged no entry at all (an exe without the entry log: an older coverage exe registers every mapping) checks no declaration
+    vs4, ls4 = E.verdict('fx', [dict(eq, entries=set())], ([], 3), None, declared=decl)
+    check('seen.no_log', vs4 == 'NOT-ISOLABLE' and 'no function entry' in ls4[0], f'{vs4} {ls4}')
+
     # ---- the steering loop on a simulated runner: +1C is hit only with state 5 pinned; +B4's other arm never (not steerable)
     sim_lines = lines[:3]
 
@@ -205,7 +298,7 @@ def unhit_list(line):
     return [s.strip() for s in line.split('never ran: ', 1)[1].split(',')] if 'never ran: ' in line else []
 
 
-def end_to_end(exe, static_exe):
+def end_to_end(exe, static_exe, plant_exe=''):
     cov = os.path.join(os.path.dirname(E.DLL), 'equiv_cov_unit.exe')   # the coverage tier's entry order (src\equiv\equiv_cov.h)
     if os.path.exists(cov):
         r = subprocess.run([cov], capture_output=True, text=True)
@@ -243,6 +336,11 @@ def end_to_end(exe, static_exe):
         rc, v, l = real_run('placement_table.twin32', exe, work)
         # the twin is ours + 32-byte records: its first shrunk difference is its own .n=1
         check('real.placement_twin', v == 'REFUTED' and '.n=' in ' '.join(l) and 'table game=built ours=none' in ' '.join(l), '\n'.join(l[-6:]))
+        # S111 EQUIVSAFE: a declaration that names the wrong target must never be PROVEN (the exe needs switch_seq's closure: equiv.py cov-build
+        # switch_seq,...; an exe without it gives the not-run line)
+        for plant, why in (('switch_seq.plant_wrongdecl', 'which the test did not declare'), ('switch_seq.plant_nostub', 'exe aborted (exit 9)')):
+            rc, v, l = real_run(plant, plant_exe or exe, work)
+            check(f'real.{plant}', v == 'NOT-ISOLABLE' and why in ' '.join(l), '\n'.join(l[-6:]))
         if static_exe:
             rc, v, l = real_run('placement_table', static_exe, work)
             check('real.placement_static', v == 'NOT-ISOLABLE' and 'coverage tier' in ' '.join(l), '\n'.join(l[-6:]))
@@ -264,13 +362,14 @@ def main():
     ap.add_argument('--units', action='store_true')
     ap.add_argument('--exe', default='', help='the covmap exe with the stub seam (equiv.py cov-build); default: the newest one')
     ap.add_argument('--static-exe', default='', help='an exe of the tree without the seam (a default-preset lane exe)')
+    ap.add_argument('--plant-exe', default='', help="the switch_seq plants' covmap exe (EQUIVSAFE's entry log, switch_seq's closure); default --exe")
     a = ap.parse_args()
     units()
     if a.units:
         bad = report()
         print(f'units: {len(RESULTS)} checks, {len(bad)} failed: {" ".join(n for n, _, _ in bad)}')
         return 1 if bad else 0
-    end_to_end(a.exe, a.static_exe)
+    end_to_end(a.exe, a.static_exe, a.plant_exe)
     bad = report()
     plant_bad = []
     for plant, want in PLANTS.items():

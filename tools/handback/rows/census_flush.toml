@@ -1,0 +1,4 @@
+name = "census_flush"
+order = 200
+reads = '''the census / log lines of src\'''
+script = 'tools/renderer/census_flush_lint.py'

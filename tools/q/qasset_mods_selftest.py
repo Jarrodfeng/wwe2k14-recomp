@@ -7,7 +7,7 @@ titantron\\343.mp4 (not a pac); a launcher settings file with USE MY SUPERSTARS 
 Checks: every mod pac is indexed with its source; a mod material is its own group beside the stock one (diffable: the missing parameter shows); --source game / mods /
 mod:NAME narrow it, a bad --source is refused; a texture carries its source; the toggle turned off tags the mod off with NO re-read; no frame = off; an importer source and a
 viewer character are tagged never read by the game; a CHANGED mod pac is re-read by the next query; a REMOVED one leaves the index; nothing is written into the mods folder;
-q constdiff / q texdiff read the game rows by default and the mod rows on request; a missing asset.s5.db is seeded from the asset.s4.db beside it (left byte-identical);
+q exprdiff / q texdiff read the game rows by default and the mod rows on request; a missing asset.s5.db is seeded from the asset.s4.db beside it (left byte-identical);
 WWE_QASSET_MODS=none drops the mod rows.
 Run:  py -I tools/q/qasset_mods_selftest.py
 """
@@ -127,12 +127,12 @@ def main():
         os.remove(os.path.join(mods, 'characters', 'Viewer Guy.pac'))
         rc, out = run(['info'], env)
         check('pacs: 3' in out and 'Viewer Guy' not in out, 'a REMOVED mod pac leaves the index', out)
-        # the consumers: q constdiff / q texdiff read the game rows by default, the mod rows on request
-        import qconstdiff
+        # the consumers: q exprdiff / q texdiff read the game rows by default, the mod rows on request
+        import qfxjoin
         import qtexdiff
-        _m, tg = qconstdiff.material_names(db)
-        _m, tm = qconstdiff.material_names(db, source='mods')
-        check(tg == {'yCh_skin_flex': 1} and tm == {'yCh_skin_flex': 1, 'yCh_ModSrc': 1}, 'q constdiff material_names: game rows by default (%s), the mods on request (%s)' % (tg, tm))
+        _m, tg = qfxjoin.material_names(db)
+        _m, tm = qfxjoin.material_names(db, source='mods')
+        check(tg == {'yCh_skin_flex': 1} and tm == {'yCh_skin_flex': 1, 'yCh_ModSrc': 1}, 'q exprdiff material_names: game rows by default (%s), the mods on request (%s)' % (tg, tm))
         _n, tg, _t = qtexdiff.sampler_names(db)
         _n, ta, _t = qtexdiff.sampler_names(db, source='all')
         check(tg == {'yCh_skin_flex': 1} and ta == {'yCh_skin_flex': 2, 'yCh_ModSrc': 1}, 'q texdiff sampler_names: game rows by default (%s), all on request (%s)' % (tg, ta))

@@ -1,0 +1,5 @@
+name = "fallback_census_binder"
+order = 240
+reads = '''src\renderer_adapter\binder.h (read with its parts, src\renderer_adapter\binder\*.inc)'''
+script = 'tools/scene/fallback_census_binder_lint.py'
+rooted = false

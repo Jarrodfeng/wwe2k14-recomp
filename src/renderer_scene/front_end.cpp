@@ -3,6 +3,7 @@
 #include "../renderer_host/wide_frame.h"   // S105 A2: Box / BoxOf (pure)
 #include "bone_tag_rows.h"   // S103 W2B: g_spring_census
 #include "splat_state.h"   // S108 BLD2: DepthWriteOf
+#include "tex_dump.h"   // S111 TEXDUMP (dev): --wwe2k14_tex_dump
 #include "card_gain.h"  // S103 B3c
 #include "liquid_join.h"   // S103 SWF
 #include "liquid_switch.h"   // S103 SWF: Plants (the rig's dev plants)
@@ -294,11 +295,20 @@ int FragmentOfHash(uint64_t h, const std::string& cand) {
 
 // ---- ChooseEffect -------------------------------------------------------------------------------------------------------------
 
-bool& LoosePairPlant() {   // S105 C4 (header)
-  static bool v = false;
-  return v;
+// S111 PROPPICK: the registry vertex variant (of effect `cand`, by name prefix) whose microcode hash is `h`; -1 = none. FragmentOfHash's twin (a variant with no table is never returned).
+int VertexOfHash(uint64_t h, const std::string& cand) {
+  const auto* first = std::begin(rdr::fx::kHashes);
+  const auto* last = std::end(rdr::fx::kHashes);
+  const auto* it = std::lower_bound(first, last, h, [](const rdr::fx::HashEntry& e, uint64_t v) { return e.hash < v; });
+  const std::string prefix = cand + "_";
+  for (; it != last && it->hash == h; ++it) {
+    const char* n = kVariants[it->variant].name;
+    if (n && T().by_index[size_t(it->variant)] && EndsWith(n, "_vertex") && std::strncmp(n, prefix.c_str(), prefix.size()) == 0) return int(it->variant);
+  }
+  return -1;
 }
-bool& WideGuardPlant() {   // S105 C4 fix (header): the FX_SPECULAR guard without `renamed > 0` (the review's F1 regression), the twin of choice_pair_unit
+
+bool& TableVsPlant() {   // S111 PROPPICK (header): a table pick's vertex variant scored against the row's pixel one (the pairing before the lane, with no define guard): the census's MOVED list and the unit's twin
   static bool v = false;
   return v;
 }
@@ -341,9 +351,21 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
     }
     const bool is_lm_cand = cand != effect;
     int want_ps = -1;   // S103 TQF: this candidate's table-picked pixel variant (-1 = unrestricted: not a technique-picked draw)
+    bool table_vs = false;       // S111 PROPPICK: the vertex variant is held to the table row too
+    std::string want_vs_core;    // ... its defines minus the options our draw decides / does not feed yet (technique_pick::VsCore)
     if (tech_active) {
       uint64_t ph = 0;
       if (!tech_table || !technique_pick::PsHash(*tech_table, cand, uint32_t(w.technique), ph) || (want_ps = FragmentOfHash(ph, cand)) < 0) { why = "technique " + std::to_string(w.technique) + " of '" + cand + "' has no table row / variant"; continue; }
+      if (!TableVsPlant()) {
+        // S111 PROPPICK (docs\research\s111\PROPPICK.md): the game draws a table-picked part with the vertex AND pixel shader of ONE row: technique = the record word, pass = technique_pick::ModelPass (row 1 for a
+        // skinned yProp_ / yDefault model, else row 0). The pixel side above stays row 0's: the same variant as row 1's in every yProp_ / yDefault technique, and a yBG_ part draws row 0.
+        const uint32_t pass = technique_pick::ModelPass(read_rule::Lower(cand), w.skinned);
+        uint64_t vh = 0;
+        int tv = -1;
+        if (!technique_pick::VsHash(*tech_table, cand, uint32_t(w.technique), vh, pass) || (tv = VertexOfHash(vh, cand)) < 0) { why = "technique " + std::to_string(w.technique) + " pass " + std::to_string(pass) + " of '" + cand + "' has no table vertex row / variant"; continue; }
+        want_vs_core = technique_pick::VsCore(T().by_index[size_t(tv)]->defines);
+        table_vs = true;
+      }
     }
     std::string cand_why = "every variant of '" + cand + "' needs something not fed yet (shadow, cube, second layer, bones ...)";
     for (int f : fragment) {
@@ -380,6 +402,7 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
         if (HasDefine(vt, "FX_SKINNED") != w.skinned) continue;  // S101 lane 15: a skinned prop takes the skinned vertex variant, a rigid one the plain one
         if (HasDefine(vt, "FX_PLANAR_UV") != (w.planar != 0) || HasDefine(vt, "FX_PLANAR_YZ") != (w.planar == 2)) continue;   // S103 TQ2: the planar vertex variant exactly when the material is a SearchLight (XZ / YZ)
         if (vlm_pick != (HasDefine(vt, "FX_VERTEX_LM") || HasDefine(vt, "FX_LM_VERTEX"))) continue;  // S103 L10 (the yAudience spelling is FX_LM_VERTEX: the crowd's page read in the vertex stage)
+        if (table_vs && technique_pick::VsCore(vt.defines) != want_vs_core) continue;   // S111 PROPPICK: the table row's vertex variant, or its twin by the draw-decided / not-fed options (the filters above pick which)
         bool inputs_ok = true;
         for (uint32_t k = 0; k < vt.input_count; ++k) inputs_ok = inputs_ok && SupportedInput(vt.inputs[k].name, w.skinned);
         if (!inputs_ok) continue;
@@ -410,10 +433,9 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
         // Only the audience effects have an FX_LIT variant, so this changes no other class; ours reads the page per pixel (`lit_lm_uv`) instead of per vertex (a vertex texture is not fed here).
         // The far-card quad (w.unlit) goes the other way: the game draws cards with yAudience_lm_uv + lm_pixel_color_alpha (CROWD_CARDS_PROMOTION_MAP.md) and its picture is baked lit already.
         if (HasDefine(vt, "FX_LIT") && !g_plant_old_choice) score += (w.unlit && !g_plant_lit_cards) ? -5.0 : 5.0;
-        // S105 C4: in fx_bg FX_SPECULAR changes the vertex stage's interpolator layout (normal at 1, eye at 2, colour moves to 3 / 5 / 6: fx_bg.glsl), so a pair must agree on it. The location-only match above let a renamed slot through:
-        // yBG_Default_specular_vertex + yBG_Default_base_fragment read the normal as the colour and wrote no alpha (docs\research\s105\C4.md point 3). A pair that disagrees is not a pair; no other pair = the loud fallback below (`why`).
-        // `renamed > 0` is the point (review F1): yDefault's layout is the same with or without FX_SPECULAR (its vertex stage never carries it), so a yDefault pair with no renamed slot keeps its pick (32 of 4,864 picks changed without it).
-  if (!LoosePairPlant() && (renamed > 0 || WideGuardPlant()) && HasDefine(ft, "FX_SPECULAR") != HasDefine(vt, "FX_SPECULAR")) { cand_why = "no vertex / fragment pair of '" + cand + "' agrees on FX_SPECULAR (the interpolator layout differs)"; continue; }
+        // S111 PROPPICK: the S105 C4 / CAAPOSTCAST define guard (FX_SPECULAR / FX_SPEC on one stage only, with a renamed slot) is gone. A table-picked material's vertex variant is the row's own (table_vs above),
+        // the one the game pairs with the row's pixel variant, so that class cannot form there; on the scored path the guard moved no pick (choice_pair_unit sweep). The interface is checked by the STAGEIFACE
+        // lint (tools\lint\stage_iface_lint.py), by choice_pair_unit (every pick with a renamed slot agrees on the switch) and, over every loaded mesh, by `technique_census --pairs` (tools\assets\pairs_census.h).
         const bool has_spec = HasDefine(ft, "FX_SPECULAR") || HasDefine(ft, "FX_SPEC") || HasDefine(vt, "FX_SPECULAR") || HasDefine(vt, "FX_SPEC");
         score += has_spec ? (w.spec ? 4 : -4) : (w.spec ? -1 : 0);
         if (HasDefine(ft, "FX_SPEC_MAP") && w.specmap) score += 2;
@@ -1089,6 +1111,8 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
     }
     if (id == rdr::kNoImage && !w.empty()) warnings.push_back("texture '" + t.name + "': " + w), upload::ReportUploadRefusal("texture_upload", model.label, "texture '" + t.name + "'", w);   // (S103 RFL: a cube skipped with the switch off says nothing); S108 AL1: the shared draw_shortfall
     if (static const bool dump_tex = std::getenv("WWE_RDR_DUMP_MATS") != nullptr; dump_tex) std::fprintf(stderr, "[texs] %-16s format=%d %ux%u mips=%u\n", t.name.c_str(), int(t.format), t.width, t.height, t.mips);  // lane 257 (dev)
+    if (texdump::Active() && texdump::Wanted(t.name))   // S111 TEXDUMP (dev): the image we are handed, level 0 (the game's copy: rf_c_core.cpp EnsureArenaImpl, same set build)
+      texdump::Dump("ours", t, "model " + model.label + (id != rdr::kNoImage ? std::string() : ", NOT UPLOADED (" + (w.empty() ? std::string("no image made") : w) + "): no image of ours holds it"));
     m->images.push_back(id);
     m->img_info.push_back({t.width, t.height, std::max(1u, t.mips), t.format == assets::TexFormat::kR8G8B8A8, int(t.format), id != rdr::kNoImage ? std::max(1u, t.faces) : 1u});
     if (t.faces == 6 && id != rdr::kNoImage) {   // S103 RFL census: the cube files this model loaded (name WxH, the first few distinct)
@@ -1741,7 +1765,7 @@ bool Resolve(const std::string& name, uint32_t vec4s, const Ctx& c, float* out, 
     }
     return true;
   }
-  if (name == "MipmapBias") return true;
+  if (name == "MipmapBias") { out[0] = mt.mip_bias; return true; }   // S111 LMBIAS: c248.x = the part's g_f4MipmapBias (asset_model.h Material::mip_bias; 0 off the stage slots)
   if (name == "SpecularCol") {
     std::memcpy(out, mt.spec_col, 16);
     // S101 lane 257: the highlight is the FIRST light's: its colour scales it (viewer_hlsl.h: "rgb += a * spec.w * spec.rgb * pow(...) * lCol[0].rgb"). The effects' pixel stage has no light
@@ -3253,6 +3277,13 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
                   [&](const std::string& n, uint32_t v4, float* o) { return b.chr ? ResolveChar(n, v4, cc, o) : Resolve(n, v4, ctx, o); });
       fdump::StateLine(fdf, state, at_on != 0, at_on ? alpha_dyn(pcls) : dynamic, int(pcls), mat.diffuse_alpha_clear, int(fv.out_alpha));   // S103 B2 (dev); S105 SZW: at_on
     }
+    if (texdump::Active() && !b.debug && me.material >= 0 && texdump::WantedMat(mat.diffuse_name)) {   // S111 TEXDUMP (dev): the draws that sample a dumped name: shader pair + the material's constants
+      char tl[480];
+      std::snprintf(tl, sizeof tl, "shader=%s part=%s vs=%s ps=%s spec_lev=%.2f pow=%.0f spec_col0=%.2f light0=%.2f lm=%d cull=%d blend=%d at=%d amb=%.3f,%.3f,%.3f,%.3f dif=%.3f,%.3f,%.3f,%.3f", mat.shader.c_str(), me.part.c_str(),
+                    kVariants[b.choice.vs].name, kVariants[b.choice.ps].name, mat.spec_lev, mat.spec_pow, mat.spec_col[0], ls.col[0][0], int(mat.lightmap >= 0), int(state.cull), int(state.blend[0].enable), at_on ? 1 : 0,
+                    mat.ambient[0], mat.ambient[1], mat.ambient[2], mat.ambient[3], mat.diffuse_color[0], mat.diffuse_color[1], mat.diffuse_color[2], mat.diffuse_color[3]);
+      texdump::NoteMat(mat.diffuse_name, tl);
+    }
     if (mats_line_due) {   // S111 TOOLFIX3 (dev): the [mats] line, one per distinct material (the WWE_RDR_DUMP_MATS block above decides), from the FINAL draw state
       {
         const float* w = it.world.data();  // the sign of the 3x3 determinant: negative = a mirrored placement (the winding flips)
@@ -3555,6 +3586,28 @@ bool FrontEnd::UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32
   renderer_.UpdateImage(m.images[texture], 0, 0, rgba, size_t(w) * h * 4);
   ++texture_updates_;
   tex_bytes_[size_t(tag)] += uint64_t(w) * h * 4, ++tex_count_[size_t(tag)];   // S103 UP
+  return true;
+}
+
+// S111 CARBIND: the image was made by MakeTexture from a texture of this shape (img_info holds its format, size, level count and faces); upload::TextureRefusal is the same function of the same
+// inputs, so `fit` is the image's own level count. A painted texture carries game_levels 0 (car_paint.h Apply), so MakeTexture took it unrelevelled.
+bool FrontEnd::UpdateTextureBlocks(int model, size_t texture, const assets::Texture& t) {
+  if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]->live) return false;
+  ModelData& m = *models_[size_t(model)];
+  if (m.images_shared || m.images_external || texture >= m.images.size() || texture >= m.img_info.size() || m.images[texture] == rdr::kNoImage) return false;
+  const bool bc = t.format == assets::TexFormat::kBC1 || t.format == assets::TexFormat::kBC2 || t.format == assets::TexFormat::kBC3;
+  const ModelData::ImgInfo& ii = m.img_info[texture];
+  if (!bc || t.faces != 1 || t.game_levels != 0 || ii.faces != 1 || ii.fmt != int(t.format) || ii.w != t.width || ii.h != t.height || ii.mips != std::max(1u, t.mips)) return false;
+  upload::TexturePlan plan;
+  if (upload::TextureRefusal(t, plan) || plan.cube) return false;
+  size_t src = 0;
+  for (uint32_t i = 0; i < plan.fit; ++i) {
+    const size_t sb = MipBytes(t.format, std::max(1u, t.width >> i), std::max(1u, t.height >> i));
+    renderer_.UpdateImage(m.images[texture], i, 0, t.data.data() + src, sb);
+    src += sb;
+  }
+  ++texture_updates_;
+  tex_bytes_[size_t(TexTag::Other)] += uint64_t(src), ++tex_count_[size_t(TexTag::Other)];
   return true;
 }
 

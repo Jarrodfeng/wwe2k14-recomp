@@ -588,7 +588,8 @@ def stats(path=None, newest_only=False):
                 kv[(k, v)] += 1
         keep = None
         if newest_only:
-            keep = set(('unit', r) for (r,) in c.execute('select max(id) from unit_read group by unit_id')) | \
+            import qreadbest        # S111 READBEST: the reading a map uses is the best, not the newest
+            keep = set(('unit', r) for r in qreadbest.best_ids(c).values()) | \
                 set(('name', r) for (r,) in c.execute('select max(id) from name_read group by func'))
     finally:
         c.close()

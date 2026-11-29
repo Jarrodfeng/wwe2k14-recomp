@@ -24,6 +24,10 @@ SCRIPT_TOK = re.compile(r'[\w$.:\\/-]*?[\w-]+\.(?:ps1|py|exe|bat|cmd)\b', re.I)
 RE_FUNCS = {'compile', 'search', 'match', 'fullmatch', 'findall', 'finditer', 'sub', 'subn', 'split'}
 RX_LIKE = re.compile(r'\\[\[\]dswbDSW.(){}]|\(\?|\.\*|\[\^?[\w\\-]+\][+*?]|\\d')
 CACHE_VER = 4       # S108 FD: records carry the file's sha1 (reused by content after a checkout / in a fresh worktree)
+if HERE not in sys.path:
+    sys.path.append(HERE)
+import qcodestamp   # noqa: E402  S111 TOOLBATCH1 (qcache_lint): the cache is keyed on the code that parses too
+CACHE_KEY = '%d/%s' % (CACHE_VER, qcodestamp.stamp('qtools.py'))
 
 
 def base_script(tok):
@@ -274,7 +278,7 @@ def _seed_by_sha(root, explicit=None):
     try:
         with open(_cache_path(main), 'rb') as f:
             blob = pickle.load(f)
-        if blob.get('ver') != CACHE_VER:
+        if blob.get('ver') != CACHE_KEY:
             return {}
         return {e['sha']: e for e in blob['files'].values() if e.get('sha')}
     except Exception:       # noqa: BLE001
@@ -289,7 +293,7 @@ def load(root=ROOT, budget=None, seed=None):
     try:
         with open(cp, 'rb') as f:
             blob = pickle.load(f)
-        if blob.get('ver') == CACHE_VER:
+        if blob.get('ver') == CACHE_KEY:
             cache = blob['files']
     except Exception:
         cache = {}
@@ -341,7 +345,7 @@ def load(root=ROOT, budget=None, seed=None):
         try:
             os.makedirs(os.path.dirname(cp), exist_ok=True)
             with open(tmp, 'wb') as f:
-                pickle.dump({'ver': CACHE_VER, 'files': out}, f, protocol=4)
+                pickle.dump({'ver': CACHE_KEY, 'files': out}, f, protocol=4)
             for attempt in (0, 1):             # WinError 5 when another q process holds the cache open: one retry, then give up
                 try:
                     os.replace(tmp, cp)

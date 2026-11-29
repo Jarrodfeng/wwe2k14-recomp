@@ -51,9 +51,7 @@ namespace rdr_scene {
 bool BuildSkinChunks(const assets::Mesh&, std::vector<SkinChunk>&) { return false; }   // S103 RGP: rf_ring.cpp's GPU branch cuts chunks (char_effects.cpp); this unit's models never take it (piece.gpu stays unset: no skinned stand-in), so a stand-in that cuts nothing
 }  // namespace rdr_scene
 
-namespace rdr {
-void Log(const char* fmt, ...) { (void)fmt; }   // S103 RLL: rf_ring.cpp's [ring_gpu] verify line goes through rdr::Log (src\renderer\problem.cpp, not linked into this unit); this unit never sets ring_gpu_verify
-}  // namespace rdr
+// rdr::Log and rdr::DrawShortfall are the real ones: build_l32f_unit.ps1 links src\renderer\problem.cpp (rf_ring.cpp reports through them).
 
 namespace rdr_scene::rf::c {
 

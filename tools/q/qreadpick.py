@@ -216,16 +216,16 @@ def load_data(ctx):
 
 # ---------------------------------------------------------------- command
 def read_state(path=None):
-    """-> (answered unit ids, {unit: newest stored system})"""
+    """-> (answered unit ids, {unit: the best stored reading's system (qreadbest.py)})"""
     import qread
+    import qreadbest
     c = qread.open_ro(path)
     if c is None:
         return set(), {}
     try:
-        answered = {r[0] for r in c.execute('select distinct unit_id from unit_read')}
-        sysmap = {}
-        for u, sy in c.execute('select unit_id,system from unit_read order by id'):
-            sysmap[u] = sy or ''
+        best = qreadbest.best_rows(c)
+        answered = set(best)
+        sysmap = {u: b['system'] or '' for u, b in best.items()}
     finally:
         c.close()
     return answered, sysmap
@@ -259,7 +259,7 @@ def main(rest):
     if outdir:
         os.makedirs(outdir, exist_ok=True)
     total = 0
-    batch = []
+    batch, sizes_of = [], []
     for r in rows:
         text, fl = qsheet.build(ctx, r['unit'], earlier=False)       # a reader's sheet: no earlier reading (S111 FOLD)
         total += fl['bytes']
@@ -268,9 +268,12 @@ def main(rest):
                 fh.write(text)
         topn = ' '.join(nm for _f, nm in data.top.get(r['unit'], [])[:4])
         batch.append('%d.txt\tunit %d\t%s\t%s\t%d B\t%s\n' % (r['unit'], r['unit'], r['group'], r['reason'], fl['bytes'], topn))
+        sizes_of.append(fl['bytes'])
         print('unit %d  %s  %s  %d B' % (r['unit'], r['group'], r['reason'], fl['bytes']))
     if outdir:
         with open(os.path.join(outdir, 'batch.txt'), 'w', encoding='utf-8') as fh:
             fh.writelines(batch)
+        import qbatches                                          # S112 BATCHSPLIT: batch_list_NN by count and bytes
+        qbatches.write_lists(outdir, list(zip(batch, sizes_of)))
     print('batch: %d units, %d bytes total%s' % (len(rows), total, ' -> ' + outdir if outdir else ''))
     return 0

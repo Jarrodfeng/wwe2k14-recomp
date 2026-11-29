@@ -576,6 +576,13 @@ for ($i = 0; $i -lt @($Scripts).Count; $i++) {
     }
 }
 
+# S111 TRACEGUARD (2026-11-28: run 7363 passed --wwe2k14_trace to the play exe, which ignores it: a wasted diagnosis run): a trace flag needs
+# the coverage build (out\build\win-amd64-coverage*, tools\build.ps1 -Preset win-amd64-coverage-off); refuse it on any other exe. A guard:
+# it stands in for the flag being rejected by the exe itself (a non-coverage exe could refuse to start with it instead of warning).
+if ("$Extra" -match '--wwe2k14_trace=' -and $Exe -notmatch 'coverage') {
+    "ABORT: --wwe2k14_trace needs the coverage build (pass -Exe out\build\win-amd64-coverage-off\wwe2k14.exe; build it with tools\build.ps1 -Preset win-amd64-coverage-off); this exe ignores the trace: $Exe"; exit 2
+}
+
 # S103 H3 (audit section 2: run 15 ran an exe built before the fix merged): refuse an exe built before HEAD's code. tools\bench\exe_vs_head.py reads the commit the
 # exe was built at (the stamp header beside it, confirmed inside the exe's bytes) and diffs it against HEAD over the code paths (src, config, patches, CMakeLists.txt);
 # docs / tools commits do not count. An exe it cannot date (no stamp beside it: a bisect snapshot, a copied exe) only warns; bisect exes are exempt (they are old on

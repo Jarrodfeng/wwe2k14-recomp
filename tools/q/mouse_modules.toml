@@ -1,0 +1,290 @@
+# mouse_modules.toml (lane MOUSECENSUS): what each of OUR mouse source files does to a game function it names, for `q screens --mouse` (tools\q\qscreens_mouse.py).
+# The scan finds the game functions a file names in CODE (comments stripped): a REX_HOOK*(sub_X) is a hook, any other sub_X token a reference.
+# `acts` = what the file does to the screens it reaches, from the file's own header comment:
+#   click            a press / hit test reaches the function's screen (left click = accept, right click = back)
+#   hover-select     the pointer moves the GAME's own cursor, so the game draws its own selection highlight
+#   hover-highlight  the pointer draws a highlight of our own (no module does today; the state exists so the census can say it)
+# A file in src with no [file.X] block is reported as unclassified and skipped. A name under [func.X] is a hooked / named function with a widget kind
+# (list, grid, tiles, ...) or `ignore = true` (a hook that is no mouse path: it only borrows the file).
+scan = ["src/mouse_*.h", "src/menu_scroll.h", "src/ui_list_rules.h"]
+
+# [class.KIND]: a screen of the screens' `kind` that one generic hook serves, whatever units its labels join to. The atlas list pages (kind `list`) are the
+# SmartMenu's lists (the main menu, PLAY, CREATIONS, OPTIONS ...): src\mouse_menu.h's header says they draw through one row-slot panel and OnListStep (the
+# sub_82B49A70 hook) moves the game's own cursor and presses A on a click for every list while the SmartMenu has the input. Read from that header, not proven per page.
+[class.list]
+acts = ["click", "hover-select"]
+widget = "list"
+note = "SmartMenu list: mouse_menu.h OnListStep (hook sub_82B49A70)"
+
+[file."mouse_menu.h"]
+acts = ["click", "hover-select"]
+[file."mouse_press.h"]
+acts = ["click"]
+[file."mouse_mixin_page.h"]
+acts = ["click", "hover-select"]
+[file."mouse_mixin_page_rules.h"]
+acts = ["click", "hover-select"]
+[file."mouse_hit.h"]
+acts = ["click"]
+[file."mouse_hit_core.h"]
+acts = ["click"]
+[file."mouse_back.h"]
+acts = ["click"]
+[file."mouse_ask.h"]
+acts = ["click", "hover-select"]
+[file."mouse_layout.h"]
+acts = ["click", "hover-select"]
+[file."menu_scroll.h"]
+acts = ["hover-select"]
+[file."ui_list_rules.h"]
+acts = ["hover-select"]
+[file."mouse_smart_core.h"]
+acts = ["click", "hover-select"]
+[file."mouse_grid_core.h"]
+acts = ["click", "hover-select"]
+[file."mouse_question.h"]
+acts = ["click", "hover-select"]
+[file."mouse_question_core.h"]
+acts = ["click", "hover-select"]
+[file."mouse_question_rules.h"]
+acts = ["click", "hover-select"]
+[file."mouse_pause.h"]
+acts = ["click", "hover-select"]
+[file."mouse_pause_core.h"]
+acts = ["click", "hover-select"]
+[file."mouse_pause_rules.h"]
+acts = ["click", "hover-select"]
+[file."mouse_ingame.h"]
+acts = ["click", "hover-select"]
+[file."mouse_cas.h"]
+acts = ["click", "hover-select"]
+[file."mouse_cas_core.h"]
+acts = []
+[file."mouse_caa.h"]
+acts = ["click", "hover-select"]
+[file."mouse_editor.h"]
+acts = ["click", "hover-select"]
+[file."mouse_story.h"]
+acts = ["click", "hover-select"]
+[file."mouse_script_core.h"]
+acts = []
+[file."mouse_cas_tabs.h"]
+acts = []
+[file."mouse_cas_go.h"]
+acts = ["click"]
+[file."mouse_caa_wheel.h"]
+acts = ["hover-select"]
+[file."mouse_colour.h"]
+acts = ["click", "hover-select"]
+[file."mouse_colour_calls.h"]
+acts = []
+[file."mouse_colour_field.h"]
+acts = []
+[file."mouse_creation.h"]
+acts = ["click", "hover-select"]
+[file."mouse_story_gate.h"]
+acts = []
+
+[func.sub_82B53068]
+ignore = true       # the set-text registry (draw_origin NoteText), hooked from mouse_menu.h
+[func.sub_82B49A70]
+widget = "list"
+[func.sub_82856B40]
+widget = "grid"
+[func.sub_8282F550]
+widget = "grid"
+[func.sub_82856E58]
+widget = "grid"
+[func.sub_8286BD68]
+widget = "grid"
+[func.sub_8286D958]
+widget = "grid"
+[func.sub_8286CC68]
+widget = "grid"
+[func.sub_823BD358]
+widget = "grid"
+[func.sub_823BC968]
+widget = "grid"
+[func.sub_823BD788]
+widget = "list"
+[func.sub_824097A0]
+widget = "list"
+
+# S111 LBRBTABS: [lbrb.ID] = one family of screens whose input takes LB / RB (`q screens --mouse` column `lbrb`, `--lbrb` = the class census).
+# The game: a press bit 0x100 (LB) / 0x200 (RB) in an input mixin's press word +56 reaches the action table 0x8200F580, whose LB entry sub_823BC3F0 calls
+# enable slot 27 then handler slot 14 of the pressing mixin and whose RB entry sub_823BC558 calls slot 30 then slot 17 (docs\research\s111\LBRBTABS.md).
+#   screens    regex over the `q screens` names (empty: the family has no screen there yet)
+#   kind       page (LB / RB steps a page / tab / category: its indicator is a click target), other (LB / RB does something else), sound (the LB / RB sound
+#              only), none (the slot is filled with a no-op)
+#   mark       C settled from the code, L likely (the unit's purpose and the handler's shape; the per-class read is the builder lane's first step), U unknown
+#   vtables    the input-mixin vtables (image words) the row claims; handlers = claim every mixin whose LB or RB slot is one of these functions
+#   indicator  where the LB / RB icons are drawn (layout leaf, group, elements: tools\menus\yxmlbin.py on the player's files)
+#   ours       [file, token] pairs: when every token is a whole word in that file's CODE, the row is clickable today by `path` (native / virtual); else `no`
+[lbrb.cas_tabs]
+screens = "^caw:"
+kind = "page"
+mark = "C"
+vtables = [0x821BB170]
+indicator = "MnLayHD p22/7000 group 50 CAStabset: LB element 818, RB element 819 (runtime record 325 / group 2531, CREATEINPUT)"
+ours = []
+path = "native"
+note = "host mixin H+28: LB slot 14 sub_833BEBD8 -> previous tab sub_833BE6A8, RB slot 17 sub_833BEBE8 -> next tab sub_833BE790; lane MOUSECAS wires Arm(H+28, kLb / kRb)"
+
+[lbrb.select_arena]
+screens = "select arena"
+kind = "page"
+mark = "C"
+vtables = [0x82039240]
+indicator = "MnLayHD p35/7000 record DrawArenaSelect (group 32): LB element 621, RB element 622, page marks 611..620"
+ours = [["mouse_menu.h", "kArenaLb"], ["mouse_menu.h", "kArenaRb"]]
+path = "virtual"
+note = "LB slot 14 sub_8286F490 / RB sub_8286F4A0 tail the tab step sub_8286F280 with this = mixin - 44; ours: ArenaHeaderClick fixed boxes, XInput LB / RB on the pad"
+
+[lbrb.ui_list_pages]
+screens = ""
+kind = "page"
+mark = "C"
+vtables = []
+indicator = "the list tree's header node: text elements 45004 (LB) / 45008 (RB), the page marks between them (mouse_menu.h OnListStep)"
+ours = [["mouse_menu.h", "kTextIdLb"], ["mouse_menu.h", "kPadLb"]]
+path = "virtual"
+note = "UI-layout lists with pages (the match setup rule pages): the page input reads the press word of the page mixin page+924 itself; LB / RB hand the neighbouring page's list to sub_82B55A78; lane MOUSENATIVE moves it to native"
+
+[lbrb.select_grid_tabs]
+screens = "select superstar grid"
+kind = "page"
+mark = "L"
+vtables = [0x82039390, 0x820394C0]
+indicator = "MnLayHD p13/7000 groups 11..14 (CharSet_03L / 03R / 03CC): LB elements 155 / 167 / 179 / 191, RB 156 / 168 / 180 / 192 [L which group the screen shows]"
+ours = []
+path = "native"
+note = "unit 9720 (selection grid screens): LB sub_8286B700 / sub_8286B828 run slot 5 then sub_823BE7A0 (state 3) on this - 28"
+
+[lbrb.title_select]
+screens = ""
+kind = "page"
+mark = "L"
+vtables = [0x820386B0]
+indicator = "[U] not matched to a layout group"
+ours = []
+path = "native"
+note = "unit 9710 (championship select panel): LB = RB = sub_82864940 -> sub_828646A0, a list step in mode 3 (+264 == 3)"
+
+[lbrb.frontend_tabs]
+screens = ""
+kind = "page"
+mark = "C"
+vtables = [0x82062018]
+indicator = "[U] not matched to a layout group"
+ours = []
+path = "native"
+note = "unit 13180 (front-end layout menus): LB sub_82B10F68 steps +53968 down wrapping 0 -> 5, then rebuilds the page (sub_82B0FEE8, sub_82B104F8); RB sub_82B10FE0 the mirror [L]"
+
+[lbrb.universe]
+screens = "universe"
+kind = "page"
+mark = "L"
+vtables = [0x82040728, 0x820414C0, 0x82042118, 0x82042A08, 0x82042B58, 0x82043098, 0x820431F8, 0x820435F0, 0x82043890, 0x82044E38, 0x82045150, 0x820458D8]
+indicator = "MnLayHD p10/7000 G_ShowEditChampionship / Showlogo / Matchup_TabSet (LB 691 / 847 / 1081, RB 692 / 848 / 1082); p11/7000 STATISTICS_tab_set (20 / 21), CHAMPIONSHIP_RANKING (139 / 140); p7/7000 DRAW_ranking_top (770 / 771) [L which page]"
+ours = []
+path = "native"
+note = "units 10005 10017 10036 10042 10050 10088 10112 10114 10125 (schedule, rivalries, rankings, roster, settings, title detail). The hub's own five tabs step on the direction rows, not LB / RB (sub_828AE8C8)"
+
+[lbrb.streak_wm30_titles]
+screens = "wm30|streak"
+kind = "page"
+mark = "L"
+vtables = [0x82035300, 0x82039B10, 0x8203AE70, 0x8203B070, 0x8203B1E0, 0x8203B388, 0x8203C798]
+indicator = "MnLayHD p21/7000 TimeLineSet LB 33 / RB 34 [L the 30 Years timeline]; the Streak / title pages [U]"
+ours = []
+path = "native"
+note = "units 9360 / 9361 (30 Years input listener), 9733 (30 Years picture grid), 9765 / 9766 / 9771 (Streak victims, leaderboard tabs), 9819 (title page)"
+
+[lbrb.online]
+screens = ""
+kind = "page"
+mark = "L"
+vtables = [0x82049920, 0x8204B418, 0x8204B828, 0x8204BC98, 0x8204C5B8, 0x8204CC20, 0x8204D8F8, 0x82053328]
+indicator = "MnLayHD p35/7000 RANKED_MATCH / DrawPLAYER_MATCH / DrawArenaSelect / GRankedTop; p37/7000 GNMTab / GRRTab / DrawCheater_Report; p32/7000 Draw_MyInfo_Flag"
+ours = []
+path = "native"
+note = "units 10796 10898 10907 10911 10935 10987 10998 11211 (leaderboards, lobbies, match setup, records, online arena picker)"
+
+[lbrb.community]
+screens = ""
+kind = "page"
+mark = "L"
+vtables = [0x8204EC20, 0x8204F820, 0x8204FCE0, 0x820507D8]
+handlers = [0x829B93E8]
+indicator = "MnLayHD p25/7000 GallerySet: LB element 694, RB 695 [L]"
+ours = []
+path = "native"
+note = "units 11018 11056 11067 11098 and the Community Creations page base 11285 (sub_829B93E8 for both buttons)"
+
+[lbrb.moveset]
+screens = "moves"
+kind = "page"
+mark = "L"
+vtables = [0x82054CF8, 0x821C3BC0, 0x821C3E68]
+indicator = "[U] not matched to a layout group"
+ours = []
+path = "native"
+note = "units 11307 26525 26528 (moveset editor lists)"
+
+[lbrb.story]
+screens = "story"
+kind = "page"
+mark = "L"
+vtables = [0x8205C0C8]
+indicator = "[U] not matched to a layout group"
+ours = []
+path = "native"
+note = "unit 12271 (Create a Story scene editor menus): LB sub_82A77000 plays the LB sound then steps the scene list"
+
+[lbrb.finisher]
+screens = "finisher"
+kind = "page"
+mark = "L"
+vtables = [0x82029850, 0x821C2840]
+indicator = "MnLayHD p18/7000 CAF_tablist: LB element 111, RB 112 [L]"
+ours = []
+path = "native"
+note = "units 26341 / 26344: LB sub_83423628 calls the Lua function named by the image string 0x821C2A3C"
+
+[lbrb.caa]
+screens = "^mode:arena"
+kind = "page"
+mark = "L"
+vtables = [0x821B7C20]
+indicator = "[U] not matched to a layout group"
+ours = []
+path = "native"
+note = "unit 25715 (Create an Arena controller): LB sub_83379A90 acts in state +236 == 12 only"
+
+[lbrb.creation_misc]
+screens = ""
+kind = "other"
+mark = "U"
+vtables = [0x821BC470, 0x82004538, 0x8203BCF8, 0x8203BED8]
+note = "unit 26006 / 26008 (sub_833CA1B0 on [0x839BFC8C]); unit 183 (part variant picker); unit 9783 (the match-up option pop-ups' value step): not read as page steps"
+
+[lbrb.editor_toggle]
+screens = ""
+kind = "other"
+mark = "C"
+vtables = [0x821BA8C0, 0x821BAC90]
+note = "units 25912 / 25914: LB = RB = one toggle sub_8339E720 while [[0x839BFC84]+20] == 10 (sub_833B4798, sub_833B6E50): no page step"
+
+[lbrb.sound_only]
+screens = ""
+kind = "sound"
+mark = "C"
+handlers = [0x82949AD8, 0x82949B08]
+note = "sub_82949AD8 / sub_82949B08 tail sub_823BD150 with 0x100 / 0x200: the LB / RB sound only (units 10655 / 10658, the online / community page family)"
+
+[lbrb.noop]
+screens = ""
+kind = "none"
+mark = "C"
+vtables = [0x82003990]
+note = "slot 14 sub_82286C20 is a 4-byte forward to the empty stub"

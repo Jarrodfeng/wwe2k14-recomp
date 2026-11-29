@@ -1,0 +1,5 @@
+name = "hook_original"
+order = 400
+reads = '''src\ every REX_HOOK_RAW(sub_X) body: __imp__sub_X once on each path, or a return before it with `// SKIP-ORIGINAL: <why>`, two calls with `// TWICE-ORIGINAL: <why>`, the call inside a helper with `// ORIGINAL-IN: <Helper>` (a brace-depth path walk; no baseline; planted twins run each time)'''
+script = 'tools/lint/hook_original_lint.py'
+timeout = 300

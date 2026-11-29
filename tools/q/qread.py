@@ -4,19 +4,27 @@ r"""q read (S110 lane READSTORE): what a model reader settled about a cluster of
     py tools/q/q.py read pick --from ENTRY[,ENTRY..] [--depth 3] [--k 25] [--out DIR] [--count] [--with-read] [--recall DB.json] [--classes on|off] [--match W1,W2]
                                                                every unit a SYSTEM reaches from its entry functions (callees only, + slots of tables a reached function builds (--classes), direct + observed + static
                                                                indirect, library cut by fan-in K): sheets + batch.txt in reach order (tools/q/qreadfrom.py)
-    py tools/q/q.py read pick --callers-of GATE[,GATE..] [--depth D=1] [--out DIR] [--count]   the gate + every function that CALLS it as seeds, then the callee walk (union with --from); sheets say `reached: caller of sub_GATE`
+    py tools/q/q.py read pick --callers-of GATE[,GATE..] [--depth D=1] [--out DIR] [--count [--bytes]]   the gate + every function that CALLS it as seeds, then the callee walk (union with --from); sheets say `reached: caller of sub_GATE`
+                                                               GATE / ENTRY also: LO-HI (every function starting in the range), @FILE (a list); --range LO-HI = --callers-of LO-HI; --count builds no sheet (--bytes adds the sheet-bytes line)
     py tools/q/q.py read pick --all [--n N] [--out DIR] [--group NAME] [--count]   every unread unit of >= 3 functions, by group (tools/q/qreadpick.py)
-    py tools/q/q.py read store ANSWER_FILE [--batch NAME] [--model NAME]     parse a sheet-reader answer into read.s1.db
+    py tools/q/q.py read store ANSWER_FILE [--batch NAME] [--model NAME] [--deep]     (--deep: the sheets carried the code, qreadcode.py) parse a sheet-reader answer into read.s1.db
     py tools/q/q.py read show [UNIT|ADDR]                      the stored answers of a unit (newest first); no argument: every unit read
     py tools/q/q.py read verify unit UNIT|func ADDR --verdict V --source PATH --note T | --stats   (tools/q/qreadverify.py: the verdict is stored ON the reading)
     py tools/q/q.py read claims --build | --stats | UNIT|ADDR | --promote [--out TSV]   the mechanical claim check (tools/q/qreadclaim.py)
     py tools/q/q.py read stats                               totals (and units per system)
     py tools/q/q.py read pick --reread [--n N] --out DIR       sheets of units answered but with no `system` yet (to be re-asked)
+    py tools/q/q.py read pick --units @FILE|N,N.. | --no-page [--n N] [--skip N] --out DIR   sheets (with their stored readings) of named units / units whose best reading names no page
     py tools/q/q.py read system NAME [--out FILE]              the bundle a system-writer reads: every stored reading of that system
     py tools/q/q.py read system NAME --from ENTRY[,..] [--depth D] [--k K] [--classes on|off] [--max N] [--skip N]   the readings of the REACH SET (any [a-z0-9_]+ NAME)
     py tools/q/q.py read systems                               systems, unit counts, written explanation stored?, stale?
+    py tools/q/q.py read page-build NAME --out FILE | --apply ANSWER [--model M]   S111 PRERUN: delta input for a page rewrite ("unchanged" if nothing is new) / merge the answer and store (qreadnew.py)
+    py tools/q/q.py read pick --unread PAGE_PREFIX [--decomp N=3] --out DIR | read tool-read PAGE_PREFIX [--dry]   S112 READ100: the units no code reading covers (qreadunread.py)
+    py tools/q/q.py read pick --roles PAGE_PREFIX [--min-funcs 10] [--min-reads 2] --out DIR [--count]   S112 UNITROLE: one ROLE sheet per big member unit (its stored readings + facts, no code); answers: read store ANSWER --batch N --model M --role (qreadrole.py)
+    py tools/q/q.py read pick --units|--no-page|--weak ... --decomp N   sheets carry the q decomp header + 40 body lines of the N biggest functions (qreaddeep.py)
     py tools/q/q.py read store-system ANSWER_FILE [--model NAME]   parse a system-writer's answer (tools/q/qreadsys.py)
+    py tools/q/q.py read open [--page RX] [--kind K] [--all] [--json] | done N --note T --claim C | unreachable N --why T | reopen N   the open lists of every page (tools/q/qreadopen.py)
     py tools/q/q.py read curiosities [SYSTEM] [--limit N] [--low]   the one-line curiosities (fun facts) stored per system (tools/q/qcurios.py)
+    py tools/q/q.py read coverage [--page TEXT] [--since DATE] [--top N] [--json] | --note PATH   game code the probes read raw that no stored page holds (tools/q/qreadcoverage.py)
 
 Table file: out/harness/index/read.s2.db (not rebuilt from anything: it IS the store; delete it to forget; made from read.s1.db on first use).
   unit_read(id, unit_id, purpose, confidence, because, missing, listing_needed, batch, model, when_, system, fun, verdict, v_note, v_source, v_when)
@@ -41,6 +49,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import qnames  # noqa: E402
+import qreadbest  # noqa: E402
 import qunits  # noqa: E402
 
 READ_DB = os.path.join(qnames.IDX, 'read.s2.db')
@@ -64,6 +73,24 @@ def conf_of(s):
     s = (s or '').lower()
     m = re.search(r'\((high|medium|low)\)', s) or re.search(r'\b(high|medium|low)\b', s)
     return m.group(1) if m else None
+
+
+def system_word(rest):
+    """the `system:` value of an answer line: its first word `[a-z][a-z0-9_]*`, kept when it is one of SYSTEMS or a page name (it has `_` or a
+    digit). S111 READBEST: the old whitelist `[a-z]+ in SYSTEMS` cut `render100_draw_record` to `render` and stored '' (`q read show`: 'not stated')
+    for every reading made for a RENDER100 / create_* page."""
+    low = (rest or '').strip().lower()
+    nf = re.match(r'new family\s*:\s*(.+)', low)
+    if nf:
+        # S111: "new family: universe mode" -> family_universe_mode (a page a system-writer can make); a catch-all
+        # ("unidentified / unclassified / unknown ...") is not a family: no system, so the unit stays page-less and visible
+        words = re.findall(r'[a-z0-9]+', re.split(r'[(;,.]', nf.group(1))[0])[:4]
+        if not words or words[0] in ('unidentified', 'unclassified', 'unknown', 'none', 'misc'):
+            return ''
+        return 'family_' + '_'.join(words)
+    w = re.match(r'[a-z][a-z0-9_]*', low)
+    t = w.group(0) if w else ''
+    return t if t in SYSTEMS or ('_' in t or re.search(r'\d', t)) else ''
 
 
 def clean(line):
@@ -138,9 +165,9 @@ def parse_answer(text):
                     m = re.match(r'^(.*?)\s*\|\s*confidence\s*:\s*(.*?)\s*(?:\|\s*because\s*:\s*(.*))?$', rest, re.I)
                     if m:
                         d['purpose'], d['confidence'], d['because'] = m.group(1).strip(), conf_of(m.group(2)), (m.group(3) or '').strip()
-                elif key == 'system':       # absent or not one of SYSTEMS -> '' (never guessed)
-                    w = re.match(r'[a-z]+', rest.lower())
-                    d['system'] = w.group(0) if w and w.group(0) in SYSTEMS else ''
+                elif key == 'system':       # a name of SYSTEMS, or a stored page name (render100_draw_record: has `_` or a digit); else '' (never guessed)
+                    d['system'] = system_word(rest)
+                    d['system_raw'] = rest      # the whole value: qreadguard.py counts `new family: X`, which system_word stores as ''
                 elif key == 'fun':
                     d['fun'] = '' if re.fullmatch(r'"?none"?\.?', rest.strip(), re.I) else rest.strip().strip('"').strip()
                 elif key == 'wrong':
@@ -229,6 +256,11 @@ def add_verdict_cols(c):
                     c.execute('alter table %s add column %s text' % (t, col))
                 except sqlite3.OperationalError:
                     pass                    # another writer added it just now
+    if 'deep' not in {r[1] for r in c.execute('pragma table_info(unit_read)')}:      # S112 READ100: 1 = the reading was made from a sheet that carried the code (qreaddeep.py)
+        try:
+            c.execute('alter table unit_read add column deep integer')
+        except sqlite3.OperationalError:
+            pass
     c.commit()
 
 
@@ -247,17 +279,21 @@ def open_ro(path=None):
     return c
 
 
-def store(text, batch='', model='', path=None):
+def store(text, batch='', model='', path=None, deep=False):
     """-> dict(parsed, skipped [(label, why)], names, bad_names, listing [unit ids], patterns)"""
     blocks, pats, skipped = parse_answer(text)
     c = open_rw(path)
     now = time.strftime('%Y-%m-%d %H:%M:%S')
     nn = nb = 0
     listing = []
+    weaker = []
     for d in blocks:
-        c.execute('insert into unit_read(unit_id,purpose,confidence,because,missing,listing_needed,batch,model,when_,system,fun) values (?,?,?,?,?,?,?,?,?,?,?)',
+        wk = qreadbest.weaker_than_best(c, d['unit_id'], d['confidence'])       # S111 READBEST: a block that only weakens the unit's map
+        if wk:
+            weaker.append((d['unit_id'], d['confidence'], wk['confidence'], wk['batch'] or '?'))
+        c.execute('insert into unit_read(unit_id,purpose,confidence,because,missing,listing_needed,batch,model,when_,system,fun,deep) values (?,?,?,?,?,?,?,?,?,?,?,?)',
                   (d['unit_id'], d['purpose'], d['confidence'], d['because'], d['missing'], 1 if d['listing'] else 0, batch, model, now,
-                   d['system'], d['fun']))
+                   d['system'], d['fun'], 1 if deep else 0))
         if d['fun']:
             c.execute('insert into fact_read(text,unit_id,confidence,system,source,when_) values (?,?,?,?,?,?)',
                       (d['fun'], d['unit_id'], d['confidence'], d['system'] or 'other', 'reader', now))
@@ -272,20 +308,24 @@ def store(text, batch='', model='', path=None):
     for p in pats:
         c.execute('insert into pattern_read(text,batch,model) values (?,?,?)', (p, batch, model))
     c.commit()
+    if qreadbest.is_role({'batch': batch}):         # S112 AUDITFEED: a role reading answers the audit notes it was read against
+        import qreadaudit
+        qreadaudit.ensure(c)
+        qreadaudit.sweep(c)
     c.close()
-    return {'parsed': len(blocks), 'skipped': skipped, 'names': nn, 'bad_names': nb, 'listing': listing, 'patterns': len(pats)}
+    return {'parsed': len(blocks), 'skipped': skipped, 'names': nn, 'bad_names': nb, 'listing': listing, 'patterns': len(pats), 'weaker': weaker}
 
 
 def unit_answer(uid, path=None):
-    """newest stored answer of a unit as a dict, or None"""
+    """the BEST stored answer of a unit as a dict, or None (S111 READBEST: qreadbest.py, not the newest)"""
     c = open_ro(path)
     if c is None:
         return None
     try:
-        r = c.execute('select purpose,confidence,model,batch from unit_read where unit_id=? order by id desc limit 1', (uid,)).fetchone()
+        r = qreadbest.best_row(c, uid)
     finally:
         c.close()
-    return dict(zip(('purpose', 'confidence', 'model', 'batch'), r)) if r else None
+    return {k: r[k] for k in ('purpose', 'confidence', 'model', 'batch')} if r else None
 
 
 def read_line(uid, path=None):
@@ -361,6 +401,9 @@ def pick_feed(n, outdir, ctx=None, feed=None, units=None, path=None):
             for u, sites, fs, b in res:
                 top = ' '.join('%s(%d)' % (nm or 'sub_%08X' % f, k) for f, nm, k in fs[:4])
                 fh.write('%d.txt\tunit %d\t%d read sites\t%d B\t%s\n' % (u, u, sites, b, top))
+        import qbatches                                          # S112 BATCHSPLIT: batch_list_NN by count and bytes
+        qbatches.write_lists(outdir, [('%d.txt\tunit %d\t%d read sites\t%d B\t%s' % (u, u, sites, b, ' '.join('%s(%d)' % (nm or 'sub_%08X' % f, k) for f, nm, k in fs[:4])), b)
+                                      for u, sites, fs, b in res])
     return res
 
 
@@ -387,26 +430,34 @@ def show(arg, path=None, out=print):
         out('nothing stored yet (%s)' % (path or READ_DB))
         return
     if not arg:
-        for u, n, cf, b in c.execute('select unit_id,count(*),(select confidence from unit_read x where x.unit_id=y.unit_id order by id desc limit 1),'
-                                    '(select purpose from unit_read x where x.unit_id=y.unit_id order by id desc limit 1) from unit_read y group by unit_id order by unit_id'):
-            out('unit %d  %d answer(s)  newest: %s  %s' % (u, n, cf, (b or '')[:100]))
+        for u, b in sorted(qreadbest.best_rows(c).items()):
+            out('unit %d  %d answer(s)  best: %s  %s' % (u, b['n'], b['confidence'], (b['purpose'] or '')[:100]))
         return
     uid = int(arg) if isinstance(arg, int) else resolve_unit(arg)
-    rows = c.execute('select id,purpose,confidence,because,missing,listing_needed,batch,model,when_,system,fun from unit_read where unit_id=? order by id desc', (uid,)).fetchall()
+    rows = [(r['id'], r['purpose'], r['confidence'], r['because'], r['missing'], r['listing_needed'], r['batch'], r['model'], r['when_'], r['system'], r['fun'])
+            for r in qreadbest.ranked(qreadbest.rows(c, uid))]        # best first (qreadbest.py), not newest first
     if not rows:
         out('unit %d: no stored answer' % uid)
         return
-    for i, p, cf, bc, ms, ln, b, m, w, sy, fu in rows:
-        out('unit %d  %s  model %s  batch %s' % (uid, w, m or '?', b or '?'))
+    for k, (i, p, cf, bc, ms, ln, b, m, w, sy, fu) in enumerate(rows):
+        out('unit %d  %s  model %s  batch %s%s' % (uid, w, m or '?', b or '?', '  [BEST: the reading maps use]' if k == 0 and len(rows) > 1 else ''))
         out('  purpose: %s (%s)' % (p, cf))
         out('  system: %s   fun: %s' % (sy or '(not stated)', fu or '(none)'))
         out('  because: %s' % bc)
         out('  missing: %s   listing needed: %s' % (ms, 'yes' if ln else 'no'))
+        if k == 0:
+            import qsettled      # S111 GAPCLOSE: a live [C] claim on a function of the unit denies the reading
+            for x in qsettled.reading_flags(uid, p):
+                out(x)
     for f, n, ev, cf, m, b in c.execute('select func,name,evidence,confidence,model,batch from name_read where unit_id=? order by id desc', (uid,)):
         out('  name sub_%08X -> %s [r:%s] | %s | %s %s' % (f, n, cf, ev, m or '?', b or '?'))
     import qreadverify      # VERIFYMARK: what a probe confirmed or refuted
     for x in qreadverify.show_lines(uid, path):
         out(x)
+    if path is None:        # S111 OURSFOR: the sites of OUR code that depend on this unit (the real store only: a fixture store has no game index)
+        import qoursfor
+        for x in qoursfor.show_lines('unit:%d' % uid):
+            out(x)
     out(CANDIDATE)
 
 
@@ -417,20 +468,16 @@ def stats(path=None, units=None, out=print):
     if c is None:
         out('nothing stored yet')
         return
-    latest = {}
-    for u, cf, ln in c.execute('select unit_id,confidence,listing_needed from unit_read order by id'):
-        latest[u] = (cf, ln)
+    best = qreadbest.best_rows(c)
+    latest = {u: (b['confidence'], b['listing_needed']) for u, b in best.items()}
     mine = {u: v for u, v in latest.items() if u in big}
     by = collections.Counter(v[0] for v in mine.values())
     out('units read: %d of %d with >= 3 functions (%d answered in all, %d answers stored); by confidence: %s' %
         (len(mine), len(big), len(latest), c.execute('select count(*) from unit_read').fetchone()[0],
          ' '.join('%s %d' % (k, by.get(k, 0)) for k in CONFS)))
-    lsys = {}
-    for u, sy in c.execute('select unit_id,system from unit_read order by id'):
-        lsys[u] = sy or ''
-    bys = collections.Counter(lsys[u] or '(no system yet)' for u in mine)
-    out('units per system (newest answer, units with >= 3 functions): %s' %
-        (' '.join('%s %d' % (k, bys[k]) for k in list(SYSTEMS) + ['(no system yet)'] if bys.get(k)) or 'none'))
+    bys = collections.Counter(best[u]['system'] or '(no system yet)' for u in mine)
+    out('units per system (best answer, units with >= 3 functions): %s' %
+        (' '.join('%s %d' % (k, bys[k]) for k in list(SYSTEMS) + sorted(k for k in bys if k not in SYSTEMS and k != '(no system yet)') + ['(no system yet)'] if bys.get(k)) or 'none'))
     nb = collections.Counter(r[0] for r in c.execute('select confidence from name_read'))
     out('names proposed: %d (%s)' % (sum(nb.values()), ' '.join('%s %d' % (k, nb.get(k, 0)) for k in CONFS)))
     out('needing the listing: %d of %d answered units (%.0f%%)' % (sum(v[1] for v in latest.values()), len(latest),
@@ -455,12 +502,51 @@ def main(argv):
 
     def opt(flag, default=None):
         return rest[rest.index(flag) + 1] if flag in rest and rest.index(flag) + 1 < len(rest) else default
+    if cmd == 'pick' and '--roles' in rest:      # S112 UNITROLE: one role sheet per big member unit, built from its stored readings (qreadrole.py)
+        import qreadrole
+        return qreadrole.main(rest)
+    if cmd == 'audit-notes':     # S112 AUDITFEED: the PARTLY / WRONG grades of the blind audits, fed back to the next role sheet (qreadaudit.py)
+        import qreadaudit
+        return qreadaudit.main(rest)
+    if cmd == 'store-ours':      # S111 OURSSHEET: an ours-labeller answer into the reading store of OUR functions (qourssheet.py)
+        import qourssheet
+        return qourssheet.main_store(rest)
+    if cmd == 'issued':      # S112 DEEPINFER: back-fill the deep sheets a pick wrote earlier (qreadissued.py)
+        import qreadissued
+        return qreadissued.main(rest)
+    if cmd == 'open':        # S111 R100OPEN: the open lists of every stored system page, numbered, folded, kinded, with a status store
+        import qreadopen
+        return qreadopen.main(rest)
     if cmd == 'curiosities':
         import qcurios
         return qcurios.main(rest)
+    if cmd == 'coverage':               # S111 COVREPORT: the game functions probes read raw that no stored page holds (tools/q/qreadcoverage.py)
+        import qreadcoverage
+        return qreadcoverage.main(rest)
+    if cmd in ('members', 'unit'):      # S111 PAGEUNITS: a page's member units and the reverse lookup
+        import qreadmembers
+        return qreadmembers.main(cmd, rest)
     if cmd in ('system', 'systems', 'store-system') or (cmd == 'pick' and '--reread' in rest):
         import qreadsys
         return qreadsys.main(cmd, rest)
+    if cmd == 'page-build':      # S111 PRERUN: the page built mechanically from what is new since the stored page (qreadnew.py)
+        import qreadnew
+        return qreadnew.main(rest)
+    if cmd == 'pick' and '--unseen' in rest:       # S112 PICKUNSEEN: the functions no reading cites, whole, on code-first sheets (qreadunseen.py)
+        import qreadunseen
+        return qreadunseen.main(rest)
+    if (cmd == 'pick' and '--unread' in rest) or cmd == 'tool-read':       # S112 READ100: the member units no code reading covers (qreadunread.py)
+        import qreadunread
+        return qreadunread.main(cmd, rest)
+    if cmd == 'pick' and '--weak' in rest:       # S111 DEEPEN: the weakest member units of a page prefix, sheets in batches of 20 (qreadweak.py)
+        import qreadweak
+        return qreadweak.main(rest)
+    if cmd == 'pick' and ('--units' in rest or '--no-page' in rest):       # S111 PICKUNITS: sheets of named / on-no-page units that are already read
+        import qreadunits
+        try:
+            return qreadunits.main(rest)
+        except ValueError as e:
+            raise ReadError(str(e))
     if cmd == 'pick' and ('--from' in rest or '--callers-of' in rest):
         import qreadfrom
         try:
@@ -486,9 +572,38 @@ def main(argv):
         if not pos:
             raise ReadError('q read store ANSWER_FILE [--batch NAME] [--model NAME]')
         with open(pos[0], encoding='utf-8', errors='replace') as fh:
-            r = store(fh.read(), opt('--batch', ''), opt('--model', ''))
-        print('blocks parsed %d, skipped %d; names stored %d (%d name lines unparsed); patterns %d' %
-              (r['parsed'], len(r['skipped']), r['names'], r['bad_names'], r['patterns']))
+            text = fh.read()
+        import qreadguard      # S111 READGUARD: a batch whose `system:` choices look decided by a rule is refused, nothing stored
+        import qreadshader     # S112 SHADERREAD2: the shader store has its own guard (pages the sheet reaches, template skeleton), not the CPU-unit render rule
+        blks = parse_answer(text)[0]
+        if qreadshader.is_shader_db(opt('--db')):
+            refused, glines = qreadshader.check(text, blks)
+        else:
+            refused, glines = qreadguard.check(blks, qreadguard.sheet_systems(), qreadguard.gpu_evidence([b['unit_id'] for b in blks if (b.get('system') or '').startswith('render100_')]))
+        print('\n'.join(glines))
+        if refused:
+            return 1
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'shaders', 'shadermap'))
+        import listing_lint      # S111 SHADERSHEETS review: rule 1, an answer that quotes a shader instruction is not the labeller's own words
+        quoted = listing_lint.quoted_instructions(text) if qreadshader.is_shader_db(opt('--db')) else []     # the shader store only (a code reader's PPC `add r3, r4, r5` is not this)
+        if quoted:
+            print('REFUSED (rule 1): %d answer line(s) quote a shader instruction (lines %s): say what the shader does in your own words, by constant / '
+                  'sampler names and register numbers only; nothing stored' % (len(quoted), ' '.join(map(str, quoted[:12]))))
+            return 1
+        import qreadrole       # S112 UNITROLE: --role stores the answer of a role sheet under the batch role_NAME (the unit's purpose, qreadbest.purpose_rule)
+        if ('--role' in rest or '--deep' in rest):      # S112 PILOTGATE: batch 02+ of a folder whose pilot has no passing verdict is not stored (tools\harness\pilot_gate.py)
+            sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'harness'))
+            import pilot_gate
+            why = pilot_gate.store_refusal(opt('--batch', ''))
+            if why:
+                print(why)
+                return 1
+        r = store(text, qreadrole.role_batch(opt('--batch', '')) if '--role' in rest else opt('--batch', ''), opt('--model', ''), opt('--db'), deep='--deep' in rest)      # S111 SHADERMAP: --db PATH = another store (out\harness\index\shader_read.s1.db); S112 READ100: --deep = every sheet of this answer carried the code (pick --decomp N / --unread)
+        wk = r['weaker']
+        print('blocks parsed %d, skipped %d; names stored %d (%d name lines unparsed); patterns %d%s' %
+              (r['parsed'], len(r['skipped']), r['names'], r['bad_names'], r['patterns'],
+               '; WARNING %d block(s) LOWER than the unit\'s best reading (maps keep the best, these only add rows): %s' %
+               (len(wk), ' '.join('unit %d %s<%s(%s)' % x for x in wk[:12]) + (' ...' if len(wk) > 12 else '')) if wk else ''))
         for lb, why in r['skipped']:
             print('  SKIPPED "%s": %s' % (lb, why))
         print('listing needed: yes for %d unit(s)%s' % (len(r['listing']), ': ' + ' '.join(map(str, r['listing'])) if r['listing'] else ''))
@@ -505,7 +620,7 @@ def main(argv):
     if cmd == 'stats':
         stats()
         return 0
-    raise ReadError('q read: pick | store | verify | claims | show | stats | system | systems | store-system | curiosities')
+    raise ReadError('q read: pick | store | verify | claims | show | stats | system | systems | store-system | members | unit | open | coverage | curiosities')
 
 
 if __name__ == '__main__':

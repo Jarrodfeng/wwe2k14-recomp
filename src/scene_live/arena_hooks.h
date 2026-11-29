@@ -39,6 +39,7 @@
 #include <thread>
 #include <vector>
 
+#include "feed_seen.h"   // review FEEDLOC: the location param of Rd32 / RdF below (empty outside coverage)
 #include "frame_stats.h"  // lane 130: g_guest_frame (the stage clock origin)
 #include "guest_read.h"
 #include "scene_live/gsf_latch.h"   // BHF4
@@ -93,12 +94,13 @@ inline bool Readable(const uint8_t* base, uint32_t guest, uint32_t off) {
   const uint32_t a = (guest + off) & ~3u;
   return a >= 0x10000 && wwe2k14::GuestWordReadable(a, base + a);
 }
-inline uint32_t Rd32(const uint8_t* base, uint32_t a) {
+inline uint32_t Rd32(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t v;
   std::memcpy(&v, base + a, 4);
   return std::byteswap(v);
 }
-inline float RdF(const uint8_t* base, uint32_t a) { return std::bit_cast<float>(Rd32(base, a)); }
+inline float RdF(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) { return std::bit_cast<float>(Rd32(base, a WWE_FEED_LOC_ARG)); }   // review FEEDLOC: Rd32 notes it at our caller
 inline bool RdF3(const uint8_t* base, uint32_t a, float out[3]) {
   if (!Readable(base, a, 0) || !Readable(base, a, 8)) return false;
   for (int i = 0; i < 3; ++i) out[i] = RdF(base, a + 4u * uint32_t(i));

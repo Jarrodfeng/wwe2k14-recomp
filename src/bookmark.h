@@ -405,7 +405,7 @@ inline int TakeImpl(const std::string& reason) {
   if (!g_player && reason.empty() && g_record_save_owner) {   // S108 SHOT-A (stream-free build: the owner is set only there): the same saver as the `record` verb, next to the run's other shot outputs (the case zip cannot hold it: no frames in the ring)
     std::string why;
     const std::string rsc = (RunCaptureDir() / (label + ".rsc")).string();
-    if (!g_record_save_owner(rsc, why)) REXLOG_WARN("[wwe2k14][bookmark] scene record not requested: {}", why);
+    if (!g_record_save_owner(rsc, why, shot_order::WantNow())) REXLOG_WARN("[wwe2k14][bookmark] scene record not requested: {}", why);   // S111 SHOTORDER: the tick of the screenshot above (off a step: the last tick posted)
   }
   const std::string text_now = screen_text::Joined(2000);  // Session 30: the text on screen at the key
   // Session 30 (#5): every known struct whose base is a readable, non-null pointer, read now (structs.toml).

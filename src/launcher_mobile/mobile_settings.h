@@ -77,6 +77,7 @@ struct Settings {
   bool dlc = true;
   bool superstars = false;  // Session 98: USE MY SUPERSTARS (the Superstar Importer's pack in <files>/mods/superstars; the PC launcher's key)
   bool music = false;       // Lane 286: USE MY MUSIC (songs and themes in <files>/mods/music; the PC launcher's USE MY VIDEOS switch also carries music)
+  bool permanent_blood = false;  // S111: PERMANENT BLOOD, a mod (the PC launcher's key and flag, launcher_core.h): the floor splats stay all scene
   std::string dlc_off;     // switched-off pack ids, "3,5"
   // Session 85 (Jarrod: "same work let's get it into android"): as the PC launcher's SHADOWS, CROWD DENSITY and DEPTH OF
   // FIELD (gfx_settings.h): defaults = the normal look; the SDK cvars gpu_dynamic_shadows, gpu_scene_crowd_density (0-100,
@@ -185,6 +186,7 @@ inline Settings LoadSettings(const fs::path& p) {
     Get(j, "language", s.language), Get(j, "dlc", s.dlc), Get(j, "dlc_off", s.dlc_off);
     Get(j, "superstars", s.superstars);  // Session 98
     Get(j, "music", s.music);  // Lane 286
+    Get(j, "permanent_blood", s.permanent_blood);  // S111 (the PC launcher's key)
     Get(j, "touch_mode", s.touch_mode), Get(j, "touch_size", s.touch_size);
     Get(j, "touch_opacity", s.touch_opacity), Get(j, "touch_vibrate", s.touch_vibrate);
     Get(j, "check_updates", s.check_updates);
@@ -234,6 +236,7 @@ inline bool SaveSettings(const fs::path& p, const Settings& s) {
                             {"dlc", s.dlc},                     {"dlc_off", s.dlc_off},
                             {"superstars", s.superstars},
                             {"music", s.music},
+                            {"permanent_blood", s.permanent_blood},
                             {"touch_mode", s.touch_mode},       {"touch_size", s.touch_size},
                             {"touch_opacity", s.touch_opacity}, {"touch_vibrate", s.touch_vibrate},
                             {"check_updates", s.check_updates}, {"driver", s.driver},
@@ -410,6 +413,7 @@ inline std::vector<std::string> GameArgs(const Settings& saved, const LaunchCont
     f.push_back("--wwe2k14_music_mix_into_game=true");
     if (c.music_themes) f.push_back("--wwe2k14_entrance_music=true");
   }
+  if (s.permanent_blood) f.push_back("--wwe2k14_mods_permanent_blood=true");  // S111: a mod (off: not sent, the game's default is off), as launcher_core.h
   if (c.wm30 >= 0) {
     f.push_back("--wwe2k14_wm30=" + std::to_string(c.wm30));
     f.push_back("--wwe2k14_wm30_direct=true");  // Session 103 (Jarrod): the menu-free start is the launcher's route (src\wm30_boot.h)

@@ -1,0 +1,3 @@
+# S111 RULE1LINT: tools\lint\game_copy_lint.py allow rows. One per line: `path-glob | table|listing|* | reason` (the reason is mandatory: a row without one is refused).
+# A row lets an ADDED line of that path through; the lint judges added lines only, so the lines already on the tree need no row.
+# The files of the lint itself and its selftest hold made-up words and generated listing lines, not the game's data: no row needed (checked by the selftest).

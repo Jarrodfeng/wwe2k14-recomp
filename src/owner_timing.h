@@ -191,7 +191,7 @@ struct GuestEnv {
   bool wait_logged = false;
   uint32_t wait_at = 0, wait_value = 0;
 
-  uint32_t Ld32(uint32_t a) const { return dl::Ld32(base, a); }
+  uint32_t Ld32(uint32_t a WWE_FEED_LOC_PARAM) const { return dl::Ld32(base, a WWE_FEED_LOC_ARG); }   // S111 FEEDLOC: dl::Ld32 notes it at our caller
   void St32(uint32_t a, uint32_t v) { dl::St32(base, a, v); }
   void Release() { std::atomic_thread_fence(std::memory_order_release); }
   void FullFence() { std::atomic_thread_fence(std::memory_order_seq_cst); }

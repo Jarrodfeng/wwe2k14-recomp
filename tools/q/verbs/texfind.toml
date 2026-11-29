@@ -1,0 +1,12 @@
+name = "texfind"
+module = "qtexfind"
+errors = ["qtexfind.TexFindError"]
+
+[[usage]]
+order = 109
+text = '''  texfind NEEDLE.png DUMPDIR [--min-scale P] [--max-scale P] [--angles LIST|all|step:N] [--top N] [--json]   S111 TEXFIND: which dumped textures (--wwe2k14_tex_dump=*) hold a known picture (a placed
+                                     logo from `save PATH --logo-png DIR`): alpha-shape + brightness correlation over scale 25..200 % and turns; score, texture, side, box, texdump.txt line (tools/q/qtexfind.py)'''
+
+[[route]]
+order = 150
+text = '''- where a known picture (the player's logo) is drawn: save PATH --logo-png DIR, a --wwe2k14_tex_dump=* run, then texfind NEEDLE.png DUMPDIR'''

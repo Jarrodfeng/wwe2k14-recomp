@@ -121,6 +121,9 @@ def route_lint():
     known = set('wait_frames wait_file press press_until_file press_until_state press_until_text press_until_preview set screenshot screenshot_every clip_start clip_stop log '
                 'renderdoc_capture mark cvar fail_if_file clear_fail_if repeat end_repeat log_text wait_text assert_text plugin dump_struct include watch_zero '
                 'watch unwatch snap unsnap wait_state wait_event assert_state log_state label jump_if_preview_not on_fail quit check'.split())
+    # S111 BOOTPROMPT review: plus every verb the script parser itself names (`cmd == "..."` in src\input_script.h), so a new verb in a shared
+    # snippet (answer_box in nav\boot_boxes.txt, included by boot_to_menu) is known without a second list to keep in step
+    known |= set(re.findall(r'cmd == "(\w+)"', open(os.path.join(ROOT, 'src', 'input_script.h'), encoding='utf-8', errors='replace').read()))
     srcs = ''
     for fn in os.listdir(os.path.join(ROOT, 'src')):
         if fn.endswith(('.h', '.cpp')):

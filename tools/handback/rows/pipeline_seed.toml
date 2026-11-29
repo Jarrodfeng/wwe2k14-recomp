@@ -1,0 +1,6 @@
+name = "pipeline_seed"
+order = 440
+reads = '''db\shaders\shader_list.txt R lines against the catalog of this tree's compiled SPIR-V (tools\renderer\pseed_catalog.cpp + src\renderer\shaders\spv\fx_spv_data.cpp + fx_own_shaders.cpp, built with clang): a record whose shader changed since the seed was made FAILS (fix: tools\renderer\pseed_rekey.py, 0 game runs)'''
+script = 'tools/renderer/pseed_stale_check.py'
+timeout = 300
+gate = "pipeline_seed"

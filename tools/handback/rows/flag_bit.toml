@@ -1,0 +1,4 @@
+name = "flag_bit"
+order = 370
+reads = '''src\ every enum { kX = N } body and every constexpr kXyz = N prefix group: no two members share a power-of-two bit'''
+script = 'tools/lint/flag_bit_lint.py'

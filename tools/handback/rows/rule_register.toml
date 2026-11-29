@@ -1,0 +1,4 @@
+name = "rule_register"
+order = 140
+reads = '''src\ SHADER-INPUT lines, src\renderer\shaders\fx\*.fx.json'''
+script = 'tools/renderer/rule_register_lint.py'

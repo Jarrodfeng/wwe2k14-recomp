@@ -1,0 +1,4 @@
+name = "aniso"
+order = 290
+reads = '''src\renderer_scene\'''
+script = 'tools/lint/aniso_lint.py'

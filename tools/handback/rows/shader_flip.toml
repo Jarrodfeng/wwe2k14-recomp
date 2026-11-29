@@ -1,0 +1,4 @@
+name = "shader_flip"
+order = 390
+reads = '''src\renderer\shaders\*.vert (our own vertex shaders, compile_plain's set): each gl_Position write applies ndc_scale (the renderer flip) or the file carries `// FLIP-EXEMPT: <why>` (planted twins run each time)'''
+script = 'tools/lint/shader_flip_lint.py'

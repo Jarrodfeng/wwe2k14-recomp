@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -58,7 +59,7 @@ def vcall_checks(fails):
         n1 = c.execute('SELECT COUNT(*) FROM vcall').fetchone()[0]
         c.close()
         mine = os.path.join(idx, qx7.db_name())
-        check(qx7.db_name() == 'vcall.s%d.db' % qx7.VERSION and os.path.exists(mine), f'vcall: built as {qx7.db_name()}', fails)
+        check(qx7.db_name() == 'vcall.s%d.%s.db' % (qx7.VERSION, qx7.classflow_stamp()) and os.path.exists(mine), f'vcall: built as {qx7.db_name()}', fails)
         check(sha(legacy) == h0, 'vcall: the old-name vcall.db was left byte-identical by a schema-%d q call' % qx7.VERSION, fails)
         check('vcall.db' in ' '.join(qx7.other_index_files()), 'vcall: other_index_files names the older file', fails)
         h1 = sha(mine)
@@ -70,6 +71,34 @@ def vcall_checks(fails):
         check(new != mine and os.path.exists(new) and sha(mine) == h1 and sha(legacy) == h0,
               f'vcall: a schema-{qx7.VERSION} call built {qx7.db_name()} beside it; the schema-{qx7.VERSION - 1} file and the legacy file are byte-identical', fails)
         check(n1 == n2 and n1 > 0, f'vcall: the same rows from the new file ({n1} == {n2})', fails)
+        # S111 VCALLNAME: two class-pass stamps give two files; neither rebuilds the other; the same stamp reuses its file
+        real_stamp = qx7.classflow_stamp
+        try:
+            qx7.classflow_stamp = lambda: 'aaaaaaaaaaaa'
+            pa = qx7.vdb_path()
+            qx7.open_vdb().close()
+            ha, ma = sha(pa), os.stat(pa).st_mtime_ns
+            qx7.classflow_stamp = lambda: 'bbbbbbbbbbbb'
+            pb = qx7.vdb_path()
+            qx7.open_vdb().close()
+            check(pa != pb and os.path.exists(pa) and os.path.exists(pb), 'vcall: two class-pass stamps give two files (%s, %s)' % (os.path.basename(pa), os.path.basename(pb)), fails)
+            hb, mb = sha(pb), os.stat(pb).st_mtime_ns
+            qx7.classflow_stamp = lambda: 'aaaaaaaaaaaa'
+            qx7.open_vdb().close()
+            check(os.stat(pa).st_mtime_ns == ma and sha(pa) == ha and os.stat(pb).st_mtime_ns == mb and sha(pb) == hb,
+                  'vcall: going back to the first stamp reuses its file; neither file was rebuilt by the other', fails)
+            old = []
+            for i, ch in enumerate('cdef'):      # four older stamped files (2 h old): a build keeps itself + the 2 newest, drops the rest
+                f = os.path.join(idx, 'vcall.s%d.%s.db' % (qx7.VERSION, ch * 12))
+                plant(f)
+                os.utime(f, (time.time() - 7200 - i, time.time() - 7200 - i))
+                old.append(f)
+            qx7.build(qx7.vdb_path(), quiet=True)
+            kept = [f for f in old if os.path.exists(f)]
+            check(not kept and os.path.exists(pa) and os.path.exists(pb),
+                  'vcall: a build prunes the old stale-stamp tables beyond the newest 3 and keeps the fresh ones (kept %d of 4 planted)' % len(kept), fails)
+        finally:
+            qx7.classflow_stamp = real_stamp
         # qx7.other_index_files(path) names the files beside the path it is given, not beside the default folder (S111: kept from the deleted runlog block)
         other = os.path.join(tmp, 'o')
         os.makedirs(other)

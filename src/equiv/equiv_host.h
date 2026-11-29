@@ -7,8 +7,10 @@
 //      data bytes as the loader writes them; no module launch, so no game thread);
 //   2. FunctionDispatcher::InitializeFunctionTable from PPCImageConfig and SetFunction for the allowlist only (static tier:
 //      an indirect call outside it ends in the SDK's InvalidFunctionTrap -> REX_FATAL, which logs the target and calls
-//      std::abort: this process then exits 9) or for every mapping (coverage build: the prologue seam, src\equiv\equiv_cov.h,
-//      stops a call that enters a function outside the allowlist: host->call returns -1);
+//      std::abort: this process then exits 9) and, in the coverage build, for each stubbed address too (HostStub: S111 EQUIVSAFE;
+//      the same trap for any other indirect target, never one of our hooks). Direct calls are bound at link time: the prologue seam,
+//      src\equiv\equiv_cov.h, stops one that enters a function outside the allowlist (host->call returns -1) and logs every entry
+//      with the caller's lr (the report's "entry" lines);
 //   3. one XHostThread (a host function on a guest thread: guest stack in r1, PCR in r13, ThreadState bound) whose context
 //      gets fpscr.InitHost(); on it the test runs: a built-in one (builtin_smoke) or the test DLL's wwe2k14_equiv_run
 //      through the host table of src\equiv\equiv_api.h;
@@ -94,6 +96,7 @@ struct Host {
   uint64_t r1 = 0, r13 = 0;  // the thread's own stack and PCR, put back after every call
   uint32_t arena = 0, arena_used = 0;
   Wwe2k14EquivHost table{};
+  std::unordered_map<uint32_t, PPCFunc*> mappings;  // every recompiled function (the image's func_mappings): HostStub registers from it
 };
 inline Host& H() {
   static Host* h = new Host;  // never destroyed (the process ends with _Exit)
@@ -204,6 +207,20 @@ inline void BumpEpoch() {
 
 inline int HostStub(uint32_t addr, Wwe2k14EquivStubFn fn) {
 #if defined(WWE2K14_COVERAGE)
+  // S111 EQUIVSAFE: a stubbed address is registered in the indirect-call table here (the coverage tier registers the allowlist and the
+  // stubs only: any other indirect target ends in InvalidFunctionTrap, never in one of our hooks, which have no prologue to check).
+  // The mapping registered here is the image's func_mappings entry: for a function we hook that is OUR hook, where the stub answers only if
+  // the hook calls the original (whose prologue runs it); tools\equiv\equiv.py's closure allows a stub there only on a listed pass-through
+  // hook (tools\equiv\hook_passthrough.py), and the run passes that hook's flags.
+  if (fn) {
+    Host& h = H();
+    const auto it = h.mappings.find(addr);
+    if (it == h.mappings.end()) {
+      REXLOG_WARN("[wwe2k14][equiv] stub 0x{:08X}: not a recompiled function", addr);
+      return 0;
+    }
+    h.runtime->function_dispatcher()->SetFunction(addr, it->second);
+  }
   {
     std::lock_guard lock(Cov().mutex);
     if (fn) {
@@ -369,6 +386,7 @@ inline int TestThread(const Plan& plan, std::string& report, int& cases_run) {
     if (!report.empty() && report.back() != '\n') report += '\n';
   }
 
+  report += EntryLines();  // S111 EQUIVSAFE: every (entered function, caller lr) of the run, for tools\equiv\equiv.py
   if (counted) {
     std::filesystem::path prof = plan.out;
     prof.replace_extension(".profraw");
@@ -452,7 +470,7 @@ inline int RunHeadless(const rex::PPCImageInfo& image, const std::filesystem::pa
   if (!dispatcher->InitializeFunctionTable(image.code_base, image.code_size, image.image_base, image.image_size, true)) {
     return fail("InitializeFunctionTable");
   }
-  std::unordered_map<uint32_t, PPCFunc*> mappings;
+  auto& mappings = H().mappings;
   for (int i = 0; image.func_mappings && image.func_mappings[i].guest != 0; ++i) {
     if (image.func_mappings[i].host) mappings[uint32_t(image.func_mappings[i].guest)] = image.func_mappings[i].host;
   }
@@ -460,13 +478,15 @@ inline int RunHeadless(const rex::PPCImageInfo& image, const std::filesystem::pa
     if (!mappings.count(a)) return fail(fmt::format("0x{:08X} in the allowlist is not a recompiled function", a));
   }
 #if defined(WWE2K14_COVERAGE)
-  for (const auto& [guest, host] : mappings) dispatcher->SetFunction(guest, host);
+  // S111 EQUIVSAFE: the allowlist only here, plus each stub's address (HostStub). The table's mappings hold OUR hooks (they override the
+  // weak sub_ alias and have no coverage prologue), so registering every mapping let an indirect call run a hook the test never checked.
+  for (uint32_t a : allow) dispatcher->SetFunction(a, mappings[a]);
   {
     std::lock_guard lock(Cov().mutex);
     Cov().allow.insert(allow.begin(), allow.end());
   }
   Cov().active.store(true);
-  const char* tier = "coverage tier: every function registered, entries outside the allowlist stopped by the prologue";
+  const char* tier = "coverage tier: the allowlist and the stubs registered, entries outside the allowlist stopped by the prologue";
 #else
   for (uint32_t a : allow) dispatcher->SetFunction(a, mappings[a]);
   const char* tier = "static tier: only the allowlist registered";

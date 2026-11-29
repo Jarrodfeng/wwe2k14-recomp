@@ -1,0 +1,18 @@
+# nav: the boot's message boxes, named and answered in ONE place (S111 BOOTPROMPT; docs/research/s111/FOREIGNSAVE.md). `include boot_boxes` (boot_to_menu does).
+# Each `answer_box ID BUTTON NOTE` is a standing answer of the script engine (src/input_script.h, src/box_answer_core.h): whenever the game's message box
+# waits with text id ID, the engine presses BUTTON once the pad is idle and logs "boot: box ID answered BUTTON (NOTE)". It takes no frame and moves no
+# wait_file / event mark, so the route's waits count exactly as before. A box that is not listed here is logged once ("boot: box N met, not in the answer
+# table") and left alone, so a run says what it met. A run whose save needs nothing the box is about never sees the box.
+#
+# Not listed on purpose: 50017, the ATTENTION storage notice: boot_to_menu's own `press_until_state A boot_step >=5` answers it (a second press would land
+# on the screen after it).
+# Not listed on purpose: 50331, "The Custom Superstar save data is either damaged or missing. Do you wish to remove this unusable data by overwriting the
+# save data?" (kind 2, YES / NO, opens on NO, B off). Its job (sub_8291B110 state 6) reads the answer from the cursor, not the button: cursor on YES
+# goes on to the save write (the removal), cursor on NO writes nothing. B does nothing on it (the save manager posts every box with B off), so A with
+# the cursor on NO is the only answer that keeps the file. It is still left alone: the sweep before the box has already cleared those Created
+# Superstars in memory whatever the answer, so a run past it measures a roster without them and any later save in the route writes that; its cause
+# (job 165 opened no package) is not settled (FOREIGNSAVE follow-up). A run that meets it logs "boot: box 50331 met" and stops at the box.
+#
+# To add a box: one line below. The engine refuses (one warning, no press) a YES / NO box (kind 2 / 3) unless the row's button is A or B alone and
+# the box's cursor is on NO, and every list box (kind 4 / 5): src/box_answer_core.h RefuseWhy. A YES / NO row can therefore only ever answer NO.
+answer_box 50235 A missing DLC: the save needs packs the run does not offer (add --wwe2k14_dlc=true to offer the packs in game_data\dlc); the game then loads the save without them

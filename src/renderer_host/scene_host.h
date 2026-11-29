@@ -14,6 +14,8 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
+#include <set>
 #include <mutex>
 #include <cstdint>
 #include <functional>
@@ -39,6 +41,7 @@
 #include "refused_row_note.h"   // S105 A4 piece 3
 #include "../renderer_game/caw_portrait_core.h"
 #include "../cut_shot.h"   // S111 SHOTDIET review: CutLatch (std only, like this header)
+#include "../shot_order_core.h"   // S111 SHOTORDER: ShotWants (std only)
 
 namespace wwe2k14::scene_host {
 
@@ -172,8 +175,14 @@ class SceneHost {
   // Any thread, any number at once. ON REQUEST ONLY and WITHOUT A DRAIN (review F1): a request bumps a sequence number; the host thread queues ONE Renderer::QueueReadback of F into the command buffer of the
   // frame it is about to render (so the copy is that present's own picture) and hands the finished copy (its fence signalled) to every caller whose sequence it covers; the curve and the RGBA8 copy
   // are done on the CALLER's thread. When no frame comes within the host's 100 ms idle poll the one synchronous read (a drain) serves it. A late answer never reaches a later caller (F4).
-  // `guest_frame` (optional): the guest frame whose present the picture is (0 = the idle read). False: nothing presented yet, the read failed, stopped, or `timeout_ms` passed.
+  // `guest_frame` (optional): the guest frame whose present the picture is (a drain too: shown_frame_). False: nothing presented yet, the read failed, stopped, or `timeout_ms` passed.
   bool CaptureShown(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height, uint32_t timeout_ms = 2000, uint64_t* guest_frame = nullptr);
+  // S111 SHOTORDER (src\shot_order_core.h): CaptureShown split in two. ArmShot (any thread, never blocks) registers the request for the picture of guest tick `want` (shot_order::WantNow: a script
+  // step's own guest frame, the tick posted next; a caller off the step: the last tick posted; 0 = the next present) and returns its ticket (0 = stopped / not running). TakeShot waits for THAT ticket's own
+  // answer (kept until taken, a later answer never replaces it). The host serves a keyed request from its tick's draw (the copy rides it) or, when the host is already past that tick (a copy in flight kept it from
+  // queuing one, or a caller off the step), from the picture F still holds (a drain), before the next tick is rendered over it.
+  uint64_t ArmShot(uint64_t want);
+  bool TakeShot(uint64_t ticket, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height, uint32_t timeout_ms = 2000, uint64_t* guest_frame = nullptr);
 
   // S103 RBC: the game's GPU read-backs (replay-clip thumbnail, Create an Arena screenshot) want the SCENE, not the screen: `out` of the newest OURS 3D frame, raw RGBA8 (no 2D rows, no HUD, and NO display curve:
   // the game's own pipeline applies its ramp after the CPU reads the pixels, so a curved picture would get the ramp twice). Not ok = no OURS 3D frame yet (a menu, a loading screen, a faulted draw) or the read
@@ -187,7 +196,8 @@ class SceneHost {
   // Any thread, never blocks. On the first frame whose 3D draw succeeded the host keeps that frame's record (no copy), queues a read-back of mip 0 of every liquid image that holds paint into that frame's command
   // buffer (so it is read after the frame's own paint), snapshots the body scales (section 68); a writer thread then adds the images (69 / 70) and the created-superstar bytes the byte store holds, and writes the file.
   // Logs `[wwe2k14][input] scene record saved: PATH (guest frame G, host frame J)` or `... NOT saved: PATH: WHY`. Never touches the game or the match. False + why: the host is not running.
-  bool RequestRecordSave(const std::string& path, std::string& why);
+  // S111 SHOTORDER: `want` (src\shot_order_core.h WantNow, the screenshot's own tick; 0 = any) = the first drawn frame at or after that tick takes it; a record of another tick than asked is logged.
+  bool RequestRecordSave(const std::string& path, std::string& why, uint64_t want = 0);
 
   // The SDK's quit flush (rex::RegisterQuitFlush, host_start.cpp): the app leaves with a hard exit, so Stop() never runs. The SDK sets the request flag; the host thread sees it within ~100 ms (HostCore's
   // idle poll), saves the pipeline store, prints the [host] and [scene][2d] exit lines and sets the ack.
@@ -224,7 +234,7 @@ class SceneHost {
   void FinishRecordSave();                                                // S108 SHOT-A (host thread): every image read back (or refused): the writer thread takes the job
   void ExpireRecordRequests();                                            // S108 SHOT review (host thread): requests older than 10 s answered NOT saved (idle poll and every Handle)
   void PollShot();
-  void ServeShotSync();
+  void ServeShotSync(uint64_t up_to = ~0ull, bool unkeyed = true);   // S111 SHOTORDER: answers the tickets a picture of tick `up_to` serves (ShotWants::Covers); `unkeyed` = also the ones that name no tick; false = before a draw (ShotWants::BeforeDraw)
   // S103 RBC (host thread): the scene read-backs (see RequestScene). Polled by PollShot (one PollReadbacks drain serves both).
   void QueueScene(uint64_t guest_frame);
   void ServeSceneSync();
@@ -327,13 +337,16 @@ class SceneHost {
   }
   uint64_t shot_req_ = 0;                          // the newest request's sequence (shot_mu_)
   uint64_t shot_covered_ = 0;                      // requests up to this were queued / answered (shot_mu_)
-  int shot_waiters_ = 0;
   bool shot_stop_ = false;
-  std::shared_ptr<const ShotAnswer> shot_ans_;     // the newest answer (shot_mu_); dropped when no caller waits
+  shot_order::ShotWants shot_wants_;               // S111 SHOTORDER (shot_mu_): the tick each armed ticket wants
+  std::set<uint64_t> shot_outstanding_;            // S111 SHOTORDER (shot_mu_): armed tickets not yet taken (an answer is kept while one of them can still ask for it)
+  std::deque<std::shared_ptr<const ShotAnswer>> shot_answers_;   // S111 SHOTORDER (shot_mu_): the answers in publish order; a ticket's is the first with covers >= ticket
   std::shared_ptr<const ShotAnswer> shot_prev_;    // planted fault shot_late only
   // host thread only: the copy in flight
   std::atomic<bool> shot_inflight_{false};
   uint64_t shot_tag_ = 0, shot_inflight_covers_ = 0, shot_inflight_frame_ = 0;
+  uint64_t shown_frame_ = 0;   // S111 SHOTORDER review (host thread only): the guest frame of the last tick that presented, i.e. whose picture F (or `out`) holds: a drain's label. Not the last tick handled
+                               // (a dropped, rate-skipped or picture-less tick leaves F as it was)
   std::array<uint8_t, 1024> shot_inflight_curve_{};
   bool shot_inflight_curve_set_ = false;
   // S111 SHOTDIET (host thread only): the camera cut watch. cur_cut_ = this tick's camera jumped (CameraJumped against the previous tick that had a camera); shot_inflight_cut_ = the copy in flight is of such a tick.
@@ -352,7 +365,8 @@ class SceneHost {
     std::vector<Pending> pending;
   };
   std::mutex rec_mu_;
-  std::vector<std::pair<std::string, std::chrono::steady_clock::time_point>> rec_paths_;   // (rec_mu_) requested, not yet taken by a frame
+  struct RecAsk { std::string path; std::chrono::steady_clock::time_point at; uint64_t want = 0; };   // S111 SHOTORDER: + the tick asked for
+  std::vector<RecAsk> rec_paths_;   // (rec_mu_) requested, not yet taken by a frame
   std::atomic<bool> rec_active_{false};
   std::shared_ptr<RecJob> rec_job_;       // host thread only
   uint64_t rec_tag_n_ = 0;

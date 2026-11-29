@@ -400,6 +400,7 @@ inline void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped
 #include "table_act_log.h"   // S110 TABLEACTLOG diagnostic: --wwe2k14_table_act_log (DEV ONLY, default off); needs GuestCallerForLog above
 #include "table_break.h"     // S110 TABLEEVENT / TABLELATCH: the bus's `break what=table`, from the hooks of the latch writers sub_825DDEC0 / sub_825DDFA0
 #include "move_log_hook.h"   // S110 BUSMOVE: the bus's `move` line, from the hooks of the move log sub_825A14A8 and the offer loop sub_826BB6F0
+#include "msgbox_post_hook.h"   // S111 EVENTID: the bus's `msgbox` line names its box: the post routine sub_8291FCA0's event and caller
 
 REX_HOOK(__imp__MmAllocatePhysicalMemoryEx,wwe2k14::MmAllocatePhysicalMemoryExOverride)
 REX_HOOK(__imp__NtCreateFile, wwe2k14::NtCreateFileOverride)

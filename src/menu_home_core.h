@@ -91,7 +91,7 @@ inline std::string SettledWhy(const View& v) {
 // A front-end sequence with or without its SmartMenu: with none yet (the way back is 77 -> 4 -> 75 and the 75 update then builds a new SM,
 // BACK claim 4) ReadyWhy says "no SmartMenu" and the line waits for it instead of pressing B into the rebuild.
 // The ids are the game's own SmartMenu gate's (sub_8283D370: seq 75 / 80 / 81, BACK.md claim 11). S110 SEATREL: the seat prototype's "no match loaded" test uses the same list.
-inline bool IsFrontEndSeq(uint32_t seq) { return seq == 75 || seq == 80 || seq == 81; }
+using menu_goto::IsFrontEndSeq;  // the one list (menu_goto_core.h IsFrontEndSeq; S111 MENUTEST: tester case seq_front proves it)
 inline bool InFrontEnd(const View& v) { return IsFrontEndSeq(v.seq); }
 inline bool BoxActive(const View& v) { return v.box_obj && v.box_state >= kBoxOpening && v.box_state <= kBoxClosing; }
 inline bool Main(const View& v) { return SettledWhy(v).empty() && v.seq == 75 && v.menu == 1; }  // HOME "Sites" 1: seq 75 and menu 1

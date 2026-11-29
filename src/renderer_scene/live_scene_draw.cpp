@@ -486,7 +486,6 @@ LiveSceneDraw::PostResult LiveSceneDraw::BuildPost(const SceneTables& rec, const
     out = &post_store_;
     ++(live ? post_live_ : post_mirror_);
     if (pi.unsupported) ++post_unsupported_;
-    if (pi.strength_default) ++post_strength_default_;
     NoteFx(rec, pi);
     return PostResult::Post;
   }
@@ -785,11 +784,11 @@ std::string LiveSceneDraw::TexUpLine() const {   // S103 UP
 std::string LiveSceneDraw::Census() const {
   char b[640];
   std::snprintf(b, sizeof b, "[scene][draw] mirror sheets %llu (failed %llu); live frames %llu, misses %llu; objects drawn %llu, skipped %llu; loads %llu ok, %llu failed; "
-                "post (S103 P) live %llu with, %llu none, %llu missing, mirror %llu with, %llu none, unsupported flags on %llu frames, S+172 default %llu%s%s%s%s",
+                "post (S103 P) live %llu with, %llu none, %llu missing, mirror %llu with, %llu none, unsupported flags on %llu frames%s%s%s%s",
                 (unsigned long long)sheets_, (unsigned long long)failed_, (unsigned long long)live_frames_, (unsigned long long)live_misses_,
                 (unsigned long long)drawn_, (unsigned long long)skipped_, (unsigned long long)loads_ok_, (unsigned long long)loads_failed_,
                 (unsigned long long)post_live_, (unsigned long long)post_live_none_, (unsigned long long)post_live_missing_, (unsigned long long)post_mirror_,
-                (unsigned long long)post_mirror_none_, (unsigned long long)post_unsupported_, (unsigned long long)post_strength_default_,
+                (unsigned long long)post_mirror_none_, (unsigned long long)post_unsupported_,
                 *post_last_why_ ? " (last: " : "", post_last_why_, *post_last_why_ ? ")" : "", first_load_error_.empty() ? "" : "; first load error: ");
   std::string s = b;
   s += first_load_error_;

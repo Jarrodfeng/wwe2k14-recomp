@@ -7,11 +7,14 @@ route_slot = "r147"
 
 [[usage]]
 order = 63
-text = '''  consumers --from FUNC [--ret|--arg rN] [--off N] [--depth K] [--json]   every load / store through a pointer that ORIGINATES as FUNC's return (or its argument rN),
-                                 followed through register copies, stack slots, joins and call arguments (K hops, default 1); per offset the reading / writing functions,
-                                 then a coverage line (paths followed, cuts by reason).  consumers --field OFF [--from FUNC ...]: the pointer is loaded from +OFF.
-                                 consumers --stores OFF [--hit 80,81]: every store at +OFF with its value traced by q slice (tools/q/qconsumers.py)'''
+text = '''  consumers --from FUNC [--ret|--arg rN] [--off N [--span M]] [--json] [--why SITE]   every load / store through the object FUNC returns (or gets as rN),
+                                 by the flow walk over the flow index (tools/q/qflow.py, qflow_targets.py; S111 CONSRB): to its fixed point, no depth, call / return
+                                 matched, virtual calls on the object resolved through its class set; per offset the accesses (OBJ+N, `seen as +o from ATOM = OBJ+d`),
+                                 then the verdict (NO READER [C] only with 0 cuts) and every cut grouped by reason, then function.  consumers --global ADDR: the object
+                                 whose pointer [ADDR] holds, with the escape line.  --fan N / --wide, --max-facts N, --no-indirect, --depth K (an optional cap)
+        consumers --field OFF [--from FUNC ...] [--holders N]: a pointer loaded from +OFF (the older qslice walk, K hops).  consumers --stores OFF [--hit 80,81]: every
+        store at +OFF with its value traced by q slice (tools/q/qconsumers.py)'''
 
 [[route]]
 order = 149
-text = '''- who reads / writes +N through the pointer a function returns (a record lookup's result): consumers --from FUNC --off N; which stores at +OFF trace to a constant: consumers --stores OFF --hit V'''
+text = '''- who reads / writes +N through the pointer a function returns (a record lookup's result): consumers --from FUNC --off N; where a global's object goes (escape): consumers --global ADDR; which stores at +OFF trace to a constant: consumers --stores OFF --hit V'''

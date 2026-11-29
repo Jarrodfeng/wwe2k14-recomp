@@ -61,7 +61,8 @@ def add_arg(ap):
 
 
 def mode_of(args):
-    return getattr(args, 'facts', None) or 'card'
+    import qblind      # S111 QBLIND: the blind switch is --facts none for every printer of the card (decomp, asm, callers, field)
+    return 'none' if qblind.on() else (getattr(args, 'facts', None) or 'card')
 
 
 def set_rows(rows):
@@ -314,13 +315,14 @@ def _span(c):
 
 
 def _live(rows):
-    """drop rows another row supersedes (`supersedes: NOTE ...`): the old row is struck, it does not print"""
+    """drop rows another row supersedes (`supersedes: NOTE ...`): the old row of that note about the SAME function is struck, it does not print (a row
+    about another function that cites a site here is not what the new row corrects: S111 CLAIMCLASH review)"""
     struck = set()
     for r in rows:
         if r.sup:
             stem = _stem(r.sup.split()[0]) if r.sup.split() else ''
             for o in rows:
-                if o is not r and o.note == stem and o.tkey < r.tkey:
+                if o is not r and o.note == stem and o.tkey < r.tkey and o.func == r.func:
                     struck.add(o.order)
     return [r for r in rows if r.order not in struck], len(struck)
 

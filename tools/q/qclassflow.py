@@ -12,6 +12,9 @@ r"""qclassflow: S110 CLASSFLOW (docs\research\s110\CLASSFLOW.md). Narrows the in
   f  globals / static objects: their stores, static ctor calls, the image word. Escape is NOT checked: [L]. Such a site is only a CANDIDATE (status cand)
   h  stack slots whose address does not escape (args r3..r10; the slot, and every slot above an escaped address, is given up). [L] like b: a candidate
 The `drop unknown stores` mode of the probe is not built.
+S111 GLOBCLASS: a table of the set that ENDS before the slot is no class the object can have at that call: `slots` drops it (the base table a base ctor left at +0 while it
+stored `this` in a global: 0x8206F4D4, 6 entries, under the text manager's 0x8200F0B8 / 0x82000D90 at the +24 sites of 0x836F3A50); the result is then only a candidate
+(SHORT: a table the catalog cut at a code-loaded interior address is not excluded). Every table short: unknown.
 
 Entry: build(index_con, gen, icalls, itargets, facts) -> (icalls, itargets, text), called by qx7.build after resolve_sites: a site of status offset / cand whose slot
 targets are <= 8 becomes exact / narrow with icall_target.how = the rule letters (a result through f, a field read or h: status cand, how = letters + 'L'). The facts are recorded by the class
@@ -44,7 +47,8 @@ CODE_OPS = "('lis+addi', 'lis+ori', 'lis+addi?', 'lis+ori?')"
 # element or worse, and "every store at +off" is then no set of the values there (sub_83200D48 0x83200E18: r30 + i * 64 + 6628; coverage run 083 saw another target)
 OBJ_ROOTS = ('in', 'lwz', 'lwzx', 'ret', 'glob')
 G = 1 << 7      # internal: the result rests on a pointer field (rule b's field read): stores the recorder does not see are not excluded -> candidate, like f
-SOFT = F | G | H      # h too: a stack slot is also written by std / stfd / stvx (struct copies) and indexed stores, which the recorder does not see
+SHORT = 1 << 8      # internal (S111 GLOBCLASS): a table that ends before the slot was dropped from the set -> candidate
+SOFT = F | G | H | SHORT      # h too: a stack slot is also written by std / stfd / stvx (struct copies) and indexed stores, which the recorder does not see
 
 
 def letters(mask):
@@ -389,22 +393,27 @@ class CF:
         return U(parts)
 
     def slots(self, S, off):
-        """the words at +off of each table of S -> (set of functions, mask), or None when a table does not reach the slot or the set is wider than 8"""
+        """the words at +off of each table of S -> (set of functions, mask), or None when a table is not in the catalog, every table ends before the slot, or the set is
+        wider than 8. S111 GLOBCLASS: a table that ends before the slot is dropped (an object called at +off cannot have it) and the mask gets SHORT (a candidate)"""
         if S is None:
             return None
-        out = set()
+        out, m = set(), S[1]
         for t in S[0]:
             e = self.vtabs.get(t)
-            if e is None or off // 4 >= len(e):
+            if e is None:
                 return None
+            if off // 4 >= len(e):
+                m |= SHORT
+                continue
             out.add(e[off // 4])
         if not out or len(out) > MAXSET:
             return None
-        return out, S[1]
+        return out, m
 
     def eval_site(self, fa, ctr):
         """the targets of one indirect call (CTR def) -> (set of functions, rule mask) or None. A result that needs no rule (mask 0: only stores of the same function, read
-        without their order) is not taken: the same-function case is V_exact's"""
+        without their order) is not taken: the same-function case is V_exact's. S111 GLOBCLASS review: SHORT (a table dropped by `slots`) is no rule, so it never makes
+        such a result count"""
         if ctr is None or ctr[0] != 'lwz':
             return None
         off, bd = ctr[1], ctr[2]
@@ -418,7 +427,7 @@ class CF:
             if r[0] in ('lis', 'const') or is_stack(r):
                 return None
             res = self.fieldptrs(fa, r, off + o)
-        return res if res and res[1] else None
+        return res if res and res[1] & ~SHORT else None
 
     def fieldptrs(self, fa, root, off):
         if root[0] not in OBJ_ROOTS:
@@ -625,6 +634,26 @@ def unit_checks():
     check(ic[0][6] == 'cand' and it and it[0][2] == 'fL', 'unit f: the site is a candidate with how fL, never exact / narrow', (ic, it))
     cf = _world({FA: sg}, TBL)
     check(_res(cf, FA) is None, 'unit f (twin): a global nothing stores to', _res(cf, FA))
+    # S111 GLOBCLASS: the text manager [0x836F3A50]: its object also held a base table that ends before the slot (the base ctor stored it, then the derived one)
+    TS = 0x82010400
+    tbs = {**TBL, TS: [0x82100050]}                                  # one entry: no slot +4
+    LISS = ['lis r9,-32255', 'addi r9,r9,1024']                     # r9 = TS
+    wgs = ['bl 0x82112000', 'mr r30,r3'] + LISS + ['stw r9,0(r30)'] + LISB + ['stw r9,0(r30)', 'lis r8,-32000', 'stw r30,16(r8)', 'blr']
+    cf = _world({FA: sg, 0x82110000: wgs}, tbs)
+    check(_res(cf, FA) == ({FB}, 'f'), 'unit f: a global whose object also held a base table shorter than the slot: the slot of the table that reaches it (the old rule: unknown)', _res(cf, FA))
+    check(_ref(cf, FA) == ('cand', ['fL']), 'unit f: ... and that site is a candidate (how fL), never exact / narrow', _ref(cf, FA))
+    wgs1 = ['bl 0x82112000', 'mr r30,r3'] + LISS + ['stw r9,0(r30)', 'lis r8,-32000', 'stw r30,16(r8)', 'blr']
+    cf = _world({FA: sg, 0x82110000: wgs1}, tbs)
+    check(_res(cf, FA) is None, 'unit f (twin): every table of the object ends before the slot: unknown', _res(cf, FA))
+    wga = ['bl 0x82112000', 'mr r30,r3', 'lis r9,-32255', 'addi r9,r9,0', 'stw r9,0(r30)', 'lis r8,-32000', 'stw r30,16(r8)', 'blr']      # an object of TA
+    cf = _world({FA: sg, 0x82110000: wg, 0x82110100: wga}, tbs)
+    check(_res(cf, FA) == ({FA, FB}, 'f') and _ref(cf, FA) == ('cand', ['fL']),
+          'unit f (twin): two writers store objects of two classes: both slots, a candidate set, never one of them', (_res(cf, FA), _ref(cf, FA)))
+    # S111 GLOBCLASS review: SHORT is no rule. A set from the function's own stores only (mask 0) stays V_exact's when a short table was dropped from it
+    # (vcall.s4.db built with the landed rule: site 0x832EE760 of sub_832EE6D0 got how 'L', no rule letter)
+    sl = LISS + ['stw r9,0(r3)'] + LISB + ['stw r9,0(r3)', 'mr r31,r3'] + VT4
+    cf = _world({FA: sl}, tbs)
+    check(_res(cf, FA) is None, "unit (twin): the function's own stores only (no rule) are not taken when a short table was dropped from them (SHORT is no rule)", _res(cf, FA))
     # h: a stack slot
     sh = ['bl 0x82112000', 'mr r30,r3'] + LISB + ['stw r9,0(r30)', 'stw r30,80(r1)', 'lwz r31,80(r1)'] + VT4
     cf = _world({FA: sh}, TBL)
@@ -697,6 +726,9 @@ def real_checks():
     if 'classflow' not in meta:
         print(f'SKIP  real totals ({path} was built before CLASSFLOW)')
         return
+    if meta.get('classflow_code') != qx7.classflow_stamp():
+        print(f'SKIP  real totals ({path} was built by another class pass (classflow_code {meta.get("classflow_code")}): the next q call that opens it rebuilds it)')
+        return
     st = dict(v.execute('SELECT status, COUNT(*) FROM icall GROUP BY status').fetchall())
     print(f'INFO  status {st}; classflow: {meta["classflow"]}')
     rule_re = re.compile(r'^[abcdefh]+L?$')
@@ -716,9 +748,16 @@ def real_checks():
         bad = [r for r in rows if r[3].endswith('L') and r[2] not in {tabs[t][r[1] // 4] for t in ts if r[1] // 4 < len(tabs.get(t, []))}]
         n = len({r[0] for r in rows if r[3].endswith('L')})
         check(n > 0 and not bad, f'pin: global 0x{obj:08X}: {n} candidate sites, every target a slot of {[hex(t) for t in ts]}', bad[:3])
+    # S111 GLOBCLASS: the pin above passed on one slot +0 site while every +24..+60 site of 0x836F3A50 was open (0x8206F4D4 has 6 entries): name the sites themselves
+    want = {0x8227D208, 0x8227D450, 0x8227CE00}
+    got = {s for (s,) in v.execute('SELECT site FROM icall_target WHERE target = ?', (0x822563F8,))}
+    check(want <= got, 'pin: the text manager [0x836F3A50] slot +24 sites of sub_8227CAA0 list GetString sub_822563F8 (a base table shorter than the slot is dropped)',
+          sorted(hex(s) for s in want - got))
     hit = v.execute("SELECT COUNT(DISTINCT i.site) FROM icall i JOIN icall_target t ON t.site = i.site WHERE i.off = 56 AND t.target = ? AND t.how GLOB '[abcdefh]*'",
                     (0x82BDB460,)).fetchone()[0]
     check(hit == 0, 'pin: 0 slot +56 sites narrowed to sub_82BDB460 by a class rule', hit)
+    bare = v.execute("SELECT COUNT(DISTINCT site) FROM icall_target WHERE how = 'L'").fetchone()[0]      # S111 GLOBCLASS review: the landed rule left 1 (0x832EE760)
+    check(bare == 0, 'pin: 0 sites whose how is L with no rule letter (SHORT is no rule)', bare)
 
 
 def explain_global(addr):

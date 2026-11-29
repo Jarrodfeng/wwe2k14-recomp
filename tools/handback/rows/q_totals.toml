@@ -1,0 +1,7 @@
+name = "q_totals"
+order = 550
+reads = '''tools\q\ (gate: any file of it): each list-printing q verb run at --limit 1 on the real index, alone and inside multi: a cut with no `shown K of N` / `N more` line = FAIL; the integer row caps against qwhere (planted silent twin runs each time)'''
+script = 'tools/q/qtotals_selftest.py'
+rooted = false
+timeout = 300
+gate = "q_totals"

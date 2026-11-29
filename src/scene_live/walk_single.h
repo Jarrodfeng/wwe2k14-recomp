@@ -25,6 +25,7 @@
 #include <rex/ppc/context.h>
 
 #include "../frame_stats.h"  // g_guest_frame
+#include "../feed_seen.h"    // review FEEDLOC: the location param of Rd32 below (empty outside coverage)
 #include "../guest_read.h"   // GuestWordReadable
 #include "../keep_stream.h"
 
@@ -40,12 +41,13 @@ inline bool Readable(const uint8_t* base, uint32_t a) {
   a &= ~3u;
   return a >= 0x10000 && wwe2k14::GuestWordReadable(a, base + a);
 }
-inline uint32_t Rd32(const uint8_t* base, uint32_t a) {
+inline uint32_t Rd32(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t v;
   std::memcpy(&v, base + a, 4);
   return std::byteswap(v);
 }
-inline uint32_t RdSafe(const uint8_t* base, uint32_t a) { return Readable(base, a) ? Rd32(base, a) : 0; }
+inline uint32_t RdSafe(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) { return Readable(base, a) ? Rd32(base, a WWE_FEED_LOC_ARG) : 0; }
 
 // Called from the walk's end hook (both walk threads, every category): one relaxed load per call; the one thread that wins the exchange prints.
 inline void Census(const uint8_t* base) {

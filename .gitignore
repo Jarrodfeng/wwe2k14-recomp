@@ -52,3 +52,6 @@ thirdparty/
 *.zip.part
 case_*.zip
 *.pdb
+
+# S111: run captures (game pictures: screenshots, texture dumps) never enter the repo (hard rule 1)
+captures/

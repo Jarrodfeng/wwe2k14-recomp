@@ -1,0 +1,4 @@
+name = "cache_state"
+order = 330
+reads = '''src\renderer_scene\'''
+script = 'tools/lint/cache_state_lint.py'

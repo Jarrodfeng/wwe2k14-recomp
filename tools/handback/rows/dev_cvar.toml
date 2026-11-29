@@ -1,0 +1,4 @@
+name = "dev_cvar"
+order = 120
+reads = '''every src\ file: dev cvar definitions'''
+script = 'tools/scene/dev_cvar_lint.py'

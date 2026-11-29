@@ -6,7 +6,7 @@ errors = ["qtables.TablesError", "qtables.qdecomp.DecompError"]
 [[usage]]
 order = 64
 text = '''  tables FUNC [--json]          every dispatch structure of FUNC (jump table, cmp/beq chain, bdzf chain, indexed constant table): index -> target -> what the target does first
-                                 (first store / call / return); `vtable ADDR --dump [N]` gives the same per vtable slot (tools/q/qtables.py)'''
+                                 (first store / call / return); `vtable ADDR --dump [N]` gives the same per vtable slot (tools/q/qtables.py); a compare-and-branch tree switch gets a pointer to `q cmpswitch FUNC`'''
 
 [[route]]
 order = 149

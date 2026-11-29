@@ -1,0 +1,4 @@
+name = "register_switch"
+order = 190
+reads = '''every src .h / .cpp, register_switch_allow.txt'''
+script = 'tools/scene/register_switch_lint.py'

@@ -80,6 +80,23 @@ def main():
         ok('src/a.cpp' in gs.units_for_changed(str(M), ['src/gone.h']), '4 a deleted header still reaches the unit that includes it')
         ok('src/main.cpp' in gs.units_for_changed(str(M), ['src/pch_main.h']), '4 src/pch_main.h reaches src/main.cpp')
         ok('src/a.cpp' in gs.units_for_changed(str(M), ['src/a.h']), '4 a changed (renamed-away) header reaches its includer')
+        # 5 S111 GSCOV: the cov build is added by main.cpp in the unit set (or a header reaching it), never otherwise; a missing coverage-off configure is BLOCKED naming configure.ps1
+        ok(gs.with_auto_cov(['off'], ['src/main.cpp', 'src/a.cpp']) == ['off', 'cov'], '5 main.cpp in the unit set adds cov')
+        ok(gs.with_auto_cov(['off'], ['src/a.cpp']) == ['off'], '5 no main.cpp: no cov')
+        ok(gs.with_auto_cov(['off'], ['src/main.cpp'], auto=False) == ['off'], '5 --no-auto-cov: no cov')
+        ok(gs.with_auto_cov(['cov'], ['src/main.cpp']) == ['cov'], '5 cov asked for: not doubled')
+        ok('src/main.cpp' in gs.units_for_changed(str(M), ['src/pch_main.h']), '5 a header main.cpp includes reaches main.cpp (so it picks cov)')
+        put(M, 'src/shard.cpp', '#if defined(WWE2K14_COVERAGE)\nint x;\n#endif\n')
+        put(M, 'src/viaheader.h', '#if WWE2K14_COVERAGE\n#endif\n')
+        put(M, 'src/viaheader.cpp', '#include "viaheader.h"\n')
+        cu = gs.cov_units(str(M), ['src/shard.cpp', 'src/viaheader.cpp', 'src/a.cpp', 'src/main.cpp'])
+        ok(cu == ['src/main.cpp', 'src/shard.cpp', 'src/viaheader.cpp'], '5 cov_units: own text, an included header\'s text, main.cpp; not a plain unit (%s)' % cu)
+        ok(gs.with_auto_cov(['off'], ['src/shard.cpp'], True, cu) == ['off', 'cov'], '5 a changed WWE2K14_COVERAGE shard adds cov')
+        try:
+            gs.cov_lines(str(M))
+            ok(False, '5 no coverage-off configure must be BLOCKED')
+        except gs.Blocked as e:
+            ok('BLOCKED' in str(e) and 'tools\\coverage\\configure.ps1' in str(e), '5 missing coverage-off configure: BLOCKED naming tools\\coverage\\configure.ps1')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print('FAIL: %d' % len(FAILS) if FAILS else 'PASS: game_syntax selftest')

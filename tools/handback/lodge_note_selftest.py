@@ -482,6 +482,31 @@ def main():
         for c in CODE:   # scope= is lodged into db\claims too: the same code-text refusal as the claim and the evidence
             ab = cl.check_rows(cl.parse_claims(note(["0x82331BC0 | L | the fixture is the only writer | evidence: decomp | scope=the listing: %s" % c])), tres)
             check(any("game code" in x for x in ab), "claims.check_rows refuses %r in scope=: %s" % (c, ab))
+        # S111 CLAIMCLASH review: supersedes= (the one form the readers strike by: qclaimview / qfactcard / rev_mark) parses, lodges, round-trips, is compared
+        sup_line = "0x82331BC0 | C | the fixture writes the flag last | evidence: decomp sub_82331BC0 +0x40 | supersedes=docs\\research\\s998\\OLD.md +0x40"
+        sr = cl.parse_claims(note([sup_line]))
+        check(sr and sr[0].get("supersedes") == "docs/research/s998/OLD.md +0x40", "claims.parse_claims reads supersedes= (path in / form): %s" % sr)
+        o2 = {"address": "0x82331BC0", "mark": "C", "claim": "the fixture writes the flag last", "evidence": "decomp sub_82331BC0 +0x40",
+              "supersedes": "docs/research/s998/OLD.md +0x40"}
+        back2 = cl.parse_claims(note([pc.render("0x82331BC0", o2, None)]))
+        check(back2 and pc.content(back2[0]) == pc.content(o2), "pull_claims keeps supersedes=: %s" % back2)
+        check(llm.differences(back2, [dict(o2, supersedes=None)]) != [], "lodge_lint sees a supersedes= the claims file does not hold")
+        for bad in ("supersedes=OLD", "supersedes=", "supersedes=docs/research/s998/OLD.md and more words", "supersedes=docs/research/s998/OLD.txt"):
+            try:
+                cl.parse_claims(note(["0x82331BC0 | C | the fixture writes the flag | evidence: decomp | " + bad]))
+                refused = False
+            except cl.ClaimsError:
+                refused = True
+            check(refused, "claims.parse_claims refuses %r (a note path docs/research/.../NAME.md [+0xOFF])" % bad)
+        bo = load(LODGE, "lodge_note_sup_copy").build_rows(sr, tres, "docs/research/s999/SUP.md") if sr else []
+        check(bo and bo[0].get("supersedes") == "docs/research/s998/OLD.md +0x40", "lodge_note.build_rows writes the supersedes field: %s" % bo)
+        vsup = load(os.path.join(REPO, "tools", "db", "validate.py"), "db_validate_sup")
+        vrep = vsup.Report()
+        vsup.check_claim_rows(vrep, "db/claims/s999_SUP.json", bo)
+        check(not vrep.errors, "validate.py accepts a lodged supersedes field: %s" % vrep.errors)
+        vrep = vsup.Report()
+        vsup.check_claim_rows(vrep, "db/claims/s999_SUP.json", [dict(bo[0], supersedes="OLD")] if bo else [])
+        check(bool(vrep.errors), "validate.py refuses a supersedes field that names no note path")
         with open(bp, "w", encoding="utf-8") as f:
             f.write(note(["0x82331BC0 | C | " + ENGLISH + " | evidence: decomp sub_82331BC0 +0x40, field 1176 --writes, run 328 log"]))
         rc, out = run([LODGE, bp, "--root", root, "--resolver-table", table, "--dry"])

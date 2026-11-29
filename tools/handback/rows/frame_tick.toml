@@ -1,0 +1,6 @@
+name = "frame_tick"
+order = 420
+reads = '''src\renderer_game\frame_tick.h (built and run with its planted twins), the wiring of reader.h / half2_hooks.h / tail_release_hook.h; its planted-twin runs print FAIL lines by design'''
+script = 'tools/renderer/frame_tick_unit.py'
+timeout = 300
+gate = "frame_tick"

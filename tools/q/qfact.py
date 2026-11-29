@@ -32,6 +32,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qpublish  # noqa: E402  (S110 QREBUILD: publish beside a held fact.db; read the newest complete copy)
+import qholdout  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 INDEX = os.path.join(ROOT, 'out', 'harness', 'index', 'fact.db')
@@ -90,7 +91,8 @@ def source_files():
 
 
 def signature(files):
-    h = hashlib.sha1(str(VERSION).encode())
+    import qcodestamp   # S111 TOOLBATCH1 (qcache_lint): keyed on the code that builds fact.db too
+    h = hashlib.sha1((str(VERSION) + qcodestamp.stamp('qfact.py', 'qfactkey.py')).encode())
     for kind, p in files:
         try:
             st = os.stat(p)
@@ -420,11 +422,12 @@ def _run(con, match, kind):
     if kind:
         sql += ' AND c.kind = ?'
         params.append(kind)
-    sql += ' ORDER BY score LIMIT 400'
+    sql += ' ORDER BY score'      # S111 SILENTCUT: no row cap here (a LIMIT 400 made n_matches a floor); the shown K of N line says the cut
     try:
-        return con.execute(sql, params).fetchall()
+        rows = con.execute(sql, params).fetchall()
     except sqlite3.OperationalError as e:
         raise ValueError(f'bad query {match!r}: {e}')
+    return [r for r in rows if not qholdout.chunk_excluded(r['file'], r['text'])] if qholdout.stems() else rows    # S111 EXAMHOLDOUT
 
 
 def _matches(line, plain):
@@ -468,7 +471,10 @@ def _hit(con, r, score, plain, max_lines=4, width=200):
 
 def documented_in(addr, kinds=('format', 'system', 'module')):
     """[{kind, file, heading, line}] of the doc sections that name `addr` (format pages first). Never raises: the
-    caller (q fn / q db) still answers when the library index cannot be built."""
+    caller (q fn / q db) still answers when the library index cannot be built. S111 QBLIND: [] under the blind switch (q fn / q db / q obj's pages)."""
+    import qblind
+    if qblind.on():
+        return []
     try:
         con, _ = connect()
         rows = con.execute('SELECT kind, file, heading, MIN(line) AS line FROM mentions WHERE addr = ? '
@@ -510,6 +516,11 @@ def main(argv=None):
     ap.add_argument('--kind', choices=[k for k, _, _ in SOURCES])
     ap.add_argument('--rebuild', action='store_true', help='rebuild the library index first')
     args = ap.parse_args(argv)
+    import qblind      # S111 QBLIND review: the whole answer is our library (docs, db, claims): q fact (and so q look's fact part) prints none of it under the switch
+    if qblind.on():
+        line = qblind.withheld('the library hits (our docs, db and claims)')
+        print(json.dumps({'hits': [], 'withheld': line}) if args.json else line)
+        return 0
     try:
         con, info = connect(args.rebuild)
         r = search(con, args.words, args.limit, args.kind)
@@ -526,6 +537,9 @@ def main(argv=None):
         print(json.dumps(r, indent=1))
     else:
         print_result(r, info)
+        if len(r['hits']) < r.get('n_matches', 0):
+            import qtotals      # S111 SILENTCUT: a list cut at --limit says how many of how many, and the call for the rest
+            print(qtotals.cut_line(len(r['hits']), r['n_matches'], ['fact'] + list(sys.argv[1:] if argv is None else argv)))
     return 0
 
 

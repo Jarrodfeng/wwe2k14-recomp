@@ -248,6 +248,7 @@ inline void Add(std::vector<Test>& v) {
     GameFn game;
     OursFn ours;
     const char* what;
+    std::vector<Indirect> indirect = {};   // the indirect calls of the closure the case drives (Test::indirect)
   };
   const Row rows[] = {
       {"l_entrbodies_loading", 0x8251D950, loading::Fields, loading::Game, loading::Ours,
@@ -262,12 +263,15 @@ inline void Add(std::vector<Test>& v) {
        "LSWEEP PINCORE [L]: the judge's rope flag for a slot (J+152, or J+156 + 4 x slot in special-referee types)"},
       {"l_pincore_ropeflag_fixed", 0x825B0AB8, ropeflag::Fields, ropeflag::Game, ropeflag::OursFixed,
        "LSWEEP PINCORE, the refuted row's correction: J+156 + 4 x slot when G+45 and (G+37 or the match type in 34, 35, 96, 112, 117), else J+152"},
+      // EQUIVINDIRECT: state 1 calls sub_822AB370, whose vslot 2 call (+58) every case reaches ([R+34648] = 15, [R+34652] = 0): the
+      // case's vtable word is sub_824E6130, which runs (it is also a direct callee of the target)
       {"l_caaring_stage", 0x822A2760, ringload::Fields, ringload::Game, ringload::Ours,
-       "LSWEEP CAARING [L]: state 1 writes the stage's ring-side word through [0x83763544] with no null test"},
+       "LSWEEP CAARING [L]: state 1 writes the stage's ring-side word through [0x83763544] with no null test",
+       {{0x822AB370, 0x58, {0x824E6130}}}},
   };
   for (const Row& r : rows) {
     Test x;
-    x.name = r.name, x.target = r.target, x.fields = r.fields(), x.game = r.game, x.ours = r.ours, x.what = r.what;
+    x.name = r.name, x.target = r.target, x.fields = r.fields(), x.game = r.game, x.ours = r.ours, x.what = r.what, x.indirect = r.indirect;
     v.push_back(x);
   }
 }

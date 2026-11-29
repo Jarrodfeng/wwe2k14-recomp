@@ -110,6 +110,8 @@ void Arena(launcher::GameFiles& files, int id, bool plant, int expect_plant_bad)
 }
 }  // namespace
 
+// How tools\handback\check_units.py runs this unit: needs the player's files (the main checkout's game_data\extracted); the row says "not run" when they are absent.
+// check-args: --game {game}
 int main(int argc, char** argv) {
   std::string game;
   for (int i = 1; i < argc; ++i)

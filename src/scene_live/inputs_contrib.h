@@ -140,7 +140,7 @@ class InputsContributor final : public Contributor {
     out.ring_models.clear();
     if (read_) {   // S103 NRBF: the ring's models (none = no ring in this scene: a menu)
       ringrows::RingTable rt;
-      const auto rd = [this](uint32_t a, uint32_t& v) { return scene_inputs::ReadWord(read_, a, v); };
+      const auto rd = [this](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return scene_inputs::ReadWord(read_, a, v WWE_FEED_LOC_ARG); };
       if (ringrows::ReadRingTable(rd, rt))
         for (uint32_t i = 0; i < ringrows::kClassTableCount; ++i)
           if (rt.ptr[i] >= 0x10000) out.ring_models.push_back(rt.ptr[i]);
@@ -169,7 +169,7 @@ class InputsContributor final : public Contributor {
     }
     {   // S111 CAWTPOSE (drawn_slots.h): an occupant that left the table while the game still draws it (the editor's old character, until its flip sub_822E7CA0) stays its slot's body; a departure the game does not draw = named once hidden
       scene_inputs::drawn_slots::Out dep[scene_inputs::drawn_slots::kSlots];
-      const auto rd = [this](uint32_t a, uint32_t& v) { return scene_inputs::ReadWord(read_, a, v); };
+      const auto rd = [this](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return scene_inputs::ReadWord(read_, a, v WWE_FEED_LOC_ARG); };
       const uint32_t nd = departed_.Step(rd, occ, dep);
       for (uint32_t k = 0; k < nd; ++k) {
         out.skels.push_back(SlotSkel{dep[k].skel, dep[k].slot, dep[k].ch + 232, dep[k].shown});
@@ -192,14 +192,14 @@ class InputsContributor final : public Contributor {
     const bool ok = scene_inputs::VerifyBodyLinkAgainstDescriptors(read_, skel, link.key);
     if (body_verify_(skel, ok) && ok && body_relist_) {
       static thread_local std::vector<scene_inputs::DescPiece> pieces;   // the latch thread's scratch
-      const auto rw = [this](uint32_t a, uint32_t& v) { return scene_inputs::ReadWord(read_, a, v); };
+      const auto rw = [this](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return scene_inputs::ReadWord(read_, a, v WWE_FEED_LOC_ARG); };
       if (scene_inputs::ReadDescriptorPieces(rw, link.desc, pieces)) body_relist_(skel, pieces);   // unreadable: the pieces stay dropped (holes), tried again next latch
     }
   }
   // S111 CAT33 (char_draw_list.h): each table skeleton's place in the game's category-33 draw list (SlotSkel::draw_pos). An unread list leaves every place -1 (the record keeps the slot order), counted.
   void StampCharDrawOrder(SlotTable& t, bool count) {
     static thread_local std::vector<uint32_t> order;   // the latch thread's scratch
-    const auto rd = [this](uint32_t a, uint32_t& v) { return read_ && scene_inputs::ReadWord(read_, a, v); };
+    const auto rd = [this](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return read_ && scene_inputs::ReadWord(read_, a, v WWE_FEED_LOC_ARG); };
     const bool ok = scene_inputs::char_draw_list::ReadSkeletonOrder(rd, order);
     if (!ok) order.clear();
     if (count) (ok ? cat33_read_ : cat33_unread_).fetch_add(1, std::memory_order_relaxed);
@@ -784,7 +784,7 @@ class InputsContributor final : public Contributor {
       }
       {   // S111 PROPORDER (cat33_places.h, draw_place_rows.h): every drawn place of the game's category-33 list (the characters' skeletons, the entrance props' CWeapon models) as kSlDrawPlace rows of THIS latch; unread = no rows (the colour pass keeps the order before), counted
         static thread_local std::vector<scene_inputs::cat33_places::Place> scratch;   // the latch thread's scratch
-        const auto rd = [this](uint32_t a, uint32_t& v) { return read_ && scene_inputs::ReadWord(read_, a, v); };
+        const auto rd = [this](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return read_ && scene_inputs::ReadWord(read_, a, v WWE_FEED_LOC_ARG); };
         f.places.clear();
         if (scene_inputs::cat33_places::ReadPlaces(rd, scratch)) {
           for (const scene_inputs::cat33_places::Place& q : scratch) f.places.push_back(rdr_scene::draw_place::Pack(q.addr, q.place, q.prop, q.additive, q.material_state, q.body));
@@ -1037,7 +1037,7 @@ class InputsContributor final : public Contributor {
     std::vector<FixedModel> fm;
     {   // the ring: the class table at G (ring_rows_core.h), the class of each model pointer -> the fixed class (canvas 30, pieces 31, ropes 32)
       ringrows::RingTable rt;
-      const auto rd = [this](uint32_t a, uint32_t& v) { return scene_inputs::ReadWord(read_, a, v); };
+      const auto rd = [this](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return scene_inputs::ReadWord(read_, a, v WWE_FEED_LOC_ARG); };
       if (read_ && ringrows::ReadRingTable(rd, rt))
         for (uint32_t i = 0; i < ringrows::kClassTableCount; ++i) {
           const FixedClass c = FixedClassOfRing(ringrows::kClassTable[i].cls);

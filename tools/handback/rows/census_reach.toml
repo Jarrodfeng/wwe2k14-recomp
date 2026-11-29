@@ -1,0 +1,4 @@
+name = "census_reach"
+order = 210
+reads = '''the census lines of src\, scene_host.cpp, host_start.cpp'''
+script = 'tools/scene/census_reach_lint.py'

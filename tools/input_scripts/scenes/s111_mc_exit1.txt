@@ -1,0 +1,106 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true --wwe2k14_rdr_owner=true --audio_mute=true
+# intent: owner on
+# S111 lane MC_RUNS, run 7 (docs\research\s111\MC_RUNS.md), row 29: the exit-1 gap of match_setup.md "Between the SmartMenu and the loading screen": after the page callback deletes the SmartMenu and the
+# dispatcher posts request id 2, what are G+4 / +8 / +80 / +84 of the screen requester G = [0x83924744] at the first frame the request is seen, and is the screen at G+84 drawn?
+# MENU-DRIVEN (the launcher's menu-free launches send the exit action themselves, not through the page callback): `page 17` opens the select screen (run 2: served, menu 2000), the slots are
+# picked as in short\s110_letter_ui_p2.txt (A, RT, A, A, then A on slot 2), then START is pressed until the requester's G+8 reads 1 (press_until_state with the inline chain 0x83924744>8). EXPLORATORY:
+# the screens after the select screen (arena grid, rules) are not mapped; START is pressed on each, the menu / seq states and G words are logged after every press, so a route that stops short shows where.
+# The frame reads are on the render thread (not synchronised with the guest thread): a read of G+4 == 0 with G+8 == 1 is an observed gap frame; a never-seen one is not proof that no frame falls in it.
+on_fail continue
+log bench: start scene mc_exit1
+include boot_to_menu
+wait_state menu 1 1200 30
+page 17
+wait_state menu 2000 900 4 optional
+wait_frames 300
+log mc7: select screen
+log_state menu
+press A
+wait_frames 60
+press RT
+wait_frames 40
+press A
+wait_frames 90
+press A
+wait_frames 90
+log mc7: p1 ready
+screenshot mc7_p1
+press A
+wait_frames 90
+screenshot mc7_slot2
+press A
+wait_frames 90
+log mc7: slot 2 picked?
+log_state menu
+screenshot mc7_p2
+log mc7: run 7377 showed slot 2 on the ATTIRE / FINISHERS panel and START dropped: A twice to confirm it, shot after each
+press A
+wait_frames 90
+screenshot mc7_p2_a1
+log_state menu
+press A
+wait_frames 90
+screenshot mc7_p2_a2
+log_state menu
+log mc7: START until the request is posted
+press_until_state START 0x83924744>8 1 6 150 5
+log mc7: after START 1: menu / seq / G words
+log_state menu
+log_state seq
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+screenshot mc7_after_start
+press_until_state A 0x83924744>8 1 6 150 5
+log mc7: after A
+log_state menu
+log_state seq
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+screenshot mc7_after_a
+press_until_state START 0x83924744>8 1 6 150 5
+log mc7: the request (G+8 == 1) first seen: G+4 / +8 / +80 / +84, then per frame
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+log_state seq
+log_state menu
+screenshot mc7_gap_0
+wait_frames 1
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+screenshot mc7_gap_1
+wait_frames 1
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+screenshot mc7_gap_2
+wait_frames 1
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+screenshot mc7_gap_3
+wait_frames 4
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+screenshot mc7_gap_7
+wait_frames 30
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+log_state seq
+screenshot mc7_gap_37
+log bench: done
+wait_frames 30
+quit

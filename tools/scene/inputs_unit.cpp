@@ -10,6 +10,8 @@
 //   stamp_next       the capture is stamped for frame j + 1                                            -> "stamp.same_frame"
 //   skip_unreadable  an unreadable S still stamps the input                                            -> "post.unreadable_no_stamp"
 //   word_order       the fake guest hands S over without the big-endian order                          -> "post.words"
+//   haze_off         the fake guest writes the haze pair S+688 / +692 one word late                    -> "post.combine_haze_bright"
+//   bright_off       the fake guest writes the bright threshold at S+204, not S+196                    -> "post.combine_haze_bright"
 //   alpha_off        MdlAlpha lives at [model+248] in the fake guest (the reader reads +252)           -> "model.alpha"
 //   drop_missing     the decision ignores a missing input                                              -> "decide.missing_input"
 //   lose_section     the round trip loses the model rows                                               -> "record.roundtrip"
@@ -201,6 +203,12 @@ static void BuildGuest() {
   g_guest.PutF(kS + 676, 0.10f);
   g_guest.PutF(kS + 680, 0.20f);
   g_guest.PutF(kS + 684, 0.30f);
+  // S111 POSTDEFAULTS: the downsample's c21.w S+172 (sub_82C2B8A8), the bright threshold S+196 (sub_82C1CC30), the haze pair S+688 / +692 (sub_82C1B668). The planted guests move one of them a word.
+  g_guest.PutF(kS + 172, 0.0004f);
+  g_guest.PutF(kS + (Plant("bright_off") ? 204 : 196), 0.62f);
+  const uint32_t hz = Plant("haze_off") ? 4 : 0;
+  g_guest.PutF(kS + 688 + hz, 0.07f);
+  g_guest.PutF(kS + 692 + hz, 0.991f);
   // MdlAlpha lives at [model+252] (sub_82C13C88 0x82C13D7C: lfs f1,252(r30)); the word next door (+248) is a decoy the reader must not take. The planted guest swaps the two.
   const uint32_t at = Plant("alpha_off") ? 248 : 252, decoy = Plant("alpha_off") ? 252 : 248;
   g_guest.PutF(kM0 + at, 1.0f);
@@ -380,6 +388,11 @@ int main(int argc, char** argv) {
                     Near(c.c21[2], 0.005f) && c.c21[3] == 0.f && Near(c.c27[0], 0.10f) && Near(c.c27[1], 0.20f) && Near(c.c27[2], 0.30f) && c.c27[3] == 1.f && Near(c.c31, 0.30f) && Near(c.c32, 0.45f);
     Check(ok, "post.combine", "c20 " + std::to_string(c.c20[0]) + " " + std::to_string(c.c20[1]) + " " + std::to_string(c.c20[2]) + " " + std::to_string(c.c20[3]));
     Check(Near(post_settings::Float(post, post_settings::kStarAngle), 1.25f), "post.star_angle");
+    // S111 POSTDEFAULTS: c29 = (S688, S692, S696, S700), c30 = (S692, S696, S700, S704 = past the block: 0), c16.x = S196, the downsample's c21.w = S172 (each from the numbers the "game" wrote)
+    const bool hb = Near(c.c16, 0.62f) && Near(c.c29[0], 0.07f) && Near(c.c29[1], 0.991f) && c.c29[2] == 0.f && c.c29[3] == 0.f && Near(c.c30[0], 0.991f) && c.c30[1] == 0.f &&
+                    c.c30[2] == 0.f && c.c30[3] == 0.f && Near(c.down_w, 0.0004f);
+    Check(hb, "post.combine_haze_bright", "c16 " + std::to_string(c.c16) + " c29 " + std::to_string(c.c29[0]) + " " + std::to_string(c.c29[1]) + " c30 " + std::to_string(c.c30[0]) + " down_w " +
+                                              std::to_string(c.down_w));
   }
   {
     // near blur off: S24 = S12 = 0 gives c20.x = inf, as the game's divide does (post_effects.md 1)

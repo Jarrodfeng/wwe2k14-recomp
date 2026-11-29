@@ -108,12 +108,20 @@ using GameFn = int (*)(const Test&, const Case&, Out&, std::string& why);
 using OursFn = void (*)(const Test&, const Case&, Out&);
 using StubFn = int (*)(const Wwe2k14EquivHost*);
 
+// S111 EQUIVINDIRECT: one indirect call (bctrl) or indirect tail jump (a bctr that is no jump table) of a game function the test names the
+// targets of: `func`'s call at byte offset `site` (the `vcall#OFF` row, or the `+OFF  tail *(` row, of q decomp) may reach `targets`, each a function the test stubs (Test::stubs) or lets run. tools\equiv\indirect.py.
+struct Indirect {
+  uint32_t func = 0, site = 0;
+  std::vector<uint32_t> targets;
+};
+
 struct Test {
   std::string name;
   uint32_t target = 0;
   std::string what;
   std::vector<Field> fields;
   std::vector<std::pair<uint32_t, StubFn>> stubs;
+  std::vector<Indirect> indirect;   // the indirect calls of the closure this test declares (none declared: any indirect call refuses)
   GameFn game = nullptr;
   OursFn ours = nullptr;
   std::string twin_of;   // non-empty: a planted twin of that test (the same game side, a model wrong on purpose)
@@ -802,7 +810,8 @@ EQUIV_EXPORT int wwe2k14_equiv_run(const char* test, uint64_t seed, int cases, c
 }
 
 // Not part of the runner's interface: the test table for tools\equiv\equiv.py (ctypes, no host needed). One line per test, tab-separated:
-// name, target, twin_of (- when none), stubbed addresses (comma list), fields (name=kind,lo,hi,def;...), what. Returns the full length.
+// name, target, twin_of (- when none), stubbed addresses (comma list), fields (name=kind,lo,hi,def;...), what, declared indirect calls
+// (0xFUNC+0xSITE=0xT1,0xT2;...; empty when none). Returns the full length.
 EQUIV_EXPORT int wwe2k14_equiv_list(char* out, int cap) {
   std::string s;
   char b[64];
@@ -819,7 +828,17 @@ EQUIV_EXPORT int wwe2k14_equiv_list(char* out, int cap) {
       std::snprintf(b, sizeof b, "=%s,%g,%g,%g", f.kind == equiv::Kind::Int ? "int" : "f32", f.lo, f.hi, f.def);
       s += (i ? ";" : "") + f.name + b;
     }
-    s += "\t" + t.what + "\n";
+    s += "\t" + t.what + "\t";
+    for (size_t i = 0; i < t.indirect.size(); ++i) {
+      const equiv::Indirect& d = t.indirect[i];
+      std::snprintf(b, sizeof b, "%s0x%08X+0x%X=", i ? ";" : "", d.func, d.site);
+      s += b;
+      for (size_t k = 0; k < d.targets.size(); ++k) {
+        std::snprintf(b, sizeof b, "%s0x%08X", k ? "," : "", d.targets[k]);
+        s += b;
+      }
+    }
+    s += "\n";
   }
   return equiv::CopyOut(s, out, cap);
 }

@@ -1,0 +1,4 @@
+name = "fview_csv"
+order = 340
+reads = '''tools\ .py'''
+script = 'tools/lint/fview_csv_lint.py'

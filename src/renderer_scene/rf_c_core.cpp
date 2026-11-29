@@ -26,6 +26,7 @@
 #include "stage_slot_vis.h"  // S103 SCF
 #include "car_arena_rows.h"   // S103 CAR: a created arena's part indices row
 #include "../scene_live/car_paint.h"   // S108 CAP: a created arena's textures as the game painted them (the store; pure)
+#include "tex_dump.h"   // S111 TEXDUMP (dev): --wwe2k14_tex_dump
 #include "../renderer/problem.h"   // S108 CAP: rdr::DrawShortfall / rdr::Log
 
 namespace rdr_scene::rf::c {
@@ -147,7 +148,7 @@ assets::Model SubModel(const assets::Model& full, const std::vector<size_t>& pic
 
 // S103 UP (lint ups_lint.py): every call passes the set's page_group, or carries a `// no page group: <reason>` marker on its line.
 // S103 GSTP: `group` = the family's rdr::GroupId (the OWNER knows it; the label rule is only a fallback): arena parts / slots / cuts = arena, Part::Ring (the family and every per-key ring) = ring, Props, Screens, Flash.
-FamilyModel Register(BuildCtx& ctx, const std::string& key, assets::Model&& m, std::vector<int>& all, uint64_t page_group, uint8_t group) {
+FamilyModel Register(BuildCtx& ctx, const std::string& key, assets::Model&& m, std::vector<int>& all, uint64_t page_group, uint8_t group, paintbind::Bound* paint = nullptr) {
   FamilyModel fm;
   for (const assets::Mesh& me : m.meshes) {
     if (Skipped(me)) continue;
@@ -162,6 +163,7 @@ FamilyModel Register(BuildCtx& ctx, const std::string& key, assets::Model&& m, s
   fm.model = ctx.models.Put(key, m, group);
   if (page_group != 0) ctx.models.front_end().SetBuildPageGroup(0);
   if (fm.model >= 0) all.push_back(fm.model);
+  if (paint && fm.model >= 0) paint->Note(fm.model, m);   // S111 CARBIND: which of its textures hold a picture of the stage list (paint_bind.h); nothing for a set without a snapshot
   if (fm.model >= 0 && fm.page_tex >= 0 && page_group != 0) ctx.models.front_end().AdoptPage(fm.model, size_t(fm.page_tex), page_group);   // S103 UP: the FIRST model's own image becomes the group's (false = the model keeps its own copy, UpdatePage then sends it alone)
   return fm;
 }
@@ -329,10 +331,22 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
   for (const auto& kv : st.screens) h = Fnv(Fnv(Fnv(h, 0x2000u + uint64_t(kv.first)), kv.second.first), kv.second.second);
   if (car_custom)
     for (char ch : car_sel.Key()) h = Fnv(h, uint64_t(uint8_t(ch)));   // S103 CAR: the part selection is part of the set's identity
-  if (car_paint) h = Fnv(h, car_paint->hash);   // S108 CAP: the game's paint is part of the set's identity (a repaint rebuilds through the debounce, from the kept pristine)
+  if (car_paint) h = Fnv(h, paintbind::Identity(*car_paint));   // S108 CAP -> S111 CARBIND: the paint's names, shapes and alpha answers are the set's identity (a new shape rebuilds); a same-shape repaint goes in place below
   char key[64];
   std::snprintf(key, sizeof key, "c:arena:%d:%016llx", view.arena_id, static_cast<unsigned long long>(h));
-  if (st.set && st.sig == key) { st.deb.active = false, st.fresh = false; return st.set.get(); }
+  if (st.set && st.sig == key) {
+    st.deb.active = false, st.fresh = false;
+    if (car_paint) {   // S111 CARBIND (paint_bind.h): the changed pictures into the set's images in place; a refused one rebuilds through the debounce
+      uint32_t sent = 0;
+      const uint64_t was = st.set->paint.snap;
+      const bool ok = paintbind::Sync(ctx.models.front_end(), *st.set, *car_paint, &sent);
+      if (!ok) st.sig.clear(), st.sig_h = 0;
+      if (st.set->paint.snap != was && (sent || !ok))   // (review) the run log's one evidence that a repaint went in place: one line per snapshot that moved a picture of the set
+        rdr::Log("[wwe2k14][paint_bind] created arena %d: %u images rewritten in place from latch take %u, ring_gen %llu%s", view.arena_id, sent, car_paint->takes,
+                 static_cast<unsigned long long>(st.set->paint.ring_gen), ok ? "" : "; a picture was REFUSED (another shape behind the image): the set rebuilds");
+    }
+    return st.set.get();
+  }
   // S103 L31A: a NEW signature rebuilds the set (a whole retired GPU set) only after kRebuildDebounceFrames consecutive guest frames of it; meanwhile the old set keeps drawing (a look flip shows the
   // old look's slot visibility for those frames: per-frame slot hiding for the set does not exist yet)
   if (st.set && !st.fresh && !st.deb.Step(st.sig_h, h, ctx.t.header.guest_frame)) return st.set.get();
@@ -384,6 +398,22 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
   if (car_custom && car_paint) {   // S108 CAP: the game's pictures by name (car_paint.h Apply); st.pristine keeps the part files' (it was copied above)
     live::carpaint::ApplyResult ar;
     live::carpaint::Apply(full, *car_paint, ar);
+    if (texdump::Active()) {   // S111 TEXDUMP (dev): the game's picture of each dumped name AS THE PAINT STORE HOLDS IT (read at a latch, re-read after the game's flush); the same decode as ours (front_end.cpp AddModelImpl)
+      for (const assets::Texture& t : full.textures)
+        if (!t.live && texdump::Wanted(t.name)) {
+          const live::carpaint::Pic* gp = nullptr;
+          for (const live::carpaint::Pic& p : car_paint->pics)
+            if (!gp && p.name == live::carpaint::Lower(t.name)) gp = &p;
+          if (!gp || !gp->ok || !gp->data || live::carpaint::FormatOf(gp->game_format) == assets::TexFormat::kUnknown) {
+            texdump::NoteGameMissing(t.name, !gp ? "not in the stage texture list" : gp->tried ? live::guest_tex::WhyText(gp->why) : "not read when the set was built");
+            continue;
+          }
+          assets::Texture g;
+          g.name = t.name, g.format = live::carpaint::FormatOf(gp->game_format), g.width = gp->width, g.height = gp->height, g.mips = gp->mips, g.faces = 1, g.data = *gp->data;
+          texdump::Dump(texdump::GameListSide(t.name), g, texdump::ListNote(t.name) + "stage list, arena " + std::to_string(view.arena_id) + ": the paint store's copy, snapshot of latch take " + std::to_string(car_paint->takes) +
+                                       (gp->why == live::guest_tex::Why::Ok ? std::string(", its last read ok") : std::string(", its LAST RE-READ FAILED (") + live::guest_tex::WhyText(gp->why) + "): an older read"));
+        }
+    }
     for (const live::carpaint::Missing& ms : ar.missing)
       rdr::DrawShortfall("arena_paint", ms.name.c_str(), 1, 0, "created arena %d: the game's picture could not be taken (%s): the part file's picture is drawn", view.arena_id, ms.why.c_str());
     if (!car_paint->list_read)
@@ -402,6 +432,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     ctx.models.front_end().SetCurrentPageGroup(0);   // S103 UP (review F2): the old signature's group is retired; ApplyArenaLive names the new set's
   }
   auto as = std::make_unique<ArenaSet>();
+  if (car_custom && car_paint) as->paint.Begin(car_paint);   // S111 CARBIND: the slots of this build start from its own snapshot (Register notes them)
   as->arena = view.arena_id, as->key = key;
   {  // S103 UP: this set's page group (unique per set: a replaced set's models release their references, the image dies with the last)
     static std::atomic<uint64_t> next_group{1};
@@ -478,7 +509,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
       const std::string& lb = sub.placements[size_t(me.placement)].label;
       if (lb.find("mirrored") == std::string::npos && lb.find("turned") == std::string::npos) me.placement = -1;
     }
-    FamilyModel fm = Register(ctx, std::string(key) + ":slot" + std::to_string(slot), std::move(sub), as->all_models, as->page_group, rdr::kGrpArena);
+    FamilyModel fm = Register(ctx, std::string(key) + ":slot" + std::to_string(slot), std::move(sub), as->all_models, as->page_group, rdr::kGrpArena, &as->paint);
     rebase(fm);
     fm.posed = posed;
     as->moving[slot] = std::move(fm);
@@ -577,7 +608,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
       as->cuts.push_back({cp.first, FamilyModel()});
       continue;
     }
-    FamilyModel fm = Register(ctx, std::string(key) + ":arena@slot" + std::to_string(cp.first), SubModel(full, cp.second, "arena " + std::to_string(view.arena_id) + " after slot " + std::to_string(cp.first)), as->all_models, as->page_group, rdr::kGrpArena);
+    FamilyModel fm = Register(ctx, std::string(key) + ":arena@slot" + std::to_string(cp.first), SubModel(full, cp.second, "arena " + std::to_string(view.arena_id) + " after slot " + std::to_string(cp.first)), as->all_models, as->page_group, rdr::kGrpArena, &as->paint);
     rebase(fm);
     as->cuts.push_back({cp.first, std::move(fm)});
   }
@@ -603,7 +634,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
         int slot = 0;
         if (std::sscanf(sub.textures[ti].name.c_str(), "screen slot %d", &slot) == 1) screen_places.push_back({slot, ti});
       }
-    FamilyModel fm = Register(ctx, std::string(key) + ":" + kName[pi], std::move(sub), as->all_models, as->page_group, kPartGroup[pi]);
+    FamilyModel fm = Register(ctx, std::string(key) + ":" + kName[pi], std::move(sub), as->all_models, as->page_group, kPartGroup[pi], &as->paint);
     rebase(fm);
     fm.radius = radius;
     for (const auto& sp : screen_places) {
@@ -626,7 +657,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     if (pick.empty()) continue;
     if (!assets::IsRingLowKey(rk)) {   // S103 RLB2: the low pieces have no at-rest model (the family model leaves them out too: rest_meshes == fm.meshes, rf_ring.cpp)
       assets::Model rest = SubModel(full, pick, "arena " + std::to_string(view.arena_id) + " ring " + std::to_string(rk));
-      FamilyModel frest = Register(ctx, std::string(key) + ":ring" + std::to_string(rk), std::move(rest), as->all_models, 0, rdr::kGrpRing);   // no page group: the ring at rest carries no stage page (a stage_lightmap-less sub-model unless an own-LM mesh asks; look-check follow-up S103 UP)
+      FamilyModel frest = Register(ctx, std::string(key) + ":ring" + std::to_string(rk), std::move(rest), as->all_models, 0, rdr::kGrpRing, &as->paint);   // no page group: the ring at rest carries no stage page (a stage_lightmap-less sub-model unless an own-LM mesh asks; look-check follow-up S103 UP)
       rebase(frest);
       if (frest.model >= 0) as->ring_rest[rk] = std::move(frest);
     }
@@ -653,7 +684,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
       assets::Model sk = piece.stored;
       sk.label = "arena " + std::to_string(view.arena_id) + " ring skin " + std::to_string(rk);
       for (assets::Mesh& me : sk.meshes) me.skinned = true;
-      FamilyModel g = Register(ctx, std::string(key) + ":ringskin" + std::to_string(rk), std::move(sk), as->all_models, 0, rdr::kGrpRing);   // no page group: the ring carries no stage page (as ring_rest)
+      FamilyModel g = Register(ctx, std::string(key) + ":ringskin" + std::to_string(rk), std::move(sk), as->all_models, 0, rdr::kGrpRing, &as->paint);   // no page group: the ring carries no stage page (as ring_rest)
       for (size_t i = 0; i < baseline.size() && i < g.sets.size(); ++i) g.sets[i] = baseline[i];   // (rebase: the file's baseline for the ids the loader had)
       piece.gpu = std::move(g);
     }
@@ -673,6 +704,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     }
     as->ring_piece[rk] = std::move(piece);
   }
+  as->paint.Built();   // S111 CARBIND: the build's snapshot is not kept by the set (the store holds the current one)
   st.sig = key, st.sig_h = h, st.deb.active = false;
   st.set = std::move(as);
   {

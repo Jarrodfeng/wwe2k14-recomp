@@ -1,0 +1,26 @@
+# S111 TOOLBATCH1: the q caches keyed on a number / their inputs only (no stamp of the code that builds them): the known debt of tools\lint\qcache_lint.py.
+# `name | why it is not stamped yet`. A NEW hand-keyed cache is a FAIL, not a line here: stamp it (tools\q\qcodestamp.py). Remove a line when its cache is stamped.
+# The heavy ones: a stamp of the builder module would rebuild minutes of index on every edit of a file that also holds query code; the fix is a builder-only module.
+index.db | rebuilds in minutes; build_index.py is builder only but its key is the image + generated inputs
+fields.s2.db | ~1 GB rebuild
+asset.s6.db | pac walk rebuild; qasset.py also holds the queries
+sdk.s6.db | 7 s rebuild; qsdk.py also holds the queries
+fnfacts.s1.db | qfnfacts.py also holds the queries
+feedseen.s2.db | qfeedseen.py also holds the queries
+names.s2.db | qnames.py also holds the queries
+seen.s1.*.db | qseen.py also holds the queries
+stores.s2.db | qstores.py also holds the queries
+units.s1.db | qunits.py also holds the queries
+lib.s1.db | qlib.py also holds the queries
+pattern.s1.db | qpattern.py also holds the queries
+read.s2.db | qread.py also holds the queries
+sort.s1.db | qsort.py also holds the queries
+vcall.s4.*.db | qx7.py also holds the queries; its class pass (qclassflow.py) is stamped into the FILE NAME since S111 VCALLNAME, the scan in qx7.py is not
+hostmap.*.db | keyed on the linker map; qhostmap.py is small: a stamp is the next fix
+menu.json | qmenu.py also holds the queries
+qconst/*.json | qconst.py also holds the queries
+effect_passes.<h>.json | keyed on the effect files' mtimes
+effect_rstates.<h>.json | keyed on the effect files' mtimes and the module path
+variant_rows*.json | keyed on the files' mtimes
+shaderreads/*.json | keyed on SCHEMA and the shader hash
+computed.s2.db | VERSION hand-bumped + listing fingerprint; its builder (scan_function / build) shares qcomputed.py with the lookup code: a builder-only module is the fix

@@ -1,4 +1,4 @@
-# Builds lane WRK's unit (Session 103): out	oolswrk_unit.exe = the live wrinkle / id-map levels and the pass mode joins. Compile only: no game, no run lock, no SDK.
+# Builds lane WRK's unit (Session 103): out\tools\wrk_unit.exe = the live wrinkle / id-map levels and the pass mode joins. Compile only: no game, no run lock, no SDK.
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 . (Join-Path $repo 'tools\env.ps1') | Out-Null

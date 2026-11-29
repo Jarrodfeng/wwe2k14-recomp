@@ -248,6 +248,8 @@ static int Real(const char* game_dir, const char* dlc_dir) {
   return g_fail ? 1 : 0;
 }
 
+// How tools\handback\check_units.py runs this unit (`real` needs the player's files):
+// check-args: selftest
 int main(int argc, char** argv) {
   if (argc >= 2 && !std::strcmp(argv[1], "selftest")) return SelfTest();
   if (argc >= 6 && !std::strcmp(argv[1], "real") && !std::strcmp(argv[2], "--game") && !std::strcmp(argv[4], "--dlc")) return Real(argv[3], argv[5]);

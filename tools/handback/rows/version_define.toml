@@ -1,0 +1,4 @@
+name = "version_define"
+order = 160
+reads = '''every src\ file (WWE2K14_VERSION uses, includes), CMakeLists.txt'''
+script = 'tools/lint/version_define_lint.py'

@@ -298,7 +298,8 @@ def main(argv):
     if '--build' in argv:
         build(None, True)
         return 0
-    limit = 50
+    import qwhere      # S111 SILENTCUT: under --where the filter is the cut
+    limit = (1 << 30) if qwhere.active() else 50
     if '--limit' in argv:
         i = argv.index('--limit')
         try:

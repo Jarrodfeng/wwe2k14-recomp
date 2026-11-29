@@ -1,0 +1,330 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_fixed_seed=1 --wwe2k14_replay_mode=true --vulkan_stored_pipelines_at_boot=false --audio_mute=true
+# intent: replay_mode on, fixed_seed 1, audio_mute on, mouse_menus on
+# S111 CREATEMOUSE: the creation-suite mouse check, one boot. Each creation screen is entered by pad (the existing routes' presses, state-driven) and then driven with the scripted mouse
+# (mouse_move / mouse_click / mouse_wheel, 1280 x 720 space), a shot after each key action (cm<N>_*). Visits: 1 exhibition SELECT SUPERSTAR (hover the grid, click a cell: the draw recorder's
+# proving line prints here); 2 Create a Superstar (hover rows, click a row, LB / RB indicators, a tab icon x 362 + 16 t, y 66-82) then the Superstar Threads colour (click the square, move, click
+# to lock; again, move, right click to revert); 3 Create an Arena part list (hover, wheel, click a part); 4 Create a Moveset categories page (hover, click); 5 Story creator (hover, click).
+# Back out with right clicks where the game takes them, else a pad B. Nothing is saved (no START / name keyboard; the run uses the per-run copy of the frozen user data).
+# Navigation only is checked: on a build without the mouse code most clicks do nothing. Run: tools\bench\run_list.ps1 -Scripts <this> -Exe tip -Extra '--wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true'.
+# Marks: 1 menu, 2 select screen, 3 CAS editor, 4 threads colour, 5 arena list, 6 moveset categories, 7 story, 8 end.
+on_fail continue
+log bench: start scene s111_creation_mouse_check
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+mark 1 menu
+
+log cm1: exhibition SELECT SUPERSTAR
+include menu_to_play
+press_until_state A menu 7 40 30 5
+press_until_state A menu 2000 40 30 5
+wait_frames 400
+press A
+wait_frames 60
+mark 2 select_screen
+screenshot cm1_select
+mouse_move 243 409
+wait_frames 40
+mouse_move 287 409
+wait_frames 40
+mouse_move 331 459
+wait_frames 40
+screenshot cm1_hover_cell
+mouse_move 419 459
+wait_frames 40
+screenshot cm1_hover_cell_b
+mouse_click left 243 409
+wait_frames 90
+screenshot cm1_click_cell
+mouse_click right
+wait_frames 90
+screenshot cm1_right
+press_until_state B menu 1 40 60 5 if_needed
+wait_frames 120
+
+log cm2: Create a Superstar (CREATIONS > SUPERSTAR > NEW > template)
+include menu_to_creations
+press_until_state UP cursor 0 6 30 5 if_needed
+press A
+wait_frames 120
+press_until_state A seq 76 5 120
+wait_frames 900
+screenshot cm2_template_list
+# S111 FIXCAS: the TEMPLATES list's rows are the left panel, x 120..480, y 118 + 24 k (mouse_cas_core RowBox; run 001 used x 640, off
+# the list). Hover row 2 then row 1, then click row 0 (SUPERSTAR): the click's A is the A that picks the template (run 001's pad A here).
+mouse_move 300 178
+wait_frames 40
+screenshot cm2_hover_row_a
+mouse_move 300 154
+wait_frames 40
+screenshot cm2_hover_row_b
+mouse_click left 300 130
+wait_frames 120
+screenshot cm2_click_row
+wait_frames 900
+# S111 FIXCAS review: whether the click's A ended the pick is not settled (an A on SUPERSTAR may open the preset page instead). If the
+# template mode is still on, the pad finishes the pick so the rest of the route runs; the log says "already met, no press" when the
+# mouse did it (that line is the answer).
+press_until_state A cas_template_mode 0 3 300 5 if_needed
+wait_frames 300
+mark 3 cas_editor
+screenshot cm2_editor
+mouse_click left 340 74
+wait_frames 60
+screenshot cm2_click_lb
+mouse_click left 446 74
+wait_frames 60
+screenshot cm2_click_rb
+# tab t's dot is x 362 + 16 t .. 378 + 16 t, t = the game's tab index 0 HEAD, 1 BODY, 2 CLOTHING, 3 OTHER (four dots): 402 = tab 2, 370 = tab 0
+mouse_move 402 74
+wait_frames 30
+screenshot cm2_hover_tab2
+mouse_click left 402 74
+wait_frames 120
+screenshot cm2_click_tab2
+mouse_click left 370 74
+wait_frames 150
+screenshot cm2_click_tab0
+mouse_move 300 300
+wait_frames 30
+mouse_wheel -1
+wait_frames 40
+screenshot cm2_wheel
+mouse_click right
+wait_frames 90
+screenshot cm2_right
+wait_frames 300
+screenshot cm2_left_editor
+press_until_state B menu 1 12 90 5 if_needed
+wait_state menu 1 1200 30
+wait_frames 60
+
+log cm2b: Superstar Threads colour
+include menu_to_creations
+press_until_state DOWN cursor >=1 12 30 5 if_needed
+press_until_state UP cursor 1 12 30 5 if_needed
+press_until_state A seq 77 8 120 5
+wait_frames 600
+screenshot cm2b_threads
+press A
+wait_frames 300
+press A
+wait_frames 300
+press A
+wait_frames 300
+press A
+wait_frames 300
+press A
+wait_frames 300
+screenshot cm2b_threads_a5
+press DOWN
+wait_frames 90
+press RIGHT
+wait_frames 90
+press RIGHT
+wait_frames 90
+press RIGHT
+wait_frames 90
+press A
+wait_frames 90
+screenshot cm2b_colour_page
+mark 4 threads_colour
+mouse_move 300 290
+wait_frames 40
+screenshot cm2b_hover_square
+mouse_click left 300 290
+wait_frames 60
+screenshot cm2b_click_square
+mouse_move 380 330
+wait_frames 40
+screenshot cm2b_move
+mouse_click left
+wait_frames 60
+screenshot cm2b_lock
+mouse_click left 300 290
+wait_frames 60
+mouse_move 400 320
+wait_frames 40
+screenshot cm2b_open_again
+mouse_click right
+wait_frames 90
+screenshot cm2b_revert
+press_until_state B seq 75 40 120 5 if_needed
+wait_frames 60
+screenshot cm2b_after_b
+press LEFT
+wait_frames 20
+press A
+wait_state seq 75 1200
+press_until_state B menu 1 12 90 5 if_needed
+wait_state menu 1 1200 30
+wait_frames 60
+
+log cm3: Create an Arena part list (CREATIONS > ARENA > EDIT > slot 1)
+include menu_to_creations
+press_until_state DOWN cursor 6 12 30 5 if_needed
+press_until_state UP cursor 6 12 30 5 if_needed
+wait_frames 30
+press A
+wait_text NEW 300
+wait_frames 60
+press DOWN
+wait_frames 30
+press A
+wait_text EMPTY 600
+wait_frames 120
+press A
+wait_frames 120
+press A
+wait_text SCREEN FILTER 900
+wait_frames 120
+screenshot cm3_summary
+press DOWN
+wait_frames 30
+press DOWN
+wait_frames 30
+press DOWN
+wait_frames 30
+press A
+wait_text CHANGE TAB 1200
+wait_frames 300
+mark 5 arena_list
+screenshot cm3_tab_list
+press UP
+wait_frames 40
+press A
+wait_frames 300
+screenshot cm3_layers_menu
+press A
+wait_frames 300
+screenshot cm3_part_list
+mouse_move 400 250
+wait_frames 40
+mouse_move 400 320
+wait_frames 40
+screenshot cm3_hover_row
+mouse_wheel 1
+wait_frames 40
+mouse_wheel 1
+wait_frames 40
+mouse_wheel 1
+wait_frames 40
+screenshot cm3_wheel_down
+mouse_wheel -1
+wait_frames 40
+mouse_wheel -1
+wait_frames 40
+mouse_wheel -1
+wait_frames 40
+screenshot cm3_wheel_up
+mouse_click left 400 320
+wait_frames 120
+screenshot cm3_click_part
+mouse_move 400 380
+wait_frames 40
+mouse_wheel -1
+wait_frames 40
+screenshot cm3_page_wheel
+press B
+wait_frames 200
+screenshot cm3_back1
+press B
+wait_frames 200
+screenshot cm3_back2
+press B
+wait_frames 200
+screenshot cm3_back3
+mouse_click right
+wait_frames 90
+screenshot cm3_right
+press LEFT
+wait_frames 20
+press A
+wait_frames 300
+screenshot cm3_left_editor
+press_until_state B menu 1 12 90 5 if_needed
+wait_state menu 1 1200 30
+wait_frames 60
+
+log cm4: Create a Moveset categories page
+include menu_to_creations
+press_until_state DOWN cursor 3 24 30 5 if_needed
+press A
+wait_text CUSTOM MOVE-SET 600
+wait_frames 90
+press A
+wait_text WADE BARRETT 900
+wait_frames 90
+press A
+wait_frames 900
+mark 6 moveset_categories
+screenshot cm4_categories
+mouse_move 300 250
+wait_frames 40
+mouse_move 300 330
+wait_frames 40
+screenshot cm4_hover_row_a
+mouse_move 300 410
+wait_frames 40
+screenshot cm4_hover_row_b
+mouse_wheel -1
+wait_frames 40
+screenshot cm4_wheel
+mouse_click left 300 410
+wait_frames 200
+screenshot cm4_click_row
+mouse_click right
+wait_frames 120
+screenshot cm4_right
+mouse_click right
+wait_frames 120
+screenshot cm4_right2
+press_until_state B seq 75 12 120 5 if_needed
+wait_frames 60
+press_until_state B menu 1 12 90 5 if_needed
+wait_state menu 1 1200 30
+wait_frames 60
+
+log cm5: Story creator
+include menu_to_creations
+press_until_state DOWN cursor >=5 12 30 5 if_needed
+press_until_state UP cursor 5 12 30 5 if_needed
+wait_frames 30
+press A
+wait_frames 150
+screenshot cm5_story_menu
+mark 7 story
+# S111 FIXSTORY: NEW is drawn at y 465-482 and EDIT at 486-503 (run 001's cm5_story_menu): the old points (y 440 / 461) were above NEW.
+# The pad A only if the click did not open the story (sequence 9): a working click must not be followed by an A on the welcome box.
+mouse_move 190 495
+wait_frames 40
+mouse_move 200 474
+wait_frames 40
+screenshot cm5_hover
+mouse_click left 200 474
+wait_frames 600
+screenshot cm5_click_new
+press_until_state A seq 9 12 240 3 if_needed
+wait_frames 240
+screenshot cm5_pad_a
+mouse_move 640 504
+wait_frames 40
+screenshot cm5_hover_tutorial
+mouse_move 640 472
+wait_frames 40
+mouse_click left
+wait_frames 240
+screenshot cm5_click_c
+mouse_wheel -1
+wait_frames 40
+screenshot cm5_wheel
+mouse_click right
+wait_frames 120
+screenshot cm5_right
+mouse_click right
+wait_frames 120
+screenshot cm5_right2
+mark 8 end
+log bench: done
+wait_frames 10
+quit

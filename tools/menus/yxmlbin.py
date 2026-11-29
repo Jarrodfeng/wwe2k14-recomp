@@ -3,6 +3,7 @@ r"""S111 YXMLDEC: decode a Yuke's YXMLBIN menu layout the way the game's reader 
     py tools\menus\yxmlbin.py FILE [--json]                      one layout leaf (a raw .bin under out\, never in the repo)
     py tools\menus\yxmlbin.py --pac PAC [--leaf PATH] [--json]   every YXMLBIN leaf of a pac (tools\wm30\pac.py paths, e.g. p13/7000)
     py tools\menus\yxmlbin.py --census PAC [PAC ...]             one line per YXMLBIN leaf: counts, invariants (exit 1 on any failure)
+    py tools\menus\yxmlbin.py --boxes LEAF RECORD [--pac PAC] [--at X,Y]   S111 YXMLBOX: every element's screen box (yxmlbox.py)
 
 The parse rule is PORTED from the game, not fitted to bytes (docs\formats\yxmlbin.md):
 - `CMenuLayoutReader::ReadEndProcess` sub_823C6870: the leaf must start with the 11 bytes "YXMLBIN VER" (string 0x8200F738,
@@ -303,7 +304,18 @@ def main(argv=None):
     ap.add_argument('--leaf')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--census', nargs='+')
+    ap.add_argument('--boxes', nargs=2, metavar=('LEAF', 'RECORD'), help='every element screen box of a record (tools\\menus\\yxmlbox.py)')
+    ap.add_argument('--at', default='0,0', help='--boxes: the record node +80 / +84')
+    ap.add_argument('--slots', type=int, metavar='ENTRY', help='each panel row\'s slot box of a panel-layout table entry (tools\\menus\\yxmlslots.py)')
     a = ap.parse_args(argv)
+    if a.slots is not None:
+        sys.path.insert(0, HERE)
+        import yxmlslots  # noqa: E402
+        return yxmlslots.run(a.slots, a.pac or 'menu/MnLayHD.pac', a.leaf or 'p13/7000', a.json)
+    if a.boxes:
+        sys.path.insert(0, HERE)
+        import yxmlbox  # noqa: E402
+        return yxmlbox.run(a.boxes[0], a.boxes[1], a.pac or 'menu/MnLayHD.pac', tuple(float(v) for v in a.at.split(',')), a.json)
     if a.census:
         _, fails = census(a.census)
         return 1 if fails else 0

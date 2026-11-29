@@ -356,8 +356,9 @@ def seen_summary(rows, con, drawn, out=print):
     for r in rows:
         if r['kind'] == 'reg':
             continue
-        e = sites_t.setdefault((r['file'], r['line']), [r['family'], False])
+        e = sites_t.setdefault((r['file'], r['line']), [r['family'], False, False])
         e[1] = e[1] or r.get('result') in ('known', 'image')
+        e[2] = e[2] or bool(r.get('stream_only'))   # S111 FEEDLOC2: a site in a stream-only file (qfeedstream.py)
     reached = sites(con)
     named = named_sites(con)
     co_only = copier_only_sites(con)
@@ -365,8 +366,9 @@ def seen_summary(rows, con, drawn, out=print):
     fams = [f for f in drawn if any(v[0] == f for v in sites_t.values())] + sorted({v[0] for v in sites_t.values()} - set(drawn))
     out('')
     out('OBSERVED writers (%d runs; read sites a run reached, of the table sites): sites / reached / static writer / observed / either / '
-        'only a copier seen / unknown' % n_runs(con))
+        'only a copier seen / unknown / stream_only (sites in files the stream-free build cannot reach)' % n_runs(con))
     tot = [0] * 7
+    so_tot = (0, 0)
     for f in fams + ['ALL']:
         ks = [k for k, v in sites_t.items() if f == 'ALL' or v[0] == f]
         rc = [k for k in ks if k in reached]
@@ -375,9 +377,13 @@ def seen_summary(rows, con, drawn, out=print):
         ei = sum(1 for k in rc if sites_t[k][1] or k in named)
         co = sum(1 for k in rc if k in co_only and not (sites_t[k][1] or k in named))
         row = [len(ks), len(rc), st, ob, ei, co, len(rc) - ei - co]
+        so = sum(1 for k in ks if sites_t[k][2])
         if f == 'ALL':
             tot = row
-        out('  %-10s %4d / %4d / %4d / %4d / %4d / %4d / %4d' % ((f,) + tuple(row)))
+            so_tot = (so, sum(1 for k in rc if sites_t[k][2]))
+        out('  %-10s %4d / %4d / %4d / %4d / %4d / %4d / %4d / %4d' % ((f,) + tuple(row) + (so,)))
+    out('reached ratio: %d of %d sites with the stream-only files counted (%.1f%%); %d of %d without them (the stream-free build: %d stream-only sites left out, %d of them reached).'
+        % (tot[1], tot[0], 100.0 * tot[1] / max(1, tot[0]), tot[1] - so_tot[1], tot[0] - so_tot[0], so_tot[0], so_tot[1]))
     out('bar: of %d read sites a run reached, %d (%.1f%%) have a known writer, static or observed; %d only a generic copier (memset / memcpy, '
         'caller not recorded) was seen over; %d still unknown.'
         % (tot[1], tot[4], 100.0 * tot[4] / max(1, tot[1]), tot[5], tot[6]))

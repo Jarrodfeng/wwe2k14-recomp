@@ -1,0 +1,293 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true --wwe2k14_menu_goto_list=true --wwe2k14_letter_jump=true --wwe2k14_letter_ui=true --wwe2k14_letter_ui_layout=dim=0000FFFF
+# S111 lane MC_RUNS, run 2 (docs\research\s111\MC_RUNS.md). One boot, three questions:
+#  row 2 (Q4.1): the goto mailbox's first live calls, from the main menu: `page 9` (record 9: PLAY > ONE ON ONE, depth 3: the parent chain is rebuilt from
+#   menu 0), `page 17` (record 17: depth 4, screen code 2000 = the select screen, reached from the ONE ON ONE list), `home`, `page 121` (depth 3, screen code 1314).
+#   The listing of run 1 (wwe2k14_7369) gave the ids. Each call is read by the game's own `page change done` line and the menu / seq states.
+#  row 15: the button table the code reads: row word +0 at 0x839456F0 + 96 * [0x839456E8], +4 at 0x839456F4 (decomp sub_82C48760 / sub_82C487B8; run 1 read the wrong
+#   window, 0x839455F0..0x839456EC, which holds no row words): the selector and 4 rows of 24 words, read at the main menu and again at the select screen.
+#  row 10: the colour tag channel order again, six dim values in a row, each followed by a rebuild of the strip (run 1: FF0000FF drew green, 00FF00FF blue, 0000FFFF blue).
+on_fail continue
+log bench: start scene mc_pages
+include boot_to_menu
+wait_state menu 1 1200 30
+log mc2: main menu, row 15 selector and rows
+log_state 0x839456E8
+log_state 0x839456F0
+log_state 0x839456F4
+log_state 0x839456F8
+log_state 0x839456FC
+log_state 0x83945700
+log_state 0x83945704
+log_state 0x83945708
+log_state 0x8394570C
+log_state 0x83945710
+log_state 0x83945714
+log_state 0x83945718
+log_state 0x8394571C
+log_state 0x83945720
+log_state 0x83945724
+log_state 0x83945728
+log_state 0x8394572C
+log_state 0x83945730
+log_state 0x83945734
+log_state 0x83945738
+log_state 0x8394573C
+log_state 0x83945740
+log_state 0x83945744
+log_state 0x83945748
+log_state 0x8394574C
+log_state 0x83945750
+log_state 0x83945754
+log_state 0x83945758
+log_state 0x8394575C
+log_state 0x83945760
+log_state 0x83945764
+log_state 0x83945768
+log_state 0x8394576C
+log_state 0x83945770
+log_state 0x83945774
+log_state 0x83945778
+log_state 0x8394577C
+log_state 0x83945780
+log_state 0x83945784
+log_state 0x83945788
+log_state 0x8394578C
+log_state 0x83945790
+log_state 0x83945794
+log_state 0x83945798
+log_state 0x8394579C
+log_state 0x839457A0
+log_state 0x839457A4
+log_state 0x839457A8
+log_state 0x839457AC
+log_state 0x839457B0
+log_state 0x839457B4
+log_state 0x839457B8
+log_state 0x839457BC
+log_state 0x839457C0
+log_state 0x839457C4
+log_state 0x839457C8
+log_state 0x839457CC
+log_state 0x839457D0
+log_state 0x839457D4
+log_state 0x839457D8
+log_state 0x839457DC
+log_state 0x839457E0
+log_state 0x839457E4
+log_state 0x839457E8
+log_state 0x839457EC
+log_state 0x839457F0
+log_state 0x839457F4
+log_state 0x839457F8
+log_state 0x839457FC
+log_state 0x83945800
+log_state 0x83945804
+log_state 0x83945808
+log_state 0x8394580C
+log_state 0x83945810
+log_state 0x83945814
+log_state 0x83945818
+log_state 0x8394581C
+log_state 0x83945820
+log_state 0x83945824
+log_state 0x83945828
+log_state 0x8394582C
+log_state 0x83945830
+log_state 0x83945834
+log_state 0x83945838
+log_state 0x8394583C
+log_state 0x83945840
+log_state 0x83945844
+log_state 0x83945848
+log_state 0x8394584C
+log_state 0x83945850
+log_state 0x83945854
+log_state 0x83945858
+log_state 0x8394585C
+log_state 0x83945860
+log_state 0x83945864
+log_state 0x83945868
+log_state 0x8394586C
+log mc2: row 15 done (main menu)
+log mc2: page 9 (depth 3, PLAY > ONE ON ONE)
+page 9
+wait_state menu 7 600 4 optional
+log_state menu
+log_state cursor
+log_state seq
+screenshot mc2_page9
+log mc2: page 17 (depth 4, screen code 2000)
+page 17
+wait_state menu 2000 900 4 optional
+wait_frames 300
+log_state menu
+log_state seq
+screenshot mc2_page17
+log mc2: row 15 at the select screen
+log_state 0x839456E8
+log_state 0x839456F0
+log_state 0x839456F4
+log_state 0x839456F8
+log_state 0x839456FC
+log_state 0x83945700
+log_state 0x83945704
+log_state 0x83945708
+log_state 0x8394570C
+log_state 0x83945710
+log_state 0x83945714
+log_state 0x83945718
+log_state 0x8394571C
+log_state 0x83945720
+log_state 0x83945724
+log_state 0x83945728
+log_state 0x8394572C
+log_state 0x83945730
+log_state 0x83945734
+log_state 0x83945738
+log_state 0x8394573C
+log_state 0x83945740
+log_state 0x83945744
+log_state 0x83945748
+log_state 0x8394574C
+log_state 0x83945750
+log_state 0x83945754
+log_state 0x83945758
+log_state 0x8394575C
+log_state 0x83945760
+log_state 0x83945764
+log_state 0x83945768
+log_state 0x8394576C
+log_state 0x83945770
+log_state 0x83945774
+log_state 0x83945778
+log_state 0x8394577C
+log_state 0x83945780
+log_state 0x83945784
+log_state 0x83945788
+log_state 0x8394578C
+log_state 0x83945790
+log_state 0x83945794
+log_state 0x83945798
+log_state 0x8394579C
+log_state 0x839457A0
+log_state 0x839457A4
+log_state 0x839457A8
+log_state 0x839457AC
+log_state 0x839457B0
+log_state 0x839457B4
+log_state 0x839457B8
+log_state 0x839457BC
+log_state 0x839457C0
+log_state 0x839457C4
+log_state 0x839457C8
+log_state 0x839457CC
+log_state 0x839457D0
+log_state 0x839457D4
+log_state 0x839457D8
+log_state 0x839457DC
+log_state 0x839457E0
+log_state 0x839457E4
+log_state 0x839457E8
+log_state 0x839457EC
+log_state 0x839457F0
+log_state 0x839457F4
+log_state 0x839457F8
+log_state 0x839457FC
+log_state 0x83945800
+log_state 0x83945804
+log_state 0x83945808
+log_state 0x8394580C
+log_state 0x83945810
+log_state 0x83945814
+log_state 0x83945818
+log_state 0x8394581C
+log_state 0x83945820
+log_state 0x83945824
+log_state 0x83945828
+log_state 0x8394582C
+log_state 0x83945830
+log_state 0x83945834
+log_state 0x83945838
+log_state 0x8394583C
+log_state 0x83945840
+log_state 0x83945844
+log_state 0x83945848
+log_state 0x8394584C
+log_state 0x83945850
+log_state 0x83945854
+log_state 0x83945858
+log_state 0x8394585C
+log_state 0x83945860
+log_state 0x83945864
+log_state 0x83945868
+log_state 0x8394586C
+log mc2: row 15 done (select screen)
+log mc2: colour sweep, A on the slot
+press A
+wait_frames 90
+screenshot mc2_dim_0000FFFF
+cvar wwe2k14_letter_ui_layout dim=FF0000FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=FF0000FF
+screenshot mc2_dim_FF0000FF
+cvar wwe2k14_letter_ui_layout dim=00FF00FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=00FF00FF
+screenshot mc2_dim_00FF00FF
+cvar wwe2k14_letter_ui_layout dim=0000FFFF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=0000FFFF
+screenshot mc2_dim_0000FFFF
+cvar wwe2k14_letter_ui_layout dim=FFFF00FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=FFFF00FF
+screenshot mc2_dim_FFFF00FF
+cvar wwe2k14_letter_ui_layout dim=00FFFFFF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=00FFFFFF
+screenshot mc2_dim_00FFFFFF
+cvar wwe2k14_letter_ui_layout dim=FF00FFFF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=FF00FFFF
+screenshot mc2_dim_FF00FFFF
+cvar wwe2k14_letter_ui_layout dim=FF000080
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc2: strip dim=FF000080
+screenshot mc2_dim_FF000080
+log mc2: back to the front end: B out of the grid and the screen
+press B
+wait_frames 60
+home
+wait_state menu 1 1200 30 optional
+log_state menu
+log mc2: page 121 (depth 3, screen code 1314)
+page 121
+wait_frames 300
+log_state menu
+log_state seq
+log_text 12
+screenshot mc2_page121
+log bench: done
+wait_frames 30
+quit

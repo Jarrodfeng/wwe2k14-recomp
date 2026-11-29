@@ -1,0 +1,5 @@
+name = "lodge"
+order = 500
+reads = '''git-tracked docs\research\ notes with a ```claims block against their db\claims\ files (a missing file, or one edited by hand: the note is the only source; prints both sides' last commit and the commands); only the notes of the diff and the notes of its db\claims files (--all sweeps every note)'''
+script = 'tools/handback/lodge_lint.py'
+with_base = true

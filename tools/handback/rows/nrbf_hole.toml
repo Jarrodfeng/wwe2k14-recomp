@@ -1,0 +1,4 @@
+name = "nrbf_hole"
+order = 230
+reads = '''src\renderer_scene\rf_*.cpp'''
+script = 'tools/scene/nrbf_hole_lint.py'

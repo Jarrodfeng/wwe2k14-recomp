@@ -1,0 +1,60 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true
+# S111 lane MC_RUNS, run 16 (docs\research\s111\MC_RUNS.md), row 25, the Create a Story half. Run 13 (wwe2k14_7388): the holder word 0x8392945C had 0 stores through CREATIONS > STORY > A > A (the story
+# menu NEW / EDIT, then the move list FRONT GRAPPLE / TOP ROPE / CORNER, still sequence 75 with the SmartMenu alive). This run goes on as the old coverage story route (short\s44_story_check.txt:
+# A x7 with 240..600 frame settles: calendar, show page, moment type, the scene editor, its animation lists) with the same write watch, to see whether the SmartMenu is created / deleted on the way and by
+# which function (the page callback deletes it before a new sequence; sub_82825838 / sub_828257D0 are the options manager's pair). Never saves: no START, no save prompt answered (A only on lists).
+on_fail continue
+log bench: start scene mc_story_watch
+include boot_to_menu
+wait_state menu 1 1200 30
+watch 0x8392945C 4 any
+include menu_to_creations
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+wait_frames 30
+press A
+wait_frames 150
+log mcs: story menu
+log_state seq
+press A
+wait_frames 600
+log mcs: story.open
+log_state seq
+log_text 8
+press A
+wait_frames 240
+log mcs: story.calendar
+log_state seq
+log_text 8
+screenshot mcs_calendar
+press A
+wait_frames 240
+log mcs: story.show_page
+log_state seq
+log_text 8
+screenshot mcs_show
+press A
+wait_frames 240
+log mcs: story.moment_type
+log_state seq
+log_text 8
+screenshot mcs_moment
+press A
+wait_frames 300
+log mcs: scene editor load
+log_state seq
+log_state 0x8392945C
+log_text 8
+screenshot mcs_editor
+press A
+wait_frames 240
+log mcs: anim list
+log_state seq
+log_state 0x8392945C
+screenshot mcs_anim
+log bench: done
+wait_frames 30
+quit

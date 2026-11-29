@@ -73,7 +73,11 @@ READERS = {
     'Readable': ({3: 1}, ('arg', 2, 1), 'check'),
     'Host': ({2: 1}, 0, 'host_ptr'),
     'GuestRangePtr': ({2: 0}, ('arg', 1, 1), 'host_ptr'),
-    'u32': ({1: 0}, 4, 'field'), 'f32': ({1: 0}, 4, 'field'), 'u16': ({1: 0}, 2, 'field'), 'u8': ({1: 0}, 1, 'field'),
+    'read_word': ({2: 0}, 4, 'field'),    # QFEEDREAD: the injected readers of the scene hooks (light_state_hook.h, caster_*.h, liquid_hook.h, ...)
+    'read_bytes': ({3: 0}, ('arg', 2, 1), 'field'),
+    'read_mats': ({3: 0}, ('arg', 1, 64), 'field'),
+    'U32': ({2: 1}, 4, 'field'),          # U32(mem, addr)
+    'u32': ({1: 0, 2: 0}, 4, 'field'), 'f32': ({1: 0, 2: 0}, 4, 'field'), 'u16': ({1: 0}, 2, 'field'), 'u8': ({1: 0}, 1, 'field'),
     'words': ({3: 0}, ('arg', 1, 4), 'field'), 'bytes': ({3: 0}, ('arg', 1, 1), 'field'),
     'U8': ({2: 1}, 1, 'field'), 'U16': ({2: 1}, 2, 'field'),
     'Load': ({3: 1}, 'hull', 'hull'),
@@ -189,25 +193,33 @@ def split_args(text, start):
 
 
 def load_consts(files):
-    raw = {}
+    """-> qfeedconst.Consts (a dict): every constant under its qualified name (`mgr::kMgrGlobal`), and under its bare name only when all
+    definitions of that bare name agree; `.view(file, namespace)` resolves from a use site (S111 CONSTNS)"""
+    import qfeedconst
+    raw = []     # (file, scope, name, expr)
     for p in files + [os.path.join(SRC, 'structs.h')]:
         if not os.path.exists(p):
             continue
+        rel = os.path.relpath(p, ROOT).replace('\\', '/')
         with open(p, encoding='utf-8', errors='replace') as fh:
             text = '\n'.join(strip_code(fh.read().splitlines()))
+        marks = qfeedconst.scope_marks(text)
         for m in CONST_RE.finditer(text):
+            scope = qfeedconst.scope_at(marks, m.start())
             for part in m.group(1).split(','):
                 mm = re.match(r'\s*(\w+)\s*(?:=\s*(.+)|\{(.+)\})\s*$', part, re.S)
                 if mm and CONST_NAME.match(mm.group(1)):
-                    raw.setdefault(mm.group(1), (mm.group(2) or mm.group(3) or '').strip())
-    vals = {}
+                    raw.append((rel, scope, mm.group(1), (mm.group(2) or mm.group(3) or '').strip()))
+    done = {}    # index into raw -> value
+    cs = qfeedconst.Consts([])
     for _ in range(4):
-        for k, e in raw.items():
-            if k not in vals:
-                v = eval_int(e, vals)
+        for i, (rel, scope, name, e) in enumerate(raw):
+            if i not in done:
+                v = eval_int(e, cs.view(rel, scope))
                 if v is not None:
-                    vals[k] = v
-    return vals
+                    done[i] = v
+        cs = qfeedconst.Consts([(raw[i][0], raw[i][1], raw[i][2], v) for i, v in done.items()])
+    return cs
 
 
 def clean(e):
@@ -218,13 +230,14 @@ def clean(e):
 
 def eval_int(e, consts):
     e = clean(e)
-    if not e or not re.fullmatch(r'[\w\+\-\*\(\)<>|&~/]+', e):
+    if not e or not re.fullmatch(r'[\w\+\-\*\(\)<>|&~/:]+', e):
         return None
     env = {}
-    for n in re.findall(r'\b[A-Za-z_]\w*\b', e):
+    for n in re.findall(r'\b[A-Za-z_]\w*(?:::\w+)*', e):
         if n not in consts:
             return None
-        env[n] = consts[n]
+        env['_c%d' % len(env)] = consts[n]
+        e = re.sub(r'(?<![\w:])' + re.escape(n) + r'(?![\w:])', '_c%d' % (len(env) - 1), e)
     try:
         v = eval(e.replace('/', '//'), {'__builtins__': {}}, env)
     except Exception:
@@ -370,7 +383,7 @@ def find_global(code, i, var, consts):
         for p in pat:
             m = p.search(code[j])
             if m:
-                v = eval_int(m.group(1).split('::')[-1], consts)
+                v = eval_int(m.group(1), consts)
                 return v if v is not None and v >= 0x80000000 else None
     return None
 
@@ -395,8 +408,10 @@ def named_writer(orig, i):
 
 def collect(W=None):
     """-> (rows, files, prim_funcs, Writers): the table rows (main() writes them as the tsv; q feed keys them, qfeedkey.py)"""
+    import qfeedspan   # QFEEDREAD: the span rows (a base and a length, no field)
+    import qfeedconst   # S111 CONSTNS: a constant resolves in the use site's own file / namespace
     files = scope_files()
-    consts = load_consts(files)
+    allconsts = load_consts(files)
     W = W or Writers()
     rows, prim_funcs = [], defaultdict(set)
     for p in files:
@@ -405,7 +420,9 @@ def collect(W=None):
             orig = fh.read().splitlines()
         code = strip_code(orig)
         func, hook, params = None, None, set()
+        byline = qfeedconst.ByLine(allconsts, rel, code)
         for i, ln in enumerate(code):
+            consts = byline.at(i)
             m = DEF_RE.match(ln)
             if m and m.group(1) not in ('if', 'for', 'while', 'switch', 'return', 'catch'):
                 func, params = m.group(1), param_names(m.group(2))
@@ -490,6 +507,9 @@ def collect(W=None):
                 rows.append(dict(file=rel, line=i + 1, func=func or '', reader='ctx.%s%s' % (rm.group(1), rm.group(2)), kind='reg',
                                  addr=('hook sub_%08X' % hook) if hook else 'mid-asm', base='reg', off='', width='reg',
                                  family=family(rel, func), status='hookarg', writers='', cand=''))
+            for rd, addr_txt, sbase, soff, swidth in qfeedspan.span_rows(ln, joined, split_args, parse_addr, eval_int, consts):   # QFEEDREAD
+                rows.append(dict(file=rel, line=i + 1, func=func or '', reader=rd, kind='span', addr=addr_txt, base=sbase, off=soff, width=swidth,
+                                 family=family(rel, func), status='span', writers='', cand=''))
     seen, uniq = set(), []   # one row per (file, line, reader, addr): a line naming the same field twice is one read
     for r in rows:
         k = (r['file'], r['line'], r['reader'], r['addr'])

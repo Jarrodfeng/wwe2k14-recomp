@@ -322,7 +322,7 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
     if (ch && ReadWord(ch + 176, pos) && pos == world_ptr + 2 * 64 + 48) { slot = s; slot_ch = ch; }
   }
   w.SubmitWorld(self, slot, c.count, t_world.data(), t_inv.data(), guest_frame);
-  const auto rd = [](uint32_t a, uint32_t& v) { return ReadWord(a, v); };
+  const auto rd = [](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return ReadWord(a, v WWE_FEED_LOC_ARG); };   // S111 FEEDLOC2: the slotkey / attire_build helper's call line, not this one
   if (slot >= 0 && scene_frame::CurrentMode() != scene_frame::Mode::Off) {   // S103 W3: the body scale of this character slot (the source of the scale, body_scale.h)
     // S110 MGRFINGERS: [[0x83924734] + 864 + 80 x DescIndex(char)] + 12 (slot_key.h DescScale), the SAME record the model key comes from. NOT the slot-table position: under the game's slot
     // remap that position holds another character's record (docs\research\s110\MGRFINGERS.md). 0x83924734 = the match request context word (sub_827E4538 0x827E45A4); sub_8271ED10 0x8271ED48

@@ -28,18 +28,18 @@ def lanes(listing, reg):
 
 
 LISTING = """/*    0.0 */       exec
-/*   10   */          add r3.xy__, c250.zwww, -c250.xyyy
-              +       retain_prev r7._
-/*   11   */          dp3 r5._y__, -r1.zxyy, c77.zxyy
+/*   10   */          add r12.xy__, c250.zwww, -c250.xyyy
+              +       retain_prev r13._
+/*   11   */          dp3 r14._y__, -r11.zxyy, c77.zxyy
 /*   12   */          dp4 r4.x___, r3.wzxy, c58.zxyw
 /*   13   */          dp2add r0.x___, r7.zwww, r1.xzzz, c255.wxxx
 /*   14   */          mul r3.xy__, r8.xxxx, c169.xyzw
               +       mulsc r0.___w, c254.y, r3.x
-/*   15   */     (p0) mul r9._yzw, r10.yyyy, c17.xxzy
-              +       maxs r0._, c184.xx
-/*   16   */          dp3 r9.x___, r6.zxyy, c[77+a0].zxyy
-/*   17   */          tfetch2D r10.__xy, r5.xy, tf15, FetchValidOnly=false
-/*   18   */          tfetchCube r10.wzxy, r16.xyz, tf13
+/*   15   */     (p0) mul r21._yzw, r19.yyyy, c17.xxzy
+              +       maxs r22._, c184.xx
+/*   16   */          dp3 r23.x___, r24.zxyy, c[77+a0].zxyy
+/*   17   */          tfetch2D r25.__xy, r26.xy, tf15, FetchValidOnly=false
+/*   18   */          tfetchCube r27.wzxy, r28.xyz, tf13
 /*   19   */          vfetch_full r3, r0.x, vf2
 /*    5.0 */       cexec b1
 """
@@ -61,9 +61,9 @@ def main():
     check('a predicated mul under _yzw reads positions 1..3 (x z y)', lanes(LISTING, 17) == 'xyz', lanes(LISTING, 17))
     check('a 2-lane scalar operand reads its lane set (xx -> x)', lanes(LISTING, 184) == 'x', lanes(LISTING, 184))
     check('indexed constants are apart from c77', list(r['indexed']) == ['77+a0'] and ''.join(sorted(r['indexed']['77+a0'])) == 'xyz', r['indexed'])
-    check('a register operand is no constant', '1' not in r['consts'] and '7' not in r['consts'], list(r['consts']))
+    check('a register operand is no constant', '11' not in r['consts'] and '13' not in r['consts'], list(r['consts']))
     check('samplers: 2D slot 15 and Cube slot 13 with their dest swizzle', [(s['slot'], s['kind']) for s in r['samplers']] == [(13, 'Cube'), (15, '2D')], r['samplers'])
-    check('sampler dest swizzle and coordinate register kept', r['samplers'][1]['dest'] == ['r10.__xy'] and r['samplers'][1]['coord'] == ['r5.xy'], r['samplers'])
+    check('sampler dest swizzle and coordinate register kept', r['samplers'][1]['dest'] == ['r25.__xy'] and r['samplers'][1]['coord'] == ['r26.xy'], r['samplers'])
     check('vertex fetch slot and bool constant', r['vfetch'] == [2] and r['bools'] == [1], (r['vfetch'], r['bools']))
     # the whole verb: a planted fx.json, a planted disassembler, a planted cache
     tmp = tempfile.mkdtemp(prefix='qshader_')

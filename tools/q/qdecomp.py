@@ -1231,6 +1231,7 @@ def _lookup(con, addr):
 
 
 _CODE_SHA = []
+CODE_FILES = ('qdecomp.py', 'qdecomp_phi.py')      # what _code_sha hashes (qslice_cache.maybe_prune hashes the same files of every checkout)
 
 
 def _code_sha():
@@ -1238,7 +1239,7 @@ def _code_sha():
     so no reader is shown text from an older qdecomp"""
     if not _CODE_SHA:
         h = hashlib.sha1()
-        for n in ('qdecomp.py', 'qdecomp_phi.py'):
+        for n in CODE_FILES:
             with open(os.path.join(HERE, n), 'rb') as f:
                 h.update(f.read())
         _CODE_SHA.append(h.hexdigest())
@@ -1266,20 +1267,11 @@ def decompile(con, addr, use_cache=True):
         except (OSError, ValueError):
             pass
     r = decompile_uncached(con, f, path, sha)
-    try:
-        os.makedirs(CACHE_DIR, exist_ok=True)
-        for old in os.listdir(CACHE_DIR):         # a stale entry for this function (older hash / version)
-            if old.startswith(f'{addr:08X}.') and old != os.path.basename(cpath):
-                try:
-                    os.remove(os.path.join(CACHE_DIR, old))
-                except OSError:
-                    pass
-        tmp = cpath + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as fh:
-            json.dump(r, fh)
-        os.replace(tmp, cpath)
-    except OSError:
-        pass
+    # S111 SLICECACHE review (tools/q/qslice_cache.py, the one helper of the shared caches): a private temp; eviction of this function's other source hashes
+    # under THIS code stamp only (it removed every other worktree's entry and listed ~22,000 files per miss); old code stamps pruned by age
+    import qslice_cache
+    qslice_cache.put(CACHE_DIR, addr, sha[:12], f'v{VERSION}.{_code_sha()[:10]}', [(cpath, r)])
+    qslice_cache.maybe_prune(CACHE_DIR, CODE_FILES, _code_sha()[:10])
     return r
 
 
@@ -1306,9 +1298,8 @@ def _cached_sha1(path):
     _SHA[key] = [sig, h]
     try:
         os.makedirs(CACHE_DIR, exist_ok=True)
-        with open(hp + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump(_SHA, fh)
-        os.replace(hp + '.tmp', hp)
+        import qslice_cache
+        qslice_cache.write_json(hp, _SHA)       # S111 SLICECACHE review: a private temp (two processes shared `_hashes.json.tmp`)
     except OSError:
         pass
     return h

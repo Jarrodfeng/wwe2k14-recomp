@@ -119,8 +119,17 @@ def copier():
         lines = []
         fs.seen_summary(rows, con, ['FAM'], out=lines.append)
         allrow = [x for x in lines if x.startswith('  ALL')][0]
-        check('summary: ALL row has the only-a-copier column (5 sites, 5 reached, 0 static, 3 observed, 3 either, 2 only a copier, 0 unknown)',
-              [int(x) for x in allrow.split()[1:] if x != '/'] == [5, 5, 0, 3, 3, 2, 0], allrow)
+        check('summary: ALL row has the only-a-copier column and the stream_only column (5 sites, 5 reached, 0 static, 3 observed, 3 either, 2 only a copier, 0 unknown, 0 stream_only)',
+              [int(x) for x in allrow.split()[1:] if x != '/'] == [5, 5, 0, 3, 3, 2, 0, 0], allrow)
+        check('summary: no stream-only row, the reached ratio is the same with and without them (twin: an unmarked file is not left out)',
+              any(x.startswith('reached ratio: 5 of 5 sites') and '; 5 of 5 without them' in x for x in lines), str(lines[-6:]))
+        rows2 = [dict(r, stream_only='1' if r['line'] in (10, 20) else '') for r in rows]    # S111 FEEDLOC2: sites 10 and 20 sit in stream-only files
+        lines2 = []
+        fs.seen_summary(rows2, con, ['FAM'], out=lines2.append)
+        allrow2 = [x for x in lines2 if x.startswith('  ALL')][0]
+        check('summary: 2 stream_only sites -> the column says 2, the stream-free ratio leaves them out (5 of 5 reached -> 3 of 3)',
+              [int(x) for x in allrow2.split()[1:] if x != '/'] == [5, 5, 0, 3, 3, 2, 0, 2]
+              and any(x.startswith('reached ratio: 5 of 5 sites') and '; 3 of 3 without them' in x for x in lines2), allrow2 + ' | ' + str(lines2[-6:]))
         con.close()
     # a function writing sites in 6 different files is a candidate, not a copier
     with tempfile.TemporaryDirectory() as t:

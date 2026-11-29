@@ -1,0 +1,91 @@
+# ReXGlue SDK changes for WWE 2K14 (session111-xresult-succeeded): c00feaf400f8..e85dc3366032 on wwe2k14-local
+# Apply in order on upstream rexglue/rexglue-sdk f5337cd (git apply). Commits (first parent):
+#  e85dc336 S111 XSUCCEEDED: XRESULT_SUCCEEDED / XRESULT_FAILED for Win32 X_ERROR results; six sites moved off the NTSTATUS XSUCCEEDED (ListContent: a save folder without a .header was listed with stale data, so a shared save's created superstars were swept at boot, box 50331)
+
+diff --git a/include/rex/system/xtypes.h b/include/rex/system/xtypes.h
+index d0e8f6775416e90ec3d1d2f43863fa45a01f50bc..bc978bf2e30837a8ac6335c072348617c1dfb852 100644
+--- a/include/rex/system/xtypes.h
++++ b/include/rex/system/xtypes.h
+@@ -101,6 +101,11 @@ typedef uint32_t X_RESULT;
+ #define X_ERROR_FUNCTION_FAILED X_RESULT_FROM_WIN32(0x0000065BL)
+ #define X_ERROR_EMPTY X_RESULT_FROM_WIN32(0x000010D2L)
+ 
++// An X_RESULT is a Win32 number: success is exactly X_ERROR_SUCCESS. XSUCCEEDED / XFAILED above test the NTSTATUS severity
++// bits and are TRUE / FALSE for EVERY X_ERROR_* value (2, 0x48F, 0x10D2 ...): never apply them to an X_RESULT.
++#define XRESULT_SUCCEEDED(r) ((r) == X_ERROR_SUCCESS)
++#define XRESULT_FAILED(r) (!XRESULT_SUCCEEDED(r))
++
+ // HRESULT codes
+ typedef uint32_t X_HRESULT;
+ #define X_HRESULT_FROM_WIN32(x)      \
+diff --git a/src/kernel/xam/xam_content.cpp b/src/kernel/xam/xam_content.cpp
+index 1fb1e16a952e9737260805e1a9fc9cf90d30e74a..d95dc2d5aca0fe7568eb580ec2b0556dcd6baa84 100644
+--- a/src/kernel/xam/xam_content.cpp
++++ b/src/kernel/xam/xam_content.cpp
+@@ -209,14 +209,14 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
+     uint32_t content_license = 0;
+     if (disposition == kDispositionState::Create) {
+       result = content_manager->CreateContent(root_name, xuid, content_data);
+-      if (XSUCCEEDED(result)) {
++      if (XRESULT_SUCCEEDED(result)) {
+         content_manager->WriteContentHeaderFile(xuid, content_data);
+       }
+     } else if (disposition == kDispositionState::Open) {
+       result = content_manager->OpenContent(root_name, xuid, content_data, content_license);
+     }
+ 
+-    if (license_mask_ptr && XSUCCEEDED(result)) {
++    if (license_mask_ptr && XRESULT_SUCCEEDED(result)) {
+       *license_mask_ptr = content_license;
+     }
+ 
+@@ -340,7 +340,7 @@ u32 XamContentGetThumbnail_entry(u32 user_index, mapped_void content_data_ptr,
+ 
+   *buffer_size_ptr = uint32_t(buffer.size());
+ 
+-  if (XSUCCEEDED(result)) {
++  if (XRESULT_SUCCEEDED(result)) {
+     // Write data, if we were given a pointer.
+     // This may have just been a size query.
+     if (buffer_ptr) {
+diff --git a/src/kernel/xam/xam_input.cpp b/src/kernel/xam/xam_input.cpp
+index 80c3634fcbddc0c886d1cd94d762c19999211615..99e4ff823da5a247b5a67b590c44de1032187356 100644
+--- a/src/kernel/xam/xam_input.cpp
++++ b/src/kernel/xam/xam_input.cpp
+@@ -177,7 +177,7 @@ u32 XamInputGetKeystrokeEx_entry(mapped_u32 user_index_ptr, u32 flags,
+ 
+   auto* is = input_system();
+   auto result = is->GetKeystroke(user_index, flags, keystroke);
+-  if (XSUCCEEDED(result)) {
++  if (XRESULT_SUCCEEDED(result)) {
+     *user_index_ptr = keystroke->user_index;
+   }
+   return result;
+diff --git a/src/kernel/xam/xam_msg.cpp b/src/kernel/xam/xam_msg.cpp
+index 704eb0ca8a3a9836a367854ee4529471801ca2d6..a356333cf405600d99ea12377cd27ef39329c8f9 100644
+--- a/src/kernel/xam/xam_msg.cpp
++++ b/src/kernel/xam/xam_msg.cpp
+@@ -119,7 +119,7 @@ u32 XamGetOverlappedResult_entry(ppc_ptr_t<XAM_OVERLAPPED> overlapped_ptr, mappe
+       result = xboxkrnl::xeRtlNtStatusToDosError(result);
+     }
+   }
+-  if (XSUCCEEDED(result) && length_ptr) {
++  if (XRESULT_SUCCEEDED(result) && length_ptr) {
+     *length_ptr = overlapped_ptr->length;
+   }
+   return result;
+diff --git a/src/system/xam/content_manager.cpp b/src/system/xam/content_manager.cpp
+index bd6c7973a155710b8a6f7d8503a39b19123fafa1..8df9973caaa047fed63294d0cf17120401a7b853 100644
+--- a/src/system/xam/content_manager.cpp
++++ b/src/system/xam/content_manager.cpp
+@@ -156,8 +156,8 @@ std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContent(uint32_t device
+     }
+ 
+     XCONTENT_AGGREGATE_DATA content_data;
+-    if (XSUCCEEDED(ReadContentHeaderFile(rex::path_to_utf8(file_info.name), xuid, title_id,
+-                                         content_type, content_data))) {
++    if (XRESULT_SUCCEEDED(ReadContentHeaderFile(rex::path_to_utf8(file_info.name), xuid,
++                                                title_id, content_type, content_data))) {
+       result.emplace_back(std::move(content_data));
+     } else {
+       content_data.device_id = device_id;

@@ -117,6 +117,10 @@ const assets::Texture* DiffuseOf(const assets::Model& m, const assets::Mesh& me)
 }
 }  // namespace
 
+// How tools\handback\check_units.py runs this unit: the driver dumps the capture's steps, then runs this exe clean and with each planted twin; it needs the player's files and
+// the a04_match capture (the row says "not run" when absent).
+// check-cmd: py -I tools\scene\weapon_draw_unit.py --root {root}
+// check-needs: {game}; {main}\out\captures\a04_match\frames
 int main(int argc, char** argv) {
   std::string game, steps, plant;
   for (int i = 1; i < argc; ++i) {
@@ -282,8 +286,10 @@ int main(int argc, char** argv) {
     }
     std::printf("INFO  m2 p0/1000 census: %zu ids, %d loaded (%d fully textured, %d fully bindable), %d failed to load, %d belts id 14 skipped\n", ids.size(), ok, textured, bindable, failed, belts);
     Check("loader.census_has_32", have && std::find(ids.begin(), ids.end(), 32u) != ids.end(), "%zu ids", ids.size());
-    // PW review fix 6: every id but 14 loads, every mesh binds to the game's node numbers, every mesh has a diffuse picture (the textures of key 10, and key 20 where the leaf has it)
-    Check("loader.census_all_loaded_bound_textured", have && failed == 0 && ok + belts == int(ids.size()) && bindable == ok && untextured == std::vector<uint32_t>({40, 41, 42, 43, 44, 45, 79}), "%zu ids: %d loaded, %d textured, %d bindable, %d failed, %d belts skipped; the untextured set must be exactly the known 40-45 + 79 (their key-10 directory decodes to no picture: [U] whether the game draws them flat; any NEW untextured id fails here)", ids.size(), ok, textured, bindable, failed, belts);
+    // PW review fix 6: every id but 14 loads, every mesh binds to the game's node numbers, every mesh has a diffuse picture (the textures of key 10, and key 20 where the leaf has it).
+    // S111 WEAPONUNIT: no exception list. Ids 40-45 / 79 were untextured until S105 C2LA (material_samplers.h SlotOf: yDefault's texDiffuse fills the diffuse, as the game resolves
+    // it against the leaf's own list: docs\research\s105\C2L.md); they now carry their file picture, so an untextured id is a loader fault.
+    Check("loader.census_all_loaded_bound_textured", have && failed == 0 && ok + belts == int(ids.size()) && bindable == ok && untextured.empty() && textured == ok, "%zu ids: %d loaded, %d textured, %d bindable, %d failed, %d belts skipped; every loaded id must have a diffuse picture on every mesh (S105 C2L: 40-45 / 79 through yDefault's texDiffuse; any untextured id fails here)", ids.size(), ok, textured, bindable, failed, belts);
     {   // the secondary models of id 89 (leaf entries 1 / 2 = k 0 / 1)
       bool sec_ok = true;
       std::string why;

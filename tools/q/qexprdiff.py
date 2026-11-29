@@ -5,7 +5,7 @@ code-diff extractor 6; docs/research/s111/WHOLEDIFF_PLAN.md A.5 row 6). It repla
                              [--json|--facts]
 
 The inputs, per lane:
-  * every shader-constant lane the name table feeds (the join of `q constdiff`, tools/q/qconstdiff.py `collect`: per (effect, stage,
+  * every shader-constant lane the name table feeds (the join of tools/q/qfxjoin.py `collect`: per (effect, stage,
     register) the game's name-table rows with their lanes, ours' resolver branches). Game expression of a lane: GAME-MATERIAL = the
     material parameter `mat:NAME[i]`; GAME-CONST = the image constant (the declared chain, read every call); GAME-CODE = the code leaf
     `code:NAME[i]`, or, for a lane CODE_SLICES declares, the value `q slice --expr` reads at the game's setter (tools/q/qslice.py);
@@ -42,7 +42,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import qconstdiff as CD  # noqa: E402  the join (name table, resolvers, pass flags): one engine
+import qfxjoin as CD  # noqa: E402  the join (name table, resolvers, pass flags): one engine
 
 REPO = CD.REPO
 VERDICTS = ('DIFF', 'GAME-ONLY LEAF', 'UNSETTLED', 'OK', 'PASS-NEVER')
@@ -1039,7 +1039,7 @@ def git_reader(ref):
 def name_width(n):
     """the floats a name holds per register, from its type prefix: g_f / g_i / g_b + a capital = 1, g_f2 = 2, g_f3 = 3, else 4. A whole-vec4
     row (lane word 0) of a narrower name uploads the words after the value as its other lanes: those lanes are not a value the game
-    names, so they are not compared [L: from the names, as qconstdiff.LANES reads x..z from the g_f3 names]"""
+    names, so they are not compared [L: from the names, as qfxjoin.LANES reads x..z from the g_f3 names]"""
     if re.match(r'g_[fib][A-Z]', n):
         return 1
     m = re.match(r'g_f([23])[A-Za-z]', n)
@@ -1142,7 +1142,7 @@ def draw_rows(read, game, problems):
 
 
 def collect(con, ref=None, k=None, game=None):
-    """-> (rows, problems, k): k = the constdiff join (qconstdiff.collect) at the tree / ref"""
+    """-> (rows, problems, k): k = the constdiff join (qfxjoin.collect) at the tree / ref"""
     read = git_reader(ref)
     if k is None:
         k = CD.collect(con, 'game', None if ref is None else read)

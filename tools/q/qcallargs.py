@@ -52,9 +52,38 @@ def flatten(n, out=None):
     return vals, unk
 
 
+TOTAL = 4000            # slice nodes for one whole call (--total), a bound on top of the per-value --budget (review S111 QMISS5: per value with the writers
+#                         searched, q callargs sub_8290B4F8 r3 took 19 min; without them 81 s and this total was not reached)
+
+
+def const_of(sl, F, e):
+    """the constant e is, through register defs (free: no slice node), else None"""
+    for _ in range(8):
+        if not isinstance(e, tuple) or not e:
+            return None
+        if e[0] == 'c' and isinstance(e[1], int):
+            return e[1]
+        if e[0] != 'def' or str(e[1]).startswith('L'):
+            return None
+        e = sl.full_def(F, e)
+    return None
+
+
 def value_of(sl, F, e, label):
-    """-> {'kind': const|set|unknown, 'values': [ints], 'unknown': [texts], 'def': text} for expression e of function F"""
+    """-> {'kind': const|set|unknown, 'values': [ints], 'unknown': [texts], 'def': text, 'cut': bool} for expression e of function F.
+    Budget (S111 QMISS5 + review): a constant (through register defs) is answered free, never cut (a shared running node total had turned every
+    later `li r5,92` into `? = 92`). Any other value gets `sl.per_value` nodes (--budget), out of what is left of the run total `sl.total_left`
+    (--total; None = no total) and is marked `cut` when the slice stopped at the budget (the answer is then incomplete, said so)."""
+    c = const_of(sl, F, e)
+    if c is not None:
+        return {'kind': 'const', 'values': [c], 'unknown': [], 'def': '', 'note': 'constant', 'cut': False}
+    left = getattr(sl, 'total_left', None)
+    sl.nodes = 0
+    sl.budget = getattr(sl, 'per_value', sl.budget) if left is None else max(0, min(getattr(sl, 'per_value', sl.budget), left))
+    c0 = sl.cut
     node = sl.value(F, e, 0, None, label)
+    if left is not None:
+        sl.total_left = left - sl.nodes
     vals, unk = flatten(node)
     vals = sorted(set(vals))
     unk = list(dict.fromkeys(unk))
@@ -65,7 +94,15 @@ def value_of(sl, F, e, label):
     else:
         kind = 'unknown'
     return {'kind': kind, 'values': vals, 'unknown': unk, 'def': node.text if kind != 'const' else '',
-            'note': node.note or ''}
+            'note': node.note or '', 'cut': sl.cut > c0}
+
+
+def slicer(src, depth, budget, total):
+    """one Slicer for a whole call: `budget` nodes per value, `total` for the run (None = no total)"""
+    sl = qslice.Slicer(src, depth=depth, budget=budget)
+    sl.per_value, sl.total_left, sl.total = budget, total, total
+    sl.no_writers = True        # flatten() never reads a field node's kids: its writers search (one cost 584 s) was thrown away (review S111 QMISS5)
+    return sl
 
 
 # ------------------------------------------------------------------ the case / guard join
@@ -196,10 +233,10 @@ def default_listing(src):
     return listing
 
 
-def callargs(src, addr, regs, depth=3, budget=400, screen_field=4, listing=None, con=None, indirect=True):
-    """-> {'func','addr','regs','sites': [...], 'indirect_known': bool}; one site dict per call site, in address order"""
+def callargs(src, addr, regs, depth=3, budget=400, screen_field=4, listing=None, con=None, indirect=True, total=TOTAL):
+    """-> {'func','addr','regs','sites': [...], 'indirect_known': bool, 'budget': {...}}; one site dict per call site, in address order"""
     listing = listing or default_listing(src)
-    sl = qslice.Slicer(src, depth=depth, budget=budget)
+    sl = slicer(src, depth, budget, total)
     rows, known = sites_of(src, addr, con if indirect else None)
     out = []
     for caller, site, kind in sorted(rows, key=lambda r: (r[0], r[1])):
@@ -210,13 +247,13 @@ def callargs(src, addr, regs, depth=3, budget=400, screen_field=4, listing=None,
         if F is None or call is None:
             d['note'] = 'no body / no call record at the site' if F is None or site else 'a tail call (no site): no arguments known'
             for r in regs:
-                d['args'][r] = {'kind': 'unknown', 'values': [], 'unknown': ['?'], 'def': 'no call record', 'note': ''}
+                d['args'][r] = {'kind': 'unknown', 'values': [], 'unknown': ['?'], 'def': 'no call record', 'note': '', 'cut': False}
             out.append(d)
             continue
         for r in regs:
             e = call['regs'].get(r)
             if e is None:
-                d['args'][r] = {'kind': 'unknown', 'values': [], 'unknown': ['?'], 'def': f'{r} not known at the call', 'note': ''}
+                d['args'][r] = {'kind': 'unknown', 'values': [], 'unknown': ['?'], 'def': f'{r} not known at the call', 'note': '', 'cut': False}
             else:
                 d['args'][r] = value_of(sl, F, e, f'{d["caller"]}+0x{site - caller:X} {r}')
         guards, cases = chain_of(F, site)
@@ -236,7 +273,9 @@ def callargs(src, addr, regs, depth=3, budget=400, screen_field=4, listing=None,
             d['screen'] = scr
         d['not_screen'] = ne
         out.append(d)
-    return {'func': src.name(addr), 'addr': addr, 'regs': regs, 'sites': out, 'indirect_known': known}
+    ncut = sum(1 for d in out for a in d['args'].values() if a.get('cut'))
+    return {'func': src.name(addr), 'addr': addr, 'regs': regs, 'sites': out, 'indirect_known': known,
+            'budget': {'per_value': budget, 'total': total, 'used': None if total is None else total - sl.total_left, 'values_cut': ncut}}
 
 
 # ------------------------------------------------------------------ printing
@@ -245,8 +284,9 @@ def val_text(a):
         return str(a['values'][0])
     if a['kind'] == 'set':
         s = '{' + ', '.join(str(v) for v in a['values']) + (', ?' if a['unknown'] else '') + '}'
-        return s
-    return '? = ' + (a['unknown'][0] if a['unknown'] else '?') + (f'   [{a["def"]}]' if a['def'] and a['def'] != (a['unknown'] or [''])[0] else '')
+        return s + ('   (cut by --budget)' if a.get('cut') else '')
+    return ('? = ' + (a['unknown'][0] if a['unknown'] else '?') + (f'   [{a["def"]}]' if a['def'] and a['def'] != (a['unknown'] or [''])[0] else '')
+            + ('   (cut by --budget)' if a.get('cut') else ''))
 
 
 def print_result(r, out=print):
@@ -289,13 +329,17 @@ def print_result(r, out=print):
             ss = by[k]
             out(f'  {reg} = {k}: ' + ', '.join(f'{x["caller"]}' + (f' 0x{x["site"]:08X}' if x['site'] else '') +
                                                  (f' [screen {x["screen"]}]' if x['screen'] else '') for x in ss))
+    b = r.get('budget')
+    if b and b['values_cut']:
+        out(f'budget: {b["values_cut"]} value(s) cut by the slice budget, marked (cut by --budget): {b["per_value"]} nodes per value (--budget)'
+            + (f', {b["used"]} of {b["total"]} for the run (--total)' if b['total'] is not None else '') + '; a constant is never cut')
 
 
 def to_json(r):
     return {'func': r['func'], 'addr': f'0x{r["addr"]:08X}', 'regs': r['regs'], 'indirect_known': r['indirect_known'],
             'sites': [{'caller': s['caller'], 'site': f'0x{s["site"]:08X}' if s['site'] else None, 'kind': s['kind'],
                        'args': s['args'], 'case': s['case'], 'screen': s['screen'], 'not_screen': s['not_screen'],
-                       'guards': s['guards']} for s in r['sites']]}
+                       'guards': s['guards']} for s in r['sites']], 'budget': r.get('budget')}
 
 
 def main(argv, con):
@@ -304,7 +348,8 @@ def main(argv, con):
     ap.add_argument('func')
     ap.add_argument('regs', nargs='+', help='registers (r4, r5, f1 ...)')
     ap.add_argument('--depth', type=int, default=3, help='hops of the slice into callers / callees for a non-constant value (default 3)')
-    ap.add_argument('--budget', type=int, default=400, help='most chain nodes per site (default 400)')
+    ap.add_argument('--budget', type=int, default=400, help='most chain nodes per value (default 400)')
+    ap.add_argument('--total', type=int, default=TOTAL, help=f'most chain nodes for the whole call (default {TOTAL}; 0 = no total); a constant is never cut')
     ap.add_argument('--screen-field', type=int, default=4, help='offset of the screen-code word in the controller (default 4: [in_r3+4])')
     ap.add_argument('--no-indirect', action='store_true', help='direct call sites only')
     ap.add_argument('--no-cache', action='store_true')
@@ -321,7 +366,7 @@ def main(argv, con):
             raise CallArgsError(str(ex))
         raise
     src = qslice.QSource(con, use_cache=not a.no_cache)
-    res = callargs(src, addr, a.regs, a.depth, a.budget, a.screen_field, con=con, indirect=not a.no_indirect)
+    res = callargs(src, addr, a.regs, a.depth, a.budget, a.screen_field, con=con, indirect=not a.no_indirect, total=a.total or None)
     if a.json:
         print(json.dumps(to_json(res), indent=1))
     else:

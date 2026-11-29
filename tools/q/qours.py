@@ -13,6 +13,11 @@
   outline FILE        a C++ file's namespaces / types / functions with line-endline (a .py / .ps1 file: the python ast / ps1 scan)
   enclosing FILE:LINE the function holding that line
   covers FILE         the unit .cpp files that include it (the text include graph, transitive), where a CMake list names each, and the scripts that name it
+  map [--area A] [--full] [--json]   our renderer as a generated map (per file: what it is, game addresses, cvars, users, symbols)
+  batch NAME ... | @FILE   def site / purpose / game addresses / users of each name in ONE call (qoursmap.py; `q ours map -h`)
+  for UNIT|sub_X [..] [--kind K,K] [--all]   (S111 OURSFOR, tools/q/qoursfor.py) every site of ours that depends on the game unit / function, one line each with its kind:
+                      hook (REX_HOOK, midasm toml), replaces (NATIVE_FN, replay table row), reads (a feed read whose game writer is in it), follows (stored
+                      answers), cited (comment / code / claim naming it); a target with none prints `0 sites`
   info                what the text form is (no index to describe)
   update              a no-op: the index is gone (kept so an old hook line exits 0)
   line "<tag or log line>"  the src printf / Log site(s) that print a log line and every tools\\ regex / string that parses or names it
@@ -23,6 +28,9 @@
   glsl NAME / fxreg [--dupes] / str LITERAL / census FIELD [--in PATH] / hooks [ADDR|NAME]   (qgl.py, qcensus.py, qx6.py)
   text W1 W2 [--and] [-E|--re] [--docs] [--branch REF] [--in PATH]   lines with ANY of the words (S111: --and = all on one line; a quoted argument is one phrase;
                       a regex; the docs instead of code; a git revision; --in an existing file / folder searches exactly that path)
+                      S111 OURSCTX (qoursctx.py): --ctx [N] = each hit with its enclosing function's signature + N (4) lines around, hits of one function together
+                      (opt-in; the default stays one line per hit; --bare = that, a no-op); --fn = hits in <= 3 functions print each whole function
+                      (150-line cap); --defs = only the hits that define / declare the word
 
 NAME: a name or `Scope::name`. The tail is matched as a whole word, CASE-SENSITIVE (Hold is not hold). `Scope::name` keeps the hits whose line, enclosing
 namespace / class / function qualifier, or file names Scope; the others are counted ("N lines ... not shown"), not hidden. A common name (Read, Get) is noisy:
@@ -120,6 +128,12 @@ def _with_kw(fn, what, kw, *a, **base_kw):
     return fn(*a, **base_kw, **kw)
 
 
+def qoursctx_n(args):
+    """--ctx [N]: None = not asked, else the number of context lines (bare --ctx = 4)"""
+    c = getattr(args, 'ctx', None)
+    return None if c is None else int(c)
+
+
 def text_cmd_x6(args):
     import qx6
     try:
@@ -152,8 +166,20 @@ def text_cmd_x6(args):
                 scope_answer(r, getattr(args, 'in_path', None))
             if paths:
                 r['in_only'] = True     # S111 review: git grep searched only that path, so there is no "N more outside it" to count
-            r['again'] = again_call(args, '--all')
-            pr = lambda r, a: qx6.print_text(r)
+            import qoursctx      # S111 OURSCTX: --ctx [N] / --defs / --bare (the code around each hit, grouped by function)
+            try:
+                qoursctx.apply(args.root, r, words, qoursctx_n(args), getattr(args, 'defs', False), getattr(args, 'bare', False),
+                               docs=getattr(args, 'docs', False), rev=getattr(args, 'rev', None), regex=getattr(args, 'regex', False), fn=getattr(args, 'fn', False))
+            except qoursctx.CtxError as e:
+                raise QOError(str(e))
+            r['again'] = again_call(args, '--all' + (f' --ctx {r["ctx"]}' if r.get('ctx') is not None and qoursctx_n(args) is not None else '') + (' --fn' if getattr(args, 'fn', False) else '') + (' --defs' if getattr(args, 'defs', False) else ''))
+            def pr(r, a):
+                if r.get('ctx') is not None:
+                    qoursctx.print_ctx(r)
+                else:
+                    qx6.print_text(r)
+                    if r.get('defs_of') is not None:
+                        print(f'  [--defs: {r["n"]} of {r["defs_of"]} hits define it]')
     except qx6.XError as e:
         raise QOError(str(e))
     if args.json:
@@ -324,6 +350,26 @@ def main(argv=None, root=ROOT, db=None):
     if argv and argv[0] == 'update':
         print('q ours: there is no index any more (S110: q ours answers by text search over the files on disk): nothing to update')
         return 0
+    if argv and argv[0] == 'for':      # S111 OURSFOR: every site of ours that depends on a game unit / function, by kind (qoursfor.py)
+        import qoursfor
+        try:
+            return qoursfor.main(argv[1:], root)
+        except (qoursfor.OursForError, qoursfor.qnames.NamesError) as e:
+            print(f'q ours for: {e}', file=sys.stderr)
+            return 2
+    if argv and argv[0] in ('map', 'batch'):      # S111 OURSYMS: the generated renderer map and batch lookups (qoursmap.py)
+        import qoursmap
+        return qoursmap.main(argv, root)
+    if argv and argv[0] in ('class', 'sheet', 'queue', 'verdict'):      # S111 OURSSHEET: the class store, the diff queue, the labeller sheets (qourssheet.py)
+        import qourssheet
+        try:
+            return qourssheet.run(argv, root)
+        except qourssheet.SheetError as e:
+            print(f'q ours: {e}', file=sys.stderr)
+            return 2
+    if '--sdk' in argv:               # the ReXGlue SDK instead of our code (qsdkx.py: fn = export -> implementation, text, def / refs / callers, outline)
+        import qsdkx
+        return qsdkx.ours_sdk([a for a in argv if a != '--sdk'], root)
     branch = worktree = None          # --branch REF (text / lit only) | --worktree PATH (another checkout's files), anywhere before the command
     i = 0
     while i < len(argv):
@@ -343,7 +389,10 @@ def main(argv=None, root=ROOT, db=None):
             del argv[i]
         else:
             i += 1
-    ap = argparse.ArgumentParser(prog='q ours', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for k in range(len(argv)):      # S111 OURSCTX: a bare `--ctx` (no count) must not swallow the next search word
+        if argv[k] == '--ctx' and not (k + 1 < len(argv) and argv[k + 1].isdigit()):
+            argv[k] = '--ctx=4'
+    ap = argparse.ArgumentParser(prog='q ours',description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--json', action='store_true')
     common.add_argument('--limit', type=int, default=30)
@@ -360,7 +409,7 @@ def main(argv=None, root=ROOT, db=None):
         if n in ('writes', 'reads'):
             p.add_argument('--via', type=int, nargs='?', const=2, default=0, metavar='N', help='gone with the index (exit 2)')
     for n in ('line', 'lit', 'includes', 'includers', 'cvar', 'glsl', 'str', 'env', 'runs'):
-        p = sub.add_parser(n, parents=[common]); p.add_argument('arg', nargs='+' if n == 'includers' else None)   # includers takes several files (an unquoted glob the shell expanded)
+        p = sub.add_parser(n, parents=[common]); p.add_argument('arg', nargs='+' if n in ('includers', 'lit') else None)   # lit: several values (QMISS7); includers takes several files (an unquoted glob the shell expanded)
     for n, lim in (('body', 400), ('outline', 300), ('enclosing', 30)):
         p = sub.add_parser(n, parents=[common]); p.add_argument('arg'); p.set_defaults(limit=lim)
     p = sub.add_parser('census', parents=[common]); p.add_argument('arg', nargs='+')
@@ -372,10 +421,17 @@ def main(argv=None, root=ROOT, db=None):
     p.add_argument('-E', '--re', dest='regex', action='store_true', help='the words are regular expressions (PCRE: \\d, (?:a|b), [45])')
     p.add_argument('--lit', action='store_true', help='the words are literal text, any characters (system[9], st{};): the default; refuses -E')
     p.add_argument('--docs', action='store_true', help='search docs, root *.md, .claude, CMakeLists.txt and cmake instead of the code')
+    p.add_argument('--ctx', nargs='?', const='4', default=None, metavar='N', help='each hit with its enclosing function: signature + N (default 4) lines around it, hits of one function together (opt-in)')
+    p.add_argument('--defs', action='store_true', help='only the hits that define / declare the word (function, type, alias, macro, enumerator, variable, cvar, py def / class)')
+    p.add_argument('--fn', action='store_true', help='hits in <= 3 functions: each WHOLE function (150-line cap, the rest as a q show call); else the +-4 windows')
+    p.add_argument('--bare', action='store_true', help='accepted, a no-op (the one-line-per-hit form is the default)')
     p = sub.add_parser('rows', parents=[common]); p.add_argument('arg', nargs='?', default='')
     p = sub.add_parser('diff', parents=[common]); p.add_argument('arg', nargs='?', default='')
     sub.add_parser('info', parents=[common])
     args = ap.parse_args(argv)
+    import qwhere
+    if qwhere.active():      # S111 QMISS6 review: under --where the filter is the cut: --all lifts the per-file cuts too (text 4 lines, lit 3) that no --limit covers
+        args.all = True
     if getattr(args, 'lit', False) and getattr(args, 'regex', False):
         ap.error('--lit and -E / --re are opposites: give one')
     ins = getattr(args, 'in_path', None)
@@ -387,8 +443,18 @@ def main(argv=None, root=ROOT, db=None):
         import qcap
         args.in_path = qcap.scope_spec(args.in_path, args.root)
         args.in_more = [qcap.scope_spec(x, args.root) for x in (getattr(args, 'in_more', None) or [])]
+    if args.cmd == 'lit' and isinstance(args.arg, list) and len(args.arg) > 1:       # S111 QMISS7: several values in one call: each answered whole, under its own `== lit V` line
+        if args.json:
+            ap.error('lit --json takes one value')
+        rc = 0
+        for v in args.arg:
+            sub = [a for a in argv if a not in args.arg]
+            sub.insert(sub.index('lit') + 1, v)
+            print(f'== lit {v}')
+            rc = max(rc, main(sub, root, db) or 0)
+        return rc
     if isinstance(getattr(args, 'arg', None), list):
-        args.words = list(args.arg)        # S111 QGAPS: text keeps each argument whole (a quoted phrase is one word)
+        args.words = list(args.arg)       # S111 QGAPS: text keeps each argument whole (a quoted phrase is one word)
         args.arg = ' '.join(args.arg)
     if isinstance(getattr(args, 'arg', None), str) and args.arg.startswith('$') and args.cmd in TOOLS_CMDS + ('body',):
         args.arg = args.arg.lstrip('$')   # a PowerShell variable written with its sigil: the text holds the bare name

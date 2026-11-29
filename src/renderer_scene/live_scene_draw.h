@@ -173,7 +173,7 @@ class LiveSceneDraw {
   PostResult BuildPost(const SceneTables& rec, const Camera& cam, uint32_t w, uint32_t h, bool live, const PostParams*& out, const char*& why);
   void NoteFx(const SceneTables& rec, const post_from_record::Info& pi);   // S103 FXF
   PostParams post_store_;
-  uint64_t post_live_ = 0, post_live_none_ = 0, post_live_missing_ = 0, post_mirror_ = 0, post_mirror_none_ = 0, post_unsupported_ = 0, post_strength_default_ = 0;
+  uint64_t post_live_ = 0, post_live_none_ = 0, post_live_missing_ = 0, post_mirror_ = 0, post_mirror_none_ = 0, post_unsupported_ = 0;
   const char* post_last_why_ = "";
   // S103 FXF: the afterimage / tint census (counted once per record frame: Warm and DrawLive both call BuildPost). blend 0 = alpha, 1 = additive (S+272).
   uint64_t fx_frames_ = 0, fx_ghost_ = 0, fx_ghost_alpha_ = 0, fx_ghost_additive_ = 0, fx_sepia_dropped_ = 0, fx_tint_kept_ = 0, fx_disp_default_ = 0, fx_last_frame_ = ~0ull;

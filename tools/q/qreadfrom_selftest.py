@@ -252,8 +252,112 @@ def main():
     finally:
         qcurios.run = saved
     check(got == ['create_moveset'] and bad is not None, 'curiosities: create_moveset answered, a name outside [a-z0-9_]+ refused (%s / %s)' % (got, bad))
+    up_cases()
+    scale_cases(tmp)
     print('%d failure(s)' % len(fails))
     return 1 if fails else 0
+
+
+def old_load_classes(ix):
+    """the twin: load_classes as it was before S111 REACHSCALE (the join on the address range, rescanned per table)"""
+    slots = {}
+    for st, v in ix.execute("select t.start,p.value from tables t join ptrs p on p.at>=t.start and p.at<t.start+4*t.len "
+                            "where t.rule in ('rtti','code') and p.kind='func' order by t.start,p.at"):
+        slots.setdefault(st, []).append(v)
+    return slots
+
+
+def up_cases():
+    """S111 REACHUP: --up N climbs the callers N levels (callers of callers); levels >= 2 are cut by middleware / fan-in; depth 0 walks no callee"""
+    # gate 50 <- 60 <- 70 <- 80; 60 <- 71 (Havok unit 71); 60 <- 72 (unit 72 is called from 30 units); 70 calls 90 (a callee)
+    uof = {50: 50, 60: 60, 70: 70, 80: 80, 71: 71, 72: 72, 90: 90}
+    edges = [(60, 50), (70, 60), (80, 70), (71, 60), (72, 60), (70, 90)]
+    for i in range(30):
+        uof[1000 + i] = 1000 + i
+        edges.append((1000 + i, 72))
+    g = F.make_graph(edges, uof)
+    g.expand = 'none'
+    g.mw = {71}
+    g.use_cls = False
+
+    def units(up, depth):
+        st = {}
+        seeds, why = F.caller_seeds(g, [50], up, 25, g.mw, st)
+        g.why = why
+        return sorted(u for u, _d in F.run(g, seeds, depth, 25)['units']), st
+    u1, _s = units(1, 0)
+    u2, s2 = units(2, 0)
+    u3, s3 = units(3, 0)
+    check(u1 == [50, 60], 'up 1 depth 0: the gate and its direct callers only (%s)' % u1)
+    check(u2 == [50, 60, 70] and s2['cut_mw'] == [71] and s2['cut_lib'] == [72],
+          'up 2: the level-2 caller 70 is in, the Havok caller 71 and the fan-in 30 caller 72 are cut and counted (%s %s)' % (u2, {k: v for k, v in s2.items() if k != 'level'}))
+    check(u3 == [50, 60, 70, 80] and s3['level'][80] == 3, 'up 3: callers of callers of callers (80) (%s)' % u3)
+    check(units(2, 1)[0] == [50, 60, 70, 90], 'depth 1 still walks the callees of the level-2 callers (90)')
+
+    def up_ok(us):
+        return 70 in us
+    check(up_ok(u2) and not up_ok(u1), 'up check FAILS the planted twin (--up 1: the level-2 caller 70 is missing)')
+
+
+def scale_cases(tmp):
+    """S111 REACHSCALE: the walk of 1000+ gates answers in bounded time; the class-table load is one pass, not one scan per table"""
+    import time
+    # 1) a synthetic index: 1000 tables of 12 words, every word a func pointer (12000 func words)
+    ix = sqlite3.connect(':memory:')
+    ix.executescript('create table tables(start integer primary key, rule text, len integer);'
+                     'create table ptrs(at integer, value integer, kind text);'
+                     'create table imms(func integer, site integer, value integer, op text);'
+                     'create index ptrs_at on ptrs(at);')
+    for t in range(1000):
+        st = 0x82000000 + t * 0x100
+        ix.execute('insert into tables values (?,?,?)', (st, 'rtti' if t % 2 else 'code', 12))
+        for w in range(12):
+            ix.execute('insert into ptrs values (?,?,?)', (st + 4 * w, 0x83000000 + t * 12 + w, 'func'))
+        ix.execute('insert into imms values (?,?,?,?)', (0x84000000 + t, 0, st, 'lis+addi'))
+    t0 = time.time()
+    new = F.load_classes(ix, None)
+    t_new = time.time() - t0
+    t0 = time.time()
+    old = old_load_classes(ix)
+    t_old = time.time() - t0
+    same = all(new[0x84000000 + t] == old[0x82000000 + t * 0x100] for t in range(1000))
+    check(same and len(new) == 1000, 'load_classes: the sorted pass gives the same slots as the old join (1000 tables)')
+
+    def fast_ok(tn, to):
+        return tn < 1.0 and tn * 5 < to
+    check(fast_ok(t_new, t_old), 'load_classes: 1000 tables in %.2f s, the old join %.2f s' % (t_new, t_old))
+    check(not fast_ok(t_old, t_old), 'scale check FAILS the planted twin (the old per-table scan: %.2f s)' % t_old)
+    # 2) 1500 gates, each with 3 callers, each caller calling 2 units: the closure at depth 3 is a set walk
+    edges, uof = [], {}
+    for i in range(1500):
+        gate = 1_000_000 + i
+        uof[gate] = 10_000 + i
+        for c in range(3):
+            caller = 2_000_000 + i * 10 + c
+            uof[caller] = 20_000 + i * 10 + c
+            edges.append((caller, gate))
+            for k in range(2):
+                callee = 3_000_000 + (i * 7 + c * 3 + k) % 4000
+                uof[callee] = 30_000 + callee % 4000
+                edges.append((caller, callee))
+    gg = F.make_graph(edges, uof)
+    gg.expand = 'all'
+    gates = [1_000_000 + i for i in range(1500)]
+    t0 = time.time()
+    seeds, why = F.caller_seeds(gg, gates)
+    gg.why = why
+    res = F.run(gg, seeds, 3, 25)
+    t_walk = time.time() - t0
+    check(len(seeds) == 1500 * 4 and len(res['units']) >= 6000 and t_walk < 10.0, '1500 gates at depth 3: %d seeds, %d units in %.2f s (< 10 s)' % (len(seeds), len(res['units']), t_walk))
+    # 3) the gate list from a file and a range: parse_entries
+    lst = os.path.join(tmp, 'gates.txt')
+    with open(lst, 'w', encoding='utf-8') as fh:
+        fh.write('# gates\nsub_82CA0120, 0x82CA07D0\n82CA0890 # tail\n')
+    check(F.parse_entries('@' + lst) == [0x82CA0120, 0x82CA07D0, 0x82CA0890], 'parse_entries: @FILE gives the addresses (comments and commas skipped)')
+    fx = sqlite3.connect(':memory:')
+    fx.execute('create table funcs(addr integer)')
+    fx.executemany('insert into funcs values (?)', [(a,) for a in (0x82C9FFFC, 0x82CA0000, 0x82CA0120, 0x82CFFFF8, 0x82D00000)])
+    check(F.parse_entries('82CA0000-82D00000,0x82C9FFFC', fx) == [0x82CA0000, 0x82CA0120, 0x82CFFFF8, 0x82C9FFFC], 'parse_entries: LO-HI is every function starting in [LO, HI)')
 
 
 if __name__ == '__main__':

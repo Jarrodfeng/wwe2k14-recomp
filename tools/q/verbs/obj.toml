@@ -1,0 +1,16 @@
+name = "obj"
+module = "qobj"
+needs = "con"
+errors = ["qobj.ObjError", "qstruct.StructError", "qstruct.qslice.SliceError", "qstruct.qdecomp.DecompError"]
+
+[[usage]]
+order = 89
+text = '''  obj ROOT [--range LO-HI] [--limit N] [--claims-limit N] [--no-class] [--json]   one page per game object / global / class: the db names of
+                                 its addresses, `q class` (slots, ctors, parents), `q struct` (a row per offset: R / W / P, strides, readers /
+                                 writers), the lodged claims about it (db\claims rows naming its addresses, or about a function that accesses
+                                 it) and the docs\formats / systems pages naming them. ROOT = 0xVTABLE | vt:ADDR | g:ADDR | sub_X | ctor:sub_X
+                                 (tools/q/qobj.py; e.g. obj g:0x8376AAF0, obj 0x82037A18)'''
+
+[[route]]
+order = 199
+text = '''- everything known about one game object / global / class in one page (layout, class, lodged claims, doc pages, db names): obj g:ADDR | 0xVTABLE | sub_X'''

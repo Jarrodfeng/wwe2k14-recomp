@@ -17,6 +17,7 @@
 // WWE2K14_FRAME_TICK_CORE_ONLY and stand-in live:: functions, so what is tested is what ships.
 #pragma once
 
+#include "../feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <mutex>
 
 #include "../frame_split.h"                  // ScopedSceneEnd (the split timer the reader put around EndFrame / LatchFrame / EmitLatched)
+#include "../shot_order_core.h"              // S111 SHOTORDER: g_last_posted_tick (the tick a screenshot asked now wants)
 #include "../renderer_adapter/tail_release.h"  // the tail's window / pending state (header-only, no game includes)
 #include "../renderer_scene/live_scene.h"     // EndFrame / LatchFrame / EmitLatched / Enabled / kNoCaptureFrame
 
@@ -199,6 +201,7 @@ inline void StreamFreePresentCore(uint64_t guest_frame, uint32_t present_interva
   t.display_curve_changed = TheCurve().TakePending(t.display_curve);
   n.ticks_posted.fetch_add(1, std::memory_order_relaxed);
   Trace(kEvPost, guest_frame, present_interval);
+  shot_order::g_last_posted_tick.store(guest_frame, std::memory_order_release);   // S111 SHOTORDER: before the host can see the tick; a screenshot asked off the script step (a bookmark) names it
   post(t);
 }
 
@@ -214,17 +217,19 @@ namespace wwe2k14::frame_tick {
 
 inline constexpr uint32_t kDevPresentInterval = 14000;   // the device's present interval word (reader.h kDevPresentInterval; static_assert there)
 
-inline uint32_t GuestLd32(const uint8_t* base, uint32_t a) {
+inline uint32_t GuestLd32(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 4);
   return __builtin_bswap32(be);
 }
-inline uint32_t GuestLd16(const uint8_t* base, uint32_t a) {
+inline uint32_t GuestLd16(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 2);
   uint16_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 2);
   return __builtin_bswap16(be);
 }
-inline uint32_t PresentInterval(const uint8_t* base, uint32_t device) { return GuestLd32(base, device + kDevPresentInterval); }
+inline uint32_t PresentInterval(const uint8_t* base, uint32_t device WWE_FEED_LOC_PARAM) { return GuestLd32(base, device + kDevPresentInterval WWE_FEED_LOC_ARG); }
 
 // sub_82CBABB0 (every build, before the original). A null table (the present's no-texture path) is not taken (the reader notes it, as before).
 inline void OnGammaRamp(uint32_t tables, const uint8_t* base) {

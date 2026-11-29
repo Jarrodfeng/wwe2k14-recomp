@@ -25,6 +25,7 @@
 #include "arena_lm.h"   // S103 B3: the arena's LightMapParam (c184) from the game's own table
 #include "arena_props_table.h"   // S111 ARENAFIX: which arena props the game places and the steps' colour (load_detail::ArenaPropsPlan)
 #include "arena_levels.h"   // S111 ARENALEVELS: the stage / crowd textures' level counts (the 50010 table, the record byte 24 names)
+#include "arena_mip_bias.h"   // S111 LMBIAS: the stage slot parts' diffuse mip bias (the 50010 table's MipmapBiasData rows)
 #include "prop_levels.h"   // S111 PROPLEVELS: the prop builders' level counts (the PACH's entry-100 table over entry 10, entry 20 at 3)
 #include "chcommon_levels.h"   // S111 CHCOMMONCUBE: chCommon's entries 20 / 21 at the common load's 4
 #include "stage_levels.h"   // S111 STAGELEVELS: a bgEtc stage structure's texture set (keys 0 and 10) and its level counts
@@ -1820,6 +1821,9 @@ inline bool LoadArena(launcher::GameFiles& files, int id, Model& m, std::string&
   const arena_levels::Rule stage_levels = arena_levels::MakeRule(ArenaRecordLeaf(files), h, buf, id, car_id);
   if (stage_levels.record < 0)
     m.warnings.push_back("arena levels: pac\\misc01_Start.pac p0/2 did not read as the arena record table: byte 24 reads 0 (the whole-chain and design names keep their table count)");
+  // S111 LMBIAS (arena_mip_bias.h): the stage's mip bias rows (the same entry 50010) and their gate: the record's byte 24 with the table present (the game's sub_824ED548)
+  const std::vector<arena_mip_bias::Row> mip_bias_rows = arena_mip_bias::RowsOf(h, buf);
+  const bool mip_bias_gate = stage_levels.byte24 && pac::Find(h, arena_levels::kMipTableEntry) != nullptr;
   if (car_id) {
     // CASD {400}, CAEN {403 = its 400, 401}, CARG {404 = its 400, 402} (car_arena.h); `tex` holds all of them in that order for the lookups that are not per mesh (the stage light map)
     arena_levels::AddStageDirs(tex, tex_part, h, buf, true, stage_levels);
@@ -2116,6 +2120,8 @@ inline bool LoadArena(launcher::GameFiles& files, int id, Model& m, std::string&
           for (size_t k = first_mesh; k < m.meshes.size(); ++k)
             if (m.meshes[k].material >= 0) m.materials[size_t(m.meshes[k].material)].stage_zw = zw;
       }
+    // S111 LMBIAS: the slot's parts' g_f4MipmapBias (PS c248.x), as the game's slot setup writes it (sub_824ED548; the stage setup sub_824EDB50 runs it for slots 0..398)
+    if (key < 399) arena_mip_bias::Apply(mip_bias_rows, mip_bias_gate, blob, m, first_mesh);
     // Session 97: `r` / `y` slots are drawn once as stored and once mirrored (x -> -x) / turned 180 degrees about Y.
     // Before this, half of every symmetric arena (stands, walls) was missing.
     if (auto mit = slot_mirror.find(int(key)); mit != slot_mirror.end() && first_mesh < m.meshes.size()) {

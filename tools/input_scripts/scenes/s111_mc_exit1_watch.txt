@@ -1,0 +1,84 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true --wwe2k14_rdr_owner=true --audio_mute=true
+# intent: owner on
+# S111 lane MC_RUNS, run 10 (docs\research\s111\MC_RUNS.md), row 29 (the exit-1 gap, match_setup.md "Between the SmartMenu and the loading screen"). Run 9 (wwe2k14_7381 / 7382 / 7383): the screen
+# requester G = [0x83924744] is 0xAEA00740 in all three runs (it repeats, the SmartMenu's address did not). Run 8's menu-driven path (wwe2k14_7380): `page 17`, A (open), RT, A, A (P1 READY), A, A
+# (slot 2 picked, READY), and the NEXT A starts the match (black screen with the logo). This route arms four write watches on G+4 / +8 / +80 / +84 (0xAEA00744 / 48 / 90 / 94; src\guest_watch.h) just
+# before that last A: each write is logged with the GUEST FRAME, the writing function and the call stack, so the order of the stores in the gap and whether a frame boundary falls between them are read
+# from the frame numbers, not from polled reads (a poll on the render thread is not synchronised with the guest). A screenshot every frame (distinct guest frames only) shows what is drawn.
+on_fail continue
+log bench: start scene mc_exit1_watch
+include boot_to_menu
+wait_state menu 1 1200 30
+page 17
+wait_state menu 2000 900 4 optional
+wait_frames 300
+log mc10: select screen
+log_state menu
+log_state 0x83924744
+press A
+wait_frames 60
+press RT
+wait_frames 40
+press A
+wait_frames 90
+press A
+wait_frames 90
+log mc10: p1 ready
+press A
+wait_frames 90
+press A
+wait_frames 90
+press A
+wait_frames 90
+screenshot mc10_both_ready
+log_state menu
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+log mc10: arm the watches, then the A that starts the match
+watch 0xAEA00744 4 any
+watch 0xAEA00748 4 any
+watch 0xAEA00790 4 any
+watch 0xAEA00794 4 any
+press A
+log mc10: run 7384 (periodic shots, all dropped but one): the post G+8 = 1 was at guest frame 2943 = 84 frames after this A press, the requester's update at 2944; named shots (never dropped) 80 frames after the A, one per frame
+wait_frames 66
+screenshot mc10_g0
+wait_frames 1
+screenshot mc10_g1
+wait_frames 1
+screenshot mc10_g2
+wait_frames 1
+screenshot mc10_g3
+wait_frames 1
+screenshot mc10_g4
+wait_frames 1
+screenshot mc10_g5
+wait_frames 1
+screenshot mc10_g6
+wait_frames 1
+screenshot mc10_g7
+wait_frames 1
+screenshot mc10_g8
+wait_frames 1
+screenshot mc10_g9
+wait_frames 1
+screenshot mc10_g10
+wait_frames 1
+screenshot mc10_g11
+wait_frames 30
+log_state seq
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+wait_frames 300
+log_state seq
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+log bench: done
+wait_frames 30
+quit

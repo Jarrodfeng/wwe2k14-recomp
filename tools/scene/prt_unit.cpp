@@ -10,6 +10,8 @@
 // Plants (each must FAIL, exit 1): index_only (the old rule: an index miss stays unnamed, the DLC batch is skipped); no_packed_tail / mip_pitch (a wrong level layout: the chain differs from the file).
 // The forge writes the levels with this file's OWN copy of the layout rules (the adapter's arithmetic, reader.h); that both sides follow one rule is the limit of an offline check: the live proof is the
 // run's `guest_check equal / differ` on the disc sprites (particle_namer.h CheckAgainstFile).
+// check-args: {main}\game_data
+// check-needs: {main}\game_data\extracted\pac\prtcls.pac
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG

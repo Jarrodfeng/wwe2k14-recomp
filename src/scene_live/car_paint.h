@@ -13,7 +13,8 @@
 // + CARG 400 (4.56 MB, 41) + CARG 402 (350 KB, 3) = about 10.6 MB / 167 textures: 3 takes at kTakeBudget.
 // S108 CAP3 (docs\research\s108\CAP2_plan.md): a snapshot is READY when every entry of the list was tried once ("complete"): exactly that, no wait on the game. CAP2's wait for the game's paint manager was
 // removed: a run showed the latch sees the stage BEFORE the game creates and starts its manager (a null manager read as "done"), and the live paint outlasts any take bound. The game's later paint reaches
-// us through the unlock-flush re-reads and the debounced rebuild. The manager's words are read fresh at every take as EVIDENCE only (the census: `game:`, `seen_busy`, `built_take`, `built_game`): they gate nothing.
+// us through the unlock-flush re-reads; S111 CARBIND (renderer_scene\paint_bind.h): a repaint of the same shape goes into the built set's images in place, no set rebuild. The manager's words are no
+// longer read (S111 CARBIND: they were census evidence only and gated nothing), nor is the bind's dev self-check kept here (tools\scene\car_paint_unit.cpp SelfCheck holds it).
 #pragma once
 #include <algorithm>
 #include <atomic>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "../assets/asset_model.h"
+#include "../assets/alpha_share.h"   // S111 CAALOGO2: assets::AlphaClearShare (the loader's rule for Material::diffuse_alpha_clear), re-run on the picture Apply binds
 #include "guest_tex_dirty.h"
 #include "../feed_seen.h"   // S110 FEEDREC
 #include "guest_texture_mips.h"
@@ -38,41 +40,15 @@ namespace rdr_scene::live::carpaint {
 // 4 budget_ignored (the whole list in one take); 5 last_dup_wins (the last of two same-named entries is taken); 6 gen_ignored (a new stage object at the SAME address keeps the old one's state: the
 // address alone was the key); 7 not2d_reported (a cube / volume entry of the list is reported as a picture not taken); 9 never_ready_unread (a list never read is never ready: CAP3's hazard); 8 late_paint_ignored (once the set is built, a flush of a painted texture is no longer read again).
 // S111 KEYFRESH: 10 header_unseen (a read entry is not due again when its handle now names another header: the old rule).
+// S111 CAALOGO2: 11 alpha_stale (a material keeps the alpha share of the FILE's picture after Apply binds the game's: the old rule).
 inline int g_paint_plant = 0;
 
 inline constexpr uint32_t kStageTexList = 14452, kListData = 4, kListCount = 8, kWrapperName = 16, kMaxEntries = 2048;
 inline constexpr uint32_t kTakeBudget = 4u << 20;   // picture bytes read in one take (at least one entry is always read)
 inline constexpr uint32_t kPhysSlice = 1u << 20;     // the shared physical reader takes at most 1 MB a call (inputs_glue.h CrowdGuestMem::phys)
 
-// S108 CAP2: the CAA paint manager [C, CAP2_plan.md "What the game does"]. The ctor sub_822A18F8 stores it at 0x836F2C04 (+40 = 4, +41 = 255, +48 = 0, +72 = 5, +76 = 8, +156 = 0).
-//   +72  the load machine (sub_822A2760): 0 / 1 / 2 = set up (sub_822A2BA8 writes 0 at the start of a match load or an editor load), 3 = painting (waits for +48 == 0), 4 = painted from the save (waits
-//        sub_822AB370), 5 = idle. 2 -> 3 writes +48 = 1, +41 = 0 (0x822A2AD4).
-//   +48  the category loop runs (sub_822A3738 returns at once when 0, +0x18); +41 its category, 255 = stopped (+0x24). The loop's end (0x822A3978 / 0x822A397C) writes +48 = 0, +41 = 255 after
-//        +156 >= 28 (the copy from the save, sub_822A3A70) or +41 == 28 (the live paint sub_822A5380, every encode finished: its state 3 waits for the async job, [mgr+144] == 0).
-//   +76  the editor's one-shot edit repaint (sub_822A5E08; 8 = idle; started only by sub_822A3DA0(mgr, k, 1) +0x8C): not the load, reported only (an edit's repaint arrives through the flush).
-inline constexpr uint32_t kPaintMgrGlobal = 0x836F2C04u, kMgrSubCat = 40, kMgrLoop = 48, kMgrLoad = 72, kMgrEdit = 76, kMgrCopied = 156;
-
-struct GameState {
-  uint32_t mgr = 0, load = 0, loop = 0, edit = 0, category = 0, copied = 0;   // [0x836F2C04]; +72; +48; +76; +41 byte; +156 byte
-  bool readable = false;
-  bool Busy() const { return mgr && (load <= 3 || (loop != 0 && category != 255)); }   // evidence only (the census's seen_busy): the load machine before its end, or the category loop's run test (sub_822A3738 +0x18 / +0x24)
-  bool operator==(const GameState& o) const {
-    return mgr == o.mgr && load == o.load && loop == o.loop && edit == o.edit && category == o.category && copied == o.copied && readable == o.readable;
-  }
-};
-template <class M>
-inline GameState ReadGameState(const M& mem) {   // every word fresh (the fixed global only; no pointer kept between takes)
-  GameState g;
-  mem.fail = false;
-  g.mgr = mem.u32(kPaintMgrGlobal);
-  if (!mem.fail && g.mgr) {
-    g.category = (mem.u32(g.mgr + kMgrSubCat) >> 16) & 255u;
-    g.loop = mem.u32(g.mgr + kMgrLoop), g.load = mem.u32(g.mgr + kMgrLoad), g.edit = mem.u32(g.mgr + kMgrEdit);
-    g.copied = mem.u32(g.mgr + kMgrCopied) >> 24;
-  }
-  g.readable = !mem.fail;
-  return g;
-}
+// S108 CAP2 -> S111 CARBIND: the CAA paint manager's words (the global 0x836F2C04: +72 load machine, +48 / +41 category loop, +156 copied, +76 edit; docs\formats\create_an_arena.md "The paint
+// manager's states") are no longer read here: they were census evidence only and gated nothing (CAP3 removed the wait on them).
 
 using ReadFn = ::wwe2k14::feedseen::ReadFnT;   // S110 FEEDREC: the plain pointer outside coverage (feed_seen.h)
 using PhysFn = bool (*)(uint32_t addr, uint32_t n, uint8_t* dst);
@@ -105,10 +81,6 @@ struct Snapshot {
   bool list_read = false, complete = false;
   uint32_t list_why = 0;   // S108 CAP3b: why the list is not read at the last take: 0 read, 1 the pointer [stage+14452] is null, 2 the list or its entries are refused by the reader (`list` holds the address seen)
   bool ready = false;                       // S108 CAP3: ready = every entry tried once (sticky for the stage); nothing else
-  GameState game;                           // the manager's words at the last take (evidence only)
-  bool seen_busy = false;                   // the manager was seen painting at some take of this stage (census word)
-  uint32_t built_take = 0;                  // the take at which the set first became ready (0 = not yet)
-  GameState built_game;                     // the manager's words at that take (mgr 0 = `none`)
   std::vector<Pic> pics;   // in list order
   uint64_t hash = 0;       // the content of every picture (the arena set's identity)
 };
@@ -199,17 +171,13 @@ class Store {
     }
     bool complete = list_read_;
     for (const Pic& p : pics_) complete = complete && p.tried;
-    // S108 CAP3: ready = every entry tried once, sticky for the stage (a list that changes later, or the game's later paint, never takes a built set away: it arrives through the flush re-reads and the
-    // set identity). The manager's words (read fresh now) are evidence for the census only.
-    const WordMem<std::remove_reference_t<RW>> gm{rw};
-    const GameState game = ReadGameState(gm);
-    seen_busy_ = seen_busy_ || game.Busy();
+    // S108 CAP3: ready = every entry tried once, sticky for the stage (a list that changes later, or the game's later paint, never takes a built set away: it arrives through the flush re-reads, and
+    // S111 CARBIND: into the built set's images in place, renderer_scene\paint_bind.h).
     // S108 CAP3b: one rule: a list that was READ is ready when every entry was tried once (sticky: done_); a list never read (null pointer / refused by the reader) is ready with no pictures, so the
     // applier binds the part files' (and reports it once); the store keeps reading every latch and the normal rule takes over at the take that reads the list.
     done_ = done_ || complete;
     const bool ready = done_ || (!list_read_ && g_paint_plant != 9);
-    if (ready && !built_take_) built_take_ = takes_, built_game_ = game;
-    if (changed || complete != complete_ || ready != ready_ || list_why_ != why_pub_ || !(game == game_)) complete_ = complete, ready_ = ready, why_pub_ = list_why_, game_ = game, Publish();
+    if (changed || complete != complete_ || ready != ready_ || list_why_ != why_pub_) complete_ = complete, ready_ = ready, why_pub_ = list_why_, Publish();
   }
 
   // The applier (render thread): the snapshot of `stage` (the current one, or the one before it: the record lags the latch), null = none read for it.
@@ -304,12 +272,12 @@ class Store {
     if (prev_ && prev_->stage == stage) prev_.reset();               // ...never under the address of the new stage (its record would take the old stage's pictures)
     pics_.clear(), handles_.clear();
     pub_.reset();
-    stage_ = stage, gen_ = gen, list_ = 0, takes_ = 0, list_read_ = false, complete_ = false, ready_ = false, done_ = false, list_why_ = 0, why_pub_ = 0, seen_busy_ = false, built_take_ = 0, game_ = GameState(), built_game_ = GameState();
+    stage_ = stage, gen_ = gen, list_ = 0, takes_ = 0, list_read_ = false, complete_ = false, ready_ = false, done_ = false, list_why_ = 0, why_pub_ = 0;
     if (stage) ++c_.resets;
   }
   void Publish() {
     auto s = std::make_shared<Snapshot>();
-    s->stage = stage_, s->list = list_, s->takes = takes_, s->list_read = list_read_, s->complete = complete_, s->list_why = list_why_, s->ready = ready_, s->game = game_, s->seen_busy = seen_busy_, s->built_take = built_take_, s->built_game = built_game_;
+    s->stage = stage_, s->list = list_, s->takes = takes_, s->list_read = list_read_, s->complete = complete_, s->list_why = list_why_, s->ready = ready_;
     s->pics = pics_;
     uint64_t h = HashWord(1469598103934665603ull, uint64_t(list_read_) | uint64_t(ready_) << 1);   // (the game's words are not the set's identity: only the pictures and readiness are)
     for (const Pic& p : pics_) h = HashWord(HashBytes(h, reinterpret_cast<const uint8_t*>(p.name.data()), p.name.size()), p.ok ? p.hash : 0);
@@ -319,10 +287,8 @@ class Store {
 
   mutable std::mutex mu_;
   uint32_t stage_ = 0, gen_ = 0, list_ = 0, takes_ = 0;
-  bool list_read_ = false, complete_ = false, ready_ = false, done_ = false, seen_busy_ = false;
+  bool list_read_ = false, complete_ = false, ready_ = false, done_ = false;
   uint32_t list_why_ = 0, why_pub_ = 0;
-  uint32_t built_take_ = 0;
-  GameState game_, built_game_;
   std::vector<uint32_t> handles_;
   std::vector<Pic> pics_;
   std::shared_ptr<const Snapshot> pub_, prev_;
@@ -346,13 +312,9 @@ inline void OnLatch(uint32_t stage, ReadFn rd, uint32_t gen = 0) {
 // ---- the bind (render thread) ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 struct Missing { std::string name, why; };
 struct ApplyResult {
-  uint32_t bound = 0, file_only = 0, dup = 0, same = 0, differs = 0, shorter = 0;   // same / differs / shorter: the guest chain against the file's picture of that name (shorter = the game's header names fewer levels)
-  // S108 CAP review (run 7: equal 0 / differ 45 / short 60): which part differs. differ_shape = another format / size; differ_mip0 = mip 0 differs (the game's picture is another one: the paint);
-  // differ_levels = mip 0 equal, a later level differs (the mip-chain reader's fault signature on an unpainted texture). short_*: the level counts of the `shorter` ones (the game's header vs the file).
-  uint32_t differ_shape = 0, differ_mip0 = 0, differ_levels = 0;
-  uint32_t short_guest_min = 0, short_guest_max = 0, short_file_min = 0, short_file_max = 0;
-  std::string short_example;   // the first `shorter` one: name, levels (game / file), its fetch dwords 4 and 5
-  std::string levels_names, shape_names;   // CAP2 review (run 17: levels_only 3 / shape 4, unnamed): each levels_only one "name@first differing level", each shape one "name game WxH fN file WxH fN" (at most 8 each)
+  uint32_t bound = 0, file_only = 0, dup = 0;
+  // S111 CARBIND: the dev self-check (the guest chain against the file's picture of each name: equal / differs / shorter, by shape / mip 0 / levels) left production: it was the mip-chain reader's live
+  // proof (CAP2: every level equal on the player's files) and gated nothing. tools\scene\car_paint_unit.cpp keeps it as its own comparison (SelfCheck) on the same pictures.
   std::vector<Missing> missing;   // a drawn name the list holds whose picture could not be taken (the file's is drawn): each one a DrawShortfall("arena_paint", name)
 };
 
@@ -379,6 +341,7 @@ inline void Apply(assets::Model& m, const Snapshot& s, ApplyResult& out) {
   }
   for (const Pic& p : s.pics)   // an entry whose handle never resolved has no name: it cannot be bound to anything, but it is still a texture of the stage the game holds
     if (p.name.empty() && p.tried && !p.not2d && g_paint_plant != 3) out.missing.push_back({"handle " + std::to_string(p.handle), guest_tex::WhyText(p.why)});
+  std::vector<char> took(m.textures.size(), 0);   // S111 CAALOGO2: the textures that now hold the game's picture
   for (assets::Texture& t : m.textures) {
     if (t.live || t.faces != 1) continue;
     const auto it = first.find(Lower(t.name));
@@ -389,72 +352,35 @@ inline void Apply(assets::Model& m, const Snapshot& s, ApplyResult& out) {
       continue;
     }
     const assets::TexFormat f = FormatOf(p.game_format);
-    if (t.format == f && t.width == p.width && t.height == p.height) {   // the dev self-check (the mip-chain reader's live proof): equal / differs / the game binds fewer levels
-      const uint32_t bpb = f == assets::TexFormat::kBC1 ? 8 : 16;
-      const size_t common = ChainBytes(p.width, p.height, std::min(p.mips, t.mips), bpb);
-      const bool prefix = common <= p.data->size() && common <= t.data.size() && std::memcmp(p.data->data(), t.data.data(), common) == 0;
-      if (prefix && p.mips == t.mips) {
-        ++out.same;
-      } else if (prefix && p.mips < t.mips) {
-        out.short_guest_min = out.shorter ? std::min(out.short_guest_min, p.mips) : p.mips, out.short_guest_max = std::max(out.short_guest_max, p.mips);
-        out.short_file_min = out.shorter ? std::min(out.short_file_min, t.mips) : t.mips, out.short_file_max = std::max(out.short_file_max, t.mips);
-        if (!out.shorter) {
-          char e[96];
-          std::snprintf(e, sizeof e, "%s %u/%u fetch4 %08X fetch5 %08X", p.name.c_str(), p.mips, t.mips, p.fetch4, p.fetch5);
-          out.short_example = e;
-        }
-        ++out.shorter;
-      } else {
-        const size_t m0 = ChainBytes(p.width, p.height, 1, bpb);
-        const bool mip0 = m0 <= p.data->size() && m0 <= t.data.size() && std::memcmp(p.data->data(), t.data.data(), m0) == 0;
-        ++out.differs, ++(mip0 ? out.differ_levels : out.differ_mip0);
-        if (mip0 && out.differ_levels <= 8) {   // the first level that differs (the mip-chain reader's question needs the names)
-          uint32_t lv = 1;
-          for (size_t at = m0; lv < std::min(p.mips, t.mips); ++lv) {
-            const size_t n = ChainBytes(std::max(p.width >> lv, 1u), std::max(p.height >> lv, 1u), 1, bpb);
-            if (at + n > p.data->size() || at + n > t.data.size() || std::memcmp(p.data->data() + at, t.data.data() + at, n) != 0) break;
-            at += n;
-          }
-          out.levels_names += (out.levels_names.empty() ? "" : " ") + p.name + "@" + std::to_string(lv);
-        }
-      }
-    } else {
-      ++out.differs, ++out.differ_shape;
-      if (out.differ_shape <= 8) {
-        char e[128];
-        std::snprintf(e, sizeof e, "%s%s game %ux%u f%u file %ux%u f%d", out.shape_names.empty() ? "" : " ", p.name.c_str(), p.width, p.height, p.game_format, t.width, t.height, int(t.format));
-        out.shape_names += e;
-      }
-    }
     if (g_paint_plant == 1) continue;   // the old rule: the file's picture stays
     t.format = f, t.width = p.width, t.height = p.height, t.mips = p.mips, t.faces = 1, t.data = *p.data;
     t.game_levels = 0;   // S111 ARENALEVELS: the game's own picture, with the levels its header names (p.mips): the stage loader's count is already in it
+    took[size_t(&t - m.textures.data())] = 1;
     ++out.bound;
+  }
+  // S111 CAALOGO2 (docs\research\s111\CAALOGO2.md): the game tests + blends every arena draw on the texels it SAMPLES (the painted picture), and the front end's test decision
+  // (front_end.cpp GameTestsAlpha) reads Material::diffuse_alpha_clear, which the loader computed from the part file's picture. So a material whose diffuse took the game's picture
+  // takes its share from that picture. The decision moves only where the game's alpha differs from the file's: a texture the game holds in another format than the part file (the
+  // census `shape` list: a BC1 or BC2 file held as DXT5), or a DXT5 / DXT3 target painted with other alpha. The game's DXT1 paint writes no punch-through texel (sub_822B5808 passes the
+  // threshold 0.0 to the block encoder sub_82D1BEC0, which goes transparent only for alpha below it), so a painted DXT1 logo (caa_headderB) stays alpha-free, as before.
+  if (g_paint_plant == 11) return;
+  std::vector<float> share(took.size(), -1.f);   // one scan per texture, however many materials sample it (the unit's TIMING line, a real created arena: Apply 1.2 ms without the share, 14 per material, 5 per texture)
+  for (assets::Material& mt : m.materials) {
+    if (mt.diffuse < 0 || size_t(mt.diffuse) >= took.size() || !took[size_t(mt.diffuse)]) continue;
+    float& sh = share[size_t(mt.diffuse)];
+    if (sh < 0.f) sh = assets::AlphaClearShare(m.textures[size_t(mt.diffuse)]);
+    mt.diffuse_alpha_clear = sh;
   }
 }
 
-// The census line of one bind (rf_c_core.cpp prints it with every arena-set build of a created arena).
-// S108 CAP3: the game's words (the manager [0x836F2C04]: +72 load, +48 loop, +41 category, +156 copied, +76 edit) at the last take, whether it was ever seen painting, and the take (and the manager's
-// words) at which the set first became ready: evidence of whether it was built before, during or after the game's paint. Nothing here gates anything.
-inline std::string GameText(const Snapshot& s) {
-  char b[300], bg[96];
-  const GameState& g = s.game;
-  const GameState& q = s.built_game;
-  if (q.mgr) std::snprintf(bg, sizeof bg, "load72 %u loop48 %u cat41 %u", q.load, q.loop, q.category);
-  else std::snprintf(bg, sizeof bg, "none");
-  std::snprintf(b, sizeof b, "ready %d built_take %u built_game %s game: mgr %08X readable %d seen_busy %d load72 %u loop48 %u cat41 %u copied156 %u edit76 %u", int(s.ready), s.built_take, bg, g.mgr,
-                int(g.readable), int(s.seen_busy), g.load, g.loop, g.category, g.copied, g.edit);
-  return b;
-}
+// The census line of one bind (rf_c_core.cpp prints it with every arena-set build of a created arena; S111 CARBIND: a same-shape repaint goes in place and prints nothing).
 inline std::string CensusLine(const Snapshot& s, const ApplyResult& a, const Counters& c) {
-  char b[2048];
+  char b[512];
   std::snprintf(b, sizeof b,
-                "[wwe2k14][car_paint] stage %08X list %08X entries %zu takes %u %s complete %d read %llu reread %llu failed %llu not2d %llu unwatched %llu deferred %llu bound %u missing %zu file_only %u "
-                "dup %u check_equal %u check_differ %u check_short %u (differ: shape %u mip0 %u levels_only %u; short: game levels %u..%u, file levels %u..%u; e.g. %s) levels_only: %s shape: %s",
-                s.stage, s.list, s.pics.size(), s.takes, GameText(s).c_str(), int(s.complete), static_cast<unsigned long long>(c.read), static_cast<unsigned long long>(c.reread),
-                static_cast<unsigned long long>(c.failed), static_cast<unsigned long long>(c.not2d), static_cast<unsigned long long>(c.unwatched), static_cast<unsigned long long>(c.deferred), a.bound, a.missing.size(), a.file_only, a.dup, a.same,
-                a.differs, a.shorter, a.differ_shape, a.differ_mip0, a.differ_levels, a.short_guest_min, a.short_guest_max, a.short_file_min, a.short_file_max,
-                a.short_example.empty() ? "-" : a.short_example.c_str(), a.levels_names.empty() ? "-" : a.levels_names.c_str(), a.shape_names.empty() ? "-" : a.shape_names.c_str());
+                "[wwe2k14][car_paint] stage %08X list %08X entries %zu takes %u ready %d complete %d read %llu reread %llu failed %llu not2d %llu unwatched %llu deferred %llu bound %u missing %zu file_only %u dup %u",
+                s.stage, s.list, s.pics.size(), s.takes, int(s.ready), int(s.complete), static_cast<unsigned long long>(c.read), static_cast<unsigned long long>(c.reread),
+                static_cast<unsigned long long>(c.failed), static_cast<unsigned long long>(c.not2d), static_cast<unsigned long long>(c.unwatched), static_cast<unsigned long long>(c.deferred), a.bound,
+                a.missing.size(), a.file_only, a.dup);
   return b;
 }
 

@@ -1,6 +1,6 @@
 name = "ostate"
 module = "qostate"
-errors = ["qostate.OstateError", "qconstdiff.DiffError"]
+errors = ["qostate.OstateError", "qfxjoin.DiffError"]
 usage_slot = "u35"
 route_slot = "r147"
 

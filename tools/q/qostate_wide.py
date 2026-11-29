@@ -40,7 +40,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402
+import qfxjoin as CD   # noqa: E402
 import qostate as O       # noqa: E402
 import qcdarms as A       # noqa: E402
 

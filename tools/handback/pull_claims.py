@@ -23,7 +23,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-CONTENT = ("mark", "claim", "evidence", "seam", "ours", "verdict", "system", "scope")
+CONTENT = ("mark", "claim", "evidence", "seam", "ours", "verdict", "system", "scope", "supersedes", "settled")
 
 
 def load(name, path=None):
@@ -47,6 +47,10 @@ def render(addr_tok, o, type_text):
         line += " | " + seam
     if o.get("system"):
         line += " | system=" + o["system"]
+    if o.get("supersedes"):   # S111 CLAIMCLASH review: the older note this row corrects (claims.py FORMAT)
+        line += " | supersedes=" + o["supersedes"]
+    if o.get("settled"):   # S111 GAPCLOSE: COVERED | HABIT | DIFFERS
+        line += " | settled=" + o["settled"]
     if o.get("scope"):   # ABSLINT: free text, its own last field
         line += " | scope=" + o["scope"]
     return line

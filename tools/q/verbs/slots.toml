@@ -1,0 +1,15 @@
+name = "slots"
+module = "qslots"
+needs = "con"
+errors = ["qslots.SlotsError"]
+
+[[usage]]
+order = 66
+text = '''  slots g:ADDR | 0xADDR [--slots N] [--max-refs N] [--no-ops]   a global that holds a TABLE pointer, slot by slot (S111 QMISS6): per slot the writers (direct, and the interrupt callbacks
+                                 a d3d_insert_interrupt call registers with the slot's address; per caller the constant slot index, `if (in_rN == K)` guards evaluated per caller, the
+                                 render ops that reach it), the consumer reads, the table's own bookkeeping reads; FLAGS a slot that is written and never read [C only with 0 cuts]
+                                 (E1THREAD: slots 1..2 of 0x8392E970, ops 73 / 74). `look g:ADDR` runs it as its `slots` part (tools/q/qslots.py, qdecomp_lines.py)'''
+
+[[route]]
+order = 152
+text = '''- a global that points at a table the code indexes by a constant (a slot that is written and never read; which writers / readers reach which slot): slots g:ADDR'''

@@ -1,0 +1,6 @@
+name = "game_copy"
+order = 580
+reads = '''the lines a diff ADDS to docs\, db\, tools\, src\, .claude\ files (rule 1): a run of 9+ consecutive entries of a game table (string.pac / CSDT tables, image pointer tables and string pools: the keyboard character table was one; out\harness\index\image.bin + the packs, cached hashes; BLOCKED when the player's index is missing) or 7+ lines of a pasted q asm / q decomp listing; allow rows in tools\lint\game_copy_allow.txt (selftest tools\lint\rule1_lints_selftest.py)'''
+script = 'tools/lint/game_copy_lint.py'
+timeout = 300
+with_base = true

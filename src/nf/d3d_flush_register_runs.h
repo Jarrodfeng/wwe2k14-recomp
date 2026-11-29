@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include "../feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -44,7 +45,8 @@ namespace wwe2k14::nf_d3d_flush_register_runs {
 
 inline std::atomic<uint64_t> g_deferred{0};
 
-inline uint32_t Ld32(uint8_t* base, uint32_t a) {
+inline uint32_t Ld32(uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t v;
   std::memcpy(&v, native_fn::Host(base, a), 4);
   return __builtin_bswap32(v);

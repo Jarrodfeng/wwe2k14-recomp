@@ -1,0 +1,54 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true
+# S111 lane MC_RUNS, run 13 (replaces the coverage plan: the coverage exe is stale, run_list refuses it; docs\research\s111\MC_RUNS.md), row 25: do `sub_828257D0` / `sub_82825838` (the options
+# manager's SmartMenu create / destroy) run in the ONLINE menu offline and in Create a Story? A write watch on the SmartMenu holder word 0x8392945C (a static global: every create / delete of a
+# SmartMenu stores it; src\guest_watch.h logs the writer function and the host call stack of each hit, up to 4 stacks per site). If a hit's writer or stack names sub_828257D0 / sub_82825838 the
+# pair ran; the sites list in the summary names every writer. Path: main menu, Xbox Live (item 4), A, the notice, `home`; then CREATIONS > STORY (DOWN x5) > A > A. Never saves.
+on_fail continue
+log bench: start scene mc_online_watch
+include boot_to_menu
+wait_state menu 1 1200 30
+log mco: main menu; holder now
+log_state 0x8392945C
+watch 0x8392945C 4 any
+log mco: Xbox Live (main menu item 4)
+press_until_state DOWN cursor >=4 24 30 5 if_needed
+press_until_state UP cursor 4 24 30 5 if_needed
+screenshot mco_on_xbl
+press A
+wait_frames 300
+log_text 16
+log_state seq
+log_state menu
+log_state 0x8392945C
+screenshot mco_online_1
+wait_frames 300
+log_text 16
+log_state seq
+log_state menu
+screenshot mco_online_2
+log mco: home (answers the box, backs out)
+home
+wait_state menu 1 1200 30 optional
+log_state seq
+log_state menu
+log mco: CREATIONS > STORY
+include menu_to_creations
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+wait_frames 30
+press A
+wait_frames 300
+log_text 12
+screenshot mco_story_menu
+press A
+wait_frames 600
+log_text 12
+log_state seq
+log_state 0x8392945C
+screenshot mco_story_open
+log bench: done
+wait_frames 30
+quit

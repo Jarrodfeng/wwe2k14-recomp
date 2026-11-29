@@ -37,6 +37,7 @@ PLANTS = {
     'model_rows_lead': 'cutreach.record_takes_previous_latch_model_rows',   # S111 CUTREACH: the old pairing (the record's own latch's model alpha): record 401 shows period 401's fade
     'props_light_leads': 'cutreach2.record_takes_previous_latch_props_light',   # S111 CUTREACH2: the old pairing (the record's own latch's props light): record 701 shows period 701's light
     'freed_no_last': 'piececarry.freed_body_last_record_whole',   # S111 PIECECARRY: the FREEHOOK hook (palette only): the record of a freed body's last walk drops its pieces, its spring rows and its name
+    'haze_off': 'post.combine_haze_bright', 'bright_off': 'post.combine_haze_bright',   # S111 POSTDEFAULTS: the haze pair / the bright threshold one word away from where the game writes them
 }
 
 
@@ -76,6 +77,9 @@ def main():
         ('src/scene_live/sphere_glue.h', 'scene_inputs::Capture(scene_inputs::kInSphereOcc', 'the sphere update hook stamps its input'),
         ('src/scene_live/inputs_contrib.h', 'scene_inputs::Capture(scene_inputs::kInPostSettings', 'the post settings are stamped where they are read'),
         ('src/renderer_scene/record_io.cpp', 'Sec(kScPostParams, t.post_params)', 'the post section is written'),
+        ('src/renderer_scene/post_from_record.cpp', 'p.Alpha[i] = c.c29[i], p.ZAdj[i] = c.c30[i]', 'S111 POSTDEFAULTS: Build takes c29 / c30 from S'),
+        ('src/renderer_scene/post_from_record.cpp', 'if (hdr) p.bright_down_color[0] = c.c16;', 'S111 POSTDEFAULTS: Build takes the bright threshold from S'),
+        ('src/renderer_scene/post_from_record.cpp', 'p.dof_param2_down[3] = c.down_w;', 'S111 POSTDEFAULTS: Build takes the downsample c21.w from S as is'),
         ('src/renderer_scene/live_map_plane.cpp', 'if (in.plane_nodraw) {   // S103 PB', 'RecordPlane skips a no-draw plane frame (empty skip = not a hole)'),
     ]
     for rel, needle, what in need:

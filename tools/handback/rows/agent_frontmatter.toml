@@ -1,0 +1,4 @@
+name = "agent_frontmatter"
+order = 565
+reads = '''every .claude\agents\*.md frontmatter parses: opens / closes with ---, name + description present, name = file stem, no unquoted ': ' / ' #' or leading YAML indicator in a plain value (S111 2026-11-29: an unquoted ': ' in two descriptions made sheet-labeller and ours-labeller vanish; planted twins: --selftest)'''
+script = 'tools/lint/agent_frontmatter_lint.py'

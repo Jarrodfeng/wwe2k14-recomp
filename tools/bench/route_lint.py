@@ -34,6 +34,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'run'))   # S109 FF: route_header (the route's steps, includes expanded)
 import stream_cvars   # S105 H: the stream-only cvar list, read from the code
 import save_facts     # S108 OPT: the save's options (read-only) and how the match is started
+import dlc_precondition   # S111 BOOTPROMPT: the saved DLC packs against the packs the run offers (a WARN before launch)
+import answer_box_lint    # S111 UNITROW: every `answer_box ID BUTTON` row against the message-box catalogue
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 FLAG_RX = re.compile(r'(?<![\w-])--([A-Za-z][\w.]*)(?:=(\S*))?')
 DEF_RX = re.compile(r'REXCVAR_DEFINE_[A-Z0-9_]+\(\s*(\w+)\s*,\s*([^,]*?)\s*,')
@@ -222,7 +224,7 @@ def ff_step_findings(path, root, flags):
                 continue
             if pend is not None:
                 out['R2'].append(f'{c} at {st.file}:{st.line} follows wait_frames at {pend[0]}:{pend[1]} (sync at {where[0]}:{where[1]})')
-        elif c in ('press', 'set'):
+        elif c in ('press', 'set', 'mouse_click'):   # S111 MOUSEVERBS: a scripted click is a press the page must be ready for
             a = st.args.split()
             if c == 'set':   # a `set` with an empty mask (release) presses nothing
                 try:
@@ -404,7 +406,7 @@ def input_names(root):
         return set()
 
 
-def lint_route(path, root, final=None, exe=None, extra='', save=None, exclusive=None, parallel=None):
+def lint_route(path, root, final=None, exe=None, extra='', save=None, exclusive=None, parallel=None, answer_rows=True):
     """(errors, warns, final flag line, hidden additions). save: a user-data mirror (path / name), save facts, or None = userdata_frozen; read only when a save term needs it.
     exclusive / parallel (S109 FF): how run_list holds the machine (None = standalone lint, not known: the `performance` / `watch` hold checks are skipped)."""
     text = open(path, encoding='utf-8', errors='replace').read()
@@ -496,6 +498,16 @@ def lint_route(path, root, final=None, exe=None, extra='', save=None, exclusive=
         bw = bleed_warning(text, save_facts.launch_how(text, flags))
         if bw:
             warns.append(bw)
+    if save is not None:   # S111 BOOTPROMPT: run_list hands the run's mirror (--save); the standalone lint of every route has none and checks nothing here
+        sv_d = save if isinstance(save, dict) else save_facts.load(save)
+        if 'error' not in sv_d:
+            dw = dlc_precondition.warn(sv_d.get('dlc', 0), flags, route=path, root=root)
+            if dw:
+                warns.append(dw)
+    if answer_rows:   # S111 UNITROW: the route's answer_box rows (includes followed) against the box catalogue
+        ae, aw = answer_box_lint.lint(path, root)
+        errs += ae
+        warns += aw
     return errs, warns, final, hidden
 
 
@@ -520,7 +532,7 @@ def lint_all(root, verbose=False, exe=None, show_plain=False):
                 print(f'PLAIN {os.path.relpath(p, root)}: the per-run lint refuses it fast-forwarded (' + '; '.join(x[:60] for x in ff_step_findings(p, root, {})) + ')')
             continue
         n += 1
-        errs, warns, final, hidden = lint_route(p, root, exe=exe)
+        errs, warns, final, hidden = lint_route(p, root, exe=exe, answer_rows=False)
         rel = os.path.relpath(p, root)
         for e in errs:
             print(f'ERROR {rel}: {e}')
@@ -529,6 +541,15 @@ def lint_all(root, verbose=False, exe=None, show_plain=False):
             for w in warns:
                 print(f'WARN  {rel}: {w}')
         nwarn += len(warns)
+    for p in routes(root):   # S111 UNITROW: every answer_box row where it is written (a plain route / an include has no header flags and is skipped above)
+        ae, aw = answer_box_lint.lint(p, root, follow=False)
+        for e in ae:
+            print(f'ERROR {os.path.relpath(p, root)}: {e}')
+            nerr += 1
+        if verbose:
+            for w in aw:
+                print(f'WARN  {os.path.relpath(p, root)}: {w}')
+        nwarn += len(aw)
     note = '' if cvars(root)[1] else '; SDK source NOT found: only wwe2k14_ flags checked'
     print(f'route_lint: {n} routes with header flags, {nerr} ERROR, {nwarn} WARN (no intent line; --verbose lists them){note}')
     if show_plain:
@@ -715,6 +736,10 @@ def selftest(root):
     speed('press at a frame count after a page-load sync, fast-forwarded, refused', 'owner on', pg, True, msg='after a page change')
     speed('the same after wait_state menu_page <word> passes', 'owner on', 'wait_file MNUIHD.PAC 1800\nwait_frames 150\nwait_state menu_page 0x82038500 300 20\npress DOWN\n', False)
     speed('the same after press_until_state ... menu_row passes', 'owner on', 'wait_file MNUIHD.PAC 1800\nwait_frames 150\npress_until_state DOWN menu_row 3 10 30\npress A\n', False)
+    # S111 MOUSEVERBS: mouse_move / mouse_click / mouse_wheel are known verbs; a click is a press for the page-change rule
+    speed('MOUSEVERBS: mouse verbs in a route pass', 'owner on', 'wait_state menu_page 0x82038500 300 20\nmouse_move 640 360\nmouse_click left\nmouse_click right 100 200\nmouse_wheel -2\n', False)
+    speed('MOUSEVERBS: a mouse_click at a frame count after a page-load sync is refused like a press', 'owner on', 'wait_file MNUIHD.PAC 1800\nwait_frames 150\nmouse_click left 640 360\n', True, msg='after a page change')
+    speed('MOUSEVERBS: the same click after wait_state menu_page passes', 'owner on', 'wait_file MNUIHD.PAC 1800\nwait_frames 150\nwait_state menu_page 0x82038500 300 20\nmouse_click left 640 360\n', False)
     speed('menu_ready is only a settle (1 on nearly every frame): the press is still refused', 'owner on', 'wait_file MNUIHD.PAC 1800\nwait_frames 150\nwait_state menu_ready 1 300 20\npress DOWN\n', True, msg='after a page change')
     speed('a press after a match load (wait_file M3.PAC) + frames is a match press: passes', 'owner on', 'wait_file M3.PAC 1800\nwait_frames 600\npress START\n', False)
     # S109 FF2: the title block is safe for press AND set; set is refused like press after any other page change; INGAMELUA / titantron are entrance syncs; a confirm press opens a page
@@ -765,6 +790,7 @@ def selftest(root):
                 print(f'  FAIL {os.path.relpath(rp, root)}: {bad[0][:120]}')
                 ok = False
     print(f'  ok   {n_perf} performance routes carry no speed error')
+    ok &= answer_box_lint.selftest(root)   # S111 UNITROW
     print('selftest ' + ('PASSED' if ok else 'FAILED'))
     return ok
 

@@ -305,6 +305,26 @@ def main(argv=None):
         rc, out, _ = run(tool, [os.path.join(root, "clean")])
         check("BLACK: a run with no black line says none", "none (no `[host] black frames` line" in (out.split("BLACK FRAMES")[1] if "BLACK FRAMES" in out else ""), out[-600:])
 
+        # S111 EVENTID: the planted twin: a msgbox bus line without the id keys (an older build) still parses and is listed; with them the id,
+        # the poster and the body are printed
+        ev_old = L(60, '[wwe2k14][event] {"f": 800, "t": 10.5, "kind": "msgbox", "state": 1, "from": 5}')
+        ev_new = L(61, '[wwe2k14][event] {"f": 900, "t": 12.5, "kind": "msgbox", "state": 2, "from": 1, "post_f": 899, "poster": "0x82801D34", "text_id": 50017, '
+                       '"title_id": 99999, "b_allowed": 0, "box_kind": 2, "box_text_id": 50017, "box_kind_now": 2, "body": "Continue without saving?"}')
+        p = write_log(root, "boxes", BASE + [ev_old, ev_new] + END)
+        rc, out, _ = run(tool, [p])
+        sec = out.split("MESSAGE BOXES")[1].split("BLACK FRAMES")[0] if "MESSAGE BOXES" in out else ""
+        check("EVENTID: a msgbox line without ids parses, is listed and says it has none", "frame 800: state 1 (from 5)" in sec and "no id keys" in sec, sec)
+        check("EVENTID: a msgbox line with ids prints the text id, the poster and the body",
+              "text id 50017" in sec and "poster 0x82801D34" in sec and 'body "Continue without saving?"' in sec and "kind 2" in sec, sec)
+        rc, out, _ = run(tool, [p, "--json"])
+        try:
+            j = json.loads(out)
+            check("EVENTID: --json carries both lines", j["msgboxes_total"] == 2 and j["msgboxes"][1]["text_id"] == 50017 and "text_id" not in j["msgboxes"][0], out[:300])
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            check("EVENTID: --json carries the msgbox lines", False, "%s %s" % (e, out[:300]))
+        rc, out, _ = run(tool, [os.path.join(root, "clean")])
+        check("EVENTID: a run with no msgbox line says none", "none (no `msgbox` bus line" in out, out[-600:])
+
         rc, out, _ = run(tool, [os.path.join(root, "nothing_here")])
         check("unreadable path exits 2", rc == 2)
         rc, out, _ = run(tool, [os.path.join(root, "m_crash"), "--json"])

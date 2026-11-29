@@ -40,6 +40,7 @@
 
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <rex/cvar.h>
 #include <rex/det.h>  // Session 27.5: ShimNow
 #include <rex/hook.h>
@@ -122,7 +123,8 @@ namespace wwe2k14::tron_shim {
 // rows, so the colour was a strip above the brightness), the cause of Session 17's "only some widths look right".
 inline uint8_t* GP(uint8_t* base, uint32_t a) { return rex::memory::GuestPtr(base, a); }
 
-inline uint32_t Ld32(uint8_t* base, uint32_t a) {
+inline uint32_t Ld32(uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t v;
   std::memcpy(&v, GP(base, a), 4);
   return _byteswap_ulong(v);

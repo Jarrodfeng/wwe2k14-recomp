@@ -1,0 +1,13 @@
+name = "strref"
+module = "qstrref"
+needs = "con"
+errors = ["qstrref.StrrefError"]
+
+[[usage]]
+order = 65
+text = '''  strref TEXT|ADDR [--regex] [--limit N] [--json]   every code site that loads a string's address (lis+addi) or a pointer to it (a data word holding the address, then
+                                 that word's lis+lwz loads and the sites taking its table's base), with function+offset; ADDR may be the string or the data word (tools/q/qstrref.py)'''
+
+[[route]]
+order = 150
+text = '''- which code loads a string, or the data word that points at it (element-name tables): strref TEXT|ADDR'''

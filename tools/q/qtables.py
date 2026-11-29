@@ -588,10 +588,17 @@ def main(argv, con):
         return f'sub_{x:08X}' + (f' ({e["name"]})' if e and e.get('name') else '')
     res = {'func': f['name'], 'addr': addr,
            'structures': analyse(insns, labels, image(), lambda x: qdecomp._lookup(con, x), disp, a.min_chain, a.length)}
+    import qcmpchain
+    cc = None if any(s['kind'] == 'jump' for s in res['structures']) else qcmpchain.hint(insns, image())
+    if cc is None and not any(s['kind'] == 'jump' for s in res['structures']):
+        import qcmpswitch      # S111 QMISS7: a compare-and-branch tree (case value -> target -> class)
+        cc = qcmpswitch.hint(insns)
     if a.json:
-        print(json.dumps(to_json(res), indent=1))
+        print(json.dumps(dict(to_json(res), **({'cmpchain': cc} if cc else {})), indent=1))
     else:
         print_result(res)
+        if cc:
+            print(f'  also: {cc}')
     return 0
 
 

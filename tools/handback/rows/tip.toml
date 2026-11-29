@@ -1,0 +1,4 @@
+name = "tip"
+order = 5
+reads = '''git merge-tree --write-tree of this branch's HEAD against the main checkout's current HEAD (check_tip.py; SKIP in the main checkout): a conflict FAILs naming each path; the fix is to merge the main checkout's HEAD into your branch before the hand-back (commit first: only the committed HEAD is merged)'''
+func = "check_tip"

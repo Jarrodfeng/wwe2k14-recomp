@@ -1,0 +1,16 @@
+name = "pach"
+module = "qpach"
+needs = "con_resolve"
+errors = ["qpach.PachError"]
+usage_slot = "u35"
+route_slot = "r147"
+
+[[usage]]
+order = 63
+text = '''  pach [--holder ADDR | --pac NAME | --handler sub_X | --leaf N] [--shape] [--rebuild] [--json]   the PACH {leaf id, handler} tables: each row with its pac name, handler and the
+                                 holder global the handler fills (`pach --holder 0x836F2C20` = the leaf that fills it; `q look g:ADDR` prints it too); --shape adds the
+                                 sorted {id, fn} runs found by shape only, not passed to the reader, not PACH tables (tools/q/qpach.py)'''
+
+[[route]]
+order = 148
+text = '''- which pac leaf / handler fills a global (a holder), or what a pac's leaf table maps: pach --holder ADDR | --pac NAME'''

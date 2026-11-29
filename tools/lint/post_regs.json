@@ -1,0 +1,318 @@
+{
+ "derived_by": "tools/lint/post_regs_derive.py (q decomp + q slice --struct; no hand-typed value)",
+ "passes": {
+  "bright": [
+   {
+    "arg_s": [],
+    "call": "+0x124",
+    "comps": [
+     null,
+     null,
+     null,
+     null
+    ],
+    "count": 16,
+    "fn": "sub_82C1CC30",
+    "reg": 0,
+    "src": "sp+368"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x148",
+    "comps": [
+     {
+      "s": 196
+     },
+     null,
+     null,
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C1CC30",
+    "reg": 16,
+    "src": "sp+112"
+   }
+  ],
+  "combine": [
+   {
+    "arg_s": [],
+    "call": "+0x88",
+    "comps": [
+     null,
+     null,
+     null,
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C1C768",
+    "reg": 5,
+    "src": "sp+96"
+   },
+   {
+    "arg_s": [],
+    "call": "+0xD8",
+    "comps": [
+     {
+      "s": 188
+     },
+     {
+      "overlap": true
+     },
+     null,
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C1C768",
+    "reg": 31,
+    "src": "sp+80"
+   },
+   {
+    "arg_s": [],
+    "call": "+0xEC",
+    "comps": [
+     {
+      "s": 192
+     },
+     null,
+     null,
+     {
+      "overlap": true
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C1C768",
+    "reg": 32,
+    "src": "sp+84"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x114",
+    "comps": [
+     {
+      "const": [
+       0.18,
+       "0x82004F4C"
+      ]
+     },
+     null,
+     null,
+     {
+      "overlap": true
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C1C768",
+    "reg": 33,
+    "src": "sp+84"
+   },
+   {
+    "arg_s": [
+     12,
+     16,
+     24,
+     28
+    ],
+    "call": "+0x88",
+    "comps": [
+     null,
+     null,
+     {
+      "s": 8
+     },
+     {
+      "s": 20
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C1C1A0",
+    "reg": 20,
+    "src": "sp+80"
+   },
+   {
+    "arg_s": [],
+    "call": "+0xC0",
+    "comps": [
+     {
+      "s": 24
+     },
+     {
+      "s": 28
+     },
+     {
+      "s": 32
+     },
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C1C1A0",
+    "reg": 21,
+    "src": "sp+96"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x60",
+    "comps": [
+     {
+      "s": 676
+     },
+     {
+      "s": 680
+     },
+     {
+      "s": 684
+     },
+     {
+      "const": [
+       1.0,
+       "0x8218B8C0"
+      ]
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C1B668",
+    "reg": 27,
+    "src": "sp+80"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x74",
+    "comps": [
+     {
+      "s": 688
+     },
+     {
+      "s": 692
+     },
+     {
+      "s": 696
+     },
+     {
+      "s": 700
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C1B668",
+    "reg": 29,
+    "src": "[0x8392DD88]+688"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x88",
+    "comps": [
+     {
+      "s": 692
+     },
+     {
+      "s": 696
+     },
+     {
+      "s": 700
+     },
+     {
+      "s": 704
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C1B668",
+    "reg": 30,
+    "src": "[0x8392DD88]+692"
+   }
+  ],
+  "dof_down": [
+   {
+    "arg_s": [],
+    "call": "+0x244",
+    "comps": [
+     null,
+     null,
+     null,
+     null
+    ],
+    "count": 16,
+    "fn": "sub_82C2B8A8",
+    "reg": 0,
+    "src": "sp+384"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x290",
+    "comps": [
+     {
+      "s": 24
+     },
+     {
+      "s": 28
+     },
+     {
+      "s": 32
+     },
+     {
+      "s": 172
+     }
+    ],
+    "count": 1,
+    "fn": "sub_82C2B8A8",
+    "reg": 21,
+    "src": "sp+112"
+   }
+  ],
+  "film": [
+   {
+    "arg_s": [],
+    "call": "+0x104",
+    "comps": [
+     {
+      "s": 212
+     },
+     {
+      "overlap": true
+     },
+     null,
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C2A6E0",
+    "reg": 0,
+    "src": "sp+84"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x118",
+    "comps": [
+     {
+      "s": 216
+     },
+     {
+      "overlap": true
+     },
+     {
+      "overlap": true
+     },
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C2A6E0",
+    "reg": 1,
+    "src": "sp+80"
+   },
+   {
+    "arg_s": [],
+    "call": "+0x12C",
+    "comps": [
+     {
+      "s": 220
+     },
+     null,
+     null,
+     null
+    ],
+    "count": 1,
+    "fn": "sub_82C2A6E0",
+    "reg": 2,
+    "src": "sp+88"
+   }
+  ]
+ },
+ "s_global": "0x8392DD88",
+ "writer": "sub_82BB1CF8"
+}

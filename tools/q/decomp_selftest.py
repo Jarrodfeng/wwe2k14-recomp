@@ -218,19 +218,32 @@ def synthetic(e):
 
     # 11. cache: a hit returns the stored result; a changed source (new hash) rebuilds
     e.add(0x82001A00, ['lwz r11,4(r3)', 'blr'])
-    e.get(0x82001A00, use_cache=True)
-    files = os.listdir(e.cache)
-    check('cache written', any(f.startswith('82001A00.') and f.endswith('.json') for f in files), str(files))
     row = e.con.execute('SELECT file FROM funcs WHERE addr = ?', (0x82001A00,)).fetchone()
     p = os.path.join(e.gen, row['file'])
+    sha0 = qdecomp.file_sha1(p)
+    # S111 SLICECACHE review: the shared cache's writers (tools/q/qslice_cache.py): another writer's temp of the old fixed name in the way, another
+    # worktree's code stamp for the same function, and a stale fixed temp of _hashes.json
+    os.makedirs(e.cache, exist_ok=True)
+    os.makedirs(qdecomp._cache_path(0x82001A00, sha0) + '.tmp')
+    other = os.path.join(e.cache, f'82001A00.{sha0[:12]}.v{qdecomp.VERSION}.0123456789.json')
+    with open(other, 'w', encoding='utf-8') as fh:
+        fh.write('{}')
+    hp = os.path.join(e.cache, '_hashes.json')
+    if os.path.exists(hp):
+        os.remove(hp)
+    os.makedirs(hp + '.tmp')
+    e.get(0x82001A00, use_cache=True)
+    check('cache written (past another writer\'s temp of the old fixed name)', os.path.exists(qdecomp._cache_path(0x82001A00, sha0)), str(os.listdir(e.cache)))
+    check('_hashes.json written (past a stale fixed temp)', os.path.exists(hp), str(os.listdir(e.cache)))
     cached = e.get(0x82001A00, use_cache=True)
     check('cache hit', cached['source_sha1'] == qdecomp.file_sha1(p))
     with open(p, 'a', encoding='utf-8') as f:
         f.write('// edited\n')
     after = e.get(0x82001A00, use_cache=True)
     check('cache rebuilt on source change', after['source_sha1'] != cached['source_sha1'])
-    n82 = [f for f in os.listdir(e.cache) if f.startswith('82001A00.')]
+    n82 = [f for f in os.listdir(e.cache) if f.startswith('82001A00.') and f.endswith('.json') and '.0123456789.' not in f]
     check('stale cache entry removed', len(n82) == 1, str(n82))
+    check('another code stamp\'s entry of the same function stays (another worktree\'s qdecomp)', os.path.exists(other), str(os.listdir(e.cache)))
     check('cache key holds qdecomp\'s own code hash', len(n82) == 1 and qdecomp._code_sha()[:10] in n82[0], str(n82))
 
     # 12. a join of an `add` and a plain value: the join value is defined, with BOTH inputs (S110 QDEC case A)
@@ -425,6 +438,47 @@ def range_cases(e):
         check('range: a backwards range is refused', True)
 
 
+def join_chain_cases():
+    """S111 DECOMPBLOW: a chain of joins of one register is flattened walking each join ONCE. Two joins a level over 40
+    levels, each fed by both joins of the level below: 80 joins, 2^40 paths (a walk of every path never ends; it took
+    sub_82D007E0 past 4 GB). The join table counts its lookups and stops the walk past 2000. Twin: a join that loops back to
+    itself still prints its own name, marked previous iteration (the per-path rule that names an open join is kept)."""
+    import types
+
+    class Counted(dict):
+        n = 0
+
+        def get(self, k, d=None):
+            Counted.n += 1
+            if Counted.n > 2000:
+                raise RuntimeError(f'join table looked up {Counted.n} times: every path walked, not every join once')
+            return dict.get(self, k, d)
+
+    J = lambda k: 0x82100000 + 0x10 * k      # the joins sit above every predecessor: no leaf is a previous iteration
+    K = lambda k: 0x82100008 + 0x10 * k
+    phis = Counted()
+    phis[J(0)] = {'r30': ('reg', [(0x82001000, ('c', 10)), (0x82001004, ('c', 11))])}
+    phis[K(0)] = {'r30': ('reg', [(0x82001008, ('c', 12)), (0x8200100C, ('c', 13))])}
+    for k in range(1, 41):
+        for X, base in ((J, 0x82002000), (K, 0x82003000)):
+            phis[X(k)] = {'r30': ('reg', [(base + 8 * k, ('phi', 'r30', J(k - 1))), (base + 8 * k + 4, ('phi', 'r30', K(k - 1)))])}
+    lines = [types.SimpleNamespace(line=1), types.SimpleNamespace(line=9)]
+    fn = types.SimpleNamespace(phis=phis, by_start={}, preds={}, insns=lines)
+    try:
+        t = qdecomp_phi._def_text(fn, 'r30', J(40), phis[J(40)]['r30'], qdecomp.fmt)
+    except RuntimeError as x:
+        t = str(x)
+    check('join chain: 80 joins over 2^40 paths flatten to their 4 leaves',
+          t == 'one of: @82001000 10, @82001004 11, @82001008 12, @8200100C 13', t)
+    check('join chain: each join looked up about once (at most 2 a join)', Counted.n <= 2 * 82, str(Counted.n))
+    L = 0x82000800
+    loop = {L: {'r30': ('reg', [(0x820007F0, ('c', 5)), (0x82000810, ('phi', 'r30', L))])}}
+    fn2 = types.SimpleNamespace(phis=loop, by_start={}, preds={}, insns=lines)
+    t2 = qdecomp_phi._def_text(fn2, 'r30', L, loop[L]['r30'], qdecomp.fmt)
+    check('join chain twin: a join fed by itself keeps its own name',
+          t2 == 'one of: @820007F0 5, @82000810 r30@82000800 (previous iteration)', t2)
+
+
 def main():
     e = Env()
 def main():
@@ -432,6 +486,7 @@ def main():
     try:
         synthetic(e)
         range_cases(e)
+        join_chain_cases()
         caught = planted_synthetic(e)
     finally:
         e.close()

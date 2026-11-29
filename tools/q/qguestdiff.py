@@ -59,7 +59,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402  (masking, bracket matching, the fx constant registry)
+import qfxjoin as CD   # noqa: E402  (masking, bracket matching, the fx constant registry)
 import qtexdiff as T      # noqa: E402  (the character bind switch, the role functions, the fx sampler registry)
 import qguestdiff_noread as NR   # noqa: E402  (S111 UNREADNAMES: the reason each unread CAW name needs no field)
 

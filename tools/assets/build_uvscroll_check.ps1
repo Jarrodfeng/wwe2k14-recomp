@@ -1,4 +1,4 @@
-# S103 E6: builds tools\assetsVscroll_check.cpp (the UV-scroll speed reader check) to out	oolsVscroll_check.exe. Compile only.
+# S103 E6: builds tools\assets\uvscroll_check.cpp (the UV-scroll speed reader check) to out\tools\uvscroll_check.exe. Compile only.
 # Small standalone compile; no game, no run lock needed. stb_image.h comes from the SDK source checkout.
 # Usage: pwsh -NoProfile -File tools\assets\build.ps1
 $ErrorActionPreference = 'Stop'

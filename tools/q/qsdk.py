@@ -592,10 +592,11 @@ def keep_part(rows):
 
 def find_defs(con, arg):
     tail, quals = split_name(arg)
-    rows = keep_part(con.execute('SELECT * FROM defs WHERE name = ? ORDER BY file, line', (tail,)).fetchall())
+    names = entry_names(tail)
+    rows = keep_part(con.execute('SELECT * FROM defs WHERE name IN (%s) ORDER BY file, line' % ','.join('?' * len(names)), names).fetchall())
     if quals:
         want = '::'.join(quals) + '::' + tail
-        rows = [r for r in rows if r['qname'].endswith(want) or r['qname'] == tail]
+        rows = [r for r in rows if r['qname'].endswith(want) or r['qname'] == tail or r['qname'].endswith(want + '_entry') or r['qname'] == tail + '_entry']
     return rows
 
 
@@ -604,13 +605,21 @@ def cmd_def(con, arg):
     return {'symbol': arg, 'defs': [dict(r) for r in rows]}
 
 
+def entry_names(tail):
+    """S111 QMISS7: the names a guest import is declared under: NAME and its host entry NAME_entry (the SDK's XGetVideoMode_entry, E2SHARED: `sdk refs XGetVideoMode` found 0)"""
+    return (tail,) if tail.endswith('_entry') else (tail, tail + '_entry')
+
+
 def cmd_refs(con, arg, calls_only=False):
     tail, quals = split_name(arg)
-    q = 'SELECT * FROM refs WHERE name = ?' + (" AND kind = 'call'" if calls_only else '') + ' ORDER BY file, func'
-    rows = keep_part(con.execute(q, (tail,)).fetchall())
+    names = entry_names(tail)
+    q = 'SELECT * FROM refs WHERE name IN (%s)' % ','.join('?' * len(names)) + (" AND kind = 'call'" if calls_only else '') + ' ORDER BY file, func'
+    rows = keep_part(con.execute(q, names).fetchall())
     out = []
     for r in rows:
         d = dict(r)
+        if r['name'] != tail:
+            d['as'] = r['name']       # found under NAME_entry
         if not quals or r['qual'] == quals[-1] or r['func'].endswith(quals[-1] + '::' + tail) or r['func'].split('::')[0:-1][-1:] == [quals[-1]] or r['kind'] == 'str':
             out.append(d)
         elif r['qual'] == '@member':      # x->Name( / x.Name(: kept for a qualified query, the receiver's type is not known to a lexer index
@@ -635,7 +644,7 @@ def print_refs(r, args, what='references'):
     shown = 0
     for x in rs:
         ls = x['lines'].split(',')
-        print(f'  {x["file"]}:{",".join(ls[:6])}{"..." if len(ls) > 6 else ""}  in {x["func"] or "<file scope>"}  [{part_of(x["file"])}] [{x["kind"]}{", " + x["note"] if x.get("note") else ""}]')
+        print(f'  {x["file"]}:{",".join(ls[:6])}{"..." if len(ls) > 6 else ""}  in {x["func"] or "<file scope>"}  [{part_of(x["file"])}] [{x["kind"]}{", " + x["note"] if x.get("note") else ""}]' + (f'  (as {x["as"]})' if x.get('as') else ''))
         shown += 1
         if shown >= args.limit * 2:
             print(f'  ... {len(rs) - shown} more (--limit)')
@@ -645,8 +654,12 @@ def print_refs(r, args, what='references'):
 def main(argv):
     import argparse
     ap = argparse.ArgumentParser(prog='q sdk', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['update', 'def', 'refs', 'callers', 'info'])
-    ap.add_argument('arg', nargs='?', default='')
+    ap.add_argument('cmd', choices=['update', 'def', 'refs', 'callers', 'info', 'export', 'body', 'text', 'outline'])
+    ap.add_argument('arg', nargs='*', default=[])
+    ap.add_argument('-E', '--re', dest='regex', action='store_true')
+    ap.add_argument('--and', dest='and_', action='store_true')
+    ap.add_argument('--in', dest='in_path', default=None)
+    ap.add_argument('--all', action='store_true')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--limit', type=int, default=30)
     ap.add_argument('-j', type=int, default=MAX_JOBS)
@@ -656,6 +669,18 @@ def main(argv):
     args = ap.parse_args(argv)
     global PART
     PART = args.part
+    if args.cmd in ('export', 'body', 'text', 'outline'):      # qsdkx.py: the export -> implementation map and the raw text search (no db)
+        import qsdkx
+        if not args.arg:
+            print('q sdk: give a NAME / WORD', file=sys.stderr)
+            return 2
+        try:
+            print('\n'.join(qsdkx.run(args.cmd, args.arg, args.root, os.path.abspath(args.sdk) if args.sdk else None, args.regex, args.and_, args.in_path, args.limit, args.all)))
+        except qsdkx.SdkxError as e:
+            print(e, file=sys.stderr)
+            return 2
+        return 0
+    args.arg = args.arg[0] if args.arg else ''
     if args.cmd == 'update':
         sdk = os.path.abspath(args.sdk) if args.sdk else qx5.sdk_root(args.root)
         lk = acquire_lock(db_path(args.root, args.sdk)) if sdk else None

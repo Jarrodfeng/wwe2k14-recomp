@@ -20,6 +20,11 @@ Per offset (from the origin, shifted by every `+K` on the way): the functions th
 Cuts, counted by reason in the coverage line (never silent): depth, indirect call (the target is unknown), no body, returned onward
 (the pointer is the function's own result), tail call, stored into memory (the pointer escapes into an object), indexed address (base+reg,
 the offset unknown: listed as `+?`, not followed).
+S111 QMISS5: every cut is printed with its function, offset, register and reason, grouped by reason then function (--cuts N functions per reason, 0 = all;
+--json coverage.cut_at holds every site). A tail call passes the result on: the tail caller's callers are followed. --holders N: a pointer stored into a fixed
+location (a global word [G], or [[G]+K]) is followed to the readers of that location, N hops (`held`); a store into a field of any other object stays a cut
+(its readers are class-blind). Not here (review S111 QMISS5): the indirect call sites of a slot and an escape verdict for a global need the call-target /
+class-flow engine (each costs minutes and answers class-blind: 3160 open sites at slot +4).
 --stores OFF: the other direction, for a field: every 4-byte store at +OFF in the functions (--from, else the field index's W rows), its
 value as `q slice` walks it (constant, value set, or ?); --hit V,V lists the stores whose value set holds one of them. No offset claim.
 Every row is a lead read off the listing by a tool [C tool]; confirm a surprising one with q asm FUNC --at OFF.
@@ -33,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import qcallargs  # noqa: E402
+import qconsumers_hold as hold  # noqa: E402
 import qdecomp  # noqa: E402
 import qslice  # noqa: E402
 
@@ -131,17 +137,22 @@ def close(F, ins, tracked):
 
 # ------------------------------------------------------------------ the walk
 class Scan:
-    def __init__(self, src, depth=1, con=None):
+    def __init__(self, src, depth=1, con=None, holders=0, limit=FIELD_FUNCS, field_funcs_fn=None):
         self.src, self.depth, self.con = src, depth, con
+        self.holders, self.limit = holders, limit        # --holders N hops, --limit
+        self.field_funcs = field_funcs_fn or field_funcs
         self.hits = {}                      # (off, rw, func, site) -> hit dict
         self.funcs = set()
-        self.cuts = {}                      # reason -> {keys}
+        self.cuts = {}                      # reason -> {key: detail}: every cut is kept with where it was and what it followed (qconsumers_hold.cut_sites)
         self.paths = 0
         self.via = {}
         self.visited = set()
+        self.memo = True                    # scan() once per (function, atoms); False only for the selftest twin
+        self.scanned = {}                   # (function, frozen atoms) -> (level, holder hops) of the scan done
+        self.nscans = 0
 
-    def cut(self, reason, key):
-        self.cuts.setdefault(reason, set()).add(key)
+    def cut(self, reason, key, detail=''):
+        self.cuts.setdefault(reason, {})[key] = detail
 
     def add_hit(self, off, rw, func, rel, width, path):
         k = (off, rw, func, func + rel)
@@ -152,31 +163,84 @@ class Scan:
         elif path not in h['paths'] and len(h['paths']) < MAX_PATHS_KEPT:
             h['paths'].append(path)
 
-    def returned_onward(self, addr, o, v, level, trail):
+    def returned_onward(self, addr, o, v, level, trail, hl=0):
         """the function returns the pointer (+v[0]): its callers get it as the value `ret#SITE`, one more hop"""
         if level >= self.depth:
-            self.cut('returned onward (depth)', (addr, o))
+            self.cut('returned onward (depth)', (addr, o), f'returns +{v[0]} (depth {self.depth} reached)')
             return
-        key = ('ret', addr, v[0])
+        self.forward(addr, v, level + 1, trail, hl)
+
+    def forward(self, addr, v, level, trail, hl=0):
+        """`addr` hands the pointer (+v[0]) to whoever receives its result: its callers scan at `level`; a TAIL caller passes the result on to its
+        own callers (same level) (S111 QMISS5)"""
+        key = ('ret', addr, v[0], hl)
         if key in self.visited:
             return
         self.visited.add(key)
         rows, _known = qcallargs.sites_of(self.src, addr, self.con)
         for caller, site, kind in sorted(rows):
+            if kind == 'tail' or not site:
+                self.forward(caller, v, level, trail + f' > tail-called by {self.src.name(caller)}', hl)
+                continue
             F = self.src.facts(caller)
             rel = site - caller
-            if kind == 'tail' or not site or F is None or rel not in F['calls']:
-                self.cut('returned onward (tail / no call record at the caller)', (addr, caller, site))
+            if F is None or rel not in F['calls']:
+                self.cut('returned onward (no body / no call record at the caller)', (caller, rel), f'+{v[0]} returned by {self.src.name(addr)} arrives here')
                 continue
-            self.scan(caller, {('ret', rel, 'r3'): (v[0], (v[1] + ' ret').strip())}, level + 1,
-                      trail + f' > returned by {self.src.name(addr)} to {self.src.name(caller)}+0x{rel:X}')
+            self.scan(caller, {('ret', rel, 'r3'): (v[0], (v[1] + ' ret').strip())}, level,
+                      trail + f' > returned by {self.src.name(addr)} to {self.src.name(caller)}+0x{rel:X}', hl)
 
-    def scan(self, addr, tracked, level, trail):
+    def follow_store(self, addr, s, v, level, trail, hl):
+        """the pointer is stored into memory: the readers of that location load it back (--holders; S111 QMISS5). A global word [G]: the field index's reads
+        at the absolute address; [[G]+K]: its reads at +K rooted at g:G. A field +K of any other object is a cut: its readers are every class with a +K"""
+        tgt = hold.hold_target(s['af'])
+        if tgt is None:
+            self.cut('stored into memory (no usable address)', (addr, s['o']), f'+{v[0]} stored at {hold.clip(s["af"])}')
+            return
+        kind, target = tgt
+        label = hold.where_text(s['af'])
+        if kind == 'field':
+            self.cut('stored into memory (a field of another object: class-blind, not followed)', (addr, s['o']), f'+{v[0]} stored at {label}')
+            return
+        key = ('hold', kind, target, v[0])
+        if key in self.visited:
+            return
+        self.visited.add(key)
+        try:
+            if kind == 'gfield' and self.field_funcs is field_funcs:
+                funcs, total = hold.gfield_funcs(target[0], target[1], self.limit)
+            else:
+                funcs, total = self.field_funcs(target, self.limit, 'R')
+        except Exception as ex:  # noqa: BLE001 - no field index: said, not silent
+            self.cut('stored into memory (no field index)', (addr, s['o']), f'{label}: {ex}')
+            return
+        nm = self.src.name(addr)
+        for f in funcs:
+            F2 = self.src.facts(f)
+            if F2 is None:
+                self.cut('no body', (f,))
+                continue
+            atoms = hold.holder_atoms(self, F2, self.src.ins(F2), kind, target)
+            if atoms:
+                self.scan(f, {a: (v[0], (v[1] + ' held').strip()) for a in atoms}, level,
+                          trail + f' > stored at {label} by {nm}+0x{s["o"]:X}, read in {self.src.name(f)}', hl + 1)
+        if total > len(funcs):
+            self.cut('holder readers beyond --limit', (total - len(funcs),), f'{total - len(funcs)} more functions read {label}')
+
+    def scan(self, addr, tracked, level, trail, hl=0):
         F = self.src.facts(addr)
         if F is None:
             self.cut('no body', (addr,))
             return
+        if self.memo:
+            # S111 QPERF F8: the same function with the same atoms is scanned once, unless it comes again with MORE budget left (a lower level or fewer holder hops)
+            mk = (addr, frozenset(tracked.items()))
+            seen = self.scanned.get(mk)
+            if seen is not None and seen[0] <= level and seen[1] <= hl:
+                return
+            self.scanned[mk] = (level, hl) if seen is None else (min(seen[0], level), min(seen[1], hl))
         self.funcs.add(addr)
+        self.nscans += 1
         ins = self.src.ins(F)
         tracked = close(F, ins, dict(tracked))
         self.paths += 1
@@ -198,22 +262,26 @@ class Scan:
             if m is None:
                 continue
             if m[0] == '?':
-                self.cut('indexed address', (addr, rel))
+                self.cut('indexed address', (addr, rel), hold.indexed_text('load', F, a[2], tracked))
             self.add_hit(m[0], 'R', addr, rel, a[1], trail + (f' [{m[1]}]' if m[1] else ''))
         for s in F['stores']:
             m = match(F, s['af'], tracked)
             if m is not None:
                 if m[0] == '?':
-                    self.cut('indexed address', (addr, s['o']))
+                    self.cut('indexed address', (addr, s['o']), hold.indexed_text('store', F, s['af'], tracked))
                 self.add_hit(m[0], 'W', addr, s['o'], s['w'], trail + (f' [{m[1]}]' if m[1] else ''))
             elif s['stk'] is None and isinstance(s['val'], tuple):
                 v = match(F, s['val'], tracked)
                 if v is not None and v[0] != '?':
-                    self.cut('stored into memory', (addr, s['o']))
+                    if self.holders > hl:
+                        self.follow_store(addr, s, v, level, trail, hl)
+                    else:
+                        self.cut('stored into memory', (addr, s['o']), f'+{v[0]} stored at {hold.where_text(s["af"])}'
+                                 + ('; --holders N follows its readers' if (hold.hold_target(s['af']) or ('',))[0] in ('global', 'gfield') else ''))
         for r in F['rets']:
             v = match(F, r['r3'], tracked) if isinstance(r['r3'], tuple) else None
             if v is not None and v[0] != '?':
-                self.returned_onward(addr, r['o'], v, level, trail)
+                self.returned_onward(addr, r['o'], v, level, trail, hl)
         for rel, call in sorted(F['calls'].items()):
             for reg in ARGS:
                 e = call['regs'].get(reg)
@@ -222,10 +290,11 @@ class Scan:
                     continue
                 kind = call['k']
                 if kind in ('V', 'TAILV') or call.get('t') is None:
-                    self.cut('indirect call', (addr, rel, reg))
+                    self.cut('indirect call, receiver r3 (a virtual call on this object)' if reg == 'r3' and not m[0] else 'indirect call, argument', (addr, rel, reg),
+                             f'+{m[0]} into a call whose target is unknown')
                     continue
                 if level >= self.depth:
-                    self.cut('depth', (addr, rel, reg))
+                    self.cut('depth', (addr, rel, reg), f'+{m[0]} -> {self.src.name(call["t"])} (depth {self.depth} reached)')
                     continue
                 key = (call['t'], reg, m[0])
                 if key in self.visited:
@@ -233,19 +302,19 @@ class Scan:
                 self.visited.add(key)
                 self.scan(call['t'], {('in', reg): (m[0], '')},
                           level + 1, trail + f' > {self.src.name(call["t"])}({reg}{("+%d" % m[0]) if m[0] else ""})'
-                          + (f' [{m[1]}]' if m[1] else ''))
+                          + (f' [{m[1]}]' if m[1] else ''), hl)
 
 
 # ------------------------------------------------------------------ the origins
-def run_ret(src, addr, con, depth, indirect=True):
-    sc = Scan(src, depth, con if indirect else None)
+def run_ret(src, addr, con, depth, indirect=True, holders=0, limit=FIELD_FUNCS, field_funcs_fn=None):
+    sc = Scan(src, depth, con if indirect else None, holders, limit, field_funcs_fn)
     rows, known = qcallargs.sites_of(src, addr, con if indirect else None)
     nm = src.name(addr)
     kinds = {'direct': 0, 'tail': 0, 'indirect': 0}
     for caller, site, kind in sorted(rows):
         if kind == 'tail' or not site:
             kinds['tail'] += 1
-            sc.cut('tail call (the result goes to our caller)', (caller, site))
+            sc.forward(caller, (0, ''), 0, f'{src.name(caller)} (tail-calls {nm}: its result is ours)')      # S111 QMISS5: on to the tail caller's callers
             continue
         kinds['indirect' if kind == 'indirect' else 'direct'] += 1
         F = src.facts(caller)
@@ -257,8 +326,8 @@ def run_ret(src, addr, con, depth, indirect=True):
     return sc, {'origin': f'the value returned by {nm}', 'sites': len(rows), 'kinds': kinds, 'indirect_known': known}
 
 
-def run_arg(src, addr, reg, depth):
-    sc = Scan(src, depth)
+def run_arg(src, addr, reg, depth, holders=0, limit=FIELD_FUNCS, field_funcs_fn=None):
+    sc = Scan(src, depth, None, holders, limit, field_funcs_fn)
     nm = src.name(addr)
     sc.scan(addr, {('in', reg): (0, '')}, 0, f'{nm} argument {reg}')
     return sc, {'origin': f'argument {reg} of {nm}', 'sites': 1, 'kinds': {}, 'indirect_known': True}
@@ -281,8 +350,8 @@ def load_offset(a):
     return off, b
 
 
-def run_field(src, off, funcs, depth, total=None, limit=None):
-    sc = Scan(src, depth)
+def run_field(src, off, funcs, depth, total=None, limit=None, holders=0, field_funcs_fn=None):
+    sc = Scan(src, depth, None, holders, limit or FIELD_FUNCS, field_funcs_fn)
     n_atoms = 0
     for f in funcs:
         F = src.facts(f)
@@ -323,8 +392,7 @@ def result_of(sc, extra, off_filter, mode):
             'indirect_known': extra['indirect_known'], 'truncated': extra.get('truncated'),
             'offsets': {str(k): v for k, v in sorted(by.items(), key=lambda kv: (kv[0] == '?', kv[0] if kv[0] != '?' else 0))},
             'coverage': {'functions_scanned': len(sc.funcs), 'paths_followed': sc.paths, 'via': dict(sorted(sc.via.items())),
-                         'cut': cuts, 'cut_at': {k: [':'.join(hx(x) if isinstance(x, int) and x > 0xFFFF else (f'+0x{x:X}' if isinstance(x, int) else str(x)) for x in key)
-                                                      for key in sorted(v, key=str)[:12]] for k, v in sorted(sc.cuts.items())}, 'hits': sum(len(v) for v in by.values())}}
+                         'cut': cuts, 'cut_at': hold.cut_sites(sc), 'hits': sum(len(v) for v in by.values())}}
 
 
 def coverage_line(r):
@@ -339,7 +407,7 @@ def coverage_line(r):
             (f'; {r["truncated"]}' if r['truncated'] else ''))
 
 
-def print_result(r, out=print):
+def print_result(r, out=print, cuts=hold.CUT_FUNCS):
     out(f'q consumers: {r["origin"]}')
     if not r['offsets']:
         out('  no load or store through this pointer was found')
@@ -351,11 +419,12 @@ def print_result(r, out=print):
             out(f'    {h["rw"]} {hx(h["site"])} {h["func"]}+0x{h["rel"]:X} w{h["width"]}   {h["paths"][0]}' +
                 (f'   (+{len(h["paths"]) - 1} more path(s))' if len(h['paths']) > 1 else ''))
     out(coverage_line(r))
+    hold.print_cuts(r['coverage']['cut_at'], out, cuts)
 
 
 # ------------------------------------------------------------------ --stores
 def run_stores(src, off, funcs, depth, budget, hits):
-    sl = qslice.Slicer(src, depth=depth, budget=budget)
+    sl = qcallargs.slicer(src, depth, budget, None)      # budget per value, no run total (a row carries no cut mark), constants free, no writers (review S111 QMISS5)
     rows = []
     for f in funcs:
         F = src.facts(f)
@@ -404,6 +473,16 @@ def print_stores(rows, off, hits, out=print):
     out('register-valued stores that trace to one constant, by value: ' + (', '.join(f'{v} x{len(x)}' for v, x in sorted(cons.items())[:40]) or 'none'))
 
 
+def _resolve(con, name):
+    import q as qmod
+    try:
+        return qmod.resolve(con, name)[0]
+    except Exception as ex:  # noqa: BLE001
+        if type(ex).__name__ == 'QError':
+            raise ConsumersError(str(ex))
+        raise
+
+
 # ------------------------------------------------------------------ the verb
 def main(argv, con):
     ap = argparse.ArgumentParser(prog='q consumers', description=__doc__.split('\n')[0])
@@ -413,23 +492,39 @@ def main(argv, con):
     ap.add_argument('--field', type=int, metavar='OFF', help='the origin is a pointer loaded from field +OFF')
     ap.add_argument('--stores', type=int, metavar='OFF', help='list the stores at +OFF with their values (no pointer origin)')
     ap.add_argument('--hit', default='', help='with --stores: values to look for (80,81)')
-    ap.add_argument('--off', type=lambda s: int(s, 0), help='report only this offset')
-    ap.add_argument('--depth', type=int, default=None, help='callee hops (default 1); with --stores the slice depth (default 3)')
+    ap.add_argument('--off', type=lambda s: int(s, 0), help='report only this offset (an access that overlaps it)')
+    ap.add_argument('--span', type=int, default=0, metavar='M', help='with --off: the accesses that overlap [OFF, OFF + M) (--from / --global)')
+    ap.add_argument('--global', dest='glob', metavar='ADDR', help='the origin is the object whose pointer the global word ADDR holds (S111 CONSRB: escape verdict)')
+    ap.add_argument('--depth', type=int, default=None, help='--from / --global: an optional hop cap (default none); --field: callee hops (default 1); --stores: the slice depth (default 3)')
     ap.add_argument('--budget', type=int, default=400)
-    ap.add_argument('--limit', type=int, default=FIELD_FUNCS, help=f'functions read from the field index (default {FIELD_FUNCS})')
+    ap.add_argument('--limit', type=int, default=FIELD_FUNCS, help=f'--field / --stores: functions read from the field index (default {FIELD_FUNCS})')
     ap.add_argument('--no-indirect', action='store_true')
-    ap.add_argument('--no-cache', action='store_true')
+    ap.add_argument('--holders', type=int, default=0, metavar='N', help='--field: a pointer stored into a global word [G] / [[G]+K]: follow the readers of that location, N hops')
+    ap.add_argument('--slot-sites', action='store_true', help='accepted and ignored (S111 CONSRB: slot returns are edges of the walk)')
+    ap.add_argument('--fan', type=int, default=24, metavar='N', help='--from / --global: a superset call / return set larger than N is a named cut (default 24)')
+    ap.add_argument('--wide', action='store_true', help='--from / --global: walk every superset set whatever its size')
+    ap.add_argument('--max-facts', type=int, default=200000, metavar='N', help='--from / --global: the walk\'s budget (a cut `budget` when reached)')
+    ap.add_argument('--why', metavar='SITE', help='--from / --global: the path from the origin to the hit or cut at SITE')
+    ap.add_argument('--cuts', type=int, default=hold.CUT_FUNCS, metavar='N', help=f'cut sites: functions printed per reason (default {hold.CUT_FUNCS}; 0 = all)')
+    ap.add_argument('--no-cache', action='store_true', help='--from: no flow index (the pass run on demand); --field / --stores: no slice cache')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--class', dest='cls', metavar='VT', help='the origin is every object of the class whose vtable is VT (S111 FLOWCLASS; with --field OFF: the words read at +OFF of it)')
+    ap.add_argument('--reads', action='store_true', help='--from / --global / --class / --field: list and count the reads only')
+    ap.add_argument('--writes', action='store_true', help='--from / --global / --class / --field: list and count the writes only')
+    ap.add_argument('--value', action='store_true', help='the origin is a plain value: an instruction that consumes it is listed (rw U), not a cut')
     a = ap.parse_args(argv)
-    import q as qmod
+    if a.stores is None and (a.glob is not None or a.cls is not None or a.field is not None or a.frm):      # S111 CONSRB lanes B / C: the flow walk (tools/q/qconsumers_flow.py)
+        if a.glob is not None and (a.field is not None or a.cls is not None):
+            raise ConsumersError('name one origin: --global ADDR, or --from FUNC [--ret | --arg rN], or --class VT, or --field OFF [--from FUNC ... | --class VT], or --stores OFF')
+        import qconsumers_flow
+        a.limit_default = FIELD_FUNCS
+        try:
+            return qconsumers_flow.main(a, con, lambda f: _resolve(con, f))
+        except qconsumers_flow.FlowConsumersError as ex:
+            raise ConsumersError(str(ex))
 
     def res(name):
-        try:
-            return qmod.resolve(con, name)[0]
-        except Exception as ex:  # noqa: BLE001
-            if type(ex).__name__ == 'QError':
-                raise ConsumersError(str(ex))
-            raise
+        return _resolve(con, name)
     src = qslice.QSource(con, use_cache=not a.no_cache)
     modes = sum(x is not None and x is not False for x in (a.field, a.stores)) + (1 if a.frm and a.field is None and a.stores is None else 0)
     if modes != 1:
@@ -456,19 +551,21 @@ def main(argv, con):
         funcs = [res(f) for f in a.frm]
         if not funcs:
             funcs, total = field_funcs(a.field, a.limit)
-        sc, extra = run_field(src, a.field, funcs, depth, total, a.limit)
+        sc, extra = run_field(src, a.field, funcs, depth, total, a.limit, a.holders)
         mode = 'field'
     elif a.arg:
         if not qslice.REG_RE.match(a.arg):
             raise ConsumersError(f'{a.arg!r} is not a register (r3 ... r10)')
-        sc, extra = run_arg(src, res(a.frm[0]), a.arg, depth)
+        sc, extra = run_arg(src, res(a.frm[0]), a.arg, depth, a.holders, a.limit)
         mode = 'arg'
     else:
-        sc, extra = run_ret(src, res(a.frm[0]), con, depth, not a.no_indirect)
+        sc, extra = run_ret(src, res(a.frm[0]), con, depth, not a.no_indirect, a.holders, a.limit)
         mode = 'ret'
     r = result_of(sc, extra, a.off, mode)
     if a.json:
         print(json.dumps(r, indent=1))
     else:
-        print_result(r)
+        print_result(r, cuts=a.cuts)
+        if a.off is not None and r['coverage']['cut_at']:
+            print(f'  (the cut sites are every path the walk cut, for every offset: --off {a.off} filters the hits only)')
     return 0

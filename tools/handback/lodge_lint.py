@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 r"""S111 INDEX_PLAN lane B (D4): lodging as a lint. A committed probe note whose ```claims block differs from its claims file fails.
 
-  py -I tools\handback\lodge_lint.py [--root DIR]
+  py -I tools\handback\lodge_lint.py [--root DIR] [--base REF | --all]
+
+--base REF (check.py's `lodge` row, S111 LODGEFAST): only the notes the diff REF -> tree bears on: a changed / new note (committed, staged, unstaged,
+untracked) and the note of every changed db\claims file. --all (also the default with no --base): every tracked note, ~45 s; run it at the tidy / session end.
 
 Every note under docs\research\ that git tracks (git ls-files, at --root) and that carries a ```claims block must have its claims file
 db\claims\<sNNN>_<NOTE>.json (tools\handback\lodge_note.py: claims_rel) and the file's rows must say what the block says: address, mark, claim,
@@ -34,7 +37,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIELDS = ("mark", "claim", "evidence", "seam", "ours", "verdict", "system", "kind", "key", "name", "scope")
+FIELDS = ("mark", "claim", "evidence", "seam", "ours", "verdict", "system", "kind", "key", "name", "scope", "supersedes", "settled")
 
 
 def load(name):
@@ -101,19 +104,45 @@ def newer_side(root, note, claims):
     return "the claims file" if anc(hn, hc) else "the note" if anc(hc, hn) else "neither (parallel branches)"
 
 
-def lint(root, out=print):
-    """-> (notes with a block, [(note rel, reason, [lines to print under it: the commits, then the commands])])."""
+def git_lines(root, *args):
+    r = subprocess.run(["git", "-C", root] + list(args), capture_output=True)
+    if r.returncode:
+        raise RuntimeError("git %s failed: %s" % (" ".join(args), r.stderr.decode("utf-8", "replace").strip()[:200]))
+    return r.stdout.decode("utf-8", "replace").splitlines()
+
+
+def diff_notes(root, base, ln):
+    """S111 LODGEFAST: the notes the diff base -> tree (committed, staged, unstaged and untracked) bears on: every changed / new docs\\research note, and the note
+    of every changed db\\claims file (the file name is the note's claims_rel; a claims file whose note is gone names none). A note committed without its claims
+    file is in the diff as a note: it is checked and fails 'not lodged'."""
+    names = set(git_lines(root, "diff", "--name-only", "--no-renames", "--diff-filter=AM", base, "--", "docs/research", "db/claims")) | \
+        set(git_lines(root, "ls-files", "--others", "--exclude-standard", "--", "docs/research", "db/claims"))   # pathspec: a whole-tree diff / untracked scan is ~2.5 s
+    names = {n.replace("\\", "/") for n in names}
+    notes = {n for n in names if n.startswith("docs/research/") and n.endswith(".md")}
+    claims = {n for n in names if n.startswith("db/claims/") and n.endswith(".json")}
+    if claims:
+        for rel in tracked_notes(root):
+            if ln.claims_rel(rel) in claims:
+                notes.add(rel)
+    return sorted(notes)
+
+
+def lint(root, out=print, only=None):
+    """-> (notes with a block, [(note rel, reason, [lines to print under it: the commits, then the commands])]). only: the note paths to check (None = every tracked one)."""
     cl, ln, rv = load("claims"), load("lodge_note"), load("rev_mark")
     nblock, bad = 0, []
-    for rel in tracked_notes(root):
+    texts = []
+    for rel in (tracked_notes(root) if only is None else only):
         full = os.path.join(root, *rel.split("/"))
         try:
             with open(full, "rb") as f:
                 text = f.read().decode("utf-8", "replace")
         except OSError:
             continue    # tracked but deleted in the tree: git status shows it; not a lodging fault
-        if "```claims" not in text:
-            continue
+        if "```claims" in text:
+            texts.append((rel, text))
+    rv.prefetch(root, [rel for rel, text in texts if rv.verdict_ok(text)])   # the git history walks, in parallel (rev_mark.compute reads them)
+    for rel, text in texts:
         cmd = "py -I tools\\handback\\lodge_note.py " + rel.replace("/", "\\")
         try:
             rows = cl.parse_claims(text)
@@ -150,10 +179,13 @@ def lint(root, out=print):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=".")
+    ap.add_argument("--base", default=None, help="check only the notes the diff BASE -> tree bears on (check.py's `lodge` row)")
+    ap.add_argument("--all", action="store_true", help="every tracked note (the sweep; also the default with no --base)")
     a = ap.parse_args(argv)
     root = os.path.abspath(a.root)
     try:
-        nblock, bad = lint(root)
+        only = None if (a.all or not a.base) else diff_notes(root, a.base, load("lodge_note"))
+        nblock, bad = lint(root, only=only)
     except (RuntimeError, OSError) as e:
         print("lodge_lint: could not run: %s" % e)
         return 2
@@ -165,7 +197,7 @@ def main(argv=None):
     for x in ab_fails:
         print(x)
     print("lodge_lint: abslint %d FAIL, %d [C] WARN (py -I tools\\handback\\abslint.py --sweep lists them)" % (len(ab_fails), ab_warn))
-    print("lodge_lint: %d notes with a claims block, %d not lodged or different" % (nblock, len(bad)))
+    print("lodge_lint: %d notes with a claims block, %d not lodged or different%s" % (nblock, len(bad), "" if only is None else " (%d notes of the diff; --all checks every tracked note)" % len(only)))
     return 1 if bad or ab_fails else 0
 
 

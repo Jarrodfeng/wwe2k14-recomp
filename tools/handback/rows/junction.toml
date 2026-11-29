@@ -1,0 +1,4 @@
+name = "junction"
+order = 320
+reads = '''the tools\ tree'''
+script = 'tools/lint/junction_lint.py'

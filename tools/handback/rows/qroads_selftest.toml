@@ -1,0 +1,7 @@
+name = "qroads_selftest"
+order = 551
+reads = '''tools\q\qroads.py + tools\q\roads.toml: a PLANTED call graph (two roads stay distinct, a function on both gets both, a hub is tagged not walked through, ran and static merge), then the real index: sub_822A5380 (the match live paint) and sub_822A5E08 (the editor's edit machine) on different roads in q look / q roads / q read unit and the brief's claims line, every entry of the table a function of the index; runs when any file of tools\q\ changes'''
+script = 'tools/q/qroads_selftest.py'
+rooted = false
+timeout = 300
+gate = "q_totals"

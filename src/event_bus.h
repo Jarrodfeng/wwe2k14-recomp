@@ -29,7 +29,8 @@
 //   seq       seq, from                                                  Tick                            [[0x839400F8]+0]+48
 //   screen    menu, screen_mode, from_menu, from_mode                    Tick (seq 75)                   [0x8392945C]+364, [[0x8392945C]+11412]+32
 //   exit      action                                                     Tick                            0x83929434 (non-zero)
-//   msgbox    state, from                                                Tick                            [0x839294BC]+16
+//   msgbox    state, from, then (S111 EVENTID) post_f, poster, text_id,  Tick                            [0x839294BC]+16; the post sub_8291FCA0 (msgbox_post_hook.h)
+//             title_id, b_allowed, box_kind (the last post the box took; the box's +1792 / +1800 / +361 as box_text_id, box_kind_now, body)
 //   match     what=clock_started: clock                                  Tick                            0x836F3928 0 -> > 0
 //   match     what=finish: finish_type, finish_name, winner_slot,        Tick (held 2 reads)             0x8376ACCC, 0x8376E3EC / 0x8376E3ED
 //             winner_id, loser_slot, loser_id, clock, table_rule,                                        table_rule: rule bytes G+18 / G+39 (bits 0 / 1)
@@ -88,6 +89,7 @@
 #include "event_wait_core.h"  // S110 BUSWAIT: every event kept for the route's wait_event (no SDK)
 #include "table_break_core.h"  // S110 TABLEEVENT: finish type 2's name by the rule bits (no SDK)
 #include "event_bus_finish_core.h"  // S110 ELIMFIN: which decision line a read makes: finish | fall | scene (no SDK)
+#include "event_bus_msgbox.h"  // S111 EVENTID: the msgbox line's identity keys (the post's event and caller, the box's own words; no SDK)
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -388,7 +390,11 @@ inline void Tick(uint64_t frame) {
   if (changed(g_last.exit, exit) && exit != 0) Emit(frame, "exit", fmt::format("\"action\": {}", exit));
   const int64_t box = Chain(0x839294BC, {16});
   if (int64_t prev = g_last.box; changed(g_last.box, box) && prev != -2)
-    Emit(frame, "msgbox", fmt::format("\"state\": {}, \"from\": {}", box, prev));
+  {
+    GuestMem mem;  // S111 EVENTID: which box (src/event_bus_msgbox.h): the post's event and caller, the box's text id / kind / body
+    const uint32_t boxp = Readable(R32(msgbox::kBoxPtr)) ? R32(msgbox::kBoxPtr) : 0;
+    Emit(frame, "msgbox", fmt::format("\"state\": {}, \"from\": {}{}", box, prev, msgbox::Fields(mem, boxp, box)));
+  }
   const int64_t clock = int64_t(int32_t(R32(0x836F3928)));
   if (changed(g_last.clock_running, clock > 0 ? 1 : 0) && clock > 0)
     Emit(frame, "match", fmt::format("\"what\": \"clock_started\", \"clock\": {}", clock));

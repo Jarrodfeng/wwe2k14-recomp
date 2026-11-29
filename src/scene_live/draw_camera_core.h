@@ -47,7 +47,7 @@ class DrawCamera {
   // The hook side (a game draw thread). `read` copies raw big-endian guest bytes (scene_inputs::ReadFn). Returns true when this call accepted a camera.
   bool Note(scene_inputs::ReadFn read, uint32_t r13, uint64_t frame) {
     calls_.fetch_add(1, std::memory_order_relaxed);
-    auto rw = [read](uint32_t a, uint32_t& v) { return read && scene_inputs::ReadWord(read, a, v); };
+    auto rw = [read](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return read && scene_inputs::ReadWord(read, a, v WWE_FEED_LOC_ARG); };
     // BHF1 B1: one camera per thread slot. The slot of the calling thread is read once per (thread, r13, frame) (a thread keeps its slot), so the per-call cost stays one atomic test.
     SlotCache& sc = t_slot_cache();
     if (sc.r13 != r13 || sc.frame != frame) {

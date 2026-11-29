@@ -89,7 +89,7 @@ inline void Tick(PPCContext&, uint8_t*) {
   const uint64_t frame = scenario::Frame();
   const uint32_t sm = Rd(scenario::kSmartMenuWord);
   const uint32_t seq = scenario::SequenceId();
-  const bool front = sm && (seq == 75 || seq == 80 || seq == 81);  // REACH claim 7: SM non-null, sequence 75 / 80 / 81 (sub_8283ABD8)
+  const bool front = sm && IsFrontEndSeq(seq);  // REACH claim 7: SM non-null, sequence 75 / 80 / 81 (sub_8283ABD8; menu_goto_core.h IsFrontEndSeq)
   if (front) List();
   if (g_watching) {
     if (g_served.load()) {  // the hook served the game's call; the list update then entered (or its gates refused) and cleared the words

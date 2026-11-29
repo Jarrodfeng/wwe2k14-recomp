@@ -5,9 +5,12 @@ runner inside the game exe). This driver decides whether a test CAN be isolated,
 branch counts of the game function and steers inputs toward its unhit branches, and gives the verdict:
     PROVEN            the outputs agree on every case AND every branch of the game function ran both ways (clang's branch counts of its
                       generated file, the covmap exe)
-    AGREES-UNCOVERED  the outputs agree, but these branches never ran one way (or no branch counts exist: an exe without covmap)
+    AGREES-UNCOVERED  the outputs agree, but these branches never ran one way (or no branch counts exist: an exe without covmap), or a
+                      declared indirect target never ran at its site (tools\\equiv\\indirect_seen.py: an arm of the indirect call no input reached)
     REFUTED           a case differs: the shrunk case (fields off their defaults) and both outputs
-    NOT-ISOLABLE      the closure holds a kernel import or one of our hooks the test does not stub, a stub needs the coverage tier, a
+    NOT-ISOLABLE      the closure holds a kernel import, one of our hooks or an indirect call (bctrl, or a bctr that is no jump table) the
+                      test does not stub / declare
+                      (tools\\equiv\\indirect.py: Test::indirect names each site's targets), a stub needs the coverage tier, a
                       guest fault, or the call left the allowlist
 Usage (py -I):
     equiv.py list                          the DLL's tests
@@ -36,6 +39,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # py -I does not put the script's folder on the path
 import hook_passthrough  # noqa: E402  (the table of our hooks that pass through to the original under flags)
+import indirect  # noqa: E402  (a test's declared indirect-call targets: tools\equiv\indirect.py)
+import indirect_seen  # noqa: E402  (declared targets against the entries a run saw: tools\equiv\indirect_seen.py)
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAIN = r'C:\Users\Jarrod\wwe2k14-recomp'
@@ -55,8 +60,9 @@ class Field:
 
 
 class TestDef:
-    def __init__(self, name, target, twin_of, stubs, fields, what):
+    def __init__(self, name, target, twin_of, stubs, fields, what, ind=None):
         self.name, self.target, self.twin_of, self.stubs, self.fields, self.what = name, target, twin_of, stubs, fields, what
+        self.indirect = ind or {}   # {(function name, site offset): [target addresses]}: the indirect calls the test declares
 
     def field(self, name):
         return next((f for f in self.fields if f.name == name), None)
@@ -75,7 +81,8 @@ def parse_list(text):
             kind, lo, hi, d = spec.split(',')
             fl.append(Field(n, kind, float(lo), float(hi), float(d)))
         tests[name] = TestDef(name, int(target, 16), None if twin == '-' else twin,
-                              [int(s, 16) for s in stubs.split(',') if s], fl, what)
+                              [int(s, 16) for s in stubs.split(',') if s], fl, what,
+                              indirect.parse_decl(parts[6] if len(parts) > 6 else '', fname))
     return tests
 
 
@@ -173,35 +180,72 @@ def callee_map(tree):
     return m, ind
 
 
-def closure(tree, stubs, hooked):
+def closure(tree, stubs, hooked, declared=None, sites=None, expand=None, alias=None):
     """The functions a call of tree['func'] runs. Stubbed functions are not entered. Returns (funcs, stubbed reached, refusals): a refusal
-    = (reason text) for a kernel import or a hooked function reached without a stub on the way."""
-    m, indirect = callee_map(tree)
+    = (reason text) for a kernel import reached without a stub on the way, a hooked function (stubbed or not: S111 EQUIVSAFE review, the game's
+    calls bind to our hook, which has no coverage prologue, so a stub there never answers; `hooked` leaves out the pass-through hooks of
+    tools\\equiv\\hook_passthrough.py, whose run reaches the original's prologue), or an indirect call (bctrl, or an indirect
+    tail jump: a bctr that is no jump table, tools\\equiv\\indirect.py Sites) the test does not
+    declare. S111 EQUIVINDIRECT: `declared` = {(function, site offset): [target addresses]} (tools\\equiv\\indirect.py); every function the
+    closure enters has its indirect call sites (`sites(f)` -> offsets, None = a site q cannot place; default: only the root's count) looked up,
+    and a site is allowed only when declared: each declared target is a stubbed function (not entered) or a game function the test lets run
+    (entered like a callee; `expand(name)` = its q callees tree). A declaration that matches no site of an entered function is a refusal.
+    `alias(name)` = q's own name for a declared target (an import thunk's address is __imp__X: refused as the import it is)."""
+    m, _ = callee_map(tree)
+    declared = declared or {}
+    if sites is None:
+        root_n = tree.get('indirect_calls') or 0
+        sites = lambda f: [None] * root_n if f == tree['func'] else []   # noqa: E731  (the fixtures: no q)
     stubset = {fname(a) for a in stubs}
     funcs, stubbed, refusals, seen = [tree['func']], set(), [], {tree['func']}
-    stack = [(tree['func'], [tree['func']])]
+    stack = []
+    matched = set()
+
+    def enter(c, path):
+        if c in hooked and PLANT != 'closure_ignores_hooks':
+            refusals.append(f'{c} is hooked by us ({hooked[c]}), reached through {" -> ".join(path)}: the hook would run in the test'
+                            + (', and the stub on it never answers (the hook has no coverage prologue)' if c in stubset else '')
+                            + '; stub a caller of it, test the hook, or list it in tools\\equiv\\hook_passthrough.py when it runs only the original')
+            return
+        if c in stubset:
+            stubbed.add(c)
+            return
+        if c.startswith('__imp__') and PLANT != 'closure_ignores_imports':
+            refusals.append(f'kernel import {c} reached through {" -> ".join(path)} (stub {path[-1] if len(path) > 1 else c}, or a caller of it)')
+            return
+        if HELPER.match(c) or c in seen:
+            return
+        seen.add(c)
+        funcs.append(c)
+        if c not in m and expand:
+            m.update(callee_map(expand(c))[0])   # a declared target the tree did not hold: its own callees
+        stack.append((c, path + [c]))
+
+    stack.append((tree['func'], [tree['func']]))
     while stack:
         f, path = stack.pop()
+        if PLANT != 'closure_ignores_indirect':
+            for off in sites(f):
+                key = (f, off)
+                if off is None or key not in declared:
+                    refusals.append(f'indirect call / tail jump in {f}' + (f' at +{off:X}' if off is not None else ' (a site q does not place)')
+                                    + f' (reached through {" -> ".join(path)}): not declared by the test (Test::indirect: the stubbed or allowed targets); '
+                                    'the static tier stops at an undeclared target (SDK InvalidFunctionTrap)')
+                    continue
+                matched.add(key)
+                if not declared[key]:
+                    refusals.append(f'declared indirect call {f}+{off:X} names no target (reached through {" -> ".join(path)}): "never reached" is '
+                                    'checked by nothing (the run knows functions, not sites); name the function it reaches (stubbed or allowed)')
+                for t in declared[key]:
+                    enter(alias(fname(t)) if alias else fname(t), path)
         for c in m.get(f, []):
-            if c in stubset:
-                stubbed.add(c)
-                continue
-            if c.startswith('__imp__') and PLANT != 'closure_ignores_imports':
-                refusals.append(f'kernel import {c} reached through {" -> ".join(path)} (stub {path[-1] if len(path) > 1 else c}, or a caller of it)')
-                continue
-            if c in hooked and PLANT != 'closure_ignores_hooks':
-                refusals.append(f'{c} is hooked by us ({hooked[c]}), reached through {" -> ".join(path)}: the hook would run in the test; stub it or test the hook')
-                continue
-            if HELPER.match(c) or c in seen:
-                continue
-            seen.add(c)
-            funcs.append(c)
-            stack.append((c, path + [c]))
-    if indirect:
-        for f, site, kind in indirect:
-            refusals.append(f'indirect call ({kind}) in {f} at {site}: the static tier stops at its target (SDK InvalidFunctionTrap); NOT isolable without that target in the allowlist')
-    if tree.get('indirect_calls'):
-        refusals.append(f'{tree["func"]} makes {tree["indirect_calls"]} indirect call(s) (bctrl): not isolable without their targets')
+            enter(c, path)
+    if PLANT != 'closure_ignores_indirect':
+        for key in declared:
+            if key not in matched and key[0] in seen:
+                refusals.append(f'declared indirect call {key[0]}+{key[1]:X} is no indirect call site of {key[0]} (a stale declaration)')
+            elif key[0] not in seen and key[0] not in stubset:
+                refusals.append(f'declared indirect call {key[0]}+{key[1]:X}: {key[0]} is not in the closure (a stale declaration)')
     return funcs, sorted(stubbed), refusals
 
 
@@ -420,7 +464,8 @@ def coverage(exe, profraws, out_dir, func_addr, gen_path, start_line):
 
 # ---------------------------------------------------------------------------------------------------------------- reports and the verdict
 def parse_report(text):
-    rep = {'result': None, 'equal': 0, 'why': '', 'shrunk': '', 'case': None, 'outs': [], 'pins_unknown': []}
+    rep = {'result': None, 'equal': 0, 'why': '', 'shrunk': '', 'case': None, 'outs': [], 'pins_unknown': [],
+           'entries': indirect_seen.parse_entries(text)}
     for line in text.splitlines():
         k, _, v = line.partition(' ')
         if k == 'result':
@@ -440,7 +485,33 @@ def parse_report(text):
     return rep
 
 
-def verdict(test, reports, arms, cov_why, refusals=(), notes=()):
+def verdict(test, reports, arms, cov_why, refusals=(), notes=(), declared=None, tails=()):
+    """verdict_core, then S111 EQUIVSAFE's comparison of the test's declared indirect targets with the entries the runs saw
+    (tools\\equiv\\indirect_seen.py; `tails` = the declared sites that are bctr tail jumps): a real target the test did not declare there is
+    NOT-ISOLABLE (a REFUTED too: the difference may come from what the test did not declare); runs that logged no entry at all check no
+    declaration (an exe without the entry log) and are NOT-ISOLABLE; a declared target that never ran at its site is an arm of the indirect
+    call no input reached, so PROVEN becomes AGREES-UNCOVERED (S111 EQUIVSAFE review: declare only what the inputs reach)."""
+    v, lines = verdict_core(test, reports, arms, cov_why, refusals, notes)
+    if refusals or not declared:
+        return v, lines
+    entries = set().union(*[r.get('entries', set()) for r in reports]) if reports else set()
+    if not entries and v != 'NOT-ISOLABLE':
+        return 'NOT-ISOLABLE', [f'NOT-ISOLABLE {test}: the runs logged no function entry (an exe without the S111 EQUIVSAFE entry log: build it with '
+                                'equiv.py cov-build), so the declared indirect targets are checked by nothing']
+    undeclared, unseen = indirect_seen.compare(declared, entries, tails)
+    if undeclared and v != 'NOT-ISOLABLE':
+        return 'NOT-ISOLABLE', [f'NOT-ISOLABLE {test}: {undeclared[0]}'] + [f'  also: {u}' for u in undeclared[1:]]
+    if unseen and v == 'PROVEN':
+        n = sum(r['equal'] for r in reports)
+        return 'AGREES-UNCOVERED', ([f'AGREES-UNCOVERED {test}: {n} cases equal over {len(reports)} run(s), every branch ran both ways, but {len(unseen)} '
+                                    'declared indirect target(s) never ran at their site (an arm of the indirect call no input reached)']
+                                   + [f'  {u}' for u in unseen])
+    if unseen and v == 'AGREES-UNCOVERED':
+        return v, lines + [f'  declared indirect target never ran at its site: {u}' for u in unseen]
+    return v, lines
+
+
+def verdict_core(test, reports, arms, cov_why, refusals=(), notes=()):
     """The one verdict line (and its detail lines). reports = the runs' parsed reports (first = unpinned); arms = (unhit [(addr, arm, why)],
     total branches) or None with cov_why."""
     if refusals:
@@ -538,14 +609,20 @@ def plan(test):
                        + ''.join(f'; its table entry fails: {w}' for w in pass_bad.get(fname(test.target), []))]
     else:
         hooked_self = []
-    funcs, stubbed, refusals = closure(tree, test.stubs, hooked_eff)
-    reached = {f: pass_ok[f] for f in funcs if f in pass_ok}
+    sites = indirect.Sites(q)
+    sites.load(list(callee_map(tree)[0]) + [tree['func']])   # one q call for every function of the tree (the nested ones had no check before)
+    expand = lambda name: q_json('callees', name, '--json', '--depth', '40')   # noqa: E731  (a declared target outside the tree)
+    names = indirect.real_names(q, [t for ts in test.indirect.values() for t in ts])   # S111 EQUIVSAFE review: an import thunk is its import
+    funcs, stubbed, refusals = closure(tree, test.stubs, hooked_eff, test.indirect, sites, expand, lambda n: names.get(n, n))
+    # a stubbed pass-through hook needs its flags too: with them the hook reaches the original, whose prologue is where the stub answers
+    reached = {f: pass_ok[f] for f in funcs + stubbed if f in pass_ok}
     flags, clash = hook_passthrough.merge_flags(reached)
     if clash:
         refusals.append(f'pass-through hooks in the closure need different flags: {clash}')
     d = q_json('decomp', fname(test.target), '--json')
     return {'tree': tree, 'funcs': funcs, 'stubbed': stubbed, 'refusals': hooked_self + refusals, 'decomp': d,
-            'tier': 'coverage (stubs)' if test.stubs else 'static', 'flags': flags, 'passthrough': sorted(reached)}
+            'tier': 'coverage (stubs)' if test.stubs else 'static', 'flags': flags, 'passthrough': sorted(reached),
+            'tails': {k for k in test.indirect if sites.kind(*k) == 'tail'}}
 
 
 def field_report(test, d):
@@ -655,7 +732,7 @@ def cmd_run(test, a):
         return rep, got, why
 
     reports, arms, why = steer_loop(test, d['lines'], test.target, run_once, a.rounds, a.max_runs)
-    v, lines = verdict(test.name, reports, arms, why)
+    v, lines = verdict(test.name, reports, arms, why, declared=test.indirect, tails=p['tails'])
     print('\n'.join(lines))
     print(f'runs: {len(runs)} headless (exit codes {runs}); reports, logs and branch counts in {work}')
     return 0 if v == (a.expect or 'PROVEN') else 1

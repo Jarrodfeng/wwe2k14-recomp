@@ -1,0 +1,12 @@
+name = "logoverify"
+module = "qlogoverify"
+errors = ["qlogoverify.VerifyError"]
+
+[[usage]]
+order = 110
+text = '''  logoverify SAVEPATH DUMPDIR [--arena SLOT] [--json]   S111 LOGOVERIFY: every placed logo record of a created arena against the dumped texture of its category (--wwe2k14_tex_dump=* run),
+                                     scored at the record's own box (position, angle, scale x / y): PASS / MISSING / CANNOT JUDGE for the game copy and ours; PASS game + MISSING ours = the headline (tools/q/qlogoverify.py)'''
+
+[[route]]
+order = 151
+text = '''- is each placed logo of a created arena drawn where its record says, game vs ours: a --wwe2k14_tex_dump=* run, then logoverify SAVEPATH DUMPDIR'''

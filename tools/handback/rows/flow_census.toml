@@ -1,0 +1,7 @@
+name = "flow_census"
+order = 215
+reads = '''the flow pass (tools\q\qflow_pass.py) against the listing's instruction census: a row on an x: atom (the flow index of this stamp, and the pass run now over 200 sampled functions) or a listing mnemonic that writes a GPR and reaches only the default arm outside the reviewed list = FAIL (tools\q\qflow_census_lint.py; planted twins: --selftest)'''
+script = 'tools/q/qflow_census_lint.py'
+rooted = false
+timeout = 300
+gate = "flow_gates:flow_census"

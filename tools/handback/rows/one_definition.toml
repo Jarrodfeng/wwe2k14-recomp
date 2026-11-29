@@ -1,0 +1,6 @@
+name = "one_definition"
+order = 270
+reads = '''every game unit of both builds through clang -E (the cvar_pp cache): each hooked guest function defined by one unit; src\ headers: no namespace-scope mutable static / static function / anonymous namespace'''
+script = 'tools/lint/one_definition_lint.py'
+timeout = 600
+gate = "coarse"

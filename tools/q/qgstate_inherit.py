@@ -212,8 +212,8 @@ class Graph:
         return self._callees[f]
 
     def insns(self, f):
-        import qconstdiff
-        return qconstdiff._insns(self.con, f)
+        import qfxjoin
+        return qfxjoin._insns(self.con, f)
 
     def reset(self):
         if self._reset is None:
@@ -306,6 +306,7 @@ class Walker:
         self.steps = 0
         self._dp, self._atm = {}, {}
         self.pruned, self._pseen = [], set()
+        self._deadm = {}
 
     def _note(self, recs):
         for r in recs:
@@ -315,6 +316,13 @@ class Walker:
                 self.pruned.append(r)
 
     def _dead(self, c, off, via=None):
+        """_dead0, once per (c, off, via) (QSLOW: the walk asked the same site 1.2 million times; the answer and its prune records do not change)"""
+        key = (c, off, tuple(via) if via else None)
+        if key not in self._deadm:
+            self._deadm[key] = self._dead0(c, off, via)
+        return self._deadm[key]
+
+    def _dead0(self, c, off, via=None):
         """True when the call site (c, off) cannot run: every caller of c (or the one hop `via` = (caller, site) of a draw path) is
         known to miss the value its branch needs"""
         pr = getattr(self.g, 'prune', None)

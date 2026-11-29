@@ -17,7 +17,7 @@ pacs; only changed pacs are re-read); `q asset update` forces it.
                                                    values, sampler -> texture; PAC (a pac stem like ch139) or --pac narrows it
     py tools/q/q.py asset id evtobj|bgetc|weapon N an id -> its PACH and entries (evtobj SOBJ / BOBJ / SPMT ids; bgEtc PACH number; stage weapon key N in
                                                    bgEtc WPON / WPBS / WPO2)
-    py tools/q/q.py asset slot ARENA [N]           the arena slot flags of bgNN.pac (the 50001 text)
+    py tools/q/q.py asset slot ARENA [N]           the arena slot flags of bgNN.pac (the 50001 text); ARENA = caen[K] / caen K: the created arena's part K of parts_ent.pac
     py tools/q/q.py asset cull [PATH [PACH [ENTRY]]] [--list] [--set|--clear]  the mesh record's cull word (+0x8C, bit 0x2 = the game draws the mesh one-sided) and technique word (+0x90):
                                                    no PATH = one row per pac family (meshes, bit set / clear, the word values); PATH (a pac) = per PACH, PACH = per entry,
                                                    ENTRY = per mesh; arena bg pacs also split stage slots (keys 0..399) from other keys; --list one line per mesh
@@ -27,7 +27,7 @@ pacs; only changed pacs are re-read); `q asset update` forces it.
     py tools/q/q.py asset update [-j N] [--full]   force a refresh
 S111 MODINDEX (schema 5): the player's MODS folder is indexed too (tools\\q\\qasset_mods.py: the folder the launcher hands the game, every .pac in it, read-only), under the path
 mods/<path in the folder>; every mod row is tagged mod:<name> with whether the game reads it now (from the launcher's settings, worked out per query); mat / tex take
---source all|game|mods|mod:NAME (default all; q constdiff / q texdiff default to game).
+--source all|game|mods|mod:NAME (default all; q exprdiff / q texdiff default to game).
 A builder / tester points q at its OWN index file with WWE_QASSET_DB=<a file under your worktree's out\\> (never the shared one); a rebuild prints which file it writes.
 Every answer's first line says how old the index is and how many pacs were re-read just now. At most 4 workers (fewer when free RAM is low), one pac per worker at a
 time. In a worktree the game files and the db are the MAIN checkout's.
@@ -1441,7 +1441,8 @@ def main(argv):
             return 2
         r, pr = cmd_id(con, a.args[0].lower(), int(a.args[1])), print_id
     else:
-        r, pr = cmd_slot(con, int(a.args[0]), int(a.args[1]) if len(a.args) > 1 else None), print_slot
+        import qslotgate   # S111 SLOTLINTS: ARENA may be caen[K] (the created arena's 50001 rows) as well as a bgNN number
+        r, pr = qslotgate.asset_slot(con, a.args, cmd_slot), print_slot
     if a.json:
         r['index'] = HEADER
         print(json.dumps(r, indent=1, default=str))

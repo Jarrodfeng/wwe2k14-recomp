@@ -45,6 +45,7 @@
 #include <rex/cvar.h>
 
 REXCVAR_DECLARE(std::string, wwe2k14_trace);
+REXCVAR_DECLARE(std::string, wwe2k14_census);
 
 #if defined(WWE2K14_COVERAGE)
 
@@ -95,6 +96,11 @@ REXCVAR_DECLARE(std::string, wwe2k14_coverage_dir);
 // host translation unit (main.cpp) defines it.
 extern "C" {
 uint32_t wwe2k14_cov_epoch = 0;
+}
+
+// S111 CENSUS: Init below arms the census; its definition is src\census_host.h, included after the probe plugins (it reads their register view).
+namespace wwe2k14::census {
+inline void Arm(const std::string& value);
 }
 
 namespace wwe2k14::coverage {
@@ -308,6 +314,10 @@ inline void Init(const std::string& script) {
     Arm(std::string(value));
   });
   if (!REXCVAR_GET(wwe2k14_trace).empty()) Arm(REXCVAR_GET(wwe2k14_trace));
+  rex::cvar::RegisterChangeCallback("wwe2k14_census", [](std::string_view, std::string_view value) {
+    wwe2k14::census::Arm(std::string(value));  // S111 CENSUS
+  });
+  if (!REXCVAR_GET(wwe2k14_census).empty()) wwe2k14::census::Arm(REXCVAR_GET(wwe2k14_census));
   if (!REXCVAR_GET(wwe2k14_coverage)) {
     REXLOG_INFO("[wwe2k14][coverage] coverage build; recording off (--wwe2k14_coverage=true to record)");
     return;
@@ -424,6 +434,7 @@ inline void Mark(uint32_t id, const std::string& text, uint64_t frame) {
 
 #include "probe_plugin.h"  // Session 30 (#4): hot-reload probe plugins (coverage build only)
 #include "equiv/equiv_cov.h"  // S111 EQUIV-A: the equivalence tester's allowlist / stub seam (off unless --wwe2k14_equiv runs)
+#include "census_host.h"  // S111 CENSUS: --wwe2k14_census (function-entry memory census)
 
 // Slow path of the generated prologue: the first call of a function in the current window, or (Session 29) any call of
 // an armed function. Returns the context when this call is traced (the prologue's guard then logs the return).
@@ -433,7 +444,9 @@ extern "C" void* wwe2k14_cov_hit(const char* func, uint32_t* seen, void* ctx_ptr
   // S111 EQUIV-A: the headless equivalence tester (src\equiv\equiv_host.h) is running: every entered function is checked
   // against its allowlist (outside = an SEH exception the tester's guarded call turns into -1) and may be stubbed.
   if (wwe2k14::equiv::Cov().active.load(std::memory_order_relaxed)) {
-    switch (wwe2k14::equiv::OnEntry(FuncAddress(func))) {
+    // S111 EQUIVSAFE: the caller's lr is logged with the entry (a bctrl's lr = its site + 4), and EVERY entry comes here (the word
+    // stays kTraced, as a stub's): the report lists each (target, lr) the run really reached, for tools\equiv\equiv.py's comparison.
+    switch (wwe2k14::equiv::OnEntry(FuncAddress(func), uint32_t(static_cast<PPCContext*>(ctx_ptr)->lr))) {
       case wwe2k14::equiv::Entry::kOutside:
         wwe2k14::equiv::RaiseOutside();
       case wwe2k14::equiv::Entry::kStubbed:
@@ -445,7 +458,7 @@ extern "C" void* wwe2k14_cov_hit(const char* func, uint32_t* seen, void* ctx_ptr
       case wwe2k14::equiv::Entry::kRun:
         break;
     }
-    __atomic_store_n(seen, epoch, __ATOMIC_RELAXED);
+    __atomic_store_n(seen, kTraced, __ATOMIC_RELAXED);
     return nullptr;
   }
   // Session 30 (#4): a function the probe plugin took (src/probe_plugin.h): every call comes here (its word stays at
@@ -463,6 +476,7 @@ extern "C" void* wwe2k14_cov_hit(const char* func, uint32_t* seen, void* ctx_ptr
       return ctx_ptr;
     }
   }
+  if (wwe2k14::census::Any() && wwe2k14::census::OnEntry(func, seen, ctx_ptr, base, epoch)) return nullptr;  // S111 CENSUS
   auto& t = Tr();
   if (t.any.load(std::memory_order_relaxed)) {
     std::unique_lock<std::mutex> tlock(t.mutex);
@@ -595,6 +609,10 @@ inline void TraceNeedsCoverageBuild(const std::string& value) {
               "-Preset win-amd64-coverage-off, exe in out\\build\\win-amd64-coverage-off)", value);
 }
 inline void InitNormal() {
+  rex::cvar::RegisterChangeCallback("wwe2k14_census", [](std::string_view, std::string_view value) {
+    if (!value.empty()) REXLOG_WARN("[wwe2k14][census] --wwe2k14_census ignored: the census needs the coverage build");  // S111 CENSUS
+  });
+  if (!REXCVAR_GET(wwe2k14_census).empty()) REXLOG_WARN("[wwe2k14][census] --wwe2k14_census ignored: the census needs the coverage build");
   rex::cvar::RegisterChangeCallback("wwe2k14_trace", [](std::string_view, std::string_view value) {
     TraceNeedsCoverageBuild(std::string(value));
   });

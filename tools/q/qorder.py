@@ -59,6 +59,12 @@ def addr(s):
         raise OrderError(f'{s}: give sub_XXXXXXXX or 0xXXXXXXXX')
 
 
+def _code():
+    """S111 TOOLBATCH1 (qcache_lint): the stamp of the code that builds the table (this file, qx7.py), beside the hand-bumped VERSION"""
+    import qcodestamp
+    return qcodestamp.stamp('qorder.py', 'qx7.py')
+
+
 def cache_path():
     return os.environ.get('WWE_QORDER_CACHE') or os.path.join(qx7.IDX, 'order.s%d.json' % VERSION)
 
@@ -225,7 +231,7 @@ def compute(icon=None):
         for u in {c['update'] for c in cls}:
             by_update.setdefault(str(u), []).append(len(out))
         out.append(row)
-    return {'version': VERSION, 'fingerprint': qx7._fingerprint(), 'sites': out, 'by_update': by_update}
+    return {'version': VERSION, 'code': _code(), 'fingerprint': qx7._fingerprint(), 'sites': out, 'by_update': by_update}
 
 
 def table(rebuild=False, icon=None):
@@ -235,7 +241,7 @@ def table(rebuild=False, icon=None):
         try:
             with open(p, encoding='utf-8') as f:
                 t = json.load(f)
-            if t.get('version') == VERSION and (t.get('fingerprint') == qx7._fingerprint() or not os.path.isdir(qx7.GEN)):
+            if t.get('version') == VERSION and t.get('code') == _code() and (t.get('fingerprint') == qx7._fingerprint() or not os.path.isdir(qx7.GEN)):
                 return t
         except (OSError, ValueError):
             pass

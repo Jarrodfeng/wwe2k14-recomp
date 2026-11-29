@@ -11,6 +11,7 @@ Refused inside multi: multi itself and the `update` verbs (ours / sdk / asset up
 multiplied by min(number of questions, 5) for the whole call.
 """
 import json
+import re
 import shlex
 import sys
 import tempfile
@@ -20,11 +21,58 @@ import traceback
 REFUSE = (('multi',), ('ours', 'update'), ('sdk', 'update'), ('asset', 'update'))
 
 
+def unescape_quotes(s):
+    """S111 QMISS6: a question typed with shell-escaped quotes (`decomp X --where \\"bl sub_8\\"`, as PowerShell / a nested quote hands it over) kept the backslashes
+    (`\\bl sub_8\\`: the regex broke). When EVERY double quote of the question is `\\"`, they are the shell's escapes: drop the backslashes. A question with a bare
+    quote (`"C:\\dir\\"`, a Windows path ending in a backslash) is left as typed."""
+    if '\\"' in s and not re.search(r'(?<!\\)"', s):
+        return s.replace('\\"', '"')
+    return s
+
+
+def open_depth(rx):
+    """the number of `(` / `[` the regex text leaves open (a backslash-escaped one and a `(` inside a [class] do not count)"""
+    depth, i, in_cls = 0, 0, False
+    while i < len(rx):
+        c = rx[i]
+        if c == '\\':
+            i += 2
+            continue
+        if in_cls:
+            in_cls = c != ']'
+        elif c == '[':
+            in_cls = True
+        elif c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+        i += 1
+    return depth + (1 if in_cls else 0)
+
+
+def join_where_regex(av):
+    """S111 QMISS7: `--where (seq == 75|== 81)` typed inside a question without quotes split into `(seq`, `==`, `75|==`, `81)` and was refused. The words after --where are one
+    regex while a `(` or `[` it opened is still open: they are joined with the single spaces they were typed with. A balanced value (a quoted `'(bl |bctrl)'`, a plain word) is untouched."""
+    out, i = [], 0
+    while i < len(av):
+        out.append(av[i])
+        if av[i] == '--where' and i + 1 < len(av):
+            val = av[i + 1]
+            i += 2
+            while open_depth(val) > 0 and i < len(av):
+                val += ' ' + av[i]
+                i += 1
+            out.append(val)
+            continue
+        i += 1
+    return out
+
+
 def split_question(s):
-    lx = shlex.shlex(s, posix=True)
+    lx = shlex.shlex(unescape_quotes(s), posix=True)
     lx.whitespace_split = True
     lx.escape = ''          # a backslash is a path separator here, not an escape
-    av = list(lx)
+    av = join_where_regex(list(lx))
     j = 1
     while j < len(av) and av[j].startswith('-'):       # review: `py -I tools\q\q.py ...` (the interpreter's own options before the script)
         j += 1

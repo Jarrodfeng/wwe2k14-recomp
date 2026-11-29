@@ -139,8 +139,62 @@ def real():
     twin('real: seqid 31 = sub_827DCCA0', by.get(31) == 'sub_827DCCA0')
 
 
+def budget_per_site():
+    """S111 QMISS5: the slice budget is per call site. One Slicer serves every site, and its running node total used up by the first sites turned
+    every later `li r5,92` into `? = 92` (q callargs sub_82C79000 r5: sub_827AD550 +0x644 and sub_82893748 +0x28 printed as unknown)."""
+    tmp = tempfile.mkdtemp(prefix='qcallargs_budget_')
+    try:
+        S = qs.PlantSource(tmp)
+        F, C = 0x82500000, 0x82500100
+        S.add(F, ['blr'])
+        items = []
+        for _ in range(30):
+            items += ['li r5,92', 'bl 0x%08x' % F]
+        S.add(C, items + ['blr'])
+        for i in range(30):
+            S.edge(C, C + 8 * i + 4, F)
+        kinds = [s['args']['r5']['kind'] for s in qcallargs.callargs(S, F, ['r5'], budget=6)['sites']]
+        check('budget per site: all 30 constants stay constant with budget 6 (a running total cut the later ones)', kinds == ['const'] * 30, str(kinds[:12]))
+        twin('budget per site: the later sites are cut', kinds != ['const'] * 30)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def budget_total():
+    """review S111 QMISS5: the per-value budget alone cost 19 min on 551 sites; a run total (--total) bounds the call. Once it is spent a constant is still
+    answered (free, through register defs) and every other value is MARKED cut, never shown as a plain unknown."""
+    tmp = tempfile.mkdtemp(prefix='qcallargs_total_')
+    try:
+        S = qs.PlantSource(tmp)
+        F, C = 0x82500000, 0x82500100
+        S.add(F, ['blr'])
+        items = []
+        for _ in range(10):
+            items += ['li r5,92', 'bl 0x%08x' % F, 'lwz r5,8(r3)', 'bl 0x%08x' % F]
+        S.add(C, items + ['blr'])
+        for i in range(20):
+            S.edge(C, C + 8 * i + 4, F)
+        r = qcallargs.callargs(S, F, ['r5'], budget=6, total=0)
+        a = [s['args']['r5'] for s in r['sites']]
+        consts = [x for x in a[0::2]]
+        others = [x for x in a[1::2]]
+        check('total spent: every li r5,92 site is still the constant 92, not cut', all(x['kind'] == 'const' and x['values'] == [92] and not x['cut'] for x in consts), str(consts[:3]))
+        check('total spent: every lwz r5,8(r3) site is marked cut', all(x.get('cut') for x in others) and r['budget']['values_cut'] == 10, str(others[:3]) + str(r['budget']))
+        lines = []
+        qcallargs.print_result(r, lines.append)
+        check('total spent: the text marks the cut values and says the budget line', sum('(cut by --budget)' in x for x in lines if x.startswith('  0x')) == 10 and any(x.startswith('budget: 10 value(s) cut') for x in lines),
+              '\n'.join(lines))
+        twin('total spent: the cut values printed as plain unknowns', sum('(cut by --budget)' in x for x in lines) == 0)
+        r2 = qcallargs.callargs(S, F, ['r5'], budget=6, total=None)
+        check('no total: nothing is cut', not any(s['args']['r5']['cut'] for s in r2['sites']), str(r2['budget']))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     planted()
+    budget_per_site()
+    budget_total()
     if '--no-real' not in sys.argv:
         real()
     nf, nt = len(qs.FAILS), len(qs.TWINS_MISSED)

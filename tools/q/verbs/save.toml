@@ -6,4 +6,7 @@ usage_slot = "u31"
 
 [[usage]]
 order = 31
-text = '''  save [titles|options|dlc|caw|threads] [--data M]   decode a user-data mirror (tools/save/save_read.py; docs/formats/save_data.md); `save check EXPR...` exits 1 when a precondition is false'''
+text = '''  save [titles|options|dlc|caw|threads] [--data M]   decode a user-data mirror (tools/save/save_read.py; docs/formats/save_data.md); `save check EXPR...` exits 1 when a precondition is false
+  save PATH [--arena SLOT] [--paint] [--json]   every created arena in a save folder / SaveData.Dat, offline: id, name, parts, switches, 28 paint categories, logos (tools/save/arena_save.py)
+  save PATH --records [--arena SLOT] [--json]   the 45 logo records of each created arena: category surface, design, kind decoded (26 = player store, else /CR<kind>/T<design/30>), pos / angle / scale, store header, per-category summary (tools/save/arena_logos.py)
+  save PATH --logo-png DIR [--arena SLOT]   S111 TEXFIND: the player-logo store pictures (kind 26, designs 0..7) of each created arena as PNGs (palette A,R,G,B; DIR under out\) (tools/save/arena_logo_png.py)'''

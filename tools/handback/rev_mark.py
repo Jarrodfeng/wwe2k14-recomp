@@ -51,7 +51,27 @@ def verdict_ok(text):
     return bool(said) and said[-1] != "BACK TO DESIGN"
 
 
+_VCACHE = {}
+
+
+def prefetch(root, rels, jobs=6):
+    """S111 LODGEFAST: reads the versions of many notes at once (one `git log --full-history` is ~1 s of history walk per note; the walks are independent), into the
+    cache `versions` answers from. A lodge_lint --all sweep spends nearly all its time here."""
+    from concurrent.futures import ThreadPoolExecutor
+    rels = list(rels)
+    with ThreadPoolExecutor(max_workers=max(1, min(jobs, len(rels) or 1))) as ex:
+        for rel, v in zip(rels, ex.map(lambda x: _versions_git(root, x), rels)):
+            _VCACHE[(root, rel)] = v
+
+
 def versions(root, rel):
+    """-> [(commit, text)] of the note (see _versions_git); the prefetched answer when `prefetch` read it."""
+    if (root, rel) in _VCACHE:
+        return _VCACHE[(root, rel)]
+    return _versions_git(root, rel)
+
+
+def _versions_git(root, rel):
     """-> [(commit, text)] of the note, oldest first (every line of git history at root: --full-history, so a merge that took one side's
     text does not hide the other side's versions); None when git cannot say. One `git cat-file --batch` reads every version."""
     r = subprocess.run(["git", "-C", root, "log", "--full-history", "--topo-order", "--reverse", "--format=%H", "--", rel], capture_output=True)

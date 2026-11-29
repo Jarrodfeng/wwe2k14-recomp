@@ -17,7 +17,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
+#include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -47,6 +50,9 @@ struct CovState {
   std::unordered_map<uint32_t, Wwe2k14EquivStubFn> stubs;
   const Wwe2k14EquivHost* host = nullptr;
   std::atomic<uint32_t> outside{0};  // the last address entered outside the allowlist (host->call logs it)
+  // S111 EQUIVSAFE: every (entered function, the caller's lr) the run saw, once each: the report's "entry" lines, which
+  // tools\equiv\equiv.py compares with the test's declared indirect targets (a bctrl's lr is its site + 4).
+  std::set<std::pair<uint32_t, uint32_t>> entries;
 };
 inline CovState& Cov() {
   static CovState* s = new CovState;  // never destroyed (the process ends with _Exit)
@@ -55,13 +61,14 @@ inline CovState& Cov() {
 
 enum class Entry { kRun, kStubRan, kStubbed, kOutside };
 
-inline Entry OnEntry(uint32_t addr) {
+inline Entry OnEntry(uint32_t addr, uint32_t lr = 0) {
   CovState& s = Cov();
   if (!addr) return Entry::kRun;
   Wwe2k14EquivStubFn fn = nullptr;
   bool allowed = false;
   {
     std::lock_guard lock(s.mutex);
+    s.entries.insert({addr, lr});
     allowed = s.allow.count(addr) != 0;
     if (auto it = s.stubs.find(addr); it != s.stubs.end()) fn = it->second;
   }
@@ -71,6 +78,19 @@ inline Entry OnEntry(uint32_t addr) {
     return Entry::kOutside;
   }
   return fn ? Entry::kStubRan : Entry::kRun;
+}
+
+// The report lines "entry 0xTARGET 0xLR" for every entry OnEntry saw (empty in a build without the coverage seam).
+inline std::string EntryLines() {
+  CovState& s = Cov();
+  std::lock_guard lock(s.mutex);
+  std::string out;
+  char buf[48];
+  for (const auto& [addr, lr] : s.entries) {
+    std::snprintf(buf, sizeof buf, "entry 0x%08X 0x%08X\n", addr, lr);
+    out += buf;
+  }
+  return out;
 }
 
 [[noreturn]] inline void RaiseOutside() {

@@ -179,10 +179,10 @@ def function_rows(con, fn, setters, getters, trace=True, pair=True, cache=None, 
     """-> [row] in listing order for one function: a setter call {off, kind set|restore|save, key, fn, via, tail, args {reg: {imm, root}},
     restore, value_reg} or a getter read {off, kind 'read', key, fn}. trace=False: no literal tracer (the planted twin: every value is
     `reg` with no root); pair=False: no restore pairing (the second twin)."""
-    import qconstdiff
+    import qfxjoin
     import qrstdiff as R
     cache = {} if cache is None else cache
-    insns = insns if insns is not None else qconstdiff._insns(con, fn)
+    insns = insns if insns is not None else qfxjoin._insns(con, fn)
     state, _idx = R.flow(insns, fn, {})
     own = {x.addr for x in insns}
     rows = []

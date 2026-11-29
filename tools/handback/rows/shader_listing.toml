@@ -1,0 +1,4 @@
+name = "shader_listing"
+order = 566
+reads = '''no tracked file holds 3 or more consecutive lines shaped like the SDK's shader listing (a cf / ALU / fetch mnemonic then register operands): rule 1, game microcode never reaches a committed file (S111 SHADERMAP; planted twins: shadermap_selftest.py)'''
+script = 'tools/shaders/shadermap/listing_lint.py'

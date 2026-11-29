@@ -1298,6 +1298,13 @@ class App {
   // Session 98 (Arena Viewer phone port, stage C): the PC launcher's MODS tab button. The viewer reads the same game files (and the
   // DLC packs as the DLC page has them) in its own activity over this launcher; Back there comes back here.
   void ModsPage() {
+    // S111 (Jarrod: "We don't have a toggle for permanent blood on the android launcher. We should add it to the top of the MODS page,
+    // with a 'Gameplay Mods' category"): the PC launcher's PERMANENT BLOOD (settings_pages.inc), the same key and flag.
+    GroupTitle("GAMEPLAY MODS");
+    if (Toggle("PERMANENT BLOOD", s_.permanent_blood,
+               "The blood on the mat and the floor stays for the whole match instead of fading after about 10 seconds. "
+               "Needs the game's blood option on."))
+      Save();
     GroupTitle("ARENA VIEWER");
     Note("Walk around the arenas and wrestlers of your own game files. One finger looks, two fingers move, pinch goes forward "
          "or back, a tap picks a part. Landscape only; Back leaves it.");

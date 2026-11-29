@@ -333,6 +333,21 @@ def game_block(qmod, index, x, fcon):
         con.close()
 
 
+def image_str_block(qmod, index, x):
+    """S111 QMISS6: the game image's strings that CONTAIN the word (`UNLK` finds "/UNLK/ICON"); q str REGEX is the verb for the full answer. Never raises."""
+    if qmod is None or len(x) < 3 or addr_of(x) is not None or re.fullmatch(r'sub_[0-9A-Fa-f]+', x):
+        return None
+    try:
+        con = qmod.connect(index or qmod.DB)
+        rows = con.execute('SELECT addr, text FROM strings WHERE instr(text, ?) > 0 ORDER BY addr', (x,)).fetchall()
+        con.close()
+    except Exception:      # noqa: BLE001 - no game index / no strings table: find goes on without this kind
+        return None
+    if not rows:
+        return None
+    return {'n': len(rows), 'rows': [{'addr': qmod.h(r['addr']), 'text': r['text']} for r in rows[:CAP_SYMS]]}
+
+
 def sdk_block(x):
     if not IDENT.match(x) or has_ext(x):
         return None
@@ -373,8 +388,9 @@ def fact_block(x, spec, root, limit=50):
     hits = [h for h in r['hits'] if qcap.in_scope(h['file'], spec)]
     if not hits:
         return None, con
-    return {'mode': r['mode'], 'total': min(r.get('n_matches', len(hits)), 400) if not spec else len(hits), 'hits': hits,
-            'capped': r.get('n_matches', 0) >= 400, 'rebuilt_s': info.get('rebuilt_s')}, con
+    # S111 SILENTCUT review: n_matches is exact (qfact's SQL LIMIT 400 is gone); only the --in total, counted over the first 400 hits, is a floor
+    return {'mode': r['mode'], 'total': r.get('n_matches', len(hits)) if not spec else len(hits), 'hits': hits,
+            'capped': bool(spec) and r.get('n_matches', 0) > 400, 'rebuilt_s': info.get('rebuilt_s')}, con
 
 
 def line_block(root, x, spec):
@@ -447,6 +463,7 @@ def answer(x, root, db=None, spec=None, qmod=None, index=None, structural=True, 
     fb, fcon = fact_block(x, spec, root, 400 if full else 50)      # --json / --all: every section (never cut)
     if structural:
         put('game', game_block(qmod, index, x, fcon))
+        put('image string', image_str_block(qmod, index, x))
         put('sdk', sdk if sdk and not kinds.get('cvar', {}).get('sdk_defs') else None)
     tb = text_block(code, x, pr.needle, spec)
     put('text in code', tb if tb['lines'] else None)
@@ -576,6 +593,13 @@ def print_answer(r, a):
                   + f'  size {g["size"]}; {g["call_sites"]} call sites in {g["callers"]} functions' + (': ' + ', '.join(g['first_callers']) + (' ...' if g['callers'] > len(g['first_callers']) else '') if g['first_callers'] else ''))
             print(f'  next: q fn {g["func_addr"]} | q decomp {g["func_addr"]} | q callers {g["func_addr"]} | q order {g["func_addr"]} (when it runs in a frame)'
                   f' | which vtable / class holds it: q vtable --of {g["func_addr"]}')
+    if 'image string' in k:
+        b = k['image string']
+        print(f'image string (substring, case-sensitive): {b["n"]} game-image strings contain {x!r}; all, with the code that uses them: q str {qcap.requote([re.escape(x)])}')
+        for s_ in b['rows']:
+            print(f'    {s_["addr"]} {json.dumps(s_["text"])[:100]}')
+        if b['n'] > len(b['rows']):
+            print(f'    {qcap.trim_line(len(b["rows"]), b["n"], "strings", f"q str {qcap.requote([re.escape(x)])}", narrow=False)}')
     if 'sdk' in k:
         s = k['sdk']
         print(f'sdk (index as last built): {len(s["defs"])} definition(s), {s["refs"]} reference lines; next: q sdk refs {q}')
@@ -593,7 +617,7 @@ def print_answer(r, a):
         f = k['fact']
         hits = f['hits']
         sh, cut = qcap.cap(hits, CAP_FACT, all_)
-        print(f'fact: {f["total"]}{"+" if f["total"] >= 400 or f.get("capped") else ""} matching sections' +('' if f['mode'] == 'all' else f' ({f["mode"]})') + (f'  (library index rebuilt in {f["rebuilt_s"]:.1f} s)' if f.get('rebuilt_s') else ''))
+        print(f'fact: {f["total"]}{"+" if f.get("capped") else ""} matching sections' +('' if f['mode'] == 'all' else f' ({f["mode"]})') + (f'  (library index rebuilt in {f["rebuilt_s"]:.1f} s)' if f.get('rebuilt_s') else ''))
         for h in sh:
             print(f'  {h["file"]}:{h["line"]}  [{h["kind"]}]  {h["heading"][:100]}')
         if cut or f['total'] > len(sh):

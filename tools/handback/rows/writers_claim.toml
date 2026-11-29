@@ -1,0 +1,5 @@
+name = "writers_claim"
+order = 510
+reads = '''the docs\research\ notes of the diff with a ```claims block: a row that says only writer / flips / alternates about a +N field must name every writer `q field N --global ADDR --writes` lists, or be marked [L] (planted twins run each time; --all sweeps)'''
+script = 'tools/lint/writers_claim_lint.py'
+with_base = true

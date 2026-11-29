@@ -404,6 +404,23 @@ bool StartForGame() {
     FillRawImage(image, rgba.data(), w, h);
     return true;
   };
+  // S111 SHOTORDER: the script's screenshot arms on the guest thread (the tick it wants) and the worker takes that ticket's own answer
+  // START-ONLY(OFF): the stream build has no scene host (its LiveSink picture is taken as before: ticket 0)
+  g_shown_frame_arm = [](uint64_t want) -> uint64_t {
+    SceneHost* host = g_host.get();
+    return host ? host->ArmShot(want) : 0;
+  };
+  // START-ONLY(OFF): the pair of the arm above
+  g_shown_frame_take = [](rex::ui::RawImage& image, uint64_t ticket) {
+    SceneHost* host = g_host.get();
+    std::vector<uint8_t> rgba;
+    uint32_t w = 0, h = 0;
+    uint64_t guest = kShownFrameUnknown;
+    if (!host || !host->TakeShot(ticket, rgba, w, h, 2000, &guest)) return false;
+    t_shown_guest_frame = guest;
+    FillRawImage(image, rgba.data(), w, h);
+    return true;
+  };
   // S103 RBC: the game's GPU read-backs get the scene of the newest OURS 3D frame (SceneHost::RequestScene / CaptureScene: `out`, raw, no 2D, no curve), see renderer_game/readback_ours.h and thumb_defer_off.h.
   // START-ONLY(OFF): the stream build serves its read-backs from the reader
   g_scene_request_owner = [](SceneAnswer cb) {
@@ -416,10 +433,10 @@ bool StartForGame() {
   };
   // S108 SHOT-A: the input script's `shot` / `record` verbs ask the host to save the record of the next drawn frame (src\shown_frame.h g_record_save_owner; the stream build leaves it null: "no scene host").
   // START-ONLY(OFF): the stream build has no host to save from
-  g_record_save_owner = [](const std::string& path, std::string& why) {
+  g_record_save_owner = [](const std::string& path, std::string& why, uint64_t want) {
     SceneHost* host = g_host.get();
     if (!host) { why = "no scene host"; return false; }
-    return host->RequestRecordSave(path, why);
+    return host->RequestRecordSave(path, why, want);
   };
   frame_tick::TheCurve().RepostIfKnown();   // a table the game set at boot reaches the first frame
   // START-ONLY(OFF): the poster of every present is the host's (the stream build presents through LiveSink)

@@ -188,6 +188,11 @@ inline std::string ParseScriptLine(const std::string& rest, uint32_t& id, bool& 
   return bad.empty() ? "" : "page N [back]: " + bad;
 }
 
+// The front-end sequence ids 75 / 80 / 81: the game's own sequence-front test sub_8283ABD8 (REACH claim 7; the exit-24 gate, menu_exits) and its
+// SmartMenu gate sub_8283D370 (BACK.md claim 11) take the same three. ONE list for ours: ReadyWhy below, menu_goto.h Tick, menu_home_core.h
+// (InFrontEnd, the seat release's refusal). S111 MENUTEST: the tester case seq_front calls this function against sub_8283ABD8.
+inline bool IsFrontEndSeq(uint32_t seq) { return seq == 75 || seq == 80 || seq == 81; }
+
 // S110 BACK (docs/research/s110/BACK.md): a request made while the front end is not ready WAITS for the game's own menu. Ready = SM != 0,
 // sequence 75 / 80 / 81, the flow table read, holder state 2, focus gate open, SM+36 == 2 (the only state that serves the mailbox),
 // and the mailbox not armed. Returns "" when a request can be armed, else the reason. Pure: the caller reads every value each frame.
@@ -209,7 +214,7 @@ constexpr uint32_t kReturnFrames = 600;
 inline std::string ReadyWhy(uint32_t sm, uint32_t seq, bool table, uint32_t holder_state, uint32_t lock56, uint32_t list_state, bool armed,
                             uint32_t menu) {
   if (!sm) return "no SmartMenu (the game is inside a screen or on its way back to the menu)";
-  if (seq != 75 && seq != 80 && seq != 81) return "no front end is running (sequence " + std::to_string(seq) + ")";
+  if (!IsFrontEndSeq(seq)) return "no front end is running (sequence " + std::to_string(seq) + ")";
   if (!table) return "the flow table is not readable";
   if (holder_state != 2) return "the flow table holder is not loaded (state " + std::to_string(holder_state) + ")";
   if (lock56 != 0) return "the focus gate is closed";

@@ -49,6 +49,7 @@ ROWS = [
     row('III', 'C', 'a site past the end', 'x', off='0x9000'),
     row('JJJ', 'C', 'ENVCUBE-style absolute citation', f'TEXDIFF (0x{F + 0x1A0:08X}..0x{F + 0x1B8:08X}: 7 sites)'),
     row('KKK', 'C', 'old claim', f'decomp sub_{F:08X} +0x300'),
+    row('KKK', 'C', 'old note about another function, citing this one', 'decomp sub_%08X +0x580' % F, func=F + 0x2000),   # S111 CLAIMCLASH review: older than LLL, not struck by it (another function)
     row('LLL', 'C', 'new claim', f'decomp sub_{F:08X} +0x300', supersedes='docs/research/s111/KKK.md +0x300'),
     row('MMM', 'C', 'other function cites this one', 'decomp sub_%08X +0x3C0 (sub_%08X is a callee)' % (F, F + 0x1000), func=F + 0x2000),
 ]
@@ -88,7 +89,8 @@ def checks():
     ck('B5 DISPUTED names both, never merged', len(dis) == 1 and 'created_flag' in dis[0].text and 'dead_flag' in dis[0].text, str(dis))
     ck('B6 STALE for the explicit offset past the end', any(f.tag == 'STALE' and 'III' in f.text for f in fs), str([f.text for f in fs if f.tag == 'STALE']))
     ck('B7 the absolute citation is a site', any(f.off == 0x1A0 and f.hi == 0x1B8 for f in sites), str([(f.off, f.hi) for f in sites]))
-    ck('B8 superseded row struck, newer shown', any(f.off == 0x300 and 'LLL' in f.text for f in sites) and not any('KKK' in f.text for f in sites))
+    ck('B8 superseded row struck, newer shown', any(f.off == 0x300 and 'LLL' in f.text for f in sites) and not any('KKK' in f.text and f.off == 0x300 for f in sites))
+    ck('B8b a supersedes strikes the named note\'s rows on its own function only', any(f.off == 0x580 and 'KKK' in f.text for f in sites), str([(f.off, f.text) for f in sites]))
     ck('B9 function-level fact', any(f.tag == 'C' and f.off is None and 'FFF' in f.text for f in fs))
     ck('B10 cross-citation reaches the cited function', any('MMM' in f.text for f in sites if f.off == 0x3C0), str([f.text for f in sites]))
     hdr_text = ' '.join(hdr)

@@ -1,0 +1,4 @@
+name = "off_census"
+order = 220
+reads = '''live.cpp, scene_host.cpp, live_scene.cpp, scene_skip.h'''
+script = 'tools/scene/off_census_lint.py'

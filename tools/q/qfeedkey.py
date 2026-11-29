@@ -33,11 +33,12 @@ from collections import Counter, defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import qfeed   # noqa: E402
+import qfeedconst   # noqa: E402
 
 DRAWN = ['model', 'material', 'particle', 'light', 'arena', 'crowd', 'camera', 'ui']
 OUT_TSV = os.path.join(qfeed.ROOT, 'out', 'feed', 'feed_keyed.tsv')
 TSV_COLS = ['file', 'line', 'func', 'reader', 'kind', 'addr', 'family', 'base', 'off', 'width', 'old_status', 'route', 'key', 'key_name',
-            'evidence', 'writers_n', 'top_writers', 'result', 'reason']
+            'evidence', 'writers_n', 'top_writers', 'result', 'reason', 'stream_only']   # stream_only: 1 = the file compiles only under WWE2K14_STREAM() (qfeedstream.py)
 GLOAD = re.compile(r'^(?:\(\s*u?int32_t\s*\)\s*)?[\w:\.>\-]*?(?:u32|Ld32|Rd32|ReadU32|GuestU32|LoadU32|Read32)\s*\((.*)\)$')
 CTOR_CMT = re.compile(r'\b(?:constructor|ctor)\s+(sub_[0-9A-Fa-f]{8})')
 HOOKARG = re.compile(r'^\(*ctx\.r(\d+)\.u(?:32|64)\)*$')
@@ -155,8 +156,9 @@ def unit_span(code, i):
 
 
 def load_source(addr_expr, consts, text, j):
-    """a pointer read from memory at addr_expr -> ('global', G) | ('chain', (parent local, offset)) | ('other', text)"""
-    b, off, idx = qfeed.parse_addr(re.sub(r'\b\w+::', '', addr_expr), consts)   # constants are keyed by their bare name (qfeed.load_consts)
+    """a pointer read from memory at addr_expr -> ('global', G) | ('chain', (parent local, offset)) | ('other', text)
+    consts: a dict, or the file's qfeedconst.ByLine (a constant resolves in line j's own file / namespace; a qualified name stays qualified)"""
+    b, off, idx = qfeed.parse_addr(addr_expr, qfeedconst.at_line(consts, j))
     if idx or off is None:
         return ('other', text[:40], j)
     if b == 'ABS' and off >= 0x80000000:
@@ -218,6 +220,7 @@ def sources(code, orig, start, end, var, consts, params):
 class Keyer:
     def __init__(self, ix, consts):
         self.ix, self.consts = ix, consts
+        self.rel = ''     # the file of the line being resolved (key_rows sets it): a constant resolves in its own file / namespace (S111 CONSTNS)
 
     def _vt_key(self, vts, evid, route):
         vts = tuple(sorted(vts))
@@ -236,7 +239,7 @@ class Keyer:
         if hm:
             srcs = [('hookarg', int(hm.group(1)), i)]
         elif re.fullmatch(r'[A-Za-z_]\w*', base):
-            srcs = sources(code, orig, start, end, base, self.consts, params)
+            srcs = sources(code, orig, start, end, base, qfeedconst.ByLine(self.consts, self.rel, code) if isinstance(self.consts, qfeedconst.Consts) else self.consts, params)
         else:
             return no('member / compound expression `%s`' % base[:30])
         if not srcs:
@@ -329,11 +332,14 @@ def key_rows(rows, files, W, ix):
     cache = {}
     reads = defaultdict(list)    # key id -> [(off, width)]
     handles_of = {}
+    import qfeedstream   # S111 FEEDLOC2: the files the stream-free build cannot reach
+    so_files = qfeedstream.stream_only_files(qfeed.ROOT)
     for r in rows:
-        r.update(route='', key='', key_name='', evidence='', writers_n='', top_writers='', result='', reason='', old_status=r['status'])
+        r.update(route='', key='', key_name='', evidence='', writers_n='', top_writers='', result='', reason='', old_status=r['status'],
+                 stream_only='1' if r['file'] in so_files else '')
         if r['kind'] not in ('field', 'check', 'hull'):
             r['result'] = {'forward': 'n/a forwarded', 'reg': 'n/a hook register', 'host_ptr': 'n/a span', 'copy_deref': 'n/a bulk copy',
-                           'phys': 'n/a physical'}.get(r['kind'], 'n/a')
+                           'phys': 'n/a physical', 'span': 'n/a span'}.get(r['kind'], 'n/a')
             continue
         base, hasoff, idx = r['base'], r['off'] != '', r['addr'].endswith('+idx')
         if base == 'ABS':
@@ -352,6 +358,7 @@ def key_rows(rows, files, W, ix):
         i = r['line'] - 1
         ck = (r['file'], unit_span(code, i)[0], base)
         if ck not in cache:
+            keyer.rel = r['file']
             cache[ck] = keyer.resolve(code, orig, i, base)
         k = cache[ck]
         r['route'] = k['route']
@@ -407,11 +414,21 @@ def summary(rows, out=print):
         c = Counter(r['result'] for r in rs)
         res = sum(1 for r in rs if r['route'] not in ('', 'unresolved'))
         old = sum(1 for r in rs if r['old_status'] in ('K', 'G', 'T', 'named'))
-        out('  %-10s %4d / %4d / %4d / %3d / %3d / %4d   [old %d]' % (f, len(rs), res, c['known'], c['image'], c['indexed'], c['unknown'], old))
+        out('  %-10s %4d / %4d / %4d / %3d / %3d / %4d   [old %d]  stream_only %d' % (f, len(rs), res, c['known'], c['image'], c['indexed'], c['unknown'], old,
+                                                                              sum(1 for r in rs if r.get('stream_only'))))
         if f == 'DRAWN':
             tot = (len(rs), res, c['known'], c['image'], c['indexed'], c['unknown'], old)
     out('overall (drawn families): %d reads, key resolved %d (%.1f%%), writer known %d (%.1f%%); FEED.md started at 759 reads, 123 known.'
         % (tot[0], tot[1], 100.0 * tot[1] / max(1, tot[0]), tot[2], 100.0 * tot[2] / max(1, tot[0])))
+    drawn = [r for r in fields if r['family'] in DRAWN]
+    so = sum(1 for r in drawn if r.get('stream_only'))
+    out('stream-free build (the coverage build): of %d drawn-family field reads, %d sit in stream-only files (compiled only under WWE2K14_STREAM(), never reached); %d reachable.'
+        % (len(drawn), so, len(drawn) - so))
+    allf = Counter(r['family'] for r in fields)
+    out('  all families: %d field reads, %d in stream-only files, %d reachable in the stream-free build; d3d_state: %d reads, %d stream-only, %d reachable.'
+        % (len(fields), sum(1 for r in fields if r.get('stream_only')), sum(1 for r in fields if not r.get('stream_only')), allf['d3d_state'],
+           sum(1 for r in fields if r['family'] == 'd3d_state' and r.get('stream_only')),
+           sum(1 for r in fields if r['family'] == 'd3d_state' and not r.get('stream_only'))))
     out('not field reads (a span or an address decided by the caller, never a fixed field): ' +
         str(dict(Counter(r['kind'] for r in rows if r['kind'] not in ('field',)))))
     # bases per route (units: file + function + local name)
@@ -454,7 +471,7 @@ def load_index():
     names = {}
     try:
         import q as qmod
-        for addr, _f, e in qmod.load_db_entries():
+        for addr, _f, e in qmod.load_db_entries(raw=True):      # S111 QBLIND: the names go into the feed rows (cached by content): raw
             names[addr] = e.get('name')
     except Exception:
         pass
@@ -468,7 +485,11 @@ def run(argv):
     ap.add_argument('--tsv', default=OUT_TSV)
     ap.add_argument('--writers', metavar='FUNC', help='the read sites FUNC was observed writing in the recorded runs')
     ap.add_argument('--also', action='append', default=[], help='an extra run folder with feed_reads.tsv + stores.tsv')
+    ap.add_argument('--table', nargs='+', metavar='FILE', help='the rows of several files in one run, from the content-keyed cache (qoursfeedtab.py; the bridge of q ours sheet)')
     a = ap.parse_args(argv)
+    if a.table:
+        import qoursfeedtab
+        return qoursfeedtab.run(a.table)
     import qfeedseen
     W, ix = load_index()
     if W is None:
@@ -489,6 +510,8 @@ def run(argv):
         return 0
     rows, files, _p, _W = qfeed.collect(W)
     reads, handles_of = key_rows(rows, files, W, ix)
+    import qfeedwalk   # S111 WRITERS166: the flow walk's writers (WRITERS166_writers.tsv) make unknown rows `known`, method flow-walk
+    n_walk = qfeedwalk.apply(rows)
     write_tsv(rows, a.tsv)
     if a.unread:
         unread(rows, reads, handles_of, ix)
@@ -496,13 +519,16 @@ def run(argv):
         fl, _, ln = a.where.partition(':')
         sel = [r for r in rows if r['file'].replace('\\', '/').endswith(fl.replace('\\', '/')) and (not ln or str(r['line']) == ln)]
         for r in sel:
-            print('%s:%d %-12s %-10s %-22s %-9s %s %s | %s %s' % (r['file'], r['line'], r['family'], r['reader'], r['addr'], r['result'],
-                  r['key'] or r['route'] or '-', r['evidence'] or r['reason'], r['writers_n'] and ('writers %s' % r['writers_n']), r['top_writers']))
+            print('%s:%d %-12s %-10s %-22s %-9s %s %s | %s %s%s' % (r['file'], r['line'], r['family'], r['reader'], r['addr'], r['result'],
+                  r['key'] or r['route'] or '-', r['evidence'] or r['reason'], r['writers_n'] and ('writers %s' % r['writers_n']), r['top_writers'],
+                  '  [stream_only: the stream-free build cannot reach this file]' if r.get('stream_only') else ''))
             if seen is not None:
                 print('      ' + qfeedseen.row_suffix(r['file'], r['line'], seen, ix.fname))
         print('-- %d rows' % len(sel))
     else:
         summary(rows)
+        out_walk = 'known by the flow walk (method flow-walk, tools\\q\\qfeedwalk.py): %d rows included in the counts above' % n_walk
+        print(out_walk)
         if seen is not None:
             qfeedseen.seen_summary(rows, seen, DRAWN)
     print('-> %s' % os.path.relpath(a.tsv, qfeed.ROOT), file=sys.stderr)

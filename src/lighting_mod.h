@@ -65,6 +65,7 @@
 
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -662,12 +663,13 @@ inline void ApplyArenaKey(uint8_t* base, uint32_t key) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Hooks 2 and 3: the entrance.
 
-inline uint32_t Ld32(const uint8_t* base, uint32_t a) {
+inline uint32_t Ld32(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t v;
   std::memcpy(&v, base + a, 4);
   return std::byteswap(v);
 }
-inline float LdF(const uint8_t* base, uint32_t a) { return std::bit_cast<float>(Ld32(base, a)); }
+inline float LdF(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) { return std::bit_cast<float>(Ld32(base, a WWE_FEED_LOC_ARG)); }   // review FEEDLOC: Ld32 notes it at our caller
 inline void StF(uint8_t* base, uint32_t a, float f) {
   const uint32_t v = std::byteswap(std::bit_cast<uint32_t>(f));
   std::memcpy(base + a, &v, 4);

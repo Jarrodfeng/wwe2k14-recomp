@@ -1,0 +1,68 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true --wwe2k14_letter_jump=true --wwe2k14_letter_ui=true --wwe2k14_letter_ui_layout=dim=600000FF
+# S111 lane MC_RUNS, run 15 (docs\research\s111\MC_RUNS.md), row 10 (Q11.3) again. Runs 7369 / 7372 drew, for the tag `<$COLOR #P0P1P2P3>` on the select screen's neighbour letters (src\letter_ui_core.h key dim):
+#   FF0000FF green, 00FF00FF blue, 0000FFFF yellow (R+G), FFFF00FF cyan (G+B), 00FFFFFF magenta (R+B), FF00FFFF dark red.  Not additive: a pair of 0xFF may reach the colour as a sign-extended int (the open tag
+# stores four ints at text object +608..+620). This run uses values below 0x80 only, so no sign effect: 60 in one pair at a time (and the alpha pair 0xFF), then 60 in two pairs, then the alpha pair alone 80 / 40.
+# Each value is set live (cvar), the strip is rebuilt by RIGHT then LEFT, 90 frames settle, one shot. Menu-driven as s111_mc_pages.txt (page 17 = the select screen, A = the slot's grid).
+on_fail continue
+log bench: start scene mc_colour
+include boot_to_menu
+wait_state menu 1 1200 30
+page 17
+wait_state menu 2000 900 4 optional
+wait_frames 300
+press A
+wait_frames 90
+screenshot mc15_dim_600000FF
+log mc15: strip dim=600000FF (flag)
+cvar wwe2k14_letter_ui_layout dim=006000FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_006000FF
+log mc15: strip dim=006000FF
+cvar wwe2k14_letter_ui_layout dim=000060FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_000060FF
+log mc15: strip dim=000060FF
+cvar wwe2k14_letter_ui_layout dim=606000FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_606000FF
+log mc15: strip dim=606000FF
+cvar wwe2k14_letter_ui_layout dim=600060FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_600060FF
+log mc15: strip dim=600060FF
+cvar wwe2k14_letter_ui_layout dim=006060FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_006060FF
+log mc15: strip dim=006060FF
+cvar wwe2k14_letter_ui_layout dim=FFFFFF80
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_FFFFFF80
+log mc15: strip dim=FFFFFF80
+cvar wwe2k14_letter_ui_layout dim=FFFFFF40
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 90
+screenshot mc15_dim_FFFFFF40
+log mc15: strip dim=FFFFFF40
+log bench: done
+wait_frames 30
+quit

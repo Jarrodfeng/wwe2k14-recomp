@@ -14,7 +14,8 @@ CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 PLANTS = {'file_kept': 'bind.guest_pictures', 'no_reread': 'flush.reread', 'silent_fail': 'report.unreadable_named', 'budget_ignored': 'budget.first_take_bounded',
           'last_dup_wins': 'bind.dup_first_wins', 'gen_ignored': 'stage.same_address_new_stage', 'not2d_reported': 'report.not2d_quiet',
           'late_paint_ignored': 'built.rebuilt_with_painted', 'never_ready_unread': 'list.null_ready_file_pictures', 'tail_corner': 'tail.mip0_read',   # S108 CAP2
-          'header_unseen': 'key.same_handle_new_header'}   # S111 KEYFRESH
+          'header_unseen': 'key.same_handle_new_header',   # S111 KEYFRESH
+          'alpha_stale': 'bind.alpha_of_the_drawn_picture'}   # S111 CAALOGO2
 # S108 CAP2: the SDK's own texture utilities, compiled into the unit as the INDEPENDENT side of the tail-read proof (tools\scene\sdk_tex_layout.cpp; never our reader's arithmetic)
 SDK_SOURCES = [('src', 'graphics', 'pipeline', 'texture', 'util.cpp'), ('src', 'graphics', 'pipeline', 'texture', 'info_formats.cpp'), ('src', 'core', 'math_msvc.cpp')]
 
@@ -92,10 +93,10 @@ def main():
         ('src/scene_live/stage_fx_glue.h', 'carpaint::SetPhys(', 'the glue installs the shared physical reader'),
         ('src/scene_live/stage_fx_glue.h', 'CrowdGuestMem{}.phys(', 'the physical reader is the shared page-checked one'),
         ('src/renderer_scene/rf_c_core.cpp', 'carpaint::Apply(full, *car_paint, ar)', 'the applier binds the game\'s pictures into the created arena model'),
-        ('src/renderer_scene/rf_c_core.cpp', 'h = Fnv(h, car_paint->hash)', 'the paint is part of the set identity (a repaint rebuilds)'),
+        ('src/renderer_scene/rf_c_core.cpp', 'h = Fnv(h, paintbind::Identity(*car_paint))', 'the paint is part of the set identity by name, shape and alpha (a same-shape repaint goes in place: paint_bind.h)'),
         ('src/renderer_scene/rf_c_core.cpp', 'rdr::DrawShortfall("arena_paint", ms.name.c_str()', 'every texture not taken is reported'),
         ('src/renderer_scene/rf_c_core.cpp', '!car_paint->ready', "the live set waits for a READY snapshot (every entry of the list tried once; no wait on the game)"),
-        ('src/scene_live/car_paint.h', 'ReadGameState(gm)', "the latch reads the manager's words fresh at every take (census evidence only)"),
+        ('src/renderer_scene/rf_c_core.cpp', 'paintbind::Sync(', 'a repaint goes into the built set in place (S111 CARBIND, paint_bind.h)'),
         ('src/d3d_textures.h', 'guest_tex_dirty::NoteFlush(ctx.r3.u32)', 'the unlock flush marks a watched header (both builds)'),
     ]
     for rel, needle, what in need:

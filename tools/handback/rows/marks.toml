@@ -1,0 +1,4 @@
+name = "marks"
+order = 100
+reads = '''db\claims + db\seams: the C / L / U totals and open items (a trend, never fails)'''
+func = "check_marks"

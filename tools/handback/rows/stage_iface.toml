@@ -1,0 +1,4 @@
+name = "stage_iface"
+order = 600
+reads = '''src\renderer_scene\fx_tables.h (the variants' interpolator locations / names / defines, from the effect sources), tools\lint\stage_iface_meanings.txt, stage_iface_known.txt: every vertex / fragment pair ChooseEffect's filters can produce must agree at each interpolator location on what it MEANS (normal, colour, uv, light-map uv ...), whatever a define is called; a new mismatching class FAILS, an OPEN row prints (the CAAPOSTCAST pair until its guard lands); planted twin: the pre-fix pick skinned_spec_vertex + base_fragment must mismatch (cached by the hash of the table, the data and the script)'''
+script = 'tools/lint/stage_iface_lint.py'

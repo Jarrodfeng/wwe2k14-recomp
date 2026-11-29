@@ -1,0 +1,23 @@
+# harness: flags --wwe2k14_wm30=1 --wwe2k14_wm30_auto=false --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# intent: owner on
+# S111 lane MC_RUNS, run 5 (docs\research\s111\MC_RUNS.md), row 22: what loading class 8 (request id 8, `/LOAD/SNT?`, no package on this disc) shows.
+# Built on short\s44_wm30_play.txt (same menu drive: boot, the 30 YEARS era cards, A on the era card and the first match, A every 600 frames until the match clock runs).
+# The ENTRLOAD note (docs\research\s111\ENTRLOAD.md) says the intro card's close requests screen 8 only when word 4 of [[0x839295F0]+8]+16 is 0 (the match path sets it to 1), and the
+# class-1 chain sub_828077D8 posts 8 too: so whether a 30 Years start ever shows class 8 is the question. A shot every 20 frames over the whole load and the log's text lines
+# (screen_text: the strings the screens fetch) say what the loading screens are; the bus's screen lines name the sequence. NOT forced: if no class-8 screen shows, the note says so.
+on_fail quit
+log bench: start scene mc_wm30
+include boot_to_menu
+include menu_to_wm30
+wait_frames 180
+screenshot_every 20 mcw
+press_until_file A EVTDSC 6 300 4
+log mcw: match picked
+press_until_state A match_clock !=0 60 600 5
+log mcw: match clock running
+screenshot_every 0
+screenshot mcw_clock
+log_text 24
+log bench: done
+wait_frames 60
+quit

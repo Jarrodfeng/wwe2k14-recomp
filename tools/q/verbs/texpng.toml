@@ -1,0 +1,12 @@
+name = "texpng"
+module = "qtexpng"
+errors = ["qtexpng.TexPngError"]
+
+[[usage]]
+order = 107
+text = '''  texpng PAC ENTRY [--name TEX] [--png OUT] [--list]   S111 TEXDUMP: a pac entry that is a picture (a colour-mapped TGA pattern / logo: car04 4/1023, car20 3/112; a DDS; a texture
+                                 directory + --name) -> PNG from the player's own files, plus its kind / size / alpha range (tools/q/qtexpng.py; runtime twin: --wwe2k14_tex_dump)'''
+
+[[route]]
+order = 148
+text = '''- a pac picture (TGA pattern, logo, DDS) as a PNG, offline: texpng PAC ENTRY --png OUT'''

@@ -1,0 +1,4 @@
+name = "seam"
+order = 50
+reads = '''db\seams rows whose file is in the diff: STALE / AMBIGUOUS anchor / a stored line = FAIL (the diff)'''
+func = "check_seam"

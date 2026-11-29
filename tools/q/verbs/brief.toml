@@ -1,0 +1,16 @@
+name = "brief"
+module = "qbrief"
+errors = ["qbrief.BriefError"]
+
+[[usage]]
+order = 60
+text = '''  brief TEXT_OR_FILE [--out FILE] [--budget N] [--plan] [--call-timeout S]   a bug report / brief draft -> ONE pack of pre-run tool output in seconds (default out\briefs\<slug>_<hash>.md): only the DIRECT leads
+                                 (quoted q commands / sub_X / vtable ADDR / text ids / message ids 5xxxx / log, zip paths / a screen named / the symptom's words), each run through its one-call tool in parallel
+                                 (decomp, vtable, text, msgbox --where, screens, run_read, intake, claims, fact; no route / look / field guesses: call those verbs yourself),
+                                 every section headed with its exact call; each call has its own time cap (default 30 s, then listed as skipped with its command) and the pack's (it ends 15 s
+                                 before q's own WWE_Q_TIMEOUT, default 120: raise that for a longer brief); a quoted command with a write / rebuild option is named, never run;
+                                 the pack file is written after every call (tools/q/qbrief.py)'''
+
+[[route]]
+order = 145
+text = '''- BEFORE writing a probe brief: the pre-run tool output for every lead of the bug report in one pack: brief TEXT_OR_FILE'''

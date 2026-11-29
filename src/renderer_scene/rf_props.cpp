@@ -27,6 +27,7 @@
 #include "pose_rows_report.h"   // S108 AL1: ReportWeaponRows (the shared draw_shortfall)
 #include "load_order.h"   // S105 SKB fix F3: PropAskGatesReady
 #include "floor_blood_keep.h"   // S111 BLOODMOD: the permanent blood mod's splat store (floor_blood::Apply)
+#include "tex_dump.h"   // S111 CLAIMCLASH: texdump::Dump of the desk's live key (--wwe2k14_tex_dump)
 #if __has_include("stb_image.h")
 #include "stb_image.h"
 #else
@@ -334,6 +335,25 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
     const live::beltplate::Ask keys_ask = keyed ? live::beltplate::TheStore().Want(w.object, keys_mask, live::beltplate::HoldMask(*stored), /*chain=*/keys_over_file) : live::beltplate::Ask{};   // S111 CACMATCHTEX: the live model's keys at the name-table indices the file leaves empty (a nameplate, a created belt's plates), by index   // S111 CAATABLE review: the desk's with their mip chains
     if (keys_ask.pending) { ++census.no_model; continue; }   // a wanted DIFFUSE key the hook never tried yet: drawn from the next frame (the hook reads it at the model's next call), like a model not yet resident; an unread normal / specular never holds the prop (review)
     const auto& plate = keys_ask.set;   // (null: nothing wanted / nothing read)
+    // S111 CLAIMCLASH (TEXDUMP, dev): the desk's live key picture (the object the desk samples) beside the stage-list copy rf_c_core.cpp dumps as NAME_game_list. Taken from the key
+    // set itself, once per holder and picture, before the bound-copy lookup below: a bind runs only for a new bound copy (and a repaint of the bind's shape may reach the bound copy
+    // without one), so a dump at the bind would keep the first, stock key and miss the paint.
+    if (keys_over_file && plate && texdump::Active())
+      for (const assets::Material& dm : stored->materials)
+        if (dm.key_diffuse >= 0 && !dm.diffuse_name.empty() && texdump::IsDeskName(dm.diffuse_name) && texdump::Wanted(dm.diffuse_name))
+          if (const live::beltplate::Plate* kp = plate->Find(uint32_t(dm.key_diffuse)); kp && kp->blocks) {
+            static std::mutex dumped_mu;   // (so the dump assumes no single building thread; taken only while the dump is on and a desk name is wanted)
+            static std::set<std::pair<uint64_t, uint64_t>> dumped;   // (holder, picture hash): the picture is copied and hashed once, not every frame
+            bool fresh;
+            {
+              std::lock_guard<std::mutex> lk(dumped_mu);
+              fresh = dumped.insert({uint64_t(w.object), kp->hash}).second;
+            }
+            if (!fresh) continue;
+            assets::Texture kt;
+            kt.name = dm.diffuse_name, kt.format = kp->format, kt.width = kp->width, kt.height = kp->height, kt.mips = kp->mips, kt.faces = 1, kt.data = *kp->blocks;
+            texdump::Dump(texdump::kSideGameKey, kt, texdump::DeskKeyNote(it.id));
+          }
     // S111 BELTMASKNAME (belt_colour.h): a stock belt the game recolours for a created title (R5: the entrance belt, the match weapon belt or the ladder belt): the record's row names its mask; the loader reads
     // that ONE mask (pac\cab\CAB.pac by name: a stored, texture-only model) and the belt's bound copy keeps it on its key-0 materials. Not resident yet = drawn plain this frame (counted: masks asked / not resident).
     // Review F5: a mode no STS row can draw (AsksMask: mode 1) asks nothing and draws in the plain pool (counted `not drawable`). Review F3: the pool name takes `~cb-` while the mask is pending and `~cb<m>.<id>`

@@ -7,4 +7,10 @@ usage_slot = "u114"
 [[usage]]
 order = 114
 text = '''  ours ...                     questions about OUR code by plain TEXT search (no index, no compiler; whole word, case-sensitive; same in every worktree): def refs callers callees writes reads fn covers info + line lit includes includers (tools py/ps1 too) + hooks text (qx6.py) + glsl fxreg str (qgl.py)
-                               (tools/q/qours.py + qsym.py; `q ours -h`; `Scope::name` narrows a common name; `q ours rows|diff|--branch` on the symbol verbs are gone)'''
+                               ours map [--area renderer|host|game|scene|post|assets|adapter] [--full|--json]  our renderer files: summary, game addresses, cvars, users, symbols (generated, cached);
+                               ours batch NAME1 NAME2 ... | @FILE  def site + purpose + game addresses + users of every name in ONE call (tools/q/qoursmap.py)
+                               ours class [NAME|FILE|--stats] [--ref REF]  the class of each function of ours (TOOL SHADER MIRRORS WATCHES CONSUMES DECIDES-NOSOURCE|CITED|DATA PLUMB) + the rule (qoursclass.py)
+                               ours queue [--class C] [--family F] [--kind K] [--limit N|--all] [--bridge] [--ref REF] [--json]  THE DIFF QUEUE of OUR code (not the game's render-thread command queue: that is `q rcmd`): one row per decision site, by scene rank, NOSOURCE before CITED before DATA
+                               ours sheet NAME|FILE [--max-kb 4] [--no-bridge]  |  --queue [--unread] --out DIR (sheets + batch_list_NN)  |  --bundle FAMILY  the labeller sheets / a family's stored readings (qourssheet.py)
+                               ours verdict FILE NAME LINE --verdict equal|DIFF|HABIT|ours-only --source NOTE  a settle probe's verdict on one site;  `q read store-ours ANSWERS` stores ours-labeller answers [L]
+                               (tools/q/qours.py + qsym.py;`q ours -h`; `Scope::name` narrows a common name; `q ours rows|diff|--branch` on the symbol verbs are gone)'''

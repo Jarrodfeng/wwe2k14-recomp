@@ -1,0 +1,4 @@
+name = "game_text"
+order = 20
+reads = '''added lines of published files (the diff)'''
+func = "check_game_text"

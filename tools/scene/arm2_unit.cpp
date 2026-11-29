@@ -497,6 +497,8 @@ static int SelfTest() {
   return g_fail ? 1 : 0;
 }
 
+// How tools\handback\check_units.py runs this unit:
+// check-args: selftest
 int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   if (argc >= 2 && std::strcmp(argv[1], "selftest") == 0) return SelfTest();

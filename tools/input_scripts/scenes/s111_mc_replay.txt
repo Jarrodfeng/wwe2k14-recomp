@@ -1,0 +1,62 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=161,139 --wwe2k14_launch_arena=5 --wwe2k14_launch_skip_entrances=true
+# intent: owner on
+# S111 lane MC_RUNS, run 6 (docs\research\s111\MC_RUNS.md), row 12 (Q15.4): the text of the replay host's 10-row list (`sub_82387F40`, flow 25) with the GetString log (log_text, src\screen_text.h).
+# EXPLORATORY: the route of the replay host from the pause list is not mapped. Path tried: START (pause list), DOWN x2 to REPLAY (row 2), A; then log_text + a shot at every step, START / A / DOWN
+# presses with 90-frame settles and the text logged after each, so the next route can name the screens. The event prompt (`sub_8236F078`, the WAIT-tested one of vtable 0x82032630) has no
+# known input trigger (an in-match event class); this run does not look for it. Presses are counted, not synced (the replay host's screens have no state word): a step that does nothing shows in the log.
+on_fail continue
+log bench: start scene mc_replay
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+wait_state match_clock >0 30000
+wait_frames 120
+log mcr: pause
+press_until_text START 4 60 4 RETURN TO GAME
+wait_state match_clock >0 600 20
+log mcr: DOWN x2 to REPLAY
+press DOWN 6 20
+press DOWN 6 20
+screenshot mcr_on_replay
+log mcr: A on REPLAY
+press A 6 20
+wait_frames 300
+log_text 24
+screenshot mcr_replay_1
+log mcr: START in the replay
+press START 6 20
+wait_frames 90
+log_text 24
+screenshot mcr_replay_2
+log mcr: A
+press A 6 20
+wait_frames 90
+log_text 24
+screenshot mcr_replay_3
+log mcr: DOWN
+press DOWN 6 20
+wait_frames 60
+log_text 24
+screenshot mcr_replay_4
+log mcr: A
+press A 6 20
+wait_frames 120
+log_text 24
+screenshot mcr_replay_5
+log mcr: DOWN
+press DOWN 6 20
+wait_frames 60
+log_text 24
+screenshot mcr_replay_6
+log mcr: A
+press A 6 20
+wait_frames 120
+log_text 24
+screenshot mcr_replay_7
+log mcr: B
+press B 6 20
+wait_frames 90
+log_text 24
+screenshot mcr_replay_8
+log bench: done
+wait_frames 30
+quit

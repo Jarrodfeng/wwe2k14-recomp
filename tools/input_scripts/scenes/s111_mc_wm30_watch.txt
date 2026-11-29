@@ -1,0 +1,22 @@
+# harness: flags --wwe2k14_wm30=1 --wwe2k14_wm30_auto=false --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true
+# S111 lane MC_RUNS, run 14 (replaces the coverage plan, the coverage exe is stale; docs\research\s111\MC_RUNS.md), row 22: which loading classes does a 30 Years start request, and is id 8
+# (class 8, `/LOAD/SNT?`, no package on this disc) among them? Every request is stored by `sub_827E5740` at G+16 (the id; decomp: [[0x83924744]+16] = [r3]), so a write watch on G+16 logs
+# every request id with its guest frame and writer. G = [0x83924744] = 0xAEA00740 in runs 7381-7383 and 7384-7386 (main-menu flows); this route logs it again before arming, and a different G
+# makes the watch meaningless (the note says so). Same drive as scenes\s111_mc_wm30.txt (short\s44_wm30_play.txt).
+on_fail continue
+log bench: start scene mc_wm30_watch
+include boot_to_menu
+wait_state menu 1 1200 30
+log_state 0x83924744
+watch 0xAEA00750 4 any
+include menu_to_wm30
+wait_frames 180
+press_until_file A EVTDSC 6 300 4
+log mcw: match picked
+press_until_state A match_clock !=0 60 600 5
+log mcw: match clock running
+log_state 0x83924744
+screenshot mcw_clock
+log bench: done
+wait_frames 60
+quit

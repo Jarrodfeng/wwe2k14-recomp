@@ -260,12 +260,13 @@ int RunSl(launcher::GameFiles& files, const std::string& arenas) {
 }
 
 #include "lmprops_census.h"   // S111 LMPROPS: --lmprops
+#include "pairs_census.h"     // S111 CAAPOSTCAST review: --pairs
 
 }  // namespace
 
 int main(int argc, char** argv) {
   std::string game, arenas, pachs;
-  bool cap = false, census = false, plant = false, live = false, tq2 = false, sl = false, lmprops = false, plant_no_page = false;
+  bool cap = false, census = false, plant = false, live = false, tq2 = false, sl = false, lmprops = false, plant_no_page = false, pairs = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--game" && i + 1 < argc) game = argv[++i];
@@ -278,13 +279,15 @@ int main(int argc, char** argv) {
     else if (a == "--tq2") tq2 = true;
     else if (a == "--sl") sl = true;
     else if (a == "--lmprops") lmprops = true;   // S111 LMPROPS (lmprops_census.h)
+    else if (a == "--pairs") pairs = true;       // S111 CAAPOSTCAST review (pairs_census.h)
+    else if (a == "--plant-notfed") rdr_scene::technique_pick::NotFedPlant() = true;   // S111 PICKTOOLS: the planted twin of --pairs
     else if (a == "--plant-no-page") plant_no_page = true;
     else if (a == "--list-reflect") g_list_reflect = true;
     else if (a == "--arenas" && i + 1 < argc) arenas = argv[++i];
     else if (a == "--pach" && i + 1 < argc) pachs = argv[++i];
     else return std::fprintf(stderr, "usage: technique_census --game DIR (--cap [--plant] | --census [--live] [--arenas A,B-C] [--pach N-M] | --tq2 [--plant])\n"), 2;
   }
-  if (game.empty() || (!cap && !census && !tq2 && !sl && !lmprops)) return std::fprintf(stderr, "usage: technique_census --game DIR (--cap [--plant] | --census ...)\n"), 2;
+  if (game.empty() || (!cap && !census && !tq2 && !sl && !lmprops && !pairs)) return std::fprintf(stderr, "usage: technique_census --game DIR (--cap [--plant] | --census ... | --pairs ...)\n"), 2;
   {
     std::error_code ec;
     if (!std::filesystem::exists(game, ec) && std::filesystem::exists("../../../" + game, ec)) game = "../../../" + game;
@@ -325,6 +328,7 @@ int main(int argc, char** argv) {
   }
 
   if (lmprops) return RunLmProps(files, pachs, !plant_no_page);
+  if (pairs) return RunPairs(files, arenas, pachs);
   if (tq2) return RunTq2(files, arenas, pachs);
   if (sl) return RunSl(files, arenas);
   if (!live) rdr_scene::technique_pick::AuditAll() = true;   // census only: the technique pick on every family (what WOULD change)

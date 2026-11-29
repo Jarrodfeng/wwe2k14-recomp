@@ -17,7 +17,7 @@ PASS with a line saying what they looked at when it holds nothing for them. A li
 
 Exit 0 = every row passed (--only: the named rows; the output is marked partial); 1 = a FAIL; 2 = no FAIL but a row could not run (BLOCKED, with the reason). One line per row (name, verdict, seconds, reason),
 NOTE lines under it, a total, and a last machine-readable line `HANDBACK {json}`. Compile is NOT here: run `py -I tools\compile\game_syntax.py --changed` (the off build, the default since S111 COMPILEOFF).
-To add a lint: one `lint_row(...)` line in LINT_ROWS (docs\agents\handback_checks.md). 0 game runs."""
+To add a row: a NEW file tools\handback\rows\NAME.toml (format: check_rows.py; docs\agents\handback_checks.md), never a line in a list. 0 game runs."""
 import argparse
 import json
 import os
@@ -400,6 +400,19 @@ def check_cdf(name):
     return run
 
 
+def check_units(ch):
+    """S111 UNITROW: builds and runs the offline units (tools\\**\\build_X_unit.ps1 + X_unit.cpp, tools\\handback\\check_units.py) whose inputs (the source, its
+    #include closure, the names the script lists) the diff touches; a build error, a missing exe or a non-zero exit fails. Compiles: a few seconds per unit."""
+    import check_units
+    paths = [p for p in ch.status]
+    fails, ran, blocked, known = check_units.check(ch.root, paths, ch.read)
+    if fails:
+        return Result('units', 'FAIL', fails[0][:260], details=fails)
+    if blocked:
+        raise Blocked(blocked[0])
+    return Result('units', 'PASS', ('%d of %d units touched, built and run: %s' % (len(ran), known, ', '.join(ran))) if ran else 'no unit touched (%d known)' % known)
+
+
 def check_marks(ch):
     """S111 QMARKS: the trend of the marks (claims, seam game rows, open items) of THIS tree's db\\; never fails (a read error is a PASS that says so)."""
     qdir = os.path.join(REPO, 'tools', 'q')
@@ -412,7 +425,7 @@ def check_marks(ch):
         return Result('marks', 'PASS', 'not counted: %s: %s' % (type(e).__name__, e))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- the rows
+# ----------------------------------------------------------------------------------------------------------------------------- the rows (one file each: tools\\handback\\rows\\NAME.toml)
 
 class Row:
     def __init__(self, name, reads, run):
@@ -446,62 +459,41 @@ def lint_row(name, rel, reads, rooted=True, timeout=120, with_base=False):
     return row
 
 
-LINT_ROWS = [
-    lint_row('dev_cvar', 'tools/scene/dev_cvar_lint.py', 'every src\\ file: dev cvar definitions'),
-    lint_row('getenv', 'tools/scene/getenv_lint.py', 'every src\\ file: getenv calls against getenv_baseline.txt'),
-    lint_row('rule_register', 'tools/renderer/rule_register_lint.py', 'src\\ SHADER-INPUT lines, src\\renderer\\shaders\\fx\\*.fx.json'),
-    lint_row('switch_defined', 'tools/scene/switch_defined_lint.py', 'every src\\ file, keep_stream_sources.txt'),
-    lint_row('version_define', 'tools/lint/version_define_lint.py', 'every src\\ file (WWE2K14_VERSION uses, includes), CMakeLists.txt'),
-    lint_row('render_clock', 'tools/lint/render_clock_lint.py', 'the render folders of src\\ (clock use)'),
-    lint_row('start_parity', 'tools/scene/start_parity_lint.py', 'every src\\ file, start_paths.txt and its rig globs, the keep_stream lists, CMakeLists.txt'),
-    lint_row('register_switch', 'tools/scene/register_switch_lint.py', 'every src .h / .cpp, register_switch_allow.txt'),
-    lint_row('census_flush', 'tools/renderer/census_flush_lint.py', 'the census / log lines of src\\'),
-    lint_row('census_reach', 'tools/scene/census_reach_lint.py', 'the census lines of src\\, scene_host.cpp, host_start.cpp'),
-    lint_row('off_census', 'tools/scene/off_census_lint.py', 'live.cpp, scene_host.cpp, live_scene.cpp, scene_skip.h'),
-    lint_row('nrbf_hole', 'tools/scene/nrbf_hole_lint.py', 'src\\renderer_scene\\rf_*.cpp'),
-    lint_row('fallback_census_binder', 'tools/scene/fallback_census_binder_lint.py', 'src\\renderer_adapter\\binder.h (read with its parts, src\\renderer_adapter\\binder\\*.inc)', rooted=False),
-    lint_row('build_list', 'tools/lint/build_list_lint.py', 'src\\ and tools\\ sources and scripts against the build lists, CMakeLists.txt'),
-    lint_row('cvar_link', 'tools/scene/cvar_link_lint.py', 'every game unit of both builds through clang -E (cache: main checkout out\\cvar_pp), the build lists, tools build*.ps1 / .bat', timeout=600),
-    lint_row('one_definition', 'tools/lint/one_definition_lint.py', 'every game unit of both builds through clang -E (the cvar_pp cache): each hooked guest function defined by one unit; src\\ headers: no namespace-scope mutable static / static function / anonymous namespace', timeout=600),
-    lint_row('cvar_shard', 'tools/lint/cvar_shard_lint.py', 'every src\\ header (no REXCVAR_DEFINE_*: a new cvar is moved by tools\\compile\\cvar_shard.py), src\\cvars\\cvars_<n>.cpp against what the tool writes'),   # S110 CVARSHARD
-    # the former orphans (no runner before S108)
-    lint_row('aniso', 'tools/lint/aniso_lint.py', 'src\\renderer_scene\\'),
-    lint_row('mask', 'tools/lint/mask_lint.py', 'src\\renderer_scene\\'),
-    lint_row('t19', 'tools/lint/t19_lint.py', 'tools\\ .py, case_scene.cpp, record_io.*, renderer_adapter\\live.cpp, repo-root *.tmp'),
-    lint_row('junction', 'tools/lint/junction_lint.py', 'the tools\\ tree'),
-    lint_row('cache_state', 'tools/lint/cache_state_lint.py', 'src\\renderer_scene\\'),
-    lint_row('fview_csv', 'tools/lint/fview_csv_lint.py', 'tools\\ .py'),
-    lint_row('light_stamp', 'tools/lint/light_stamp_lint.py', 'src\\renderer_scene\\'),
-    lint_row('plant_number', 'tools/lint/plant_number_lint.py', 'tools\\scene\\guest_model_unit.cpp plant dispatch and guest_model_unit.py PLANTS: each twin number and each product plant value used once'),   # S111 LAYERS review
-    lint_row('flag_bit', 'tools/lint/flag_bit_lint.py', 'src\\ every enum { kX = N } body and every constexpr kXyz = N prefix group: no two members share a power-of-two bit'),   # S111 FLAGLINT
-    lint_row('kind_last', 'tools/lint/kind_last_lint.py', 'src\\ every constexpr kXxLast = kName (a record row family\'s last known kind) against the enum that holds kName: it must be the highest value'),   # S111 FXSKIP review
-    lint_row('shader_flip', 'tools/lint/shader_flip_lint.py', 'src\\renderer\\shaders\\*.vert (our own vertex shaders, compile_plain\'s set): each gl_Position write applies ndc_scale (the renderer flip) or the file carries `// FLIP-EXEMPT: <why>` (planted twins run each time)'),   # S111 SHADERFLIP
-    lint_row('hook_original', 'tools/lint/hook_original_lint.py', 'src\\ every REX_HOOK_RAW(sub_X) body: __imp__sub_X once on each path, or a return before it with `// SKIP-ORIGINAL: <why>`, two calls with `// TWICE-ORIGINAL: <why>`, the call inside a helper with `// ORIGINAL-IN: <Helper>` (a brace-depth path walk; no baseline; planted twins run each time)', timeout=300),   # S111 CDLINTS
-    lint_row('alpha_source', 'tools/lint/alpha_source_lint.py', 'src\\renderer_scene\\ every ProgramFor( call / `x->alpha_test =` that reads Material::alpha_test alone: a pass_state row, InstancedDraw::alpha_test, a game constant or `// ALPHA-SOURCE: <why>` is needed (known rows in tools\\lint\\alpha_source_known.txt; planted twins run each time)'),   # S111 CDLINTS
-    lint_row('frame_tick', 'tools/renderer/frame_tick_unit.py', 'src\\renderer_game\\frame_tick.h (built and run with its planted twins), the wiring of reader.h / half2_hooks.h / tail_release_hook.h; its planted-twin runs print FAIL lines by design', timeout=300),   # S111 FRAMETICK
-    lint_row('own_catalog','tools/renderer/own_catalog_lint.py', 'src\\ program blobs (vertex_spirv / fragment_spirv, ProgramDesc brace lists), fx_own_shaders.cpp kOwnShaders, pipeline_catalog.h and its three callers'),   # S110 RDRPREP
-    lint_row('pipeline_seed', 'tools/renderer/pseed_stale_check.py', 'db\\shaders\\shader_list.txt R lines against the catalog of this tree\'s compiled SPIR-V (tools\\renderer\\pseed_catalog.cpp + src\\renderer\\shaders\\spv\\fx_spv_data.cpp + fx_own_shaders.cpp, built with clang): a record whose shader changed since the seed was made FAILS (fix: tools\\renderer\\pseed_rekey.py, 0 game runs)', timeout=300),   # S111 PSEEDSTALE
-    lint_row('spv_split', 'tools/renderer/spv_split_lint.py', 'src\\renderer\\shaders\\spv: no header holds a word array, each array defined once, fx_spv_data.cpp includes every effect with a current sha and no own shader, fx_own_shaders.cpp holds kOwnShaders with current sha lines, fx_registry.h names no kFx_ outside sizeof( (the words only through rdr::fx::Words), no tool build script lists fx_spv_data.cpp for sources that never call Words (spv_readers.py; its planted twins run each time)', timeout=300),   # S111 SPVSPLIT, S111 TOOLLINK, S111 TOOLLINK-D
-    lint_row('cite_line','tools/lint/cite_line_lint.py', 'the live docs (docs\\systems, formats, renderer, ours, STATUS, PLAYBOOK, LESSONS, IDEAS, .claude\\agents) and every src\\ / tools\\ comment: no `<our file>:N` line citation (cite the file and the NAME); exceptions in tools\\lint\\cite_line_allow.txt', timeout=300),   # S111 CITENAME
-    lint_row('caster_loop', 'tools/lint/caster_loop_lint.py', 'src\\ every CasterMeshCasts( / SkinChunkAbsent( call: the wrestler caster loops are the known set and each applies the piece rule (planted twins run each time)'),   # S111 TOOLFIX3
-    lint_row('char_class_key', 'tools/lint/char_class_key_lint.py', 'src\\renderer_scene\\front_end.cpp FrontEnd::Record: every IsCharEffect( call that feeds an order / rank / turn key (SeeKey::character, SeeCharacter, BodyObject / TurnOf, one hop through a local or member) is a test plant\'s input only and the key goes through the class (CharSlotOf / Item::char_slot); shader / variant uses allowed (planted twins run each time)'),   # S111 SEECHAR review
-    lint_row('w2b', 'tools/scene/w2b_lint.py', 'the BodyRowCount( and SkinChunkAbsent( uses of the palette readers and the caster loops (counts)', rooted=False),   # S111 TOOLFIX3
-    lint_row('lodge','tools/handback/lodge_lint.py', 'git-tracked docs\\research\\ notes with a ```claims block against their db\\claims\\ files (a missing file, or one edited by hand: the note is the only source; prints both sides\' last commit and the commands)'),   # S111 INDEX_PLAN lane B
-    lint_row('writers_claim', 'tools/lint/writers_claim_lint.py', 'the docs\\research\\ notes of the diff with a ```claims block: a row that says only writer / flips / alternates about a +N field must name every writer `q field N --global ADDR --writes` lists, or be marked [L] (planted twins run each time; --all sweeps)', with_base=True),   # S111 WRITERLINT
-]
+def check_tip(ch):
+    """S111 STRUCTCUT: this branch's HEAD against the main checkout's HEAD through git merge-tree (tools\\handback\\check_tip.py): a conflict is a FAIL naming each path."""
+    import check_tip as ct
+    v, why, details = ct.judge(ch.root)
+    if v == 'BLOCKED':
+        raise Blocked(why)
+    return Result('tip', v, why, details=details)
 
-ROWS = [
-    Row('control_chars', 'added lines of added / modified text files (the diff)', check_control_chars),
-    Row('game_text', 'added lines of published files (the diff)', check_game_text),
-    Row('new_src', 'added / renamed .cpp files (the diff) against the build lists', check_new_src),
-    Row('log_readers', "changed [tag] literals of src\\ (the diff); runs the readers' --selftest", check_log_readers),
-    Row('seam', 'db\\seams rows whose file is in the diff: STALE / AMBIGUOUS anchor / a stored line = FAIL (the diff)', check_seam),
-    Row('codediff', 'src files of the diff: q codediff of their functions\' pairs (a DIFF / GAME-ONLY without `// DEPARTS:` = FAIL), their DEPARTS markers; a db\\claims / db\\seams edit: the whole tree\'s new DIFF / GAME-ONLY against the base (the diff)', check_codediff),   # S111 CODEDIFF
-    Row('cd_levels', 'q codediff --field levels (qlevels.py): a NEW DIFF / GAME-ONLY against the base fails; gate: any src code file, the q tools it uses (the diff)', check_cdf('levels')),   # S111 CDCHECKALL
-    Row('cd_targetfmt', 'q targetfmt (qtargetfmt.py): a NEW DIFF / GAME-ONLY against the base fails; gate: the role files of ours, src\\renderer\\shaders\\fx, the q tools it uses (the diff)', check_cdf('targetfmt')),
-    Row('cd_draworder', 'q draworder (qdraworder.py): a NEW DIFF against the base fails; gate: front_end.cpp, body_order.h, see_through_order.h, the record classes, frame_hooks, render_categories.md (the diff)', check_cdf('draworder')),
-    Row('marks', 'db\\claims + db\\seams: the C / L / U totals and open items (a trend, never fails)', check_marks),
-] + LINT_ROWS
+
+def check_coverage(ch):
+    """S111 COVREPORT: the maps' coverage of the game functions a note of the diff read raw (tools\\handback\\check_coverage.py): a measurement, PASS with WARN note lines."""
+    import check_coverage as cc
+    v, why, notes = cc.judge(ch.status, ch.root)
+    return Result('coverage', v, why, notes=notes)
+
+
+def load_rows():
+    """The rows of tools\\handback\\rows\\*.toml (check_rows.py), in (order, name) order; each gate is registered with check_gates."""
+    import check_rows
+    rows = []
+    for d in check_rows.load():
+        if 'script' in d:
+            row = lint_row(d['name'], d['script'], d['reads'], rooted=d.get('rooted', True), timeout=d.get('timeout', 120), with_base=d.get('with_base', False))
+        else:
+            fn = check_rows.resolve(d['func'], globals())
+            row = Row(d['name'], d['reads'], fn(d['arg']) if 'arg' in d else fn)
+        g = check_gates.make_gate(d)
+        if g is not None:
+            check_gates.GATES[d['name']] = g
+        rows.append(row)
+    return rows
+
+
+ROWS = load_rows()
+LINT_ROWS = [r for r in ROWS if r.script]   # the lint-script rows (check_selftest.py, typed_lodge_selftest.py read them)
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- driver

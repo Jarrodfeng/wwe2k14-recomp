@@ -1,0 +1,5 @@
+name = "qcache"
+order = 570
+reads = '''tools\q\ every cache written under out\harness\index (the table in qcache_lint.py: builder, how it is keyed): a cache keyed on a hand-bumped SCHEMA / VERSION alone and not in tools\lint\qcache_known.txt FAILS, so does a code-stamped cache whose builder lost its stamp (tools\q\qcodestamp.py) and a tools\q module that writes an unlisted cache (planted twins: --selftest)'''
+script = 'tools/lint/qcache_lint.py'
+gate = "qcache"

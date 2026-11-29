@@ -1,0 +1,4 @@
+name = "coverage"
+order = 570
+reads = '''every docs\research note of the diff with a `## What I read` section (and its db\claims evidence addresses): `raw reads: N game functions beyond the maps (M in no page: ..); pages used: ..` (q read coverage --note, tools\handback\check_coverage.py); a measurement: PASS, with a WARN note line per note that has game functions in no stored page; SKIP when the diff holds no such note'''
+func = "check_coverage"

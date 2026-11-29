@@ -28,6 +28,7 @@
 // Everything else is a register run read from a shadow, in the original's order.
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include "renderer_adapter/census_flush.h"  // S102 CEN1
 #include <array>
 #include <rex/system/xmemory.h>  // PhysicalHostOffset (Session 90: never a literal 0x1000)
@@ -99,7 +100,8 @@ inline std::atomic<uint64_t> g_census_frame{0};
 inline std::atomic<uint32_t> g_seq{0};
 inline std::atomic<int> g_abi{-1};
 
-inline uint32_t Ld32(const uint8_t* base, uint32_t a) {
+inline uint32_t Ld32(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 4);
   return std::byteswap(be);
@@ -108,7 +110,8 @@ inline void St32(uint8_t* base, uint32_t a, uint32_t v) {
   const uint32_t be = std::byteswap(v);
   std::memcpy(base + a + ::rex::memory::detail::PhysicalHostOffset(a), &be, 4);
 }
-inline uint64_t Ld64(const uint8_t* base, uint32_t a) {
+inline uint64_t Ld64(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 8);
   uint64_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 8);
   return std::byteswap(be);

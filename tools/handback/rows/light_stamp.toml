@@ -1,0 +1,4 @@
+name = "light_stamp"
+order = 350
+reads = '''src\renderer_scene\'''
+script = 'tools/lint/light_stamp_lint.py'

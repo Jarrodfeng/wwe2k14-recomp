@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.4.8
+
+**v0.4.8: the mouse in the creation suite, and PERMANENT BLOOD on the phone.**
+
+A small update. The bigger one is v0.5.
+
+### New
+
+- **Mouse in the creation suite (partial).**
+  What you saw: in Create a Superstar, Create an Arena and the move-set editor the mouse did nothing beyond the button bar and right
+  click. Now Create a Superstar's lists, its tab icons and the LB / RB marks, the colour square (click it to start, move to preview, click
+  to keep the colour, right click to go back to the colour you had), the Create an Arena part list (the mouse wheel steps it too) and the
+  move-set categories follow the mouse. The pointer moves the game's own selection, so you can switch to the controller at any time. Other
+  creation screens and some modes don't take the mouse yet: see Known issues. Checked in my test runs on PC; the colour square's preview
+  was only seen on a very dark shade.
+- **PERMANENT BLOOD on the phone.** The phone launcher's MODS page now starts with a GAMEPLAY MODS group holding the PERMANENT BLOOD
+  switch, the same mod as on PC: the blood on the mat and the floor stays for the whole match. Needs the game's blood option on. Checked
+  in the launcher's PC build; not seen on a phone yet.
+
+### Fixed
+
+- **The superstar select screen keeps up with the mouse.**
+  What you saw: the highlight on the superstar grid trailed the pointer by a few frames. Cause: the mouse pressed the game's buttons
+  through a pretend controller with a short hold and gap. Fix: the mouse now uses the game's own press on the grid, so the highlight moves
+  at once.
+
 ## v0.4.7
 
 **v0.4.7: a clear progress screen while the phone prepares its shaders.**

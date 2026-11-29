@@ -175,13 +175,15 @@ def last(path):
 
 
 def sweep(path):
-    for p in glob.glob(glob.escape(path) + '.*.tmp'):
-        try:
-            pid = int(p[len(path) + 1:-4])
-        except ValueError:
-            continue
-        if pid != os.getpid() and not pid_alive(pid):
-            _remove(p)
+    """S111: also the `<path>.<pid>.tmp-journal` SQLite leaves beside a dead builder's tmp db (about 45 of them sat in the index from 2026-11-28)"""
+    for suffix in ('.tmp', '.tmp-journal'):
+        for p in glob.glob(glob.escape(path) + '.*' + suffix):
+            try:
+                pid = int(p[len(path) + 1:-len(suffix)])
+            except ValueError:
+                continue
+            if pid != os.getpid() and not pid_alive(pid):
+                _remove(p)
 
 
 def start(cmd, log):

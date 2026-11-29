@@ -464,7 +464,8 @@ public class GameActivity extends SDLActivity {
         tronLine.setGravity(Gravity.CENTER);
         tronLine.setText("The game decodes every titantron and stage movie into pictures and videos. Keep it on screen until the export starts.");
         box.addView(tronLine);
-        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.7f);
+        android.util.DisplayMetrics dmLong = getResources().getDisplayMetrics();
+        int width = (int) (Math.max(dmLong.widthPixels, dmLong.heightPixels) * 0.7f);   // S111 android_width lint: the long edge (the activity is landscape-only and keeps orientation changes)
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
         lp.addRule(RelativeLayout.CENTER_HORIZONTAL);

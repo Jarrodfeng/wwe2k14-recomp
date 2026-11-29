@@ -1,0 +1,4 @@
+name = "plant_number"
+order = 360
+reads = '''tools\scene\guest_model_unit.cpp plant dispatch and guest_model_unit.py PLANTS: each twin number and each product plant value used once'''
+script = 'tools/lint/plant_number_lint.py'

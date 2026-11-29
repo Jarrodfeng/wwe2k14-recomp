@@ -163,7 +163,7 @@ inline uint32_t WidgetFor(const uint8_t* base, uint32_t object, bool text_object
 }
 
 // The set-text hook's note (mouse_menu.h calls this after the game's set-text ran): r3 element, r4 text id (listing of sub_82B53068 S101
-// lane18: r4 goes straight to GetString, the result is stored at element+1136). The parent node word +16 is the one mouse_menu.h reads. The
+// lane18: r4 goes straight to GetString, the result is stored at element+1136). The parent node word +16 is the element's node. The
 // string word and node are kept so a later lookup can tell a recycled address (review 3).
 inline void NoteText(const uint8_t* base, uint32_t element, uint32_t text_id) {
   if (!rdr_adapter::origin::g_on.load(std::memory_order_relaxed) || !GuestPtr(element)) return;
@@ -421,7 +421,8 @@ REX_HOOK_RAW(sub_82C04DF0) {
   // lane 122 (span_timer.h): the records this span appended to the thread's command list, by tag (only with the cost counters on, only the outermost span of a thread)
   struct GuestListMem {
     const uint8_t* base;
-    uint32_t Ld32(uint32_t a) const {
+    uint32_t Ld32(uint32_t a WWE_FEED_LOC_PARAM) const {
+      WWE_FEED_NOTE(a, 4);
       uint32_t v;
       std::memcpy(&v, base + a, 4);
       return __builtin_bswap32(v);

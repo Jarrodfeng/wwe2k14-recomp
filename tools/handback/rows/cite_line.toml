@@ -1,0 +1,5 @@
+name = "cite_line"
+order = 460
+reads = '''the live docs (docs\systems, formats, renderer, ours, STATUS, PLAYBOOK, LESSONS, IDEAS, .claude\agents) and every src\ / tools\ comment: no `<our file>:N` line citation (cite the file and the NAME); exceptions in tools\lint\cite_line_allow.txt'''
+script = 'tools/lint/cite_line_lint.py'
+timeout = 300

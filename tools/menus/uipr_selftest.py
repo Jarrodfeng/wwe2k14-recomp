@@ -141,6 +141,12 @@ def main():
     ok(uipr.link_of(pg[41], uipr.Links(hd)) is None and uipr.link_of(pg[72], None)['page'] == 15,
        'a non-root page has no link; the link words print without the other layout')
     ok(ui06.find_record(212) == (41, 3), 'sub_82B43C18 finds record 212 at page 41 item 3')
+    fc = ui06.find_code(1300, lambda t: 'T%d' % t)
+    ok(any((r['page'], r['item'], r['record']) == (41, 3, 212) for r in fc), 'S111 QMISS5 find_code: code 1300 -> record 212 at page 41 item 3')
+    ok(not any(r['record'] == 213 for r in fc) and not ui06.find_code(212), 'find_code twin: a record number (212) is not a code, code 1300 is not record 213')
+    tour = {c: [(r['record'], r['page_name'], r['item']) for r in ui06.find_code(c)] for c in (1327, 1311, 1309)}
+    ok(tour == {1327: [(270, 'Menu/KingOfTheRingTop', 0)], 1311: [(272, 'Menu/GoldRushTournamentTop', 0)], 1309: [(274, 'Menu/TagTournamentTop', 0)]},
+       'MC_TOURN: codes 1327 / 1311 / 1309 -> records 270 / 272 / 274 (the NEW items of the three tournament pages): %s' % tour)
     ok(sum(1 for p in pg if p['kind'] == 4 and p['root'] == 0) == 62 and len(pg) == 80, '80 pages, 62 lists (MENUTREE)')
     opt = uipr.Layout(by['p6/0'])
     vp = [p for p in opt.pages if p['name'] == 'Gameplay_Visual_Presentation']

@@ -1,0 +1,4 @@
+name = "reader_hook"
+order = 252
+reads = '''the shipped binaries' build lists (CMakeLists.txt WWE2K14_SOURCES, tools\assets\build_viewer.ps1, src\launcher_mobile\CMakeLists.txt viewer) and their #include closure: each that reaches a run-time reader hook's header (tools\lint\reader_hook_lint.py HOOKS: NodeAliasImageReader) links exactly one installer (planted twins run each time)'''
+script = 'tools/lint/reader_hook_lint.py'

@@ -1,0 +1,8 @@
+name = "cd_levels"
+order = 70
+reads = '''q codediff --field levels (qlevels.py): a NEW DIFF / GAME-ONLY against the base fails; gate: any src code file, the q tools it uses (the diff)'''
+func = "check_cdf"
+arg = "levels"
+gate = "cdf"
+gate_arg = "levels"
+gate_any_src = true

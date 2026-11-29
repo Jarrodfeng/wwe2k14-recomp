@@ -1,0 +1,4 @@
+name = "mask"
+order = 300
+reads = '''src\renderer_scene\'''
+script = 'tools/lint/mask_lint.py'

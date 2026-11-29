@@ -1,0 +1,4 @@
+name = "log_readers"
+order = 40
+reads = '''changed [tag] literals of src\ (the diff); runs the readers' --selftest'''
+func = "check_log_readers"

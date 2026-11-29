@@ -1,0 +1,5 @@
+name = "post_regs"
+order = 415
+reads = '''src\renderer_scene\post_pass.cpp PostPass::Record / post_from_record.cpp Build / src\scene_live\post_settings.h CombineFrom: every PostParams field Record sends as a constant register that the game takes from its settings block S (table tools\lint\post_regs.json, derived from sub_82C1C768 and callees) must be assigned from S in Build at the game's offset, not left at DefaultPostParams / a literal (S111 POSTLINT; planted twins run each time)'''
+script = 'tools/lint/post_regs_lint.py'
+gate = "gate_post_regs:gate"

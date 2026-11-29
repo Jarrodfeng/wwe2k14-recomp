@@ -141,15 +141,57 @@ def fmt(row, kind):
     return s
 
 
+def _find_f32(a):
+    """S111 QMISS7: `q words --find-f32 V [--tol T]` (qwordsfind.py)"""
+    import sqlite3
+    import qwordsfind
+    try:
+        v = float(a.find_f32)
+        tol = float(a.tol) if a.tol is not None else qwordsfind.default_tol(v, a.find_f32)
+        path = a.image or image_path()
+        if not path or not os.path.exists(path):
+            raise WordsError('no game image: out/harness/index/image.bin is missing (it needs a game run to remake)')
+    except (ValueError, WordsError) as e:
+        print(f'q words: {e}', file=sys.stderr)
+        return 2
+    with open(path, 'rb') as f:
+        data = f.read()
+    hits = qwordsfind.find(data, BASE, v, tol)
+    import qx7
+    con = None
+    try:
+        if a.index:
+            con = sqlite3.connect(f'file:{a.index}?mode=ro', uri=True)
+        else:
+            con = qx7._index_con()
+    except (qx7.XError, sqlite3.Error):
+        con = None
+    qwordsfind.attach(con, hits)
+    if a.json:
+        print(json.dumps({'value': v, 'tol': tol, 'words': hits}, indent=1))
+        return 0
+    qwordsfind.print_hits(hits, v, tol, a.limit, con is not None)
+    return 0
+
+
 def main(argv=None, image=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(prog='q words', description=__doc__.split('\n\n')[0])
-    ap.add_argument('addr')
+    ap.add_argument('addr', nargs='?', default=None)
     ap.add_argument('n', nargs='?', type=int, default=None)
+    ap.add_argument('--find-f32', dest='find_f32', default=None, metavar='V', help='S111 QMISS7: search the image data for the float / double V and name the functions that load it (qwordsfind.py)')
+    ap.add_argument('--tol', default=None, metavar='T', help='with --find-f32: the match tolerance (default: half a unit of the last digit of V as typed, '
+                    '0.1647 -> 5e-5; a bare integer: only its f32 rounding error)')
+    ap.add_argument('--limit', type=int, default=40, help='with --find-f32: words shown')
+    ap.add_argument('--index', default=None, help='another code index file (selftest)')
     ap.add_argument('--as', dest='kind', choices=KINDS, default='u32')
     ap.add_argument('--image', default=image, help='another image file (selftest)')
     ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
+    if a.find_f32 is not None:
+        return _find_f32(a)
+    if a.addr is None:
+        ap.error('ADDR is required (or --find-f32 V)')
     try:
         kind = a.kind
         stop = None

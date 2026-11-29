@@ -74,6 +74,7 @@ def main(rest):
     if system and not re.fullmatch(r'[a-z0-9_]+', system):       # S111 PICKPATH review: store-system stores any [a-z0-9_]+ name
         raise qread.ReadError('q read curiosities [SYSTEM] [--limit N] [--low]; SYSTEM is a [a-z0-9_]+ name: %s, or a page name `q read systems` lists'
                               % ' | '.join(qread.SYSTEMS))
-    limit = int(rest[rest.index('--limit') + 1]) if '--limit' in rest and rest.index('--limit') + 1 < len(rest) else 40
+    import qwhere      # S111 SILENTCUT: under --where the filter is the cut (0 = no cap here)
+    limit = int(rest[rest.index('--limit') + 1]) if '--limit' in rest and rest.index('--limit') + 1 < len(rest) else (0 if qwhere.active() else 40)
     run(system, limit, '--low' in rest)
     return 0

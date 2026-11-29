@@ -1,0 +1,4 @@
+name = "own_catalog"
+order = 430
+reads = '''src\ program blobs (vertex_spirv / fragment_spirv, ProgramDesc brace lists), fx_own_shaders.cpp kOwnShaders, pipeline_catalog.h and its three callers'''
+script = 'tools/renderer/own_catalog_lint.py'

@@ -15,8 +15,10 @@ PROOFFILE (a small text file written with the Write tool: no shell quoting) hold
     start after it ends (a build step, then below it the test that runs what it built); `timeout N:` = N seconds instead of the default
     1200; `expect-fail:` = the command runs a PLANTED FAULT and must report it (below); the prefixes combine in any order
     (`serial: timeout 60: py -I x.py`, `expect-fail: .\out\tools\cs1b_unit.exe --plant no_guest_cpu`)
-  - the word `compile` = `py -I tools\compile\game_syntax.py --changed --build off` (S111 COMPILEOFF: the stream-free build only); the word `lints` = `py -I tools\handback\check.py`
-  - a line `base REF` = pass `--base REF` to `lints` and the REF to `compile --changed` (the only two shorthands that take a base)
+  - the word `compile` = `py -I tools\compile\game_syntax.py --changed --build off` (S111 COMPILEOFF: the stream-free build only)
+  - a line `base REF` = pass the REF to `compile --changed`
+  - the word `lints`, or a command running tools\handback\check.py, is DROPPED with a printed line (Jarrod, 2026-11-29: the lints run once on
+    the merged tip after a batch of merges, never in a lane's proof)
 This tool holds NO list of which checks belong to which files: the agent names the commands, the tool only runs them together and reports.
 
 Each command's stdout + stderr is captured to out\prove\<stamp>\NN_<slug>.txt under the root (scratch); nothing is interactive.
@@ -54,7 +56,10 @@ import time
 DEFAULT_TIMEOUT = 1200
 CUT = 70
 SHORTHAND_COMPILE = r'py -I tools\compile\game_syntax.py --changed%s --build off'
-SHORTHAND_LINTS = r'py -I tools\handback\check.py%s'
+# The lints (tools\handback\check.py) are NOT a lane's proof (Jarrod, 2026-11-29 18:4x, S111: "Drop them, that's literally half the time"):
+# they run once on the merged tip after a batch of merges. A proof line `lints`, or one that runs check.py, is dropped and named.
+LINTS_RUN = re.compile(r'(?:^|[\s\\/"\'])check\.py\b')
+DROPPED = []
 NOTHING_CHECKED = re.compile(r'^\s*NOTHING CHECKED\b')       # the tool's own verdict line STARTS with it (a check that merely names it is not one)
 SUMMARY_RULES = (
     NOTHING_CHECKED,
@@ -113,14 +118,13 @@ def parse_proof(text):
             bad.append(no)
         elif rest:
             rows.append((s, rest, serial, timeout, no, expect))
+    del DROPPED[:]
     for raw, rest, serial, timeout, no, expect in rows:
-        short = rest if rest in ('compile', 'lints') else None
-        if rest == 'compile':
-            line = SHORTHAND_COMPILE % (' ' + base if base else '')
-        elif rest == 'lints':
-            line = SHORTHAND_LINTS % (' --base ' + base if base else '')
-        else:
-            line = rest
+        if rest == 'lints' or LINTS_RUN.search(rest):  # Jarrod 2026-11-29: the lints run once on the merged tip, never in a lane's proof
+            DROPPED.append(raw)
+            continue
+        short = rest if rest == 'compile' else None
+        line = SHORTHAND_COMPILE % (' ' + base if base else '') if rest == 'compile' else rest
         cmds.append(Cmd(raw, line, serial, timeout, no, short, expect))
     return cmds, base, bad
 
@@ -153,7 +157,7 @@ def run_one(c, idx, outdir, root, shell):
     t0 = time.time()
     with open(c.log, 'wb') as f:
         try:
-            p = subprocess.Popen([shell, '-NoProfile', '-NonInteractive', '-Command', c.line], cwd=root, stdin=subprocess.DEVNULL,
+            p = subprocess.Popen([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', c.line], cwd=root, stdin=subprocess.DEVNULL,
                                  stdout=f, stderr=subprocess.STDOUT, env=env)
         except OSError as e:
             f.write(('could not start: %r\n' % e).encode())
@@ -290,6 +294,8 @@ def main(argv):
         print('prove: cannot read the proof file: %s' % e)
         return 2
     cmds, base, bad = parse_proof(text)
+    for raw in DROPPED:
+        print('prove: dropped `%s`: the lints run once on the merged tip, not in a lane\'s proof (Jarrod, 2026-11-29)' % raw)
     if bad:
         print('prove: %s: two commands on one line (`a; b`:PowerShell\'s exit code is the last one\'s alone, a failing `a` would read PASS): '
               'one command per line (`a && b` is fine)' % ', '.join('line %d' % n for n in bad))

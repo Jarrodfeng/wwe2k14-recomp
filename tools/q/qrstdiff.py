@@ -1,6 +1,7 @@
-r"""q rstdiff: per draw kind, the RENDER STATE the GAME sets against the state OURS builds (S111 RSTDIFF).
+r"""qrstdiff: per draw kind, the RENDER STATE the GAME sets against the state OURS builds (S111 RSTDIFF; the verb `q rstdiff` was folded into
+`q codediff --mode kinds` in QOBJ-RM; this module stays as the KINDS table and the listing-path engine qcodediff / qgstate / qenum import).
 
-    py tools/q/q.py rstdiff [--kind K] [--flag DIFF|UNSETTLED|PASS-NEVER|OK ...] [--json] [--ref REF]
+    py tools/q/q.py codediff --mode kinds [--kind K] [--flag DIFF|UNSETTLED|PASS-NEVER|OK ...] [--json] [--ref REF]
 
 The player's effect files carry no blend / alpha / depth / cull state (every pass's render-state block, pass+12, holds at most
 fill mode = 0: docs/research/s103/T2_render_states.md 0; this tool re-checks it on every call, cached), so the game's state is
@@ -19,7 +20,7 @@ Sources of truth (read on every call; nothing about the game committed here):
         - the recorder's code maps: z func code -> compare (sub_82C237D8 +38..+B0, q seam depth), blend code -> (op, src, dst)
           (sub_82C23168, T2 2), cull 0 = off, else on.
         - the effect files (tools/shaders/effect_table.py's pacs): a pass whose block sets a compared row would be a per-pass
-          source: PASS-NEVER when the model draw never picks that pass (qconstdiff.reachable_passes), else UNSETTLED.
+          source: PASS-NEVER when the model draw never picks that pass (qfxjoin.reachable_passes), else UNSETTLED.
   ours  - each kind's DrawState block (`rdr::DrawState X{};` up to an end line) in our file, parsed with file:line: X.field = EXPR
           (comma-chained too) in order, under its if / else conditions. EXPR is evaluated to a set of values: literals, ternaries
           (both arms; a plant / fault condition is OFF: the shipped arm), named constexpr constants and one-line helpers of the
@@ -45,7 +46,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402
+import qfxjoin as CD   # noqa: E402
 import qrstdiff_inherit as RCB   # noqa: E402  (S111 RSTCOVER-B: a state no window sets, read from every setter of it)
 import qostate as O   # noqa: E402  (S111 OSTATE: the ours-side C++ evaluator lives in qostate.py, one for rstdiff and ostate)
 from qostate import (FIELDS, OURS_FIELD, WHOLE_BLEND, FX_ROWS, PLANT_RE, START_RE, GAME, PS, FE, MissingAtRef, born_after,  # noqa: E402,F401
@@ -745,7 +746,7 @@ def run(con, a, read=None, kinds=None, insns_of=None):
 
 
 def main(argv, con):
-    ap = argparse.ArgumentParser(prog='q rstdiff', description=__doc__.split('\n\n')[0])
+    ap = argparse.ArgumentParser(prog='q codediff --mode kinds', description=__doc__.split('\n\n')[0])
     ap.add_argument('--kind', help='a draw kind or a glob (scene_*)')
     ap.add_argument('--flag', nargs='+', choices=FLAGS, help='only rows of these flags')
     ap.add_argument('--ref', help='read our code at this git ref (git show) instead of the working tree')
@@ -754,5 +755,5 @@ def main(argv, con):
     try:
         return run(con, a)
     except (RstDiffError, CD.DiffError) as e:
-        print(f'q rstdiff: {e}', file=sys.stderr)
+        print(f'q codediff --mode kinds: {e}', file=sys.stderr)
         return 2

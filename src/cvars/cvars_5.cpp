@@ -507,6 +507,17 @@ REXCVAR_DEFINE_INT32(wwe2k14_step_hz_entrance, 0, "wwe2k14",
                      "word 0x836F3940 == 4 in the in-game sequence); 0 = the same as wwe2k14_step_hz. E.g. 165 in matches, 120 in entrances "
                      "(heavy entrance shots could not hold 144 / 165, runs 1431 / 1432)");
 
+//@ src/tex_dump_cvars.h | - | -
+REXCVAR_DEFINE_UINT64(wwe2k14_tex_dump_end, 0, "wwe2k14",
+                      "S111 TEXFIND (dev / test only): with --wwe2k14_tex_dump a name is taken only BELOW this guest frame (0 = no end). The window [wwe2k14_tex_dump_frame, this) is what `*` dumps");
+REXCVAR_DEFINE_STRING(wwe2k14_tex_dump, "", "wwe2k14",
+                      "S111 TEXDUMP (dev / test only): a comma list of texture names (case-insensitive, e.g. caa_m_toronB,rin_pos01,rin_pos03). Once per name, side and picture, when a scene model holding it "
+                      "is built: <captures>\\NNN_pPID\\texdump\\NAME_ours.png (the image our renderer is handed, level 0), NAME_game.png (a created arena only: the paint store's copy of the game's picture "
+                      "of that name in the stage list, read at a frame latch and after the game's flush, decoded by the same path), _2.._4 for a later changed picture, and one texdump.txt line per "
+                      "picture and per drawing material (content hash, frame, format, size, mips, shader pair, constants). `*` (S111 TEXFIND) = EVERY texture of every scene model built inside "
+                      "[--wwe2k14_tex_dump_frame, --wwe2k14_tex_dump_end), at most --wwe2k14_tex_dump_max pictures (default 300) and 1.5 GiB of PNG, then one CAP line; then q texfind NEEDLE.png DIR. "
+                      "Empty = off");
+
 //@ src/tiling_hooks.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_force_no_msaa, false, "wwe2k14",
                     "Build the 3D scene without MSAA: 1 tile instead of 4 predicated-tiling strips (less GPU command "

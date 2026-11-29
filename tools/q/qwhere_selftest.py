@@ -112,7 +112,7 @@ def asm_case():
     if rc != 0 and 'missing' in se:
         print('skip asm --range: generated listing not local')
         return
-    check('default asm of %s (%d insns) is cut at 400 rows' % (name, n), re.search(r'\.\.\. %d more' % (n - 400), so) is not None, so[-200:])
+    check('default asm of %s (%d insns) is cut at 400 rows' % (name, n), re.search(r'\.\.\. shown 400 of %d; the rest: q asm ' % n, so) is not None, so[-200:])      # S111 SILENTCUT: the cut line says shown K of N and the call
     rc, so, se = q('asm', name, '--range', '0..')
     rows = [ln for ln in so.split('\n') if re.match(r'^[0-9A-F]{8}  ', ln)]
     check('--range 0.. prints all %d instructions, no cut line' % n, len(rows) == n and ' more (--limit' not in so, (rc, len(rows), so[-200:]))

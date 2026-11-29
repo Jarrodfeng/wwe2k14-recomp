@@ -219,7 +219,7 @@ def outside(facts, root, rels=None, aside=()):
     """-> {(file, fn): [line]} DrawState field stores on no line q ostate read (OUTSIDE_DIRS, tests left out) and set aside by no
     reason of qostate_wide (aside: its counts['aside'] [(file, line, reason)])"""
     import qostate as O
-    import qconstdiff as CD
+    import qfxjoin as CD
     seen = {_ln(f['at']) for f in facts} | {(rel, ln) for rel, ln, _why in aside}
     if rels is None:
         rels = []

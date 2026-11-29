@@ -1,0 +1,7 @@
+name = "flow_walksound"
+order = 216
+reads = '''the flow walk (tools\q\qflow.py, qflow_targets.py, qflow_class.py) against a brute-force path enumeration of the same planted listings, one shape per row kind of the pass and the review's shapes (a must caller first, a late base delta, a late continuation, a vptr store on an entry lattice, frame copies read through a frame pointer / in a loop, returns through a field call / an open member call): an access through the object that is neither a hit nor under a cut (in its own function, at a call site on its stack, or an escape / return cut for a pointer that left through memory) = FAIL; S112 FLOWGAPS shapes (tools\q\qflow_walksound_gaps.py): strided rows and holds into globals, tail-call returns (direct, conditional, indirect), registers past r10 read at entry (qflow_entry), class objects whose table pointer is copied / loaded (qflow_vptr); eleven planted wrong walks must each FAIL it (tools\q\qflow_walksound_lint.py; 0 game data)'''
+script = 'tools/q/qflow_walksound_lint.py'
+rooted = false
+timeout = 120
+gate = "flow_gates:flow_walksound"

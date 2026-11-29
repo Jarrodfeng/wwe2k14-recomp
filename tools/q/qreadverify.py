@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import qnames  # noqa: E402
 import qread  # noqa: E402
+import qreadbest  # noqa: E402
 import qunits  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -131,7 +132,10 @@ def add_rows(rows, path=None, chk=None, root=None):
             c.execute('begin immediate')
             for ln, k, t, v, n, s in good:
                 tab, col = TABLES[k]
-                r = c.execute('select id,verdict,v_note,v_source from %s where %s=? order by id desc limit 1' % (tab, col), (t,)).fetchone()
+                if k == 'unit':         # S111 READBEST: the verdict lands on the reading a map shows (the best), as `q read show` marks it
+                    r = c.execute('select id,verdict,v_note,v_source from unit_read where id=?', (qreadbest.best_id(c, t),)).fetchone()
+                else:
+                    r = c.execute('select id,verdict,v_note,v_source from %s where %s=? order by id desc limit 1' % (tab, col), (t,)).fetchone()
                 if r is None:
                     bad.append((ln, 'no stored reading of %s %s to judge' % (k, t if k == 'unit' else '%08X' % t)))
                     continue
@@ -164,15 +168,15 @@ def _ro(path):
 
 
 def unit_verdict(uid, path=None):
-    """the verdict on the unit's newest reading (None: that reading has none)"""
+    """the verdict on the unit's best reading (qreadbest.py; None: that reading has none)"""
     c = _ro(path)
     if c is None:
         return None
     try:
-        r = c.execute('select verdict from unit_read where unit_id=? order by id desc limit 1', (uid,)).fetchone()
+        r = qreadbest.best_row(c, uid)
     finally:
         c.close()
-    return r[0] if r else None
+    return r['verdict'] if r else None
 
 
 def func_verdicts(lo, hi, path=None):
@@ -199,7 +203,7 @@ def show_lines(uid, path=None, unit_of=None):
     if c is None:
         return []
     try:
-        ucur = c.execute('select max(id) from unit_read where unit_id=?', (uid,)).fetchone()[0]
+        ucur = qreadbest.best_id(c, uid)
         rows = [(w, 'unit', 0, v, n, s, i != ucur) for i, v, n, s, w in
                 c.execute('select id,verdict,v_note,v_source,v_when from unit_read where unit_id=? and verdict is not null', (uid,))]
         ncur = dict(c.execute('select func,max(id) from name_read group by func'))

@@ -42,11 +42,22 @@ inline std::function<bool(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h, 
 
 // S108 SHOT-A (docs\research\s108\SHOT_plan.md 7): ask the scene host to save the record it draws NEXT (the picture's own record, plus the host state a one-frame record lacks: record sections 68-70) to `path`.
 // Any thread, never blocks; the write happens on a writer thread and logs "[wwe2k14][input] scene record saved: PATH (...)" or "... NOT saved: WHY". False + `why` = the request could not be made. Null in the stream build
-// (it has no scene host: the verb then fails with "no scene host"), set by host_start.cpp.
-inline std::function<bool(const std::string& path, std::string& why)> g_record_save_owner;
+// (it has no scene host: the verb then fails with "no scene host"), set by host_start.cpp. S111 SHOTORDER: `want` = the tick whose record is wanted (shot_order::WantNow, as the screenshot's; 0 = the next drawn).
+inline std::function<bool(const std::string& path, std::string& why, uint64_t want)> g_record_save_owner;
+
+// S111 SHOTORDER (src\shot_order_core.h): the request and the wait split. ARM on the calling thread: registers the request for the picture of the tick `want` (shot_order::WantNow: a script step's own frame, any
+// other caller the last tick posted; 0 = the next present) and returns its ticket (0 = no owner / not armable: the caller then uses CaptureShownFrame). TAKE on the worker: waits for that ticket's own answer.
+// Set by the scene host (host_start.cpp).
+inline std::function<uint64_t(uint64_t want)> g_shown_frame_arm;
+inline std::function<bool(rex::ui::RawImage&, uint64_t ticket)> g_shown_frame_take;
 
 inline thread_local uint64_t t_shown_guest_frame = ~0ull;
 inline constexpr uint64_t kShownFrameUnknown = ~0ull;
+
+inline uint64_t ArmShownFrame(uint64_t want) {
+  if (!REXCVAR_GET(wwe2k14_rdr_owner) || !g_shown_frame_arm) return 0;
+  return g_shown_frame_arm(want);
+}
 
 inline bool CaptureShownFrame(rex::ui::RawImage& image) {
   t_shown_guest_frame = kShownFrameUnknown;
@@ -56,6 +67,13 @@ inline bool CaptureShownFrame(rex::ui::RawImage& image) {
   auto* graphics = runtime ? runtime->graphics_system() : nullptr;
   auto* presenter = graphics ? graphics->presenter() : nullptr;
   return presenter && presenter->CaptureGuestOutput(image);
+}
+
+// The worker's side of an armed request (ticket 0 = not armed: the plain form).
+inline bool CaptureShownFrameArmed(rex::ui::RawImage& image, uint64_t ticket) {
+  if (!ticket || !g_shown_frame_take) return CaptureShownFrame(image);
+  t_shown_guest_frame = kShownFrameUnknown;
+  return g_shown_frame_take(image, ticket);
 }
 
 }  // namespace wwe2k14

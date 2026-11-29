@@ -516,17 +516,22 @@ def motion_length(tracks):
 
 
 # ---------------------------------------------------------------- names, layouts, checks, CLI
-BIP = ('Bip', 'Bip Pelvis', 'Bip Spine', 'Bip Spine1', 'Bip Neck', 'Bip Head',
-       'Bip L Clavicle', 'Bip L UpperArm', 'Bip L Forearm', 'Bip L Hand',
-       'Bip R Clavicle', 'Bip R UpperArm', 'Bip R Forearm', 'Bip R Hand',
-       'Bip L Thigh', 'Bip L Calf', 'Bip L Foot', 'Bip L Toe0',
-       'Bip R Thigh', 'Bip R Calf', 'Bip R Foot', 'Bip R Toe0', 'vector', 'root') + \
-    tuple('bone%02d' % i for i in range(50))
+# S111 NODENAMES (CLAUDE.md rule 1: no copy of the game's name list is kept here): a track is named by the hash of a string of the player's
+# own guest image (tools\assets\image_names.py hash_index: every name-shaped string, first string of a hash wins), plus bone00..bone49
+# (our pattern for the numbered helper bones; the image does not hold all of them as strings). No image: every track is unnamed.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import image_names  # noqa: E402
+
 IMAGE = os.path.join(REPO, 'out', 'harness', 'index', 'image.bin')  # the guest image (local build artefact)
-_NAMES = {node_hash(n): n for n in BIP}
+_NAMES = None
 
 
 def hash_name(h):
+    global _NAMES
+    if _NAMES is None:
+        _NAMES = image_names.hash_index(node_hash) if image_names.find_image() else {}
+        for i in range(50):
+            _NAMES.setdefault(node_hash('bone%02d' % i), 'bone%02d' % i)
     return _NAMES.get(h)
 
 

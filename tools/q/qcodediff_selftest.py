@@ -509,11 +509,27 @@ def part_b():
     check('B2 tip: not a DIFF (ours draws ALWAYS for those rows)', t and all(r['verdict'] not in C.FAILING for r in t), str(t))
 
 
+def part_kinds():
+    """S111 QOBJ-RM: `codediff --mode kinds` is the table `q rstdiff` printed (the verb is gone): the sweat blend DIFF is listed, a kind no window
+    names is refused, and the default mode is untouched (it needs no --mode)"""
+    def cli(*args):
+        return subprocess.run([sys.executable, '-I', os.path.join(C.HERE, 'q.py'), 'codediff', *args], capture_output=True, text=True, encoding='utf-8',
+                              errors='replace', timeout=280)
+    r = cli('--mode', 'kinds', '--kind', 'sweat')
+    check('K --mode kinds --kind sweat prints the sweat rows and the totals line', r.returncode in (0, 2) and '== sweat' in r.stdout and 'totals:' in r.stdout,
+          (r.stdout + r.stderr)[-400:])
+    bad = cli('--mode', 'kinds', '--kind', 'no_such_kind')
+    twin('K an unknown kind is accepted', bad.returncode == 2 and 'no kind matches' in bad.stderr)
+    r = cli('--mode', 'kinds', '--kind', 'sweat', '--flag', 'PASS-NEVER')
+    check('K --flag PASS-NEVER is a flag of the kinds mode', r.returncode in (0, 2) and 'invalid choice' not in r.stderr, r.stderr[-300:])
+
+
 def main():
     part_a()
     part_cdfollow()
     part_arms()
     part_b()
+    part_kinds()
     print(f'{len(FAILS)} failed, {len(CAUGHT)} planted twins not caught')
     return 2 if CAUGHT else 1 if FAILS else 0
 

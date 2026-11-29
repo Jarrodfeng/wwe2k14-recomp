@@ -1,0 +1,9 @@
+name = "gapsort"
+module = "qgapsort"
+needs = "con"
+errors = ["qgapsort.GapsortError"]
+usage_slot = "u35"
+
+[[usage]]
+order = 98
+text = '''  gapsort [--bucket A|B|C|D|E|S|U] [--page P] [--all] [--md] [--json] [--groups DIR]   every `rjoin --gaps` unit in exactly one bucket (A covered by replay, B library, C CPU data build read by ours, D bookkeeping, E real draw-path gap, S an E unit a note already settled: a live [C] row `settled=COVERED|HABIT` (DIFFERS stays E as a lead), U unsure) with the rule and evidence per unit; E and U ranked by RENDER100 page (tools/q/qgapsort.py)'''

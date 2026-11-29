@@ -33,6 +33,7 @@
 // two assert calls (0x83597724) - none is read by anything but the bind itself.
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <atomic>
 #include <bit>
 #include <cstdint>
@@ -115,17 +116,20 @@ struct BindPlan {
 };
 
 // ---- guest memory helpers (the game's accessors: big-endian, the E-heap 4 KB shift) -----------------------------------
-inline uint32_t Ld32(const uint8_t* base, uint32_t a) {
+inline uint32_t Ld32(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 4);
   return std::byteswap(be);
 }
-inline uint64_t Ld64(const uint8_t* base, uint32_t a) {
+inline uint64_t Ld64(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 8);
   uint64_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 8);
   return std::byteswap(be);
 }
-inline uint32_t Ld16(const uint8_t* base, uint32_t a) {
+inline uint32_t Ld16(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 2);
   uint16_t be;
   std::memcpy(&be, base + a + ::rex::memory::detail::PhysicalHostOffset(a), 2);
   return std::byteswap(be);

@@ -119,7 +119,7 @@ inline bool HoldTick(uint32_t r3_this) {
 
 // G3: true when the call was answered here (the original must not run).
 inline bool OnUntile(const UntileCall& c) {
-  auto rd32 = [](uint32_t a, uint32_t& out) { return wwe2k14::wrestlers::ReadWord(a, out); };
+  auto rd32 = [](uint32_t a, uint32_t& out WWE_FEED_LOC_PARAM) { return wwe2k14::wrestlers::ReadWord(a, out WWE_FEED_LOC_ARG); };
   if (!IsPortraitUntile(c, rd32)) {
     ++g_census.refused;   // the filter refused the portrait's own return address: the original runs (garbage, as before)
     PrintCensus("untile refused");

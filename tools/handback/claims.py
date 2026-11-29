@@ -4,6 +4,16 @@ r"""S111 LODGE: the ```claims block of a probe note: parse and check (used by no
 FORMAT. A fenced block opened by a line "```claims" at column 0 (anywhere in the note, once), one row per line, fields split by " | ":
 
   ADDRESS | MARK | CLAIM | evidence: WHAT YOU READ [| KIND KEY [NAME]] [| seam=TOPIC ours=PATH:LINE verdict=match|replace|repeat] [| system=render]
+          [| scope=WHAT WAS SEARCHED] [| supersedes=docs/research/sNNN/OLDNOTE.md [+0xOFF]] [| settled=COVERED|HABIT|DIFFERS]
+
+  settled= (S111 GAPCLOSE): this [C] row is the note's verdict on the render-path gap unit its function belongs to: COVERED (our build covers it),
+  HABIT (a 360 habit our build drops, the look is covered), DIFFERS (our build differs: a lead). `q gapsort` (tools\q\qgapsort.py, tools\q\qsettled.py)
+  moves a bucket-E unit whose function carries a live [C] COVERED / HABIT row to bucket S and keeps a DIFFERS one in E marked "lead". A structured
+  field, never read from the prose. (It is not `verdict=`: that is the seam column match|replace|repeat.)
+
+  supersedes= (S111 CLAIMCLASH review): THIS (newer) row corrects the older note's claims about the same function: the readers strike that note's
+  older rows on this row's function (tools\q\qclaimview.py live, tools\q\qfactcard.py _live), rev_mark.py gives the old note no rev, and the
+  clash lint (tools\lint\claim_clash_lint.py) passes the pair. The one form: never edit the old claim's text to say so.
 
   TYPE column (S111 INDEX_PLAN lane B, optional, old 4-column rows still parse): `KIND KEY [NAME]`, what the row is ABOUT, so q prints it where an
   agent looks. Kinds and key grammar: tools\q\qfactkey.py (site sub_X+OFF | role sub_X | field vt:VT+OFF, g:ADDR[+OFF], ctor:sub_X+OFF |
@@ -39,8 +49,18 @@ FENCE_RE = re.compile(r"^(`{3,})\s*([A-Za-z]*)\s*$")
 ADDR_RE = re.compile(r"^(?:sub_|0x)([0-9A-Fa-f]{8})$")
 SYSTEMS = ("camera", "render", "match", "assets", "audio", "io", "ui", "other")
 VERDICTS = ("match", "replace", "repeat")
+SETTLED = ("COVERED", "HABIT", "DIFFERS")
 MAX_CLAIM = 300
 MAX_EVIDENCE = 200
+
+
+SUPERSEDES_RE = re.compile(r"^(docs/research/[\w./-]+\.md)(?:\s+(\+0x[0-9A-Fa-f]+))?$")
+
+
+def supersedes_value(v):
+    """`docs\\research\\s111\\OLD.md [+0xOFF]` -> 'docs/research/s111/OLD.md [+0xOFF]' (one note path, / form), or None when it is not that."""
+    m = SUPERSEDES_RE.match(" ".join(str(v or "").replace("\\", "/").split()))
+    return (m.group(1) + (" " + m.group(2) if m.group(2) else "")) if m else None
 
 
 class ClaimsError(Exception):
@@ -94,12 +114,30 @@ def _row(ln, lineno):
         raise ClaimsError("line %d: the fourth field must be `evidence: <what you read>` (not empty)" % lineno)
     row = {"line": lineno, "addr": int(m.group(1), 16), "mark": mark, "claim": f[2],
            "evidence": re.sub(r"(?i)^evidence\s*:\s*", "", f[3]), "seam": None, "ours": None, "verdict": None,
-           "system": None, "kind": None, "key": None, "name": None, "site": None, "typed": None, "scope": None, "raw": ln}
+           "system": None, "kind": None, "key": None, "name": None, "site": None, "typed": None, "scope": None, "supersedes": None,
+           "settled": None, "raw": ln}
     for extra in f[4:]:
+        if extra.startswith("supersedes="):   # S111 CLAIMCLASH review: the older note this row corrects (see FORMAT)
+            v = supersedes_value(extra[len("supersedes="):])
+            if not v:
+                raise ClaimsError("line %d: supersedes=%r is not one note path docs/research/sNNN/NAME.md [+0xOFF]" % (lineno, extra[len("supersedes="):]))
+            if row["supersedes"]:
+                raise ClaimsError("line %d: two supersedes= fields (one older note per row)" % lineno)
+            row["supersedes"] = v
+            continue
         if extra.startswith("scope="):   # ABSLINT: free text naming what was searched (opts the claim out of the absolute-word lint)
             if not extra[6:].strip():
                 raise ClaimsError("line %d: scope= is empty (say what was searched, e.g. scope=4 of 34 refs read)" % lineno)
             row["scope"] = extra[6:].strip()
+            continue
+        if extra.startswith("settled="):   # S111 GAPCLOSE: the note's verdict on the gap unit of this function (see FORMAT)
+            if extra[len("settled="):].strip() not in SETTLED:
+                raise ClaimsError("line %d: settled=%r is not %s" % (lineno, extra[len("settled="):], "|".join(SETTLED)))
+            if row["settled"]:
+                raise ClaimsError("line %d: two settled= fields" % lineno)
+            if mark != "C":
+                raise ClaimsError("line %d: settled= belongs on a [C] row (a verdict rests on a confirmed read)" % lineno)
+            row["settled"] = extra[len("settled="):].strip()
             continue
         fk = load_factkey()
         if fk.is_type_field(extra):

@@ -17,6 +17,7 @@
 #include "../entrance.h"
 #include "../evt_props.h"
 #include "../particles_load.h"
+#include "../xex_image.h"
 #include "loader_seam.h"
 
 namespace {
@@ -28,6 +29,34 @@ std::map<int, assets::evt_props::Table> g_evt_tables;
 std::string g_evt_err;
 bool g_evt_loaded = false;
 void ForgetEvtTables() { g_evt_tables.clear(), g_evt_err.clear(), g_evt_loaded = false; }
+}  // namespace
+
+// S111 NODENAMES review: the node-name alias pairs (src\assets\node_alias.h) are read from the game's image. The viewer has no guest memory and a
+// player has no out\harness\index\image.bin, so this seam installs node_alias.h's reader over the player's own default.xex (assets\xex_image.h):
+// at the first alias lookup (a wrestler piece's load) the window holding the 84 source strings is decoded once (the xex is not kept). A build
+// without the XEX key, or no readable xex, falls to image.bin (the rigs on a dev PC), else ViewerLoad refuses wrestler / prop loads with the reason
+// (AliasRefusal), never an empty table drawn as the game's. tools\lint\reader_hook_lint.py checks that the binaries we ship link this installer.
+namespace {
+const assets::xex::Window& AliasWindow() {
+  static const assets::xex::Window w = [] {
+    assets::xex::Window win;
+    uint32_t lo = 0, hi = 0;
+    assets::NodeAliasSpan(lo, hi);
+    std::vector<uint8_t> x;
+    if (ViewerReadFile("default.xex", x, win.why)) win.Load(x, lo, hi);
+    return win;
+  }();
+  return w;
+}
+bool ReadAliasFromXex(uint32_t address, uint8_t out[16]) { return AliasWindow().Read16(address, out); }
+[[maybe_unused]] const bool kAliasReaderInstalled = (assets::NodeAliasImageReader() = &ReadAliasFromXex, true);
+
+// "" when the alias pairs were read (from the xex or image.bin), else the visible refusal of a load that would map pieces without them.
+std::string AliasRefusal() {
+  if (assets::NodeAliasCount() == assets::kNodeAliasCount) return "";
+  const std::string why = AliasWindow().why.empty() ? "unknown" : AliasWindow().why;
+  return "the game's node-name alias pairs could not be read from default.xex (" + why + "): a wrestler's pieces would hang from the wrong bones, so it is not loaded";
+}
 }  // namespace
 
 void ViewerInit(const std::string& game_path) {
@@ -101,6 +130,10 @@ bool ViewerLoad(const std::string& kind, int id, int attire, assets::Model& out,
   }
   out = assets::Model();
   const auto t0 = std::chrono::steady_clock::now();
+  if (kind == "wrestler" || kind == "prop") {   // S111 NODENAMES review: both reach LoadWrestlerPac's piece map (NodeAliasOf)
+    const std::string refusal = AliasRefusal();
+    if (!refusal.empty()) return err = refusal, false;
+  }
   bool ok = false;
   if (kind == "wrestler" && assets::char_mods::IsCustom(id)) {  // Session 98: an imported community character (virtual id)
     assets::char_mods::Entry ce;

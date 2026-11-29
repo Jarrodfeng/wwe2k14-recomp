@@ -1,0 +1,24 @@
+name = "screens"
+module = "qscreens"
+errors = ["qscreens.ScreensError"]
+
+[[usage]]
+order = 62
+text = '''  screens [--screen RX] [--missing] [--all] [--rebuild] [--json]   menu screens -> the text a player sees -> text ids -> the units whose code passes those ids to the text
+                                 lookup, each with its stored purpose; --missing = screens no unit reaches + `menus` page units no screen reaches (tools/q/qscreens.py)
+  screens --mouse [--missing] [--all] [--screen RX]   per screen: widget kind + mouse state (click / hover-select / hover-highlight / none) from our mouse hooks
+                                   (tools/q/qscreens_mouse.py, mouse_modules.toml); --missing = screens lacking click or hover-select; column lbrb = the
+                                   LB / RB indicators clickable native / virtual / no / -; --lbrb = every input-mixin class with an LB / RB handler and its row
+  screens --input [SCREEN_RX] [--unit U] [--vt 0xVT] [--all] [--json]   per screen: the input classes (mixin vtable, its offset in the object, press word / row / column
+                                   fields, rect source: layout + record fields of the draw) from the vtable slots of the tick / fill / move (tools/q/qscreens_input.py);
+                                   a screen with a stored answer (db/screens/input.json) prints it first, marked STORED, the rest are marked GUESS (tools/q/qscreens_store.py)
+  screens --input [SCREEN_RX] --sheet DIR [--blind]   one sheet per screen (units + purposes, candidate classes with slots, census row, claims, answer format)
+                                   + batch_list_NN for tools/harness/batch_tool.py plan; --blind (q's one blind switch, tools/q/qblind.py) leaves the stored answers
+                                   and the lodged claims off
+  screens --input --store ANSWER_FILE [--into STORE_COPY]   a reader's `### SCREEN` answer blocks into db/screens/input.json (--into: that file instead,
+                                   a pilot's copy); a block whose evidence names no ctor / own slot function of each of its classes, or for a screen another
+                                   source settled, is refused'''
+
+[[route]]
+order = 148
+text = '''- which code draws a menu screen (screen title / legend text -> text ids -> units + purpose): screens [--screen RX] [--missing]'''

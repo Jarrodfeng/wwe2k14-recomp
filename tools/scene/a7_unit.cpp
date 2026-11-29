@@ -155,6 +155,8 @@ static int Game(const char* game, const char* packdir, int packid, int id, int n
   return 0;
 }
 
+// How tools\handback\check_units.py runs this unit (`real` / `game` need the player's files):
+// check-args: selftest
 int main(int argc, char** argv) {
   if (argc >= 2 && std::strcmp(argv[1], "selftest") == 0)
     return SelfTest(argc >= 4 && std::strcmp(argv[2], "--plant") == 0 ? argv[3] : "");

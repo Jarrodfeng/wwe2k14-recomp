@@ -1,7 +1,7 @@
 r"""S111 UIPRDEC: decode a UIPR menu layout leaf the way the game's own reader builds it (read-only, 0 game runs).
 
     py -I tools\menus\uipr.py FILE|--pac PAC [--leaf PATH] [--node NAME] [--items] [--elements] [--json] [--check]
-                              [--find-record N] [--labels] [--plant stride|width|offsets]
+                              [--find-record N | --find-code CODE] [--labels] [--plant stride|width|offsets]
 
 FILE = one dumped leaf (`py -I tools\wm30\pac.py menu/MnUIHD.pac --dump out\...`); --pac PAC (a path, or a name under the
 game's pac folder such as menu/MnUIHD.pac) decodes every PACH's key-0 leaf that is a UIPR layout (the game asks the PACH
@@ -281,6 +281,19 @@ class Layout:
                 if it and it['flow_at'] and it['flow']['record_id'] == key:
                     return p['index'], n
         return None
+
+    def find_code(self, code, lookup=None):
+        """S111 QMISS5: every item whose flow data holds screen code `code` (the flow code a record's +screen_code word carries): the record(s),
+        the page, the item and its label (flow label = a text id, named through lookup / the q text reader). Every item, hidden ones too."""
+        rows = []
+        for p in self.pages:
+            for it in p['items']:
+                fl = it.get('flow')
+                if it['flow_at'] and fl and fl['screen_code'] == code:
+                    lb = fl['label']
+                    rows.append({'page': p['index'], 'page_name': p['name'], 'item': it['index'], 'item_name': it['name'], 'hidden': it['hidden'],
+                                 'record': fl['record_id'], 'label': lb, 'label_text': (lookup or text_of)(lb) if lb is not None and lb >= 0 else None})
+        return rows
 
     def find_element(self, node, name):
         """sub_82B3E2C0 with start -1: the first element of a node whose name equals name."""
@@ -594,6 +607,7 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--find-record', type=int)
+    ap.add_argument('--find-code', type=int, metavar='CODE', help='a flow (screen) code -> its record(s), page, item and label')
     ap.add_argument('--labels', action='store_true')
     ap.add_argument('--plant', choices=['stride', 'width', 'offsets'])
     ap.add_argument('--commands', type=int, metavar='OPCODE', help='list the page command records of this opcode (120 = message box post) with their operands')
@@ -635,6 +649,15 @@ def main(argv=None):
             continue
         if a.find_record is not None:
             print('%s: record %d -> %s' % (name, a.find_record, lay.find_record(a.find_record)))
+            continue
+        if a.find_code is not None:
+            rows = lay.find_code(a.find_code)
+            if a.json:
+                outs.append({'leaf': name, 'code': a.find_code, 'items': rows})
+            for r in rows if not a.json else []:
+                print('%s: code %d -> record %d, page %d %s item %d %s%s, label %s %r' % (
+                    name, a.find_code, r['record'], r['page'], r['page_name'], r['item'], r['item_name'] or '-',
+                    ' (hidden)' if r['hidden'] else '', r['label'], r['label_text']))
             continue
         s = summary(lay, name, a, links)
         if a.node and not s['page_list'] and not s.get('node_list'):

@@ -86,6 +86,12 @@ REXCVAR_DEFINE_STRING(wwe2k14_coverage_dir, "../../harness/coverage", "wwe2k14",
                       "Coverage build: output root (a relative path is taken from the exe's folder); one subfolder per run");
 #endif
 
+//@ src/coverage.h | - | -
+REXCVAR_DEFINE_STRING(wwe2k14_census, "", "wwe2k14",
+                      "Coverage build (S111 CENSUS): at the entry of guest functions, read guest memory and log one line per hit: SPEC[;SPEC...], SPEC = "
+                      "0xADDR[/N][@F0-F1]:[label=]KIND(args),... with KIND u8/u16/u32/f32(ADDR[,n[,step]]), val(EXPR), count255/countnz/countalpha255(ADDR,LEN); "
+                      "EXPR over rN, numbers, earlier labels, + - *, [EXPR] = the u32 word at EXPR (src\\census.h); also live (cvar); empty = off");
+
 //@ src/crowd_hype.h | - | -
 REXCVAR_DEFINE_INT32(wwe2k14_crowd_hype, -1, "wwe2k14",
                      "Prototype (Session 14, S4): pin the crowd excitement level 0x835E1988 (and its base 0x836F3A84) "
@@ -663,6 +669,11 @@ REXCVAR_DEFINE_BOOL(wwe2k14_table_act_log, false, "wwe2k14",
                     "DEV ONLY (S110 TABLEACTLOG diagnostic): log every motion start on a table object (weapon kind 5 / 9) at the weapon "
                     "motion-start method sub_825E1960, before and after: act, previous act, sub, track, fire, the linked wrestler, the "
                     "caller (default off)");
+
+//@ src/tex_dump_cvars.h | - | -
+REXCVAR_DEFINE_UINT64(wwe2k14_tex_dump_max, 300, "wwe2k14",
+                      "S111 TEXFIND (dev / test only): with --wwe2k14_tex_dump=* the most pictures written (default 300; also capped at 1.5 GiB of PNG), then one CAP line and nothing more, so a run cannot "
+                      "fill the disk. A name list has no cap");
 
 //@ src/tron_export.h | - | -
 REXCVAR_DEFINE_STRING(wwe2k14_tron_export_only, "", "wwe2k14", "Tron previews: only these tron numbers (a,b,c)");

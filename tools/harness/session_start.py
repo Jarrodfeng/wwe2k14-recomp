@@ -69,6 +69,8 @@ def main():
     print('  never re-run a pass; 2 logged diagnosis runs per question, then more if they would answer it (logged, never an ask); plan states runs, reports say used vs budget;')
     print('  no soak except the final build, no census unless asked; every background job has a hard timeout + a timed log check;')
     print('  launcher runs --exit --no-save; small changes done directly, not by an agent; never wait idle on a device.')
+    print('HEARTBEAT (Jarrod, 2026-11-29): schedule it NOW with CronCreate, cron "17,47 * * * *", recurring, prompt opening')
+    print('  "Have we met the goal that Jarrod stated?" (CLAUDE.md "The only reasons to wait on Jarrod"); it is session-only, never carried over.')
     branch = run(['git', 'branch', '--show-current'])
     dirty = [l for l in run(['git', 'status', '--short']).splitlines() if l.strip()]
     print('git: branch %s, %d uncommitted file(s)%s' % (branch, len(dirty), (': ' + ', '.join(l[3:] for l in dirty[:6])) if dirty else ''))

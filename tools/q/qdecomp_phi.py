@@ -88,16 +88,23 @@ def join_range(fn, j):
     return lo, blk.insns[-1].line
 
 
-def _flat(fn, key, inputs, seen):
+def _flat(fn, key, inputs, seen, walked=None):
     """a chain of joins of the SAME register (an input that is itself `key`'s join value) flattened to its leaves: each
-    leaf's value is `key`'s at the end of that block. A join already open, or another register's join (its blocks and
-    values are that register's, not `key`'s), stays a name, defined on its own line."""
+    leaf's value is `key`'s at the end of that block. A join already open (`seen`: the joins on the current path), or
+    another register's join (its blocks and values are that register's, not `key`'s), stays a name, defined on its own
+    line. Each join is walked ONCE (`walked`, shared by the whole walk): a join reached again through another predecessor
+    adds nothing, its leaves are in the list already. S111 DECOMPBLOW: a walk of every path through the chain doubled at
+    each if/else join (f1 of sub_82D007E0: 2,000,000 walks and 72 million leaves in 3 s, the process past 4 GB)."""
     out = []
+    if walked is None:
+        walked = set(seen)
     for p, v in inputs:
         if isinstance(v, tuple) and v and v[0] in ('phi', 'crphi') and v[1] == key and (v[1], v[2]) not in seen:
             inner = getattr(fn, 'phis', {}).get(v[2], {}).get(v[1])
             if inner is not None:
-                out += _flat(fn, key, inner[1], seen | {(v[1], v[2])})
+                if (v[1], v[2]) not in walked:
+                    walked.add((v[1], v[2]))
+                    out += _flat(fn, key, inner[1], seen | {(v[1], v[2])}, walked)
                 continue
         out.append((p, v))
     return out

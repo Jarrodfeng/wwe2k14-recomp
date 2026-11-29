@@ -1,6 +1,6 @@
 name = "codediff"
 module = "qcodediff"
-errors = ["qcodediff.CodediffError", "qcodediff.O.OstateError", "qconstdiff.DiffError"]
+errors = ["qcodediff.CodediffError", "qcodediff.O.OstateError", "qfxjoin.DiffError", "qrstdiff.RstDiffError"]
 usage_slot = "u35"
 route_slot = "r147"
 
@@ -10,8 +10,11 @@ text = '''  codediff [--fn NAME|--game sub_X] [--field F] [--flag DIFF ...] [--r
                                mirrors: q pairs, kTable addr, rstdiff kinds) the game's gstate facts against our ostate facts field by
                                field: DIFF / GAME-ONLY / OURS-ONLY / UNSETTLED / DEPARTED (a `// DEPARTS:` marker) / OK (tools/q/qcodediff.py);
                                --field levels = per texture list the game builds, the loader's level count (0x83629CA8) against the
-                               count our loader gives that family's texture directory (tools/q/qlevels.py)'''
+                               count our loader gives that family's texture directory (tools/q/qlevels.py);
+                               --mode kinds [--kind K] [--flag DIFF|UNSETTLED|PASS-NEVER|OK] = per draw kind (the old `q rstdiff`), the
+                               render state the GAME's recorder calls set in each kind's listing windows beside the DrawState OURS builds
+                               (file:line), the game's reversed compares mirrored first (tools/q/qrstdiff.py; docs/research/s111/RSTDIFF.md)'''
 
 [[route]]
 order = 150
-text = '''- where our render state differs from the game function it mirrors (both sides' facts joined per pair, units converted): codediff [--flag DIFF] [--fn NAME] [--ref REF]'''
+text = '''- where our render state differs from the game function it mirrors (both sides' facts joined per pair, units converted): codediff [--flag DIFF] [--fn NAME] [--ref REF]; per draw kind (depth / blend / cull / mask / stencil of each kind's DrawState): codediff --mode kinds [--kind K]'''

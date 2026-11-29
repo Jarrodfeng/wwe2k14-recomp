@@ -1,0 +1,6 @@
+name = "claim_clash"
+order = 510
+reads = '''db\claims\*.json: two lodged claims of different notes on one function sharing a key (offset, category, identifier) that disagree (an overwrite against the first store's claim, a denial of the other's words, only vs also) and, across functions, a rare-word denial (WARN); two arms of one condition pass; lists the function's stores to the field in address order ("which store runs last?"); a pair passes when the newer row's `supersedes` column names the other note on the same function (the readers' strike), a supersedes that strikes nothing FAILS; ROAD pass (WARN only, tools\lint\claim_clash_roads.py): two claims in one 0x10000 block on functions of disjoint entry-reached roads (tools\q\qroads.py, roads.toml) that say the same rare two-word phrase ("live paint") and do not both name their road; only pairs that touch a claims file of the diff (every pair when the lint itself changed)'''
+script = 'tools/lint/claim_clash_lint.py'
+with_base = true
+gate = "claims_inputs"

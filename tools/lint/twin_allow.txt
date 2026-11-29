@@ -1,0 +1,2 @@
+# S111 RULE1LINT: tools\lint\twin_lint.py allow rows. One per line: `path-glob | text in the check's message or * | reason` (the reason is mandatory).
+# A row lets that twin check through; the lint judges the checks on ADDED lines only. The current tree needs no row (twin_lint.py --all: none flagged).

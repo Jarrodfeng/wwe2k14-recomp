@@ -46,7 +46,7 @@ inline uint32_t g_seq = 0;
 // Runs the callback for `e` on this thread. `mail` null or not ok = no picture (black).
 inline void Deliver(PPCContext& ctx, uint8_t* base, const rdr_adapter::ThumbEntry& e, Mail* mail, const char* why) {
   using namespace wwe2k14::readback_ours;
-  const auto ld = [&](uint32_t a) { return wwe2k14::d3d_layer::Ld32(base, a); };
+  const auto ld = [&](uint32_t a WWE_FEED_LOC_PARAM) { return wwe2k14::d3d_layer::Ld32(base, a WWE_FEED_LOC_ARG); };
   if (!Waiting(e.obj, ld)) {   // the editor moved the object on: its state no longer waits for obj+28
     const uint64_t d = g_counters.title_dropped.fetch_add(1, std::memory_order_relaxed) + 1;
     if (LogDue(d)) REXLOG_WARN("[rdr][readback] R7 object {:08X}: no longer waiting (state {}, done {}): dropped, the callback is not run", e.obj, ld(e.obj + 16), ld(e.obj + 28));
@@ -73,7 +73,7 @@ inline void Deliver(PPCContext& ctx, uint8_t* base, const rdr_adapter::ThumbEntr
 inline bool OnJobEnter(PPCContext& ctx, uint8_t* base) {
   using namespace wwe2k14::readback_ours;
   if (t_delivered.active || !wwe2k14::readbacks_start::On() || !wwe2k14::g_scene_request_owner) return false;
-  const auto ld = [&](uint32_t a) { return wwe2k14::d3d_layer::Ld32(base, a); };
+  const auto ld = [&](uint32_t a WWE_FEED_LOC_PARAM) { return wwe2k14::d3d_layer::Ld32(base, a WWE_FEED_LOC_ARG); };
   const uint32_t obj = ctx.r3.u32 ? ld(ctx.r3.u32) : 0u;
   if (!Waiting(obj, ld)) {   // not the waiting thumbnail object: the callback runs as before (its lock writes black)
     g_counters.title_refused.fetch_add(1, std::memory_order_relaxed);

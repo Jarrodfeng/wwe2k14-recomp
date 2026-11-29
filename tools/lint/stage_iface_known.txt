@@ -1,0 +1,9 @@
+# S111 STAGEIFACE: the mismatching (effect | location | vertex meaning | fragment meaning) classes tools\lint\stage_iface_lint.py finds that the picker excludes by another test, or that are open.
+# One class per line, `#` then the reason. A reason that starts with OPEN prints an OPEN line on every run: the picker can produce the pair today; the row is here only so the lint row passes until the fix lands.
+# A new class (not listed) FAILS the row. A listed class that no longer exists prints a WARN (delete the line).
+yBG_Default | 3 | shadow_pos | colour # fx_bg FX_SPECULAR layout (normal 1, eye 2, shadow 3 ...) vs the plain one: a table pick takes the row's own vertex variant (S111 PROPPICK, ChooseEffect table_vs); no scored pick forms it (choice_pair_unit sweep + table arm: 0 DISAGREE); technique_census --pairs checks every loaded mesh
+yBG_DefaultLM | 3 | shadow_pos | lightmap_uv # same pair class, yBG_DefaultLM_specular_vertex + base_fragment: the table row's vertex variant / no scored pick (choice_pair_unit)
+yBG_DefaultLM | 4 | shadow_bias | colour # same pair class: the table row's vertex variant / no scored pick (choice_pair_unit)
+yProp_Default | 1 | normal | colour # fx_prop FX_SPEC layout (normal 1, view 2, colour 3) vs the plain one: a table pick takes the row's own vertex variant (S111 PROPPICK; the game never pairs these, CAAPOSTCAST); excludes yProp_Default_(skinned_)spec_vertex + base_fragment (choice_pair_unit prop arm, ring / rigid post; technique_census --pairs)
+yProp_DefaultLM | 1 | normal | lightmap_uv # same pair class, yProp_DefaultLM_(skinned_)spec_lightmap_vertex + lightmap_fragment (also reached from yProp_Default through its LM twin): the table row's vertex variant (choice_pair_unit prop arm, light map 1)
+yProp_DefaultLM | 2 | view_vector | colour # same pair class: the table row's vertex variant

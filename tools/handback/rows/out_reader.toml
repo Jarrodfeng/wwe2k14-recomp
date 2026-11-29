@@ -1,0 +1,4 @@
+name = "out_reader"
+order = 566
+reads = '''every tools\**\*.py reader of an artefact under out\ that tidy clears (not on tidy_out ALLOW / keep_list.txt / named by a check module) is its own maker or declares OUT_REBUILDS = {'out/..': 'module.function'} naming a real function it references (docs\LESSONS.md: out\ is scratch); hazards WARN until WARN_UNTIL in the lint, then FAIL; planted twins: --selftest'''
+script = 'tools/lint/out_reader_lint.py'

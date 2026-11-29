@@ -1,0 +1,4 @@
+name = "precompile_end"
+order = 520
+reads = '''GameActivity.java (writePrecompileReturn / endPrecompile / pollPrecompile) against mobile_main.cpp ResumeAfterPrecompile: every end state (done / timeout / died / cancelled ...) reaches a launcher branch and an end that writes no stamp is a named known case (cancelled); a NEW unstamped end fails (planted twins run each time)'''
+script = 'tools/lint/precompile_end_lint.py'

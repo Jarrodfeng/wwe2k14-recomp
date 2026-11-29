@@ -1,0 +1,1 @@
+# android_width_lint.py known cases: `FILE METHOD  reason`. A row is a named, reported finding; one that no longer matches is itself a finding (remove it).

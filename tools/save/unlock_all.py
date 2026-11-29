@@ -16,8 +16,9 @@ Copies the whole user-data folder SRC to DST (DST must not exist unless --force)
      Unlockables panel sub_82B104F8: clear = NEW; run 5894 without them: the game opened UNLOCKABLES at boot with all
      164 marked NEW);
   4. which ids: those the game marked in the Accelerator-unlocked save's 196-bit set at P+0x80378 (bit i = word i>>5,
-     bit i&31 from the LSB; bits 1..195 = items the game itself listed as unlocked), plus 166..169 (arena-tab
-     candidates the Accelerator does not cover); never 0, 1, 2, 165 (entitlement-only, the flag is not read).
+     bit i&31 from the LSB; bits 1..195 = items the game itself listed as unlocked), plus 166..169 (the 30 Years of
+     WrestleMania era tab locks, granted by the era scripts; S111 MC_UNLOCK, docs/formats/unlock_table.md); never 0, 1, 2, 165
+     (entitlement-only, the flag is not read).
 5. (S101, --wm30-open, off by default) every 30 Years of WrestleMania match open: profile word 25+n = 1 for n = 0..45, big-endian u32 at
    payload 0x75EC4 + 4*n (block A, absolute payload offsets, not relative to block B), before the sum is recomputed. n is field 3 of the
    match index row, a permutation of 0..45. The cleared / completed arrays (words 105+n, 185+n) stay 0. Evidence:

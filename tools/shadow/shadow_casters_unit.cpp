@@ -36,6 +36,10 @@ void Check(const char* name, bool ok, const char* fmt = "", ...) {
 }
 }  // namespace
 
+// How tools\handback\check_units.py runs this unit: the driver runs this exe clean and with each planted fault on Check B's capture; it needs the player's files and the
+// capture (the row says "not run" when absent).
+// check-cmd: py -I tools\shadow\shadow_casters_unit_selftest.py
+// check-needs: {game}; {main}\out\lane40\brock\capture
 int main(int argc, char** argv) {
   std::string game, capture, fault;
   int arena = 4;

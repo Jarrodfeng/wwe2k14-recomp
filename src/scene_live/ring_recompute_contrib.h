@@ -130,7 +130,7 @@ inline void ReadTurnbuckleInputs(ReadFn read, uint32_t x, Inputs& in, TbInputs& 
   if (!ReadWord(read, model + kPaletteOff, pal) || !pal || !ReadWord(read, model + kInvBindOff, invp) || !invp) { ++cn.tb_unreadable; return; }
   int32_t n = 0;
   uint32_t nflags = 0;
-  auto rw = [&](uint32_t a, uint32_t& v) { return ReadWord(read, a, v); };
+  auto rw = [&](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return ReadWord(read, a, v WWE_FEED_LOC_ARG); };   // S111 FEEDLOC2
   if (!ringrows::NodeCount(rw, model, n, nflags) || uint32_t(n) > kTbMaxNodes) { ++cn.tb_unreadable; return; }
   if (n < 3) { ++cn.tb_nopose; return; }   // not posed by the game
   tb.model = model, tb.palette = pal, tb.n = uint32_t(n), tb.idxA = int32_t(ia), tb.idxB = int32_t(ib);
@@ -162,7 +162,7 @@ inline bool ReadModelPal(ReadFn read, uint32_t model, bool need_inv, ModelPal& m
   uint32_t pal = 0, invp = 0;
   int32_t n = 0;
   uint32_t nflags = 0;
-  auto rw = [&](uint32_t a, uint32_t& v) { return ReadWord(read, a, v); };
+  auto rw = [&](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return ReadWord(read, a, v WWE_FEED_LOC_ARG); };   // S111 FEEDLOC2
   if (!ReadWord(read, model + kPaletteOff, pal) || !pal) return false;
   if (!ringrows::NodeCount(rw, model, n, nflags) || n <= 0 || uint32_t(n) > kSkirtMaxNodes) return false;
   mp.model = model, mp.palette = pal, mp.n = uint32_t(n);
@@ -486,7 +486,7 @@ class RingRecomputeContributor final : public Contributor {
     if (in.rids) {   // S110 RINGBREAK: the ring is in motion posing: the rows of the classes whose gates passed are the game's own per-slot pose, copied at the hook (ring_rids_pose.h)
       ringrids::Set rs;
       ringrows::RingTable table;
-      auto rw = [&](uint32_t a, uint32_t& v) { return ReadWord(read_, a, v); };
+      auto rw = [&](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return ReadWord(read_, a, v WWE_FEED_LOC_ARG); };   // S111 FEEDLOC2
       if (ringrids::The().Get(frame, rs) && ringrows::ReadRingTable(rw, table)) {
         // S111 TBPAD review: sub_825CE668 tests a corner's pad fade after the RIDS pose too (the pose call at 0x825CE90C, then 0x825CEB38-0x825CEB64): the cover slots read the four fades the grid path reads
         // (ReadCoverInputs stops at the RIDS gate before it reads them). Unreadable: no cover rows this frame, counted.

@@ -1,0 +1,8 @@
+name = "cd_draworder"
+order = 90
+reads = '''q draworder (qdraworder.py): a NEW DIFF against the base fails; gate: front_end.cpp, body_order.h, see_through_order.h, the record classes, frame_hooks, render_categories.md (the diff)'''
+func = "check_cdf"
+arg = "draworder"
+gate = "cdf"
+gate_arg = "draworder"
+gate_any_src = false

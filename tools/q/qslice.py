@@ -25,6 +25,7 @@ Per function, the facts the walk reads (every instruction's operand values, the 
 in out/harness/index/slice/ keyed by the generated source's hash and this file's + qdecomp's code (derived from the game: never commit).
 Every chain is a lead read off the listing by a tool [C tool]; confirm a surprising hop in the listing (q asm FUNC --at OFF).
 """
+import bisect
 import hashlib
 import json
 import math
@@ -40,6 +41,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import vtcut  # noqa: E402  where a vtable starts (shared with build_fields)
 import qdecomp  # noqa: E402 the one engine: listing reader, interpreter, expressions
+import qslice_cache  # noqa: E402 S111 SLICECACHE: atomic writes, miss-on-missing reads, eviction that cannot take a sibling
 
 VERSION = 1
 CACHE_DIR = os.path.join(os.path.dirname(qdecomp.CACHE_DIR), 'slice')
@@ -195,12 +197,13 @@ def _decode(f):
 
 
 _CODE = []
+CODE_FILES = ('qslice.py', 'qdecomp.py', 'qdecomp_phi.py')      # what code_sha hashes (qslice_cache.maybe_prune hashes the same files of every checkout)
 
 
 def code_sha():
     if not _CODE:
         h = hashlib.sha1()
-        for n in ('qslice.py', 'qdecomp.py', 'qdecomp_phi.py'):
+        for n in CODE_FILES:
             with open(os.path.join(HERE, n), 'rb') as fh:
                 h.update(fh.read())
         _CODE.append(h.hexdigest())
@@ -217,6 +220,9 @@ class Source:
 
     def facts(self, addr):
         raise NotImplementedError
+
+    def prefetch(self, addrs):      # QSLOW: the functions the walk is about to ask facts() of (a source may read them ahead, together)
+        pass
 
     def ins(self, F):               # -> {rel: operand values} of one function (the start function only)
         return F['ins']
@@ -269,6 +275,8 @@ class QSource(Source):
         self._facts, self._func, self._fdb = {}, {}, None
         self._vts, self._isf, self._gf, self._kw, self._rids, self._memo = None, {}, {}, {}, {}, {}
         self._img = None
+        self._vts_sorted = None     # the vtable starts, sorted: vt_start_of bisects them (QSLOW)
+        self._raw = {}              # cache file path -> its bytes, read ahead by prefetch (QSLOW)
         self.read = 0               # functions analysed now (not from the cache)
 
     def func(self, addr):
@@ -297,20 +305,36 @@ class QSource(Source):
         path = os.path.join(qdecomp.GEN, f['file'])
         if not os.path.exists(path):
             raise SliceError(f'generated source {path} is missing (generated/ is local only)')
-        sha = qdecomp._cached_sha1(path)
-        cpath = os.path.join(CACHE_DIR, f'{addr:08X}.{sha[:12]}.v{VERSION}.{code_sha()[:10]}.json')
-        if self.use_cache and os.path.exists(cpath) and os.path.exists(cpath[:-5] + '.ins.json'):
-            try:
-                with open(cpath, encoding='utf-8') as fh:
-                    r = _decode(json.load(fh))
-                r['_ins_path'] = cpath[:-5] + '.ins.json'
-                self._facts[addr] = r
-                return r
-            except (OSError, ValueError, KeyError):
-                pass
+        cpath = self._cpath(addr, path)
+        if self.use_cache and os.path.exists(cpath[:-5] + '.ins.json'):
+            raw = None
+            pre = self._raw.pop(cpath, None)             # QSLOW: the bytes prefetch read ahead (a whole file: os.replace is atomic)
+            if pre is not None:
+                try:
+                    raw = json.loads(pre)
+                except ValueError:
+                    raw = None
+            if raw is None:
+                raw = qslice_cache.read_json(cpath)      # S111 SLICECACHE: a missing / damaged entry is a miss, never an error
+            if raw is not None:
+                try:
+                    r = _decode(raw)
+                    r['_ins_path'] = cpath[:-5] + '.ins.json'
+                    r['_rebuild'] = lambda: self._compute(addr, f, path, cpath, store=False)
+                    self._facts[addr] = r
+                    return r
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+        r = self._compute(addr, f, path, cpath)
+        if r is not None:
+            r['_rebuild'] = lambda: self._compute(addr, f, path, cpath, store=False)
+        self._facts[addr] = r
+        return r
+
+    def _compute(self, addr, f, path, cpath, store=True):
+        """read the function's listing and build its facts (and store them: atomic, see qslice_cache); -> the decoded facts with 'ins', or None"""
         insns, labels, _first, _last = qdecomp.read_listing(path, f['line'], f['name'], f['addr'])
         if not insns:
-            self._facts[addr] = None
             return None
 
         def names(a):
@@ -322,35 +346,69 @@ class QSource(Source):
         try:
             r = build_facts(f['name'], addr, insns, labels, names, self.image())
         except qdecomp.DecompError:
-            self._facts[addr] = None
             return None
         self.read += 1
-        try:
-            os.makedirs(CACHE_DIR, exist_ok=True)
-            for old in os.listdir(CACHE_DIR):
-                if old.startswith(f'{addr:08X}.') and old != os.path.basename(cpath):
-                    try:
-                        os.remove(os.path.join(CACHE_DIR, old))
-                    except OSError:
-                        pass
-            ipath = cpath[:-5] + '.ins.json'
-            with open(ipath + '.tmp', 'w', encoding='utf-8') as fh:
-                json.dump(r['ins'], fh)
-            os.replace(ipath + '.tmp', ipath)
-            with open(cpath + '.tmp', 'w', encoding='utf-8') as fh:
-                json.dump({k: v for k, v in r.items() if k != 'ins'}, fh)
-            os.replace(cpath + '.tmp', cpath)
-        except OSError:
-            pass
-        r = _decode(json.loads(json.dumps(r)))      # the same shape whether it came from the cache or not
-        self._facts[addr] = r
-        return r
+        if store:
+            name = os.path.basename(cpath).split('.')       # <ADDR>.<sha12>.v<VERSION>.<code10>.json
+            stamp = '.'.join(name[2:4])
+            # older source hashes under THIS code only; the .ins first: an entry is visible only once its .json is (qslice_cache.put)
+            qslice_cache.put(CACHE_DIR, addr, name[1], stamp, [(cpath[:-5] + '.ins.json', r['ins']), (cpath, {k: v for k, v in r.items() if k != 'ins'})])
+            qslice_cache.maybe_prune(CACHE_DIR, CODE_FILES, code_sha()[:10])
+        return _decode(json.loads(json.dumps(r)))      # the same shape whether it came from the cache or not
+
+    def _cpath(self, addr, path):
+        return os.path.join(CACHE_DIR, f'{addr:08X}.{qdecomp._cached_sha1(path)[:12]}.v{VERSION}.{code_sha()[:10]}.json')
+
+    def prefetch(self, addrs):
+        """QSLOW: read the cache files of addrs together (8 threads): each open costs ~6 ms of file-system latency and the walk asked for them one by one.
+        Only reads (facts() consumes the bytes; a file that is gone or damaged is a miss there, as any read of the cache)."""
+        if not self.use_cache:
+            return
+        todo = []
+        for a in addrs:
+            if a in self._facts:
+                continue
+            f = self.func(a)
+            if f is None:
+                continue
+            path = os.path.join(qdecomp.GEN, f['file'])
+            if not os.path.exists(path):
+                continue
+            cp = self._cpath(a, path)
+            if cp not in self._raw:
+                todo.append(cp)
+        if len(todo) < 8:
+            return
+
+        def rd(p):
+            try:
+                with open(p, 'rb') as fh:
+                    return fh.read()
+            except OSError:
+                return None
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for p, b in zip(todo, ex.map(rd, todo)):
+                if b is not None:
+                    self._raw[p] = b
 
     def ins(self, F):
         if 'ins' not in F:
-            with open(F['_ins_path'], encoding='utf-8') as fh:
-                F['ins'] = _decode_ins(json.load(fh))
+            raw = qslice_cache.read_json(F['_ins_path'])
+            if raw is not None:
+                try:
+                    F['ins'] = _decode_ins(raw)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    raw = None
+            if raw is None:             # the file went (another process's eviction / a replace in flight): recompute, never raise
+                F['ins'] = self._rebuild_ins(F)
         return F['ins']
+
+    def _rebuild_ins(self, F):
+        r = F['_rebuild']()
+        if r is None:
+            raise SliceError(f'{F.get("name")}: its listing cannot be read again')
+        return r['ins']
 
     def callers(self, addr):
         rows = self.con.execute("SELECT src, site, kind FROM edges WHERE dst = ? AND kind IN ('call', 'tail') ORDER BY src, site",
@@ -408,8 +466,11 @@ class QSource(Source):
         return m[w]
 
     def _vt_start_of(self, w):
-        cands = {v for v in self._starts() if w - 256 <= v <= w}
-        for v in sorted(cands, reverse=True):
+        if self._vts_sorted is None:
+            self._vts_sorted = sorted(self._starts())
+        st = self._vts_sorted
+        cands = st[bisect.bisect_left(st, w - 256):bisect.bisect_right(st, w)]
+        for v in reversed(cands):
             if (w - v) % 4:
                 continue
             if all(self.is_func(self.word(a)) for a in range(v, w + 4, 4)):
@@ -604,6 +665,7 @@ class Slicer:
         self.seen_fields = {}       # canonical field key -> its number (printed once)
         self.num = 0
         self.cut = 0                # nodes not expanded (budget)
+        self.no_writers = False     # q callargs / consumers --stores: a field's writers are not searched (their value sets never read a field node's kids)
         self._norm, self._glob, self._argroot = {}, {}, {}
 
     # ---------------------------------------------------------------- classes: which object a vptr marks
@@ -1120,6 +1182,7 @@ class Slicer:
             cands = set(self.candidates(root, F))
         cands.add(F['addr'])
         cands = sorted(cands)[:MAX_CANDS]
+        self.src.prefetch(cands)
         callee_scan = root[0] in ('type', 'g', 'p')
 
         def scan(T, bind, mark, via):
@@ -1359,6 +1422,8 @@ class Slicer:
             return Node(label, text, 'field', note=lab + ' ... (depth: --depth N for its writers)')
         if root[0] in ('u', 'sp'):
             return Node(label, text, 'field', note=lab + '; writers not searched (the base is not named)')
+        if self.no_writers:
+            return Node(label, text, 'field', note=lab + '; writers not searched (a value set: q slice for the writers)')
         self.num += 1
         num = self.num
         self.seen_fields[fkey] = num

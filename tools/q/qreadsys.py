@@ -2,7 +2,9 @@ r"""q read system / systems / store-system / pick --reread (S110 lane RENDERMD2)
 
     py tools/q/q.py read pick --reread [--n N] --out DIR     sheets (+ batch.txt) of units answered before `system:` existed
     py tools/q/q.py read system NAME [--out FILE]            the bundle a system-writer reads: every stored reading of that system
+    py tools/q/q.py read system NAME --writer [--out FILE]   the COMPLETE page-writer input, no cap, no line cut (tools\q\qreadwriter.py)
     py tools/q/q.py read systems                             per system: units, explanation stored?, STALE (readings newer than it)?
+    py tools/q/q.py read systems --families                  every family_* system the readings carry, with its unit count (a name with no page yet bundles too)
     py tools/q/q.py read store-system ANSWER_FILE [--model NAME]   parse a system-writer's answer into system_read + fact_read
 
 A system-writer answer (the format of .claude/agents/system-writer.md), one or more blocks:
@@ -26,6 +28,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import qread  # noqa: E402
+import qreadbest  # noqa: E402
 
 FEED_FAMS = ('model', 'material', 'particle', 'light', 'arena', 'crowd', 'camera', 'ui')   # the systems that have a row in the feed bar
 OPEN_HEAD = 'Next to read or observe:'
@@ -33,13 +36,12 @@ OPEN_HEAD = 'Next to read or observe:'
 
 # ---------------------------------------------------------------- state
 def latest_units(c):
-    """{unit_id: dict} the newest stored answer of each unit"""
+    """{unit_id: dict} the BEST stored answer of each unit (S111 READBEST: qreadbest.py picks it, not the newest; the name stays, every map reads through it)"""
     out = {}
-    for u, p, cf, bc, ms, ln, md, w, sy, fu in c.execute(
-            'select unit_id,purpose,confidence,because,missing,listing_needed,model,when_,system,fun from unit_read '
-            'where id in (select max(id) from unit_read group by unit_id) order by unit_id'):
-        out[u] = {'purpose': p or '', 'confidence': cf, 'because': bc or '', 'missing': ms or '', 'listing': bool(ln),
-                  'model': md or '', 'when': w or '', 'system': sy or '', 'fun': fu or ''}
+    for u, b in sorted(qreadbest.best_rows(c).items()):
+        out[u] = {'purpose': b['purpose'] or '', 'confidence': b['confidence'], 'because': b['because'] or '', 'missing': b['missing'] or '',
+                  'listing': bool(b['listing_needed']), 'model': b['model'] or '', 'when': b['when_'] or '', 'system': b['system'] or '',
+                  'fun': b['fun'] or '', 'batch': b['batch'] or '', 'deep': bool(b.get('deep'))}
     return out
 
 
@@ -111,7 +113,7 @@ def pick_reread(n, outdir, ctx=None, path=None):
     for u in todo:
         nbytes = 0
         if outdir:
-            text, fl = qsheet.build(ctx, u, earlier=False)       # a re-read is a new reading, not shown the earlier one (S111 FOLD)
+            text, fl = qsheet.build(ctx, u, earlier=False)       # S111 READBEST: the sheet carries the unit's stored readings (best in full, the rest summarised): a re-read sharpens them
             nbytes = fl['bytes']
             with open(os.path.join(outdir, '%d.txt' % u), 'w', encoding='utf-8') as fh:
                 fh.write(text)
@@ -120,11 +122,13 @@ def pick_reread(n, outdir, ctx=None, path=None):
         with open(os.path.join(outdir, 'batch.txt'), 'w', encoding='utf-8') as fh:
             for u, b in res:
                 fh.write('%d.txt\tunit %d\t%d B\treread\n' % (u, u, b))
+        import qbatches                                          # S112 BATCHSPLIT: batch_list_NN by count and bytes
+        qbatches.write_lists(outdir, [('%d.txt\tunit %d\t%d B\treread' % (u, u, b), b) for u, b in res])
     return res
 
 
 # ---------------------------------------------------------------- the bundle
-def bundle(system, c, units, bar_row=None, writer_counts=None, sel=None, maxn=250, skip=0, rest_call=''):
+def bundle(system, c, units, bar_row=None, writer_counts=None, sel=None, maxn=250, skip=0, rest_call='', page_line=None):
     """the text a system-writer reads. units: a units.s1.db connection (ranges); bar_row: [sites, reached, static, observed, either,
     copier_only, unknown] or None; writer_counts: {unit: {family: read sites its functions were seen writing}} or None.
     sel (S111 PICKPATH): [(unit, 'depth D via sub_P')] in reach order = the selection is the reach set: every unit of it with a stored
@@ -150,7 +154,18 @@ def bundle(system, c, units, bar_row=None, writer_counts=None, sel=None, maxn=25
         o.append('')
     if bar_row:
         o.append('FEED BAR for this family: %d read sites in our renderer, %d reached in recorded runs; of those, writer known by static tables %d, '
-                 'observed %d, either %d, copier only %d, no known writer %d.' % tuple(bar_row))
+                 'observed %d, either %d, copier only %d, no known writer %d.' % tuple(bar_row[:7]))
+        if len(bar_row) > 7:    # S111 FEEDLOC2: the stream-free build (the coverage build) cannot reach the sites in stream-only files
+            o.append('  Stream-free build: %d of those sites sit in files compiled only under WWE2K14_STREAM() (never reached there); without them %d read sites, '
+                     '%d reached (%.1f%%).' % (bar_row[7], bar_row[0] - bar_row[7], bar_row[8], 100.0 * bar_row[8] / max(1, bar_row[0] - bar_row[7])))
+        o.append('')
+    elif writer_counts is not None:
+        o.append('FEED BAR: none for this page, by construction: the feed bar counts OUR renderer\'s read sites by our source-file family (%s); a page is a set of '
+                 'game units, so its link to our read sites is each unit\'s `observed writers` line below (sites its functions were seen writing in the recorded runs).'
+                 % ', '.join(FEED_FAMS))
+        o.append('')
+    if page_line:       # S111 QMISS8: the page's run coverage (qreadpage.py), one line
+        o.append(page_line)
         o.append('')
     for u in order:
         a = lat[u]
@@ -189,8 +204,9 @@ def bar_table(rows, seen):
     for r in rows:
         if r['kind'] == 'reg':
             continue
-        e = sites_t.setdefault((r['file'], r['line']), [r['family'], False])
+        e = sites_t.setdefault((r['file'], r['line']), [r['family'], False, False])
         e[1] = e[1] or r.get('result') in ('known', 'image')
+        e[2] = e[2] or bool(r.get('stream_only'))     # S111 FEEDLOC2
     reached = qfeedseen.sites(seen)
     named = qfeedseen.named_sites(seen)
     co_only = qfeedseen.copier_only_sites(seen)
@@ -202,7 +218,8 @@ def bar_table(rows, seen):
         ob = sum(1 for k in rc if k in named)
         ei = sum(1 for k in rc if sites_t[k][1] or k in named)
         co = sum(1 for k in rc if k in co_only and not (sites_t[k][1] or k in named))
-        out[f] = [len(ks), len(rc), st, ob, ei, co, len(rc) - ei - co]
+        out[f] = [len(ks), len(rc), st, ob, ei, co, len(rc) - ei - co,
+                  sum(1 for k in ks if sites_t[k][2]), sum(1 for k in rc if not sites_t[k][2])]   # + stream-only sites, reached sites the stream-free build can reach
     return out, sites_t
 
 
@@ -219,7 +236,7 @@ def unit_family_sites(sites_t, seen, units):
 
 
 def real_feed_context(units):
-    """-> (bar {family: row}, {unit: {family: sites}}) from the real index, or ({}, None) without a field index"""
+    """-> (bar {family: row}, {unit: {family: sites}}, page_line(unit set) -> the page's RUN COVERAGE line) from the real index, or ({}, None, None) without a field index"""
     import contextlib
     import io
     import qfeed
@@ -228,11 +245,13 @@ def real_feed_context(units):
     seen = qfeedseen.open_db()
     W, _ix = qfeedkey.load_index()
     if W is None:
-        return {}, None
+        return {}, None, None
     with contextlib.redirect_stdout(io.StringIO()):
         rows, _files, _p, _W = qfeed.collect(W)
+        qfeedkey.key_rows(rows, _files, W, _ix)     # R100_B11: bar_table's static column reads `result`, which key_rows adds (as `q feed` does)
     bar, sites_t = bar_table(rows, seen)
-    return bar, unit_family_sites(sites_t, seen, units)
+    import qreadpage
+    return bar, unit_family_sites(sites_t, seen, units), lambda us: qreadpage.line(qreadpage.page_coverage(units, seen, sites_t, us))
 
 
 # ---------------------------------------------------------------- store-system
@@ -301,6 +320,11 @@ def parse_system_answer(text):
 def store_system(text, model='', path=None):
     """-> dict(parsed [systems], skipped, facts, bad_facts)"""
     blocks, skipped = parse_system_answer(text)
+    import qpagesize      # S111 PAGESHRINK: the same size limit as page-build --apply, for a full rewrite too
+    for b in blocks:
+        bad = qpagesize.over_limit([p for p in qpagesize.prose_of(b['explain']).split('\n\n') if p.strip()])
+        if bad:
+            raise qread.ReadError('%s: %s' % (b['system'], bad))
     c = qread.open_rw(path)
     now = time.strftime('%Y-%m-%d %H:%M:%S')
     nf = nb = 0
@@ -316,7 +340,9 @@ def store_system(text, model='', path=None):
         nb += len(b['bad_facts'])
     c.commit()
     c.close()
-    return {'parsed': [b['system'] for b in blocks], 'skipped': skipped, 'facts': nf, 'bad_facts': nb}
+    import qreadmembers      # S111 PAGEUNITS: a stored page with no recorded member units is flagged
+    parsed = [b['system'] for b in blocks]
+    return {'parsed': parsed, 'skipped': skipped, 'facts': nf, 'bad_facts': nb, 'no_members': qreadmembers.without_members(parsed, path)}
 
 
 # ---------------------------------------------------------------- the stored page (S111 PAGEREAD)
@@ -324,16 +350,59 @@ def stored_names(c):
     return sorted(r[0] for r in c.execute('select distinct system from system_read'))
 
 
+PAGE_PREFIX = 'render100_'      # RENDER100 open rows name a page without it (S111 QBRIEF3)
+
+
+def bare_page_name(c, name):
+    """a name that is neither a stored page nor a fixed system, and that exactly one `render100_` page is (that name after the prefix, or
+    its first words: `draw_record` -> render100_draw_record, `targets` -> render100_targets_post): that page, and the line saying so;
+    several -> refused with the list; none -> the name unchanged (the caller's own refusal)"""
+    names = stored_names(c)
+    if name in names or name in qread.SYSTEMS:
+        return name
+    exact = [n for n in names if n == PAGE_PREFIX + name]
+    near = exact or [n for n in names if n.startswith(PAGE_PREFIX + name + '_')]
+    if len(near) == 1:
+        print('q read system: "%s" is not a stored page name; the one page that matches is %s (reading it)' % (name, near[0]))
+        return near[0]
+    if len(near) > 1:
+        raise qread.ReadError('q read system %s: %d pages match (%s); name one of them' % (name, len(near), ' '.join(near)))
+    return name
+
+
 def stored_page(c, name):
     """the newest stored page of NAME (explain + open lines as stored, then the writer facts) or None"""
     r = c.execute('select explain,model,when_ from system_read where system=? order by id desc limit 1', (name,)).fetchone()
     if r is None:
         return None
-    o = ['STORED PAGE: %s   (written by %s on %s; a model reader\'s reading: a LEAD, not a fact)' % (name, r[1] or '?', r[2] or '?'), '', r[0], '']
+    nm = c.execute('select count(*) from system_unit where system=?', (name,)).fetchone()[0]
+    o = ['STORED PAGE: %s   (written by %s on %s; a model reader\'s reading: a LEAD, not a fact)' % (name, r[1] or '?', r[2] or '?'),
+         'member units: %s' % ('%d recorded (q read unit N lists the pages holding a unit)' % nm if nm else 'NONE recorded (q read members %s=FILE)' % name), '', r[0], '']
     facts = list(c.execute("select text,unit_id,confidence from fact_read where system=? and source='writer' order by id", (name,)))
     o.append('curiosities (%d):' % len(facts))
     o.extend('- %s | from: unit %s | %s' % f for f in facts)
     return '\n'.join(o) + '\n'
+
+
+def carried(c, name):
+    """units whose best reading (or whose bundle) carries system NAME: a name with no stored page yet (a `family_<slug>`) is still a system to bundle"""
+    return belonging(c).get(name, set())
+
+
+def family_lines(c):
+    """`q read systems --families`: every family_* system the readings carry, with its unit count and whether a page is stored"""
+    bel = belonging(c)
+    names = set(stored_names(c))
+    fams = sorted(s for s in set(bel) | {n for n in names if n.startswith('family_')} if s.startswith('family_'))
+    out = ['%-40s %4d units  %s' % (f, len(bel.get(f, ())), 'page stored' if f in names else 'no page yet') for f in fams]
+    out.append('%d families (family_* systems: readings stating `new family: NAME`; `q read system NAME --writer` bundles one)' % len(fams))
+    return out
+
+
+def claims_text(c, name, show_all=False):
+    """S111 CLAIMSINMAP: the staleness line + the lodged claims in the page's member units (tools\\q\\qclaimview.py)"""
+    import qclaimview
+    return '\n'.join(qclaimview.page_lines(c, name, qclaimview.all_rows(), qclaimview.unit_index(), show_all))
 
 
 # ---------------------------------------------------------------- command line
@@ -341,17 +410,21 @@ def main(cmd, rest):
     def opt(flag, default=None):
         return rest[rest.index(flag) + 1] if flag in rest and rest.index(flag) + 1 < len(rest) else default
     pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--'))]
+    db = opt('--db')        # S112 SHADERPAGE: another store (out\harness\index\shader_read.s1.db); None = read.s2.db, as before
     if cmd == 'pick':
         outdir = opt('--out')
-        res = pick_reread(int(opt('--n', 30)), outdir)
+        res = pick_reread(int(opt('--n', 30)), outdir, path=db)
         for u, b in res:
             print('unit %d  %d B' % (u, b))
         print('reread batch: %d units, %d bytes total%s' % (len(res), sum(b for _u, b in res), ' -> ' + outdir if outdir else ' (no --out: nothing written)'))
         return 0
     if cmd == 'systems':
-        c = qread.open_ro()
+        c = qread.open_ro(db)
         if c is None:
             print('nothing stored yet')
+            return 0
+        if '--families' in rest:
+            print('\n'.join(family_lines(c)))
             return 0
         st = system_state(c)
         lat = latest_units(c)
@@ -374,17 +447,40 @@ def main(cmd, rest):
             raise qread.ReadError('q read system NAME [--out FILE]; NAME is one of: %s, or any stored page (q read systems)\n  or q read system NAME --from ENTRY[,ENTRY..] [--depth D] [--k K] [--classes on|off] [--middleware on|off] [--max N] [--skip N]'
                                   ' (NAME any [a-z0-9_]+; the bundle is the reach set, whatever the readings\' system field says)' % ' | '.join(qread.SYSTEMS))
         name = pos[0]
-        c = qread.open_ro()
+        c = qread.open_ro(db)
         if c is None:
             raise qread.ReadError('nothing stored yet')
+        if '--writer' in rest and frm is None and cof is None:       # S111 PAGEBUNDLE: the complete page-writer input (tools\q\qreadwriter.py), no cap
+            import qclaimview
+            import qreadwriter
+            import qreadshadermap      # S112 SHADERPAGE: the game-shader map's bundle (family readings by effect kind), its own store only
+            import qunits
+            if name == qreadshadermap.NAME and qreadshadermap.is_shader_store(db):
+                text = qreadshadermap.bundle_text(c)
+            else:
+                name = bare_page_name(c, name)
+                if stored_page(c, name) is None and name not in qread.SYSTEMS and not carried(c, name):
+                    raise qread.ReadError('q read system %s: no stored page, no reading carries it and not a fixed system name\n  stored pages: %s\n  (q read systems --families lists the family_* systems)'
+                                          % (name, ' '.join(stored_names(c)) or 'none'))
+                text = qreadwriter.writer_text(c, name, qclaimview.all_rows(), qclaimview.unit_index(), qunits.open_units())
+            if opt('--out'):
+                os.makedirs(os.path.dirname(os.path.abspath(opt('--out'))), exist_ok=True)
+                with open(opt('--out'), 'w', encoding='utf-8', newline='\n') as fh:
+                    fh.write(text)
+                print('wrote %s: %d bytes' % (opt('--out'), len(text.encode('utf-8'))))
+            else:
+                print(text)
+            return 0
         page = None
         if frm is None and cof is None:
+            name = bare_page_name(c, name)
             page = stored_page(c, name)
-            if page is None and name not in qread.SYSTEMS:
+            if page is None and name not in qread.SYSTEMS and not carried(c, name):
                 raise qread.ReadError('q read system %s: no stored page and not a fixed system name (%s)\n  stored pages: %s\n  (q read systems lists them; or q read system %s --from ENTRY[,ENTRY..])'
                                       % (name, ' | '.join(qread.SYSTEMS), ' '.join(stored_names(c)) or 'none', name))
             if page is not None and name not in qread.SYSTEMS and name not in members(c):
                 print(page)       # a stored non-fixed name: the page only (a fixed name keeps its old bundle, page first)
+                print(claims_text(c, name, '--all' in rest))
                 return 0
         import qunits
         units = qunits.open_units()
@@ -398,28 +494,39 @@ def main(cmd, rest):
             call = 'py tools\\q\\q.py read system %s %s --depth %d --k %d --classes %s --middleware %s --skip %d --max %d' % (
                 name, ' '.join(x for x in (('--from ' + frm) if frm else '', ('--callers-of ' + cof) if cof else '') if x), depth, k, cls, mw, skip + maxn, maxn)
             text = bundle(name, c, units, None, None, sel, maxn, skip, call)
-            record_members(name, sel)       # the reach set is the membership: `q read systems` counts these units under NAME
+            record_members(name, sel, db)       # the reach set is the membership: `q read systems` counts these units under NAME
         else:
-            bar, counts = real_feed_context(units)
-            text = bundle(name, c, units, bar.get(name) if name in FEED_FAMS else None, counts)
+            bar, counts, cov = real_feed_context(units)
+            pset = set(members(c).get(name, {})) | {u for u, a in latest_units(c).items() if a['system'] == name}
+            text = bundle(name, c, units, bar.get(name) if name in FEED_FAMS else None, counts, page_line=cov(pset) if cov and pset else None)
         if opt('--out'):
             os.makedirs(os.path.dirname(os.path.abspath(opt('--out'))), exist_ok=True)
             with open(opt('--out'), 'w', encoding='utf-8', newline='\n') as fh:
                 fh.write(text)
             print('wrote %s: %d bytes, %d cluster readings' % (opt('--out'), len(text.encode('utf-8')), text.count('\n## unit ') + text.startswith('## unit ')))
         else:
-            print((page + '\n' + text) if page else text)
+            print((page + '\n' + claims_text(c, name, '--all' in rest) + '\n' + text) if page else
+                  ('STORED PAGE: %s: no page yet (the readings below carry this system)\n\n' % name + text) if frm is None and cof is None and name not in qread.SYSTEMS else text)
         return 0
     if cmd == 'store-system':
         if not pos:
             raise qread.ReadError('q read store-system ANSWER_FILE [--model NAME]')
         with open(pos[0], encoding='utf-8', errors='replace') as fh:
-            r = store_system(fh.read(), opt('--model', ''))
+            r = store_system(fh.read(), opt('--model', ''), db)
+        if opt('--members'):        # NAME=FILE[,FILE..] (comma-separated specs): the group / bundle text the page was written from
+            import qreadmembers
+            for n, files in qreadmembers.parse_specs(opt('--members').split(';')):
+                print('%s: %d member units recorded' % (n, qreadmembers.record_from_files(n, files, db)))
+            r['no_members'] = qreadmembers.without_members(r['parsed'], db)
         if not opt('--model'):
             print('WARNING: no --model given: the explanation is stored with author "?" (pass --model NAME so `q read systems` can say who wrote it)')
         print('systems stored: %s; skipped %d; facts stored %d (%d fact lines unparsed)' %
               (' '.join(r['parsed']) or 'none', len(r['skipped']), r['facts'], r['bad_facts']))
         for lb, why in r['skipped']:
             print('  SKIPPED "%s": %s' % (lb, why))
+        if r['no_members']:
+            print('NO MEMBERS: %s stored with no member units (make the bundle with `q read system NAME --from ..`, or `store-system ANSWER --members NAME=GROUPFILE`, or `q read members NAME=FILE`)'
+                  % ' '.join(r['no_members']))
+            return 2
         return 0
     raise qread.ReadError('q read: unknown subcommand %s' % cmd)

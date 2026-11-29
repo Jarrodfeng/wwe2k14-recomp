@@ -42,8 +42,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import qdecomp  # noqa: E402  the listing reader / interpreter (through qslice's facts)
+import qlayout  # noqa: E402  the settled-layout overlay (S111 LAYOUTLAYER): `layout` claim rows beside each recovered offset
 import qslice  # noqa: E402  facts, canonical roots, class naming
 import vtcut  # noqa: E402  where a vtable ends
+import qtupfast  # noqa: E402  S111 QMISS7: the faster facts decode (qslice.tup is 6 s of a 17 s `q look g:ADDR`; qslice.py itself stays: its hash keys the facts cache)
+
+qtupfast.install()
 
 MAX_FUNCS = 240          # candidate functions read (all are counted)
 MAX_CALLEES = 240        # direct callees read with the object bound into them
@@ -719,7 +723,7 @@ def alloc_text(al, extent):
     return parts
 
 
-def print_struct(t, rows, al, sc, dt, lo=None, hi=None):
+def print_struct(t, rows, al, sc, dt, lo=None, hi=None, extra=None, limit=None, target=None):
     extent = max([r['off'] + max(r['widths'] or [0]) for r in rows if not r['stride']] or [0])
     print(f'q struct {t.label}' + (f'   -- {t.note}' if t.note else ''))
     if t.ctors:
@@ -732,10 +736,13 @@ def print_struct(t, rows, al, sc, dt, lo=None, hi=None):
     if t.globals:
         print('  instances in: ' + ', '.join(f'[{hx(g)}]' for g in sorted(t.globals)))
     shown = [r for r in rows if (lo is None or r['off'] >= lo) and (hi is None or r['off'] <= hi)]
+    for ln in extra or []:
+        print('  ' + ln)
     print(f'  {len(rows)} fields' + (f' ({len(shown)} in the range)' if len(shown) != len(rows) else '') +
           f'; layout extent {extent} bytes (fixed offsets)')
     print(f'  {"off":<18} {"w":<4} {"kind":<12} {"R":>3} {"W":>3} {"P":>3}  {"name":<30} values / index / by')
-    for r in shown:
+    cut = len(shown) - limit if limit is not None and limit < len(shown) else 0
+    for r in shown[:len(shown) - cut]:
         ex = []
         if r['values']:
             ex.append('= ' + cut_list(r['values'], 4))
@@ -753,6 +760,10 @@ def print_struct(t, rows, al, sc, dt, lo=None, hi=None):
         k = '/'.join(r['kinds']) or '-'
         print(f'  {off_text(r["off"], r["stride"]):<18} {w:<4} {k:<12} {r["reads"]:>3} {r["writes"]:>3} {r["passed"]:>3}  '
               f'{r["name"][:30]:<30} {" | ".join(ex)}')
+        for ln in r.get('layout_text', []):
+            print('      ' + ln)
+    if cut:          # S111 QMISS7: --limit N
+        print(f'  -- showing {len(shown) - cut} of {len(shown)} fields (cut at --limit): the rest: q struct {target or "TARGET"} --limit {len(shown)}, or narrow with --range LO-HI')
     tail = f'({sc.funcs} functions + {sc.callees} callees read, {sc.src.read if hasattr(sc.src, "read") else 0} analysed now, {dt:.1f} s'
     if sc.cut:
         tail += f'; {sc.cut} not read: MAX_FUNCS / MAX_CALLEES'
@@ -834,6 +845,8 @@ def class_of(src, text, resolve=None, names=None):
         else:
             p['how'] += '; ' + how
     out['partial_shares'] = partial
+    import qstackrec      # S111 QMISS8: an object built on the stack stores its vptr at sp+N (no constructor, nothing at this+0)
+    out['stack_built'] = qstackrec.stack_builders(sl, src, vt, {f for f, _role in t.ctors})
     return t, out
 
 
@@ -851,6 +864,9 @@ def print_class(out, dt):
             print(f'  ({out["partial_shares"]} other vtables share 2+ of our slots at the same index: common base methods, not a parent by'
                   ' themselves; q vtable --of sub_X lists the tables holding a slot)')
     print('globals holding an instance: ' + (', '.join(f'[{g}]' for g in out['globals']) or 'none found'))
+    import qstackrec
+    for ln in qstackrec.class_lines(out.get('stack_built', [])):
+        print(ln)
     print(f'({dt:.1f} s)')
 
 
@@ -879,12 +895,25 @@ def main(argv, con):
     ap = argparse.ArgumentParser(prog='q struct', description=__doc__.split('\n')[0])
     ap.add_argument('target', help='0xVTABLE | vt:ADDR | g:ADDR | sub_X | ctor:sub_X')
     ap.add_argument('--range', help='only the offsets LO-HI')
+    ap.add_argument('--limit', type=int, help='print at most N field rows (the first N by offset; the cut line names the call for the rest)')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--no-cache', action='store_true', help='re-read every function (ignore out/harness/index/slice/)')
+    ap.add_argument('--settled', action='store_true', help='only the SETTLED facts (lodged `layout` claims + tools/q/layout_overrides.json): no scan')
     a = ap.parse_args(argv)
     t0 = time.time()
     src = qslice.QSource(con, use_cache=not a.no_cache)
+    if a.settled:
+        sl = qslice.Slicer(src)
+        t = fill_class(sl, src, parse_target(sl, src, a.target, _resolver(con)))
+        facts = qlayout.load_facts(load_claims())
+        if a.json:
+            print(json.dumps({'target': t.js(), 'settled': [{'off': c, 'key': f['key'], 'text': qlayout.fact_text(f), 'spec': f['spec'], 'mark': f['mark'],
+                                                              'note': f['note']} for c, f in qlayout.target_facts(t, facts)]}, indent=1))
+        else:
+            print('\n'.join(qlayout.settled_lines(t, facts)))
+        return 0
     t, rows, al, sc = struct_of(src, a.target, _resolver(con))
+    head, unseen = qlayout.annotate(t, rows, qlayout.load_facts(load_claims()))
     import qfield_strides
     qfield_strides.record(t.label, a.target, rows)      # S111 QFIX4: `q field OFF` reports these stride rows
     dt = time.time() - t0
@@ -894,9 +923,9 @@ def main(argv, con):
                           'subobjects': [{'off': o, 'vtable': hx(v), 'by': f'sub_{f:08X}'} for o, v, f in t.subs],
                           'alloc': [{k: (f'sub_{v:08X}' if k in ('caller', 'alloc', 'ctor') else v) for k, v in x.items()} for x in al],
                           'rows': [r for r in rows if (lo is None or r['off'] >= lo) and (hi is None or r['off'] <= hi)],
-                          'functions': sc.funcs, 'callees': sc.callees, 'seconds': round(dt, 2)}, indent=1))
+                          'settled_unseen': unseen, 'functions': sc.funcs, 'callees': sc.callees, 'seconds': round(dt, 2)}, indent=1))
         return 0
-    print_struct(t, rows, al, sc, dt, lo, hi)
+    print_struct(t, rows, al, sc, dt, lo, hi, head, a.limit, a.target)
     return 0
 
 
@@ -915,4 +944,7 @@ def main_class(argv, con):
         print(json.dumps(dict(out, seconds=round(dt, 2)), indent=1))
         return 0
     print_class(out, dt)
+    cl = qlayout.count_line(_t, qlayout.load_facts(load_claims()), out['vtable'])
+    if cl:
+        print(cl)
     return 0

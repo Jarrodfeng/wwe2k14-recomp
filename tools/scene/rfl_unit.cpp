@@ -331,6 +331,8 @@ void TestReal(launcher::GameFiles& files, int want_arena, const std::string& she
 
 }  // namespace
 
+// How tools\handback\check_units.py runs this unit: needs the player's files (the main checkout's game_data\extracted); the row says "not run" when they are absent.
+// check-args: --game {game}
 int main(int argc, char** argv) {
   std::string game, sheet;
   bool expect_fail = false;

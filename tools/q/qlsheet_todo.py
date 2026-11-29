@@ -31,9 +31,8 @@ def main(argv):
     parts = int(argv[argv.index('--parts') + 1]) if '--parts' in argv else 6
     skip_model = argv[argv.index('--skip-model') + 1] if '--skip-model' in argv else 'opus-low-listing'
     c = sqlite3.connect('file:%s?mode=ro' % qread.READ_DB.replace('\\', '/'), uri=True)
-    last = {}
-    for u, ls, model in c.execute('select unit_id,listing_needed,model from unit_read order by id'):
-        last[u] = (ls, model)
+    import qreadbest        # S111 READBEST: the best reading's listing flag, not the newest's
+    last = {u: (b['listing_needed'], b['model']) for u, b in qreadbest.best_rows(c).items()}
     c.close()
     todo = sorted(u for u, (ls, model) in last.items() if ls and model != skip_model)
     os.makedirs(os.path.join(out, 'sheets'), exist_ok=True)

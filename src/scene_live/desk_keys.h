@@ -8,8 +8,9 @@
 //   1. the weapon maker sub_825E2DE0 sends a desk TOP (7 / 104 / 107: sub_822A1868) to sub_824ED3F0, which rewrites every key below the count of the stage's list [stage+14456] to the list's texture
 //      of the key's name (a name the list lacks empties the key: sub_82BA9B60's miss is {0, 0}; no file does that today, every list holds the tops' names below its count): the stage
 //      pac's texture directory 402 as 2D textures (sub_824ECAD8, called by the stage setup sub_824EDDB0), which holds ji_bl / ji_mon / ji_top (+ ji_mark) in 29 stock arenas and in a created arena;
-//   2. the Create-an-Arena paint (sub_822B3868 -> sub_822A4100 cases 13 / 14) writes category 13 (ji_top) into the tops' key and category 14 (ji_bl) into the desks' (6 / 105 / 106), in place
-//      (lock, write, unlock flush sub_82CA6BE0: guest_tex_dirty sees it).
+//   2. the Create-an-Arena paint writes category 13 (ji_top) into the tops' key and category 14 (ji_bl) into the desks' (6 / 105 / 106), in place (lock, write, unlock flush sub_82CA6BE0:
+//      guest_tex_dirty sees it), by TWO roads that name the same key: the save-copy road and the editor go through sub_822B3868 -> sub_822A4100, and the LIVE road (a match's own paint) through
+//      the category table sub_822B2E98, whose walk of the weapon table 0x836F4B40 overwrites the stage-list copy it first gave categories 13 / 14 with the desk's key (docs\research\s111\DESKROAD.md).
 // So a weapon row of one of these ids draws, at every diffuse / normal / specular sampler, the texture the live model's key holds at that sampler's name-table index, OVER the file's (belt_plate.h
 // BindKeys `over_file`); a key not read (yet, or refused) keeps the file's texture, and so does a key that still holds the file's own picture (BindKeys KeyIsFile: the file's mip chain stands). A key
 // that differs is read with its whole mip chain (Store::Want `chain`, guest_texture_mips.h ReadChain).

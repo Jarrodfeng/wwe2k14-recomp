@@ -1,0 +1,22 @@
+# S111 STAGEIFACE: what each interpolator name MEANS, for tools\lint\stage_iface_lint.py.
+# One line per meaning:   meaning = Name Name ...   (the variable names the effect sources give an interpolator, `in` / `out` prefix stripped as src\renderer_scene\fx_tables.h holds them).
+# Two names with the same meaning may sit at one location of a vertex output and a fragment input; two names of different meanings may not, whatever the defines are called.
+# A name not listed means itself: a new name is its own meaning until a line here says it equals another (fail loud, never a silent pass).
+# NegNormal = the world normal, negated at the vertex stage (fx_bg BUMP: "2 inverted normal"); the fragment stage of that effect knows the sign. Same meaning: the picker has always paired Normal / NegNormal.
+uv0 = Uv Uv0 TexCoord vTexCoord
+uv1 = Uv1
+uv2 = Uv2
+uv3 = Uv3
+lightmap_uv = Lm LightMapUv
+colour = Color vColor
+normal = Normal NegNormal
+view_vector = Eye View
+noise_uv = Noise NoiseUv
+shadow_pos = Shadow
+shadow_bias = Bias
+
+# The scene effect families ChooseEffect (src\renderer_scene\front_end.cpp) and the character picker (char_effects.cpp) draw from: an effect whose name starts with one of these is checked.
+# Every other effect (post-processing, particles, sprites, blur ...) is bound by its own fixed code, not the picker: its mismatching pairs are counted on an INFO line only.
+scope = yBG_ yProp_ yDefault yAud yFlash yMovie
+# (yCh_ is not listed: the character path, char_effects.cpp ChooseCharEffectTable, takes BOTH variants from the game's effect table row, so a pair is the game's own; the lint's
+# only yCh_ finds were the camo_debug fragments' VertexKey read, never a pair the game's rows make.)

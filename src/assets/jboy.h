@@ -11,7 +11,8 @@
 //
 // Body header (all big-endian): +0x04 body size; +0x10 mesh ("material") count; +0x14 offset of the mesh table
 // (always 0x40); +0x18 node count; +0x1C texture-name count; +0x20 node table offset; +0x24 texture-name table
-// offset (16-byte names); +0x28 / +0x2C a second name table and its count (unused here).
+// offset (16-byte names); +0x28 / +0x2C a second name table and its count (32-byte records; not read here: its first name is the
+// model's mip bias shape key, arena_mip_bias.h ShapeName).
 //
 // Mesh record, 0xB8 bytes (offsets inside the record):
 //   +0x00 vertex count; +0x08 bone-palette count; +0x0C.. palette (node indices, up to 20)
@@ -38,6 +39,7 @@
 #include <vector>
 
 #include "asset_model.h"
+#include "alpha_share.h"   // S111 CAALOGO2: AlphaClearShare (moved there unchanged: the paint bind car_paint.h needs it without pac.h)
 #include "char_draw_layer.h"   // S111 LAYERS: which character parts blend (the game's draw split)
 #include "material_floats.h"   // S111 GUESTHAIR: the float parameters' one name -> field table (shared with the created-superstar build)
 #include "material_record.h"   // S111 UNIFY3: the record's technique / cull words -> Material (shared with the created-superstar build)
@@ -114,55 +116,7 @@ inline bool AlphaCutsOut(const Texture& t, bool keep_old_rule = false) {
 }
 
 
-// S103 B2: the share (0..1) of a texture's top-mip texels whose alpha is below 255 (0 = alpha-free: BC1 without punch-through, or an alpha channel that is all 255). BC1 counts its 1-bit
-// punch-through (colour0 <= colour1, index 3). Used for ONE decision (front_end.cpp): an arena part whose output alpha includes this texture's alpha (Variant::out_alpha 2) is tested + blended like the
-// game's arena class when the share is > 0; an alpha-free one is not (the game's test + blend is then a no-op: a 360 habit, CLAUDE.md rule 6).
-inline float AlphaClearShare(const Texture& t) {
-  const size_t px = size_t(std::max(t.width, 1u)) * std::max(t.height, 1u);
-  size_t below = 0, n = 0;
-  if (t.format == TexFormat::kBC1 || t.format == TexFormat::kBC2 || t.format == TexFormat::kBC3) {
-    const size_t blocks = size_t((std::max(t.width, 1u) + 3) / 4) * ((std::max(t.height, 1u) + 3) / 4);
-    const size_t bs = t.format == TexFormat::kBC1 ? 8 : 16;
-    if (blocks == 0 || t.data.size() < blocks * bs) return 0.f;
-    n = blocks * 16;
-    for (size_t b = 0; b < blocks; ++b) {
-      const uint8_t* q = &t.data[b * bs];
-      if (t.format == TexFormat::kBC1) {
-        const unsigned c0 = q[0] | (q[1] << 8), c1 = q[2] | (q[3] << 8);
-        if (c0 <= c1) {
-          const uint32_t idx = q[4] | (q[5] << 8) | (q[6] << 16) | (uint32_t(q[7]) << 24);
-          for (int i = 0; i < 16; ++i) below += ((idx >> (2 * i)) & 3) == 3;
-        }
-      } else if (t.format == TexFormat::kBC2) {
-        for (int i = 0; i < 16; ++i) below += ((q[i / 2] >> (4 * (i & 1))) & 15) != 15;
-      } else {
-        const unsigned a0 = q[0], a1 = q[1];
-        uint64_t bits = 0;
-        for (int i = 0; i < 6; ++i) bits |= uint64_t(q[2 + i]) << (8 * i);
-        for (int i = 0; i < 16; ++i) {
-          const unsigned ix = unsigned((bits >> (3 * i)) & 7);
-          unsigned v;
-          if (ix == 0) v = a0;
-          else if (ix == 1) v = a1;
-          else if (a0 > a1) v = ((8 - ix) * a0 + (ix - 1) * a1) / 7;
-          else if (ix == 6) v = 0;
-          else if (ix == 7) v = 255;
-          else v = ((6 - ix) * a0 + (ix - 1) * a1) / 5;
-          below += v < 255;
-        }
-      }
-    }
-  } else if (t.format == TexFormat::kB8G8R8A8 || t.format == TexFormat::kR8G8B8A8) {
-    if (t.data.size() < px * 4) return 0.f;
-    n = px;
-    for (size_t i = 0; i < px; ++i) below += t.data[i * 4 + 3] != 255;
-  } else if (t.format == TexFormat::kB4G4R4A4) {
-    if (t.data.size() < px * 2) return 0.f;
-    n = px;
-    for (size_t i = 0; i < px; ++i) below += (t.data[i * 2 + 1] >> 4) != 15;
-  }
-  return n ? float(double(below) / double(n)) : 0.f;
-}
+// S103 B2: AlphaClearShare (the share of a texture's top-mip texels with alpha < 255) is in alpha_share.h (S111 CAALOGO2: shared with the paint bind car_paint.h).
 
 // S103 P1: two statistics of a BC2 / BC3 texture's top-mip alpha: the share of exactly-zero texels and the mean (0..1). The game draws a material whose alpha has (almost) no zeros as a
 // highlight mask (the FX_ALPHA_SPEC / FX_ALPHA_GLOSS shader, no discard); one with many zeros is a cut-out (docs\formats\arena_slot_flags.md, the arena-4 table).
@@ -378,7 +332,7 @@ inline bool LoadJboy(const Bytes& blob, const JboyOptions& o, Model& m, std::str
           owner_node = first_body(name);
           if (owner_node < 0)
             if (const char* to = NodeAliasOf(name.c_str()))
-              if (std::strcmp(to, "null") != 0) owner_node = first_body(to);
+              if (std::strcmp(to, kNodeAliasNone) != 0) owner_node = first_body(to);
         }
         if (owner_node >= 0) {
           node_map[i] = owner_node;

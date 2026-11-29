@@ -7,7 +7,11 @@ hooks those are. A hook that is not listed is refused as before: there is no bla
 
 Each entry: hook address -> where the hook is, `flags` (cvar -> the value the run passes), `early_returns` (how many `return` the hook's text
 holds before it calls the original: the answers it gives without the game, all closed by the flags or by state the headless tester run never
-sets), `state` (names the hook tests before the call that are not cvars, each with why it is off in a tester run).
+sets), `state` (names the hook tests before the call that are not cvars, each with why it is off in a tester run). An entry with `native` is a
+native function (src\\native_fn.h WWE2K14_NATIVE_FN): its flags are NATIVE_FLAGS and check_native reads native_fn.h's dispatch instead.
+A listed hook is also where a tester STUB on it can answer (S111 EQUIVSAFE review): the game's calls bind to our hook, which has no coverage
+prologue; only the original's prologue runs the stub, so a stub on an unlisted hook never answers and the closure refuses it.
+The code a hook runs AFTER the original is not linted (the heap hooks' After() logs only in a +dev build with its own switch on).
 
 The lint (`check_entry`, run on the live src text by `allowed` and by equiv_selftest) fails an entry when:
   - the hook is not found in its file, or does not call `__imp__sub_X(ctx, base)`,
@@ -42,7 +46,29 @@ TABLE = {
             'g_ramp_pause_item': 'false until ramp_menu.h sets it from its row (default off)',
         },
     },
+    # S111 EQUIVSAFE review: the two CYMem allocators placement_table / flow_build stub (heap_alloc_log.h): the original first, then After(),
+    # which returns at once unless a +dev build has --wwe2k14_heap_alloc_log (default false).
+    'sub_82C2DCD8': {'file': 'src\\heap_alloc_log.h', 'flags': {}, 'early_returns': 0, 'state': {}},
+    'sub_82C2F5A8': {'file': 'src\\heap_alloc_log.h', 'flags': {}, 'early_returns': 0, 'state': {}},
+    # The game's forward memcpy, a native function (nf\memcpy_fwd.h): with --wwe2k14_nf_all=off its dispatch runs the original only (its
+    # kNotifyWrites report around the call is host state: the new renderer's reader).
+    'sub_82C79000': {'file': 'src\\nf\\memcpy_fwd.h', 'native': True, 'flags': {'wwe2k14_nf_all': 'off'}, 'early_returns': 0, 'state': {}},
 }
+
+# A native function (S111 EQUIVSAFE review): the run passes these flags, and native_fn.h must still hold each rule below (the blanked text).
+NATIVE_FLAGS = {'wwe2k14_nf_all': 'off'}
+NATIVE_CORE = 'src\\native_fn.h'
+NATIVE_RULES = [
+    ('WWE2K14_NATIVE_FN hooks with Dispatch<Spec>(ctx, base, __imp__##sub)',
+     r'#define\s+WWE2K14_NATIVE_FN\(\s*sub\s*,\s*Spec\s*\)\s*\\\s*REX_EXTERN\(\s*__imp__##sub\s*\);\s*\\\s*REX_HOOK_RAW\(\s*sub\s*\)\s*\{\s*'
+     r'::wwe2k14::native_fn::Dispatch<Spec>\(\s*ctx\s*,\s*base\s*,\s*__imp__##sub\s*\);\s*\}'),
+    ('DispatchMode: mode off runs the original and returns',
+     r'const\s+Mode\s+mode\s*=\s*CachedMode<Spec>\(\);\s*if\s*\(\s*mode\s*==\s*Mode::kOff\s*\)\s*\{\s*original\(\s*ctx\s*,\s*base\s*\);\s*return;\s*\}'),
+    ('ModeFromCvar: a non-empty wwe2k14_nf_all overrides the function\'s own mode',
+     r'return\s+all\.empty\(\)\s*\?\s*ModeFromText\(\s*own\s*\)\s*:\s*ModeFromText\(\s*all\s*\);'),
+    ('ResolveMode: wwe2k14_nf_lean upgrades an off function only while wwe2k14_nf_all is empty',
+     r'if\s*\(\s*m\s*==\s*Mode::kOff\s*&&\s*REXCVAR_GET\(\s*wwe2k14_nf_lean\s*\)\s*&&\s*REXCVAR_GET\(\s*wwe2k14_nf_all\s*\)\.empty\(\)\s*\)\s*m\s*=\s*Mode::kLean;'),
+]
 
 HOOK_AT = r'\bREX_HOOK_RAW\(\s*%s\s*\)\s*\{'
 
@@ -91,8 +117,30 @@ def hook_text(text, fn):
     return (body[:call.start()], True) if call else (body, False)
 
 
+def check_native(fn, entry, texts):
+    """[] when a native function's entry holds: the file hooks fn with WWE2K14_NATIVE_FN, its spec's mode comes from ModeFromCvar and its
+    dispatch is never skipped whole (kSkinSkippable), native_fn.h still holds NATIVE_RULES, and the flags are NATIVE_FLAGS."""
+    text, core = texts.get(entry['file']), texts.get(NATIVE_CORE)
+    if text is None or core is None:
+        return [f'{fn}: {entry["file"] if text is None else NATIVE_CORE} is not in the scanned source']
+    flat, why = _blank_literals(text), []
+    if not re.search(r'\bWWE2K14_NATIVE_FN\(\s*%s\s*,' % re.escape(fn), flat):
+        why.append(f'{fn}: no WWE2K14_NATIVE_FN({fn}, ...) in {entry["file"]}')
+    if not re.search(r'\bGetMode\(\)\s*\{\s*return\s+native_fn::ModeFromCvar\(', flat):
+        why.append(f'{fn}: the spec in {entry["file"]} does not take its mode from native_fn::ModeFromCvar (wwe2k14_nf_all would not close it)')
+    if re.search(r'\bkSkinSkippable\b', flat):
+        why.append(f'{fn}: the spec in {entry["file"]} has kSkinSkippable (its dispatch may skip the call whole, the original included)')
+    cflat = _blank_literals(core)
+    why += [f'{fn}: {NATIVE_CORE} no longer holds: {what}' for what, rx in NATIVE_RULES if not re.search(rx, cflat)]
+    if PLANT != 'passthrough_ignores_flags' and entry['flags'] != NATIVE_FLAGS:
+        why.append(f'{fn}: a native function passes through only with the flags {NATIVE_FLAGS}, the table lists {entry["flags"]}')
+    return why
+
+
 def check_entry(fn, entry, texts):
     """[] when the entry holds against the live hook text, else the reasons it does not."""
+    if entry.get('native'):
+        return check_native(fn, entry, texts)
     text = texts.get(entry['file'])
     if text is None:
         return [f'{fn}: {entry["file"]} is not in the scanned source']

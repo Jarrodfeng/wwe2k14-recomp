@@ -1,0 +1,11 @@
+{
+ "recorded": "S111 QPERF, warm, one machine; ceiling_s = 10 x the recorded warm time (sub_8290B4F8 1.4 s, sub_82C79000 19.4 s)",
+ "cases": [
+  {"name": "callargs sub_8290B4F8 r3", "argv": ["callargs", "sub_8290B4F8", "r3"],
+   "min": {"sites": 551, "const": 432}, "max": {"unknown": 45}, "ceiling_s": 14,
+   "twin": ["--budget", "1", "--total", "1"]},
+  {"name": "callargs sub_82C79000 r5", "argv": ["callargs", "sub_82C79000", "r5"],
+   "min": {"sites": 1691, "const": 1233}, "max": {"unknown": 435}, "ceiling_s": 194,
+   "twin": ["--budget", "1", "--total", "1"]}
+ ]
+}

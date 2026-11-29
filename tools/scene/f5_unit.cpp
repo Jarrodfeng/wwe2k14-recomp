@@ -1,5 +1,6 @@
 // S103 lane F5: offline unit of the particle namer's game-side parts, on the player's OWN prtcls.pac (read in place, never copied or committed; the output is counts and names only).
 //   f5_unit.exe GAME_ROOT [--plant tiled|endian|index_first]
+// check-args: {game}
 // 1. the sprite library: every PCE6 sprite directory is enumerated (assets/particle_sprites.h ForEachDirectory) and a NameIndex built from them (particle_namer.h);
 // 2. LoadSprite(entry) round trip: a named entry loads back, and its DDS key is the index's key;
 // 3. the guest side: EVERY indexed sprite texture is forged into guest memory the way the 360 stores it (tiled, endian swapped, fetch dwords, registry + wrapper + header) and the GuestContentHasher /

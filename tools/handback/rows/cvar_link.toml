@@ -1,0 +1,6 @@
+name = "cvar_link"
+order = 260
+reads = '''every game unit of both builds through clang -E (cache: main checkout out\cvar_pp), the build lists, tools build*.ps1 / .bat'''
+script = 'tools/scene/cvar_link_lint.py'
+timeout = 600
+gate = "coarse"

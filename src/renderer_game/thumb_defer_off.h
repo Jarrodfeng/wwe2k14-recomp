@@ -54,7 +54,7 @@ inline constexpr uint32_t kSize = 128;
 // Runs the job for `e` on this thread. `mail` null = no picture (the memory is used as it is).
 inline void Deliver(PPCContext& ctx, uint8_t* base, const rdr_adapter::ThumbEntry& e, Mail* mail, const char* why) {
   using namespace wwe2k14::readback_ours;
-  const auto ld = [&](uint32_t a) { return wwe2k14::d3d_layer::Ld32(base, a); };
+  const auto ld = [&](uint32_t a WWE_FEED_LOC_PARAM) { return wwe2k14::d3d_layer::Ld32(base, a WWE_FEED_LOC_ARG); };
   if (!rdr_adapter::DeliveryAllowed(e, ld, true)) {   // the object died or changed under us: nothing is touched
     g_counters.thumb_dropped.fetch_add(1, std::memory_order_relaxed);
     return;

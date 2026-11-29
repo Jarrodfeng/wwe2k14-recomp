@@ -6,4 +6,5 @@ usage_slot = "u103"
 
 [[usage]]
 order = 105
-text = '''  sdk def|refs|callers NAME [--part sdl3|imgui|sdk|...] | info   the ReXGlue SDK source + the SDK's SDL3 / imgui / VMA / spdlog / fmt / ... as a read-only index (tools/q/qsdk.py; builds and refreshes ITSELF on every call, 7 s cold, 0.4 s warm; each hit tagged [sdk] / [sdl3] / ...; the header says the index age)'''
+text = '''  sdk export NAME | body NAME | text WORD.. [-E --and --in PATH --all] | outline FILE   (= `q ours --sdk fn|body|text|outline`) an import the game calls -> its SDK implementation file:lines, status (IMPLEMENTED / STUB / NOT REGISTERED), the unimplemented switch cases (information classes); raw text over the SDK src + include (strings, export_table.inc; live, no index; tools/q/qsdkx.py)
+  sdk def|refs|callers NAME [--part sdl3|imgui|sdk|...] | info   the ReXGlue SDK source + the SDK's SDL3 / imgui / VMA / spdlog / fmt / ... as a read-only index (tools/q/qsdk.py; builds and refreshes ITSELF on every call, 7 s cold, 0.4 s warm; each hit tagged [sdk] / [sdl3] / ...; the header says the index age)'''

@@ -10,6 +10,7 @@
 // bits of the destination info), and the listing's one unreachable exit (0x82CA7D44, a negative level counter).
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <bit>
 #include <rex/system/xmemory.h>  // PhysicalHostOffset (Session 90: never a literal 0x1000)
 #include <cstdint>
@@ -17,7 +18,8 @@
 
 namespace wwe2k14::d3d_resolve_mip {
 
-inline uint32_t G(const uint8_t* m, uint32_t a) {
+inline uint32_t G(const uint8_t* m, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t be;
   std::memcpy(&be, m + a + ::rex::memory::detail::PhysicalHostOffset(a), 4);
   return std::byteswap(be);

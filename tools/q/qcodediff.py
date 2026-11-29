@@ -974,18 +974,21 @@ def switch_files_for(ref):
 
 
 def callers_count(fns):
-    """{fn: our call sites} by `q ours callers NAME` (4 at once)"""
-    from concurrent.futures import ThreadPoolExecutor
+    """{fn: our call sites}: what `q ours callers NAME` counts (its first match's n), asked in this process (QSLOW: one q.py process per function)"""
+    import qours
+    import qsym
 
     def one(fn):
         if fn.startswith('pass_state::'):
-            return fn, 0
-        r = subprocess.run([sys.executable, os.path.join(HERE, 'q.py'), 'ours', 'callers', fn], cwd=REPO, capture_output=True, text=True,
-                           encoding='utf-8', errors='replace', timeout=120)
-        m = re.search(r'(\d+) call / reference sites', r.stdout)
-        return fn, int(m.group(1)) if m else 0
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        return dict(ex.map(one, fns))
+            return 0
+        try:
+            r, _p = qsym.answer('callers', fn, qours.ROOT)
+        except qsym.SymError:
+            return 0
+        return int(r['matches'][0]['n']) if r.get('matches') else 0
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:       # each answer is mostly a `git grep` child process: they overlap
+        return dict(zip(fns, ex.map(one, fns)))
 
 
 def inherit_hook(units):
@@ -1107,6 +1110,11 @@ def main(argv):
         import qlevels
         return qlevels.main(argv)
     ap = argparse.ArgumentParser(prog='q codediff', description=__doc__.split('\n')[0])
+    if '--mode' in argv[:-1] and argv[argv.index('--mode') + 1] == 'kinds':    # S111 QOBJ-RM: the draw-kind table the removed `q rstdiff` printed
+        import q as qmain
+        import qrstdiff
+        i = argv.index('--mode')
+        return qrstdiff.main(argv[:i] + argv[i + 2:], qmain.connect(qmain.DB))
     if '--field' in argv[:-1] and argv[argv.index('--field') + 1] == 'reads':    # S111 FIELDSDIFF: the fields-read rows (q fieldsdiff)
         import qfieldsdiff
         i = argv.index('--field')
@@ -1119,6 +1127,9 @@ def main(argv):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--no-rank', action='store_true', help='skip the call-site count (q ours callers per function)')
     ap.add_argument('--no-inherit', action='store_true', help='leave OURS-ONLY rows unjudged (no q gstate --inherit walk)')
+    ap.add_argument('--mode', choices=('pairs', 'kinds'), default='pairs',
+                    help="pairs (default) = the per-pair rows; kinds = per draw kind, the game's recorder-call windows against our DrawState block "
+                         "(--kind K, --flag DIFF|UNSETTLED|PASS-NEVER|OK, --ref REF, --json; tools/q/qrstdiff.py, the old `q rstdiff`)")
     a = ap.parse_args(argv)
     rows, problems, info = collect(a.ref, rank=not a.no_rank, inherit=not a.no_inherit)
     sel = select(rows, a.fn, a.game, a.field, a.flag)

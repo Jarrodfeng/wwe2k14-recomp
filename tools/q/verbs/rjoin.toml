@@ -1,0 +1,9 @@
+name = "rjoin"
+module = "qrjoin"
+errors = ["qrjoin.RjoinError"]
+usage_slot = "u35"
+
+[[usage]]
+order = 97
+text = '''  rjoin [--callers-of LO-HI|@FILE] [--from ..] [--depth N=0] [--gaps [--seam]] [--unit N [--targets]] [--json]   (--targets: the unit's distinct layer targets with qxdk label, size, calls, thunk flag) the game's render units (q read pick's reach of the D3D layer) x q pairs: per unit its D3D calls, reading's system and OUR functions that MIRROR / WATCH / CITE it, or GAP; gaps ranked as a work list (tools/q/qrjoin.py)
+  rjoin --ours [--limit N]   the reverse: our renderer / scene / post / assets functions that MIRROR no game function, by size'''

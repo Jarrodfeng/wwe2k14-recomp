@@ -1,7 +1,7 @@
 name = "gstate"
 module = "qgstate"
 needs = "con"
-errors = ["qgstate.GstateError", "qgstate.qdecomp.DecompError", "qconstdiff.DiffError"]
+errors = ["qgstate.GstateError", "qgstate.qdecomp.DecompError", "qfxjoin.DiffError"]
 usage_slot = "u35"
 route_slot = "r147"
 

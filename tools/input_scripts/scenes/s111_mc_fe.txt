@@ -1,0 +1,128 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true --wwe2k14_menu_goto_list=true --wwe2k14_letter_jump=true --wwe2k14_letter_ui=true --wwe2k14_letter_ui_layout=dim=FF0000FF
+# S111 lane MC_RUNS, run 1 (docs\research\s111\MC_RUNS.md): the front end, no match. Rows answered by this one route:
+#  row 2 (Q4.1) the listing: --wwe2k14_menu_goto_list=true logs every flow record (id, menu, item, code, parent, enterable) at the first front-end tick;
+#  row 14 SM+436: the SmartMenu base (dump_struct) and the word SM+436 with its first words behind it, on four screens (a write watch needs the address: run 3);
+#  row 15: the button assignment table 0x839455F0 .. 0x839456EC read word by word (log_state, inline chain, 4 bytes each) at the main menu;
+#  row 10 (Q11.3): the select screen's letter strip tags its neighbours `<$COLOR #RRGGBBAA>` (src\letter_ui_core.h, key dim): the run starts with dim=FF0000FF, then
+#  00FF00FF and 0000FFFF are set live (cvar wwe2k14_letter_ui_layout) and the strip is rebuilt by a cursor move; a shot after each. A red / green / blue neighbour letter names R / G / B.
+on_fail continue
+log mc1: start
+include boot_to_menu
+wait_state menu 1 1200 30
+log mc1: main menu
+log_state seq
+log_state menu
+log_state smart_menu
+dump_struct SmartMenu
+log_state 0x8392945C
+log_state 0x8392945C>436
+log_state 0x8392945C>436>0
+log_state 0x8392945C>436>4
+log_state 0x8392945C>436>8
+log mc1: row 15 table 0x839455F0..0x839456EC
+log_state 0x839455F0
+log_state 0x839455F4
+log_state 0x839455F8
+log_state 0x839455FC
+log_state 0x83945600
+log_state 0x83945604
+log_state 0x83945608
+log_state 0x8394560C
+log_state 0x83945610
+log_state 0x83945614
+log_state 0x83945618
+log_state 0x8394561C
+log_state 0x83945620
+log_state 0x83945624
+log_state 0x83945628
+log_state 0x8394562C
+log_state 0x83945630
+log_state 0x83945634
+log_state 0x83945638
+log_state 0x8394563C
+log_state 0x83945640
+log_state 0x83945644
+log_state 0x83945648
+log_state 0x8394564C
+log_state 0x83945650
+log_state 0x83945654
+log_state 0x83945658
+log_state 0x8394565C
+log_state 0x83945660
+log_state 0x83945664
+log_state 0x83945668
+log_state 0x8394566C
+log_state 0x83945670
+log_state 0x83945674
+log_state 0x83945678
+log_state 0x8394567C
+log_state 0x83945680
+log_state 0x83945684
+log_state 0x83945688
+log_state 0x8394568C
+log_state 0x83945690
+log_state 0x83945694
+log_state 0x83945698
+log_state 0x8394569C
+log_state 0x839456A0
+log_state 0x839456A4
+log_state 0x839456A8
+log_state 0x839456AC
+log_state 0x839456B0
+log_state 0x839456B4
+log_state 0x839456B8
+log_state 0x839456BC
+log_state 0x839456C0
+log_state 0x839456C4
+log_state 0x839456C8
+log_state 0x839456CC
+log_state 0x839456D0
+log_state 0x839456D4
+log_state 0x839456D8
+log_state 0x839456DC
+log_state 0x839456E0
+log_state 0x839456E4
+log_state 0x839456E8
+log_state 0x839456EC
+log mc1: row 15 done
+include menu_to_play
+wait_frames 60
+log mc1: PLAY list (menu 2)
+log_state 0x8392945C
+log_state 0x8392945C>436
+log_state 0x8392945C>436>0
+press_until_state A menu 7 40 30 5
+wait_frames 60
+log mc1: ONE ON ONE list (menu 7)
+log_state 0x8392945C
+log_state 0x8392945C>436
+log_state 0x8392945C>436>0
+press_until_state A menu 2000 40 30 5
+wait_frames 400
+log mc1: select screen (menu 2000)
+log_state 0x8392945C
+log_state 0x8392945C>436
+log_state menu
+screenshot mc1_select
+press A
+wait_frames 90
+log mc1: in grid, strip dim=FF0000FF
+log_text 12
+screenshot mc1_dim_red
+cvar wwe2k14_letter_ui_layout dim=00FF00FF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc1: strip dim=00FF00FF
+screenshot mc1_dim_green
+cvar wwe2k14_letter_ui_layout dim=0000FFFF
+press RIGHT
+wait_frames 60
+press LEFT
+wait_frames 60
+log mc1: strip dim=0000FFFF
+screenshot mc1_dim_blue
+log mc1: done
+wait_frames 30
+quit

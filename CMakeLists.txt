@@ -125,6 +125,8 @@ set(WWE2K14_SOURCES
     src/renderer_scene/wrestler_ours.cpp
     src/renderer_scene/caw_ours.cpp
     src/assets/wrestler_roster.cpp
+    # S111 NODENAMES: the game exe reads node_alias.h's alias names from guest memory (node_alias_guest.cpp installs the reader; tools read out\harness\index\image.bin). Exe only. Same list for the phone.
+    src/assets/node_alias_guest.cpp
     # S101 lane 40 (the arena's first promotion, docs/renderer/ARENA_OURS.md): our arena drawn in place, on --wwe2k14_rdr_arena_ours. arena_game_space.cpp holds its own STATIC stb_image like crowd_body.cpp. Same list for the phone.
     src/assets/arena_game_space.cpp
     src/renderer_scene/arena_ours_core.cpp

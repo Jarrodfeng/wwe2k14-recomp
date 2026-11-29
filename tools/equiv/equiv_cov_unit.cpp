@@ -31,6 +31,11 @@ int main() {
   s.allow.insert(0x82000030u);
   const int before = g_calls;
   check("... and runs it once allowlisted", OnEntry(0x82000030u) == Entry::kStubRan && g_calls == before + 1);
+  // S111 EQUIVSAFE: each (target, lr) is logged once, as the report's "entry" lines
+  OnEntry(0x82000010u, 0x82000104u), OnEntry(0x82000010u, 0x82000104u);
+  const std::string lines = EntryLines();
+  check("an entry is logged with its lr, once", lines.find("entry 0x82000010 0x82000104\n") != std::string::npos &&
+                                                    lines.find("entry 0x82000010 0x82000104\n") == lines.rfind("entry 0x82000010 0x82000104\n"));
   std::printf("equiv_cov_unit: %d failed\n", bad);
   return bad ? 1 : 0;
 }

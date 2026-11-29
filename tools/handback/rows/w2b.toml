@@ -1,0 +1,5 @@
+name = "w2b"
+order = 490
+reads = '''the BodyRowCount( and SkinChunkAbsent( uses of the palette readers and the caster loops (counts)'''
+script = 'tools/scene/w2b_lint.py'
+rooted = false

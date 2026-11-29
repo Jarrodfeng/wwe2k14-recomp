@@ -1,0 +1,19 @@
+name = "look"
+module = "qlook"
+needs = "con_resolve"
+errors = ["qlook.LookError"]
+usage_slot = "u35"
+route_slot = "r147"
+
+[[usage]]
+order = 59
+text = '''  look TARGET [--depth N] [--limit N] [--serial] [--plan]   the FIRST call on any new function / field / object: its parts in ONE call (parallel threads), each the existing verb's own output.
+                                 sub_X | 0xADDR | name: fn (db name, claims, docs), decomp --fields --callers 3, callers (+ callargs r3-r6 when few callers pass a constant), vtable --of, tables,
+                                 gstate, fact (a part with nothing to show is left out and named in the header); sub_X+OFF adds the asm window.
+                                 g:ADDR+OFF | vt:ADDR+OFF | OFF@ROOT | +OFF: the field's writers (values, co-stores) and readers + stride rows.
+                                 vt:ADDR | 0xVTABLE | g:ADDR | ctor:sub_X: q obj when present, else struct + class.  --depth 2/3 adds the callees tree, field fn
+                                 (tools/q/qlook.py; obeys --where)'''
+
+[[route]]
+order = 146
+text = '''- a NEW function / field / object, the FIRST call (decomp + callers + callargs + vtable + tables + gstate + claims + facts; or a field's writers / readers): look sub_X | g:ADDR+OFF | OFF@ROOT | vt:ADDR'''

@@ -1,0 +1,5 @@
+name = "pycompile"
+order = 560
+reads = '''every .py file the diff touches (committed, staged, unstaged, untracked), byte-compiled with compile() (no import, no run): a SyntaxError FAILS with file:line (a `\u` in a non-raw docstring broke route_lint / save_read / q save for an hour); an invalid escape sequence in a non-raw string is a WARN line (planted twins: --selftest)'''
+script = 'tools/lint/pycompile_lint.py'
+with_base = true

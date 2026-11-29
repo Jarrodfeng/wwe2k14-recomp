@@ -110,17 +110,17 @@ bool Build(const SceneTables& rec, const Camera& cam, uint32_t w, uint32_t h, Po
   }
   for (int i = 0; i < 4; ++i) p.DOFParam[i] = c.c20[i], p.DOFParam2[i] = c.c21[i];
   p.dof_param2_down[0] = c.c21[0], p.dof_param2_down[1] = c.c21[1];
-  // S+172 -> the downsample's c21.w (post_effects.md: "strength", sub_82C2B8A8). The captures' yDownScale_dof c21.w is 0.0003 in every frame read; a value in (0, 0.01] is taken as the
-  // same unit and used as is, anything else keeps the default (counted). [U] until a capture's S shows a non-default S+172.
-  const float strength = post_settings::Float(r, post_settings::kStrength);
-  if (strength > 0.f && strength <= 0.01f) p.dof_param2_down[3] = strength;
-  else info.strength_default = true;
+  // S111 POSTDEFAULTS: every constant the game takes from S comes from S here (post_settings::CombineFrom), none from the defaults. The downsample's c21.w is S+172 as the game copies it
+  // (sub_82C2B8A8: no range test, no default); the haze pair c29 / c30 is S+688.. / S+692.. (sub_82C1B668, written with c27 only when S+656 is set); the bright pass's threshold c16.x is
+  // S+196 (sub_82C1CC30, the HDR chain only). S+188..+196 come from the arena preset row or the entrance's camera-effect type 200 row, so the threshold differs per row (0.96 is rows 1 / 4).
+  p.dof_param2_down[3] = c.down_w;
   if (fog)
-    for (int i = 0; i < 4; ++i) p.RGB[i] = c.c27[i];
+    for (int i = 0; i < 4; ++i) p.RGB[i] = c.c27[i], p.Alpha[i] = c.c29[i], p.ZAdj[i] = c.c30[i];
   p.bloom = p.glare = p.bloom_variant = hdr;
   p.dof_chain = dof_chain;
   p.BloomScale[0] = hdr ? c.c31 : 0.f;
   p.StarScale[0] = hdr ? c.c32 : 0.f;
+  if (hdr) p.bright_down_color[0] = c.c16;
   p.dead_bloom = hdr && c.c31 == 0.f;
   p.dead_glare = hdr && c.c32 == 0.f;
   if (film) {   // [C] the order: c0 = S+212 (Cb), c1 = S+216 (Cr), c2 = S+220 (Alpha): sub_82C2A6E0 +104 / +118 / +12C (FXP.md adversary C, post_plan.cpp's register order)

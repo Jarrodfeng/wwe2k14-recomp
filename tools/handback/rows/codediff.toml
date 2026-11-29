@@ -1,0 +1,4 @@
+name = "codediff"
+order = 60
+reads = '''src files of the diff: q codediff of their functions' pairs (a DIFF / GAME-ONLY without `// DEPARTS:` = FAIL), their DEPARTS markers; a db\claims / db\seams edit: the whole tree's new DIFF / GAME-ONLY against the base (the diff)'''
+func = "check_codediff"

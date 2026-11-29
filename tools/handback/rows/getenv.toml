@@ -1,0 +1,4 @@
+name = "getenv"
+order = 130
+reads = '''every src\ file: getenv calls against getenv_baseline.txt'''
+script = 'tools/scene/getenv_lint.py'

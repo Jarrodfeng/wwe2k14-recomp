@@ -1,0 +1,43 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_dlc=true --wwe2k14_launch_arena=201 --wwe2k14_launch_participants=0,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true
+# intent: fixed_seed 1, audio_mute on, owner on
+# S111 STEENROUTE: KEVIN STEEN's entrance in the tester's created arena ROH 2005 (arena id 201), framed on the stage header (the area between the
+# truss columns above the entrance; the tester's picture is out\tester_roh_pics\ours_entrance_steen.png). Run it with
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\caa_steen_entrance.txt') -Data userdata_tester_roh -Exe <coverage exe> -Extra '--wwe2k14_trace=0x824EABC0/40*r4*r5,0x824EAA90/40*r4*r5,0x824EA980/40*r4*r5,0x824E43E0/40*r3*ret --wwe2k14_tex_dump=caa_m_toronA,caa_m_toronB,caa_headderA,caa_headderB,titan_OFF'
+# Steen = custom superstar slot 0 of the tester save (main SaveData.dat CAW table: slot 0 'KEVIN STEEN'; a CAW's participant id is its slot, ids < 100),
+# so participant 0 comes out first (entrance on), Lesnar 343 second. --wwe2k14_launch_arena=201 + --wwe2k14_dlc=true load the tester's arena.
+# Shots: his entrance at steps 1, 4, 8, 12 and +120 frames after step 12 (the game's entrance camera frames him in front of the header), then the match clock and one match shot of the stage.
+# Question: with Steen coming out, does the game raise the entrance 'grate' (the off panel) or not (sub_824EABC0 / AA90 / A980 r4 / r5 in the log)?
+on_fail quit
+log bench: start scene caa_steen_entrance
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+mark 1 launched
+wait_state entrance_step_0 >=1 3600 2
+log scene=steen_step1
+mark 2 step1
+screenshot steen_s01
+wait_state entrance_step_0 >=4 3600 2
+log scene=steen_step4
+mark 3 step4
+screenshot steen_s04
+wait_state entrance_step_0 >=8 3600 2
+log scene=steen_step8
+mark 4 step8
+screenshot steen_s08
+wait_state entrance_step_0 >=12 3600 2
+log scene=steen_step12
+mark 5 step12
+screenshot steen_s12
+wait_frames 120
+screenshot steen_s12_120
+wait_state match_clock >0 30000
+log scene=steen_match
+mark 6 match_clock
+wait_frames 60
+screenshot steen_m_60
+log scene=end
+mark 7 end
+log bench: done
+wait_frames 10
+quit

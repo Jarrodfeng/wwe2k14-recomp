@@ -12,6 +12,7 @@ cursor there). Snippets never change the speed (`cvar vsync`) or take screenshot
 | Snippet | Start | End |
 |---|---|---|
 | `boot_to_menu` | game booting | main menu (menu 1, cursor 0 PLAY) |
+| `boot_boxes` | (included by `boot_to_menu`) | the boot's message boxes answered by id, the ONE table (`answer_box ID BUTTON NOTE`; box 50235 = a save that needs DLC packs the run does not offer); a box not listed is logged and left alone (S111 BOOTPROMPT) |
 | `menu_to_play` | main menu, any cursor | PLAY list (menu 2, cursor 0 ONE ON ONE) |
 | `menu_to_creations` | main menu, any cursor | CREATIONS (menu 3, cursor 0) |
 | `menu_to_options` | main menu, any cursor | OPTIONS (menu 4, cursor 0 IN-GAME MANUAL) |

@@ -1,0 +1,5 @@
+name = "cvar_shard"
+order = 280
+reads = '''every src\ header (no REXCVAR_DEFINE_*: a new cvar is moved by tools\compile\cvar_shard.py), src\cvars\cvars_<n>.cpp against what the tool writes'''
+script = 'tools/lint/cvar_shard_lint.py'
+gate = "coarse"

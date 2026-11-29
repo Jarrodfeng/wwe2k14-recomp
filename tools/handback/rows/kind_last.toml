@@ -1,0 +1,5 @@
+name = "kind_last"
+order = 380
+reads = '''src\ every constexpr kXxLast = kName (a record row family's last known kind) against the enum that holds kName: it must be the highest value'''
+script = 'tools/lint/kind_last_lint.py'
+gate = "kind_last"

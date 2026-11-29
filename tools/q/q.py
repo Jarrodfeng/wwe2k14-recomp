@@ -84,6 +84,7 @@ Not answered by any of these? `q missed "<the question>"` logs the gap (voluntar
 # texts are replaced by the registered lines (qverbs.expand); a new verb is a NEW file and never edits this one (tools/q/README.md "Adding a verb").
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qverbs  # noqa: E402
+import qblind  # noqa: E402  S111 QBLIND: the one switch (q --blind / WWE_Q_BLIND=1): the label sources below answer empty under it
 _REG_LIST, REG_WARNINGS = qverbs.load()
 REG = {e['name']: e for e in _REG_LIST}
 ROUTING = qverbs.expand(ROUTING, 'route', _REG_LIST)
@@ -153,9 +154,12 @@ def staleness(m, keys=('init_cpp', 'image')):
 _DB_CACHE = []
 
 
-def load_db_entries():
+def load_db_entries(raw=False):
     """[(addr, file, entry)] from db/*.json, read live (cached per process). A file that cannot be parsed (e.g. being
-    written by a labeller right now) is reported on stderr, never skipped silently: 'no db entry' must mean none."""
+    written by a labeller right now) is reported on stderr, never skipped silently: 'no db entry' must mean none.
+    S111 QBLIND: [] under the blind switch (qblind.on()) unless raw (a store builder: the route index, the feed table)."""
+    if not raw and qblind.on():
+        return []
     if _DB_CACHE:
         return _DB_CACHE[0]
     out = []
@@ -183,9 +187,12 @@ def load_db_entries():
 _CLAIMS_CACHE = []
 
 
-def load_claims():
+def load_claims(raw=False):
     """S111 LODGE: [claim row + {'file'}] from db/claims/*.json (one file per lodged probe note, tools/handback/lodge_note.py), read live and
-    cached per process; an unparsable file is reported on stderr like a db file."""
+    cached per process; an unparsable file is reported on stderr like a db file.
+    S111 QBLIND: [] under the blind switch (qblind.on()) unless raw (a store builder)."""
+    if not raw and qblind.on():
+        return []
     if _CLAIMS_CACHE:
         return _CLAIMS_CACHE[0]
     out = []
@@ -281,10 +288,14 @@ def cmd_callers(con, a, args):
     slots = rtti_slots_of(con, a)
     cov = load_coverage()
     covf = cov.get('functions', {}) if isinstance(cov, dict) and 'functions' in cov else None
-    return {'func': fname(con, a), 'addr': h(a), 'n_sites': len(rows), 'n_callers': len(by),
-            'callers': [{'func': fname(con, s), 'addr': h(s), 'sites': v,
-                         **({'ran_in': covf.get(h(s), [])} if covf is not None else {})} for s, v in by.items()],
-            'data_pointers': [h(r['at']) for r in data], 'vtable_slots': slots, 'indirect': indirect_of(con, a)}
+    res = {'func': fname(con, a), 'addr': h(a), 'n_sites': len(rows), 'n_callers': len(by),
+           'callers': [{'func': fname(con, s), 'addr': h(s), 'sites': v,
+                        **({'ran_in': covf.get(h(s), [])} if covf is not None else {})} for s, v in by.items()],
+           'data_pointers': [h(r['at']) for r in data], 'vtable_slots': slots, 'indirect': indirect_of(con, a)}
+    if getattr(args, 'depth', 1) > 1:      # S111 QMISS7: --depth N
+        import qcallersdepth
+        qcallersdepth.expand(con, res, a, args.depth, fname, h)
+    return res
 
 
 def indirect_of(con, a):
@@ -354,6 +365,9 @@ def print_callers(r, args):
         ran = f'  [ran: {",".join(c["ran_in"]) or "never seen"}]' if 'ran_in' in c else ''
         print(f'  {c["func"]:<28} {sites}{ran}')
         shown = qfactcard_caller_fact(c, args, shown)
+        if c.get('callers'):
+            import qcallersdepth
+            qcallersdepth.print_kids(c['callers'], 6, args.limit)
     if len(r['callers']) > args.limit:
         print(f'  ... {len(r["callers"]) - args.limit} more (--limit)')
     if r['data_pointers']:
@@ -423,10 +437,45 @@ def print_callees(r, args):
 
     show(r['callees'], 1)
     if count[0] > args.limit * max(1, r['depth']):
-        print('  ... (--limit)')
+        def n_nodes(nodes):
+            return sum(1 + n_nodes(n.get('callees') or []) for n in nodes)
+        import qtotals      # S111 SILENTCUT: the cut says how many of how many, and the exact call for the rest
+        print('  ... ' + qtotals.cut_line(args.limit * max(1, r['depth']), n_nodes(r['callees']), _CALL[0]))
+
+
+ADDR_RANGE_RE = re.compile(r'^0x([0-9A-Fa-f]{8})(?:\.\.(?:0x)?([0-9A-Fa-f]{8}))?$')       # the 0x is required: an 8-hex-digit regex stays a text search
+
+
+def str_by_address(con, m, pattern):
+    """S111 QMISS7: `q str 0x8206D8E8..0x8206D910` / `q str 0x8206D8F4`: the strings that START in the address range (one address: the string holding it), and the
+    data WORDS in the range that point at a string (a name table of pointers), each with the string it names"""
+    lo = int(m.group(1), 16)
+    hi = int(m.group(2), 16) if m.group(2) else None
+    if hi is None:
+        srows = con.execute('SELECT addr, enc, text FROM strings WHERE addr <= ? AND addr + length(text) * (1 + (enc != \'ascii\')) > ? ORDER BY addr DESC LIMIT 1', (lo, lo)).fetchall()
+        wlo, whi = lo, lo + 3
+    else:
+        srows = con.execute('SELECT addr, enc, text FROM strings WHERE addr >= ? AND addr <= ? ORDER BY addr', (lo, hi)).fetchall()
+        wlo, whi = lo, hi
+    words = [(r[0], r[1]) for r in con.execute("SELECT at, value FROM ptrs WHERE at >= ? AND at <= ? AND kind = 'str' ORDER BY at", (wlo, whi))]
+    want = {v for _a, v in words} - {s['addr'] for s in srows}
+    for v in sorted(want):
+        srows += con.execute('SELECT addr, enc, text FROM strings WHERE addr = ?', (v,)).fetchall()
+    out = []
+    for s in srows:
+        refs = con.execute('SELECT func, site, how, op FROM strrefs WHERE addr = ? ORDER BY func, site', (s['addr'],)).fetchall()
+        dps = con.execute("SELECT at FROM ptrs WHERE value = ? AND kind = 'str' ORDER BY at", (s['addr'],)).fetchall()
+        out.append({'addr': h(s['addr']), 'enc': s['enc'], 'text': s['text'],
+                    'refs': [{'func': fname(con, r['func']), 'addr': h(r['func']), 'site': h(r['site']), 'how': r['how'], 'op': r['op']} for r in refs],
+                    'data_pointers': [h(d['at']) for d in dps]})
+    return {'pattern': pattern, 'n_strings': len(out), 'strings': out, 'addr_mode': True,
+            'words': [{'at': h(a), 'value': h(v)} for a, v in words]}
 
 
 def cmd_str(con, pattern, args):
+    am = ADDR_RANGE_RE.match(pattern.strip())
+    if am:
+        return str_by_address(con, am, pattern)
     flags = re.I if args.ignore_case else 0
     try:
         rx = re.compile(pattern, flags)
@@ -450,7 +499,7 @@ def cmd_str(con, pattern, args):
 
 
 def print_str(r, args):
-    shown = r['strings'] if args.unref else [s for s in r['strings'] if s['refs'] or s['data_pointers']]
+    shown = r['strings'] if (args.unref or r.get('addr_mode')) else [s for s in r['strings'] if s['refs'] or s['data_pointers']]
     hidden = len(r['strings']) - len(shown)
     print(f'{r["n_strings"]} strings match /{r["pattern"]}/' +
           (f' ({hidden} with no code or data reference hidden: --unref)' if hidden else ''))
@@ -468,6 +517,11 @@ def print_str(r, args):
             print(f'      data words pointing at it: {", ".join(dp[:6])}{" ..." if len(dp) > 6 else ""}')
     if len(shown) > args.limit:
         print(f'  ... {len(shown) - args.limit} more (--limit)')
+    if r.get('words'):
+        txt = {s['addr']: s['text'] for s in r['strings']}
+        print(f'  {len(r["words"])} data words in the range point at a string:')
+        for w in r['words'][:args.limit]:
+            print(f'    {w["at"]} -> {w["value"]} {json.dumps(txt.get(w["value"], "?"))[:90]}')
     print_hidden(r)
 
 
@@ -543,6 +597,10 @@ def cmd_imm(con, s, args):
                 return [f'{fname(con, r["func"])} {h(r["site"])}' for r in
                         con.execute('SELECT func, site FROM imms WHERE value = ? ORDER BY func, site LIMIT 6', (a,))]
             extra['data'] = qdatatag.data_hits(img, v, in_func, code_uses)
+    import qcomputed      # S111 QMISS7: the same address built as lis base + adds + index * stride (qcomputed.py)
+    comp = qcomputed.for_query(v, con)
+    if comp:
+        extra['computed'] = comp
     return {'value': h(v), 'signed': v - (1 << 32) if v & 0x80000000 else v, 'n_sites': len(rows),
             'n_funcs': len(by), 'funcs': [{'func': fname(con, f), 'addr': h(f), 'sites': s} for f, s in by.items()],
             **extra}
@@ -560,6 +618,8 @@ def print_imm(r, args):
     if 'data' in r:
         import qdatatag
         qdatatag.print_hits(r['data'])
+    for l in r.get('computed', []):
+        print('  ' + l)
     print_hidden(r)
 
 
@@ -594,6 +654,7 @@ def cmd_rtti(con, name, args):
 
 def print_rtti(r, args):
     print(f'{r["n_classes"]} RTTI classes match "{r["query"]}"')
+    big = max([r['n_classes']] + [len(v.get('slots', [])) for c in r['classes'] for v in c['vtables']])      # one --limit caps every list: the rest call lifts them all
     for c in r['classes'][:args.limit]:
         b = f'  bases: {", ".join(c["bases"])}' if c['bases'] else ''
         print(f'  {c["class"]}  (TD {c["type_descriptor"]}, {len(c["vtables"])} vtables){b}')
@@ -601,6 +662,9 @@ def print_rtti(r, args):
             print(f'    vtable {v["vtable"]} (this offset {v["this_offset"]}): {v["nslots"]} slots')
             for s in v.get('slots', [])[:args.limit]:
                 print(f'      [{s["idx"]:>2}] {s["func"]}')
+            if len(v.get('slots', [])) > args.limit:
+                import qtotals
+                print('      ... ' + qtotals.cut_line(args.limit, len(v['slots']), _CALL[0], big))
     if r['n_classes'] > args.limit:
         print(f'  ... {r["n_classes"] - args.limit} more (--limit)')
 
@@ -749,15 +813,21 @@ def cmd_addr(con, s, args, m):
     if p:
         out['word_points_to'] = fname(con, p['value']) if p['kind'] == 'func' else h(p['value'])
     refs = con.execute(f'SELECT func, site, op FROM imms WHERE value = ? AND op LIKE ? AND {lis_op_filter(args)} '
-                       'ORDER BY func LIMIT 200', (a, 'lis+%')).fetchall()
+                       'ORDER BY func', (a, 'lis+%')).fetchall()      # S111 SILENTCUT: every row (a LIMIT 200 cut 854 refs to 200 with no word); print_kv says shown K of N
     if refs:
         out['code_refs'] = [{'func': fname(con, r['func']), 'site': h(r['site']), 'op': r['op']} for r in refs]
+        import qaddrval      # S111 QMISS8: the value each store site writes (qaddrval.py)
+        qaddrval.add_values(con, out['code_refs'], refs, (1 << 30) if getattr(args, 'json', False) else args.limit)
     hidden = n_hidden_unsure(con, 'imms', "value = ? AND op LIKE 'lis+%'", (a,), args)
     if hidden:
         out['uncertain_hidden'] = hidden
     host = host_rva(out.get('function', ''))
     if host is not None:
         out['host_rva_of_function'] = f'0x{host:X}'
+    import qcomputed      # S111 QMISS7: lis base + adds + index * stride sites (qcomputed.py)
+    comp = qcomputed.for_query(a, con)
+    if comp:
+        out['computed'] = comp
     if len(out) == 1:
         out['note'] = 'not in any function, string, vtable or indexed data word'
     if how != 'hex':
@@ -765,17 +835,26 @@ def cmd_addr(con, s, args, m):
     return out
 
 
+_CALL = [None]      # S111 SILENTCUT: the words of the question being answered (main sets it), for the "the rest: q ..." line of a cut list
+
+
 def print_kv(r, args):
+    big = max([len(v) for v in r.values() if isinstance(v, list)] + [0])      # one --limit caps every list: the rest call lifts them all
     for k, v in r.items():
         if isinstance(v, list):
             print(f'{k}: {len(v)}')
             for x in v[:args.limit]:
                 print(f'  {x}')
+            if len(v) > args.limit:
+                import qtotals
+                print('  ... ' + qtotals.cut_line(args.limit, len(v), _CALL[0], big))
         else:
             print(f'{k}: {v}')
 
 
 def docs_mentions(a):
+    if qblind.on():      # S111 QBLIND: our docs are not game facts
+        return []
     pats = [f'sub_{a:08X}', f'0x{a:08X}']
     out = []
     for p in sorted(glob.glob(os.path.join(REPO, 'docs', 'systems', '*.md')) +
@@ -791,7 +870,7 @@ def docs_mentions(a):
 
 
 def documented_in(a):
-    """Session 98: the format / system / module page sections that name `a` (the library index, tools/q/qfact.py)."""
+    """Session 98: the format / system / module page sections that name `a` (the library index, tools/q/qfact.py; [] under the blind switch: qfact.documented_in asks it)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qfact
     return qfact.documented_in(a)
@@ -809,17 +888,24 @@ def print_documented(r, indent='  '):
 
 
 def print_db(r, args):
+    big = max([len(r.get('claims') or [])] + [len(e.get('evidence', [])) for e in r['entries']])      # one --limit caps every list: the rest call lifts them all
     if not r['entries']:
-        print(f'{r["func"]}: no db entry')
+        print(f'{r["func"]}: ' + (qblind.withheld('db entries, claims and docs') if qblind.on() else 'no db entry'))
     if r.get('claims'):   # S111 LODGE: the probe notes' lodged claims (db/claims/*.json)
         print(f'{r["func"]}: {len(r["claims"])} lodged claim(s):')
         for c in r['claims'][:args.limit]:
             print(f'  claim {claim_line(c)}  ({c["file"]})')
+        if len(r['claims']) > args.limit:
+            import qtotals
+            print('  ... ' + qtotals.cut_line(args.limit, len(r['claims']), _CALL[0], big))
     for e in r['entries']:
         print(f'{r["func"]} = {e.get("name")}  [{e.get("system")}, confidence {e.get("confidence")}]  ({e["file"]})')
         print(f'  {e.get("summary")}')
         for ev in e.get('evidence', [])[:args.limit]:
             print(f'  - {ev}')
+        if len(e.get('evidence', [])) > args.limit:
+            import qtotals
+            print('  ... ' + qtotals.cut_line(args.limit, len(e['evidence']), _CALL[0], big))
         if e.get('source'):
             print(f'  source: {e["source"]}')
     print_documented(r)
@@ -903,7 +989,12 @@ def cmd_fn(con, a, args):
         decomp_lines = qdecomp.fn_summary(con, a)
     except Exception:
         decomp_lines = []
-    return {'decomp': decomp_lines,
+    try:   # S111 SHAPECLASS: the mechanical shape (getter / setter / predicate / forwarder ...), from the decomp cache only (qshape.py)
+        import qshape
+        shape_line = qshape.Shaper(con, cached_only=True).line(a)
+    except Exception:
+        shape_line = None
+    return {'decomp': decomp_lines, 'shape': shape_line,
         'func': f['name'], 'addr': h(a), 'size': f['size'], 'insns': f['insns'],
         'where': f'generated/default/{f["file"]}:{f["line"]}' if f['file'] else None,
         'host_rva': f'0x{host:X}' if host is not None else None,
@@ -927,8 +1018,20 @@ def print_fn(r, args):
           + (f'  host RVA {r["host_rva"]}' if r['host_rva'] else ''))
     for e in r['db']:
         print(f'  db: {e.get("name")} [{e.get("system")}, {e.get("confidence")}] ({e["file"]}): {e.get("summary", "")[:160]}')
-    for c in r.get('claims', [])[:L]:
+    import qroads         # S111 ROADTAG: which road(s) the function is on (match / editor / front end), from roads.toml + coverage + the call graph
+    road_line = qroads.line_of(int(r['addr'], 16))
+    if road_line:
+        print('  ' + road_line)
+    if r.get('shape'):
+        print('  ' + r['shape'])
+    import qclaimview      # S111 CLAIMSINMAP: count + newest first, rows another note supersedes hidden
+    live_claims, _nstruck = qclaimview.live(r.get('claims', []))
+    if live_claims:
+        print('  ' + qclaimview.one_liner(r.get('claims', [])))
+    for c in live_claims[:L]:
         print(f'  claim: {claim_line(c)[:200]}  ({c["file"]})')
+    if len(live_claims) > L:
+        print(f'  ... {len(live_claims) - L} more claims: q db {r["func"]}')
     print_documented(r)
     for d in r['docs']:
         print(f'  doc: {d["doc"]} lines {", ".join(map(str, d["lines"][:8]))}')
@@ -1026,6 +1129,15 @@ def near_verb(w):
 def main(argv=None):
     # Session 89: `q.py map ...` = the harness knowledge map (tools\q\qmap.py; no index needed).
     argv = sys.argv[1:] if argv is None else argv
+    argv = qblind.take(argv)      # S111 QBLIND: --blind (any position) / WWE_Q_BLIND=1 = game facts only, for this call and the q processes it starts
+    _CALL[0] = list(argv) + ([qblind.FLAG] if qblind.on() else [])      # the "the rest: q ..." call of a cut list stays blind
+    # S111 SILENTCUT: a `q look --where` part (its own process): the parent's filter is the cut, so lift the row caps here. Review: one hop only, popped so a
+    # q process this one starts (codediff's `ours callers`, a slot gate's `field --stores`) is not lifted: the in-process --where path never sets it either
+    if os.environ.pop('WWE_Q_LIFT', None) == '1' and argv and argv[0] != 'multi':
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import qwhere
+        qwhere._lift_limits(list(argv))
+        qwhere._ACTIVE[0] = True
     for w in REG_WARNINGS:       # S111 QVERBS: a bad verb file is skipped, said once per call, everything else works
         print(w, file=sys.stderr)
     if not argv:    # S108: the first screen says which command answers which question
@@ -1178,6 +1290,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('callers', parents=[common]); p.add_argument('func')
     p.add_argument('--in', dest='in_func', default=None, metavar='CALLER', help='only the call sites inside this function')
+    p.add_argument('--depth', type=int, default=1, help='callers of the callers, N levels (default 1: the plain list)')
     import qfactcard
     qfactcard.add_arg(p)
     p = sub.add_parser('callees', parents=[common]); p.add_argument('func')
@@ -1285,10 +1398,13 @@ if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qtimeout
     _secs = qtimeout.timeout_secs()
-    if sys.argv[1:3] in (['sdk', 'update'], ['asset', 'update']):
-        _secs *= 10
-    elif sys.argv[1:2] == ['multi']:      # S108 FD: each question of a batch gets the usual time (up to 5 of them)
-        _secs *= min(max(1, len([a for a in sys.argv[2:] if a != '--json'])), 5)
+    _av = [a for a in sys.argv[1:] if a != '--blind']      # S111 QBLIND: `q --blind multi ...` is a batch like `q multi ...`
+    if _av[0:2] in (['sdk', 'update'], ['asset', 'update']) or (_av[0:2] == ['ours', 'sheet'] and '--out' in _av):
+        _secs *= 10   # S111 OURS100: `ours sheet --out` writes a batch of sheets (a writer, like the updates), not one question
+    elif _av[0:1] == ['multi']:      # S108 FD: each question of a batch gets the usual time (up to 5 of them)
+        _secs *= min(max(1, len([a for a in _av[1:] if a != '--json'])), 5)
+    elif _av[0:1] == ['brief']:      # S111 QBRIEF2 review: a pack is a batch of calls with its own deadline (qtimeout.DEADLINE - margin), like multi's cap
+        _secs *= 5
     qtimeout.mark_owner()
     qtimeout.start_watchdog(_secs)
     import qm   # S106 QM: every dispatch (ours / py / show / fact / map ...) ends quietly on a closed stdout pipe, also at the final flush

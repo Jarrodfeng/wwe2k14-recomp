@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "../feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <cstdint>
 #include <cstring>
 
@@ -37,7 +38,8 @@ namespace wwe2k14::nf_palette_transpose {
 
 constexpr uint32_t kCounterPtr = 0x8392D9B8u;  // lis r20,-31853 / lwz r7,-9800(r20) at 0x82BD763C, 0x82BD7648
 
-inline uint32_t Ld(uint8_t* base, uint32_t a) {
+inline uint32_t Ld(uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
   uint32_t v;
   std::memcpy(&v, native_fn::Host(base, a), 4);
   return __builtin_bswap32(v);

@@ -1,0 +1,12 @@
+name = "texstat"
+module = "qtexstat"
+errors = ["qtexstat.TexStatError"]
+
+[[usage]]
+order = 108
+text = '''  texstat PNG [PNG2] [--band N] [--json]   S111 TEXSTAT: the numbers of a TEXDUMP picture (NAME_ours.png / NAME_game.png): size, alpha 0 / 255 / between, nonzero texels, an N x N band map
+                                   of alpha-255 counts; two PNGs add the per-band diff. alpha255 = the census's countalpha255 (byte 0 of a guest texel = PNG channel 3) (tools/q/qtexstat.py)'''
+
+[[route]]
+order = 149
+text = '''- how many texels of a dumped texture are opaque / clear, where (band map), or ours against game: texstat PNG [PNG2]'''

@@ -52,6 +52,21 @@ def main():
         k, n = qseen.slot_observed([8], set(), con)
         ok &= check('slot_observed K of N', (k, n) == (1, 2))
         con.close()
+        # S111 VCALLNAME: the file name carries the rule stamp; a planted stale temp of a dead pid is swept by the next successful build
+        real = qseen.qx7.classflow_stamp
+        try:
+            qseen.qx7.classflow_stamp = lambda: 'aaaaaaaaaaaa'
+            na = qseen.seen_name()
+            qseen.qx7.classflow_stamp = lambda: 'bbbbbbbbbbbb'
+            ok &= check('two rule stamps give two seen files (%s, %s)' % (na, qseen.seen_name()), na != qseen.seen_name() and na.startswith('seen.s1.'))
+        finally:
+            qseen.qx7.classflow_stamp = real
+        stale = qseen.SEEN_DB + '.tmp99999999'
+        write(stale, 'x')
+        write(os.path.join(qseen.COV, 'r3', 'icalls.tsv'), hdr + '0x82000100\t0x82000108\t0x82001010\n')
+        qseen.open_seen().close()
+        ok &= check('a stale temp of a dead pid is swept by the next build', not os.path.exists(stale))
+        ok &= check('the stamp holds the vcall table meta, not its mtime', 'vdb:vcall.s9.db:' in qseen.stamp(qseen.tsv_files(), v) and str(int(os.stat(v).st_mtime)) not in qseen.stamp([], v))
     return 0 if ok else 1
 
 

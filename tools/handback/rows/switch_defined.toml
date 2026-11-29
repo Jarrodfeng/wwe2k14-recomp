@@ -1,0 +1,4 @@
+name = "switch_defined"
+order = 150
+reads = '''every src\ file, keep_stream_sources.txt'''
+script = 'tools/scene/switch_defined_lint.py'

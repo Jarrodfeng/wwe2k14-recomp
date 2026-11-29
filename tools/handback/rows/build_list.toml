@@ -1,0 +1,5 @@
+name = "build_list"
+order = 250
+reads = '''src\ and tools\ sources and scripts against the build lists, CMakeLists.txt'''
+script = 'tools/lint/build_list_lint.py'
+gate = "coarse"

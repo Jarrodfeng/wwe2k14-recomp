@@ -1,0 +1,7 @@
+name = "twin"
+order = 590
+reads = '''the .py files of a diff: a selftest ok( / check( / chk( / must( / assert whose message or names say twin / plant and whose condition never reaches the module under test (it ends in constants, the test's own data and byte-level struct / int.from_bytes reads: the MC_FILES endianness twin); unknown calls are not flagged; allow rows in tools\lint\twin_allow.txt (selftest tools\lint\rule1_lints_selftest.py)'''
+script = 'tools/lint/twin_lint.py'
+timeout = 300
+with_base = true
+gate = "twin"

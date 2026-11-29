@@ -1,0 +1,21 @@
+# harness: flags --wwe2k14_coverage=true --wwe2k14_wm30=1 --wwe2k14_wm30_auto=false --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true
+# S111 lane MC_RUNS, run 14 (docs\research\s111\MC_RUNS.md), row 22: does a 30 Years start ever build loading class 8 (`sub_8280D5D8` ctor, vtable 0x82035240, request id 8)? Run 5 (wwe2k14_7376, the
+# play exe) showed only black frames with the spinning logo and the match-up card; it cannot say which class built them. COVERAGE exe: windows end at each `mark`; the function lists are
+# out\harness\coverage\<run>\NN_<text>.txt: look for 0x8280D5D8 (class 8 ctor), 0x8280D948 / 0x8280D820 (its read of /LOAD/SNT?) and the class-1 chain `sub_828077D8` (posts id 8).
+# Same drive as scenes\s111_mc_wm30.txt (short\s44_wm30_play.txt).
+on_fail continue
+log bench: start scene mc_cov_wm30
+include boot_to_menu
+include menu_to_wm30
+wait_frames 180
+mark 1 wm30_cards
+press_until_file A EVTDSC 6 300 4
+log mcw: match picked
+mark 2 match_picked
+press_until_state A match_clock !=0 60 600 5
+log mcw: match clock running
+mark 3 to_match
+screenshot mcw_clock
+log bench: done
+wait_frames 60
+quit

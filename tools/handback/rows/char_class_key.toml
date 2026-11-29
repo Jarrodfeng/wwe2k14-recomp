@@ -1,0 +1,4 @@
+name = "char_class_key"
+order = 480
+reads = '''src\renderer_scene\front_end.cpp FrontEnd::Record: every IsCharEffect( call that feeds an order / rank / turn key (SeeKey::character, SeeCharacter, BodyObject / TurnOf, one hop through a local or member) is a test plant's input only and the key goes through the class (CharSlotOf / Item::char_slot); shader / variant uses allowed (planted twins run each time)'''
+script = 'tools/lint/char_class_key_lint.py'

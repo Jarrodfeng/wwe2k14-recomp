@@ -1,0 +1,19 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true
+# S111 lane MC_RUNS, run 3 (docs\research\s111\MC_RUNS.md), row 14: what writes SmartMenu word +436 (the object it points at gates the list input).
+# Run 1 (wwe2k14_7369) read the main menu's SmartMenu at 0xA316DC90 (a heap address) and SM+436 = 0xA3170CC4, whose first word is the vtable 0x8200314C, the same on
+# the main menu, the PLAY list, the ONE ON ONE list and the select screen. The write watch is armed on the guest word 0xA316DE44 (= 0xA316DC90 + 436) from the
+# first frame, before the SmartMenu exists, so the constructor's store is seen with its writing function and call stack (src\guest_watch.h). The run proves the
+# address is the same with log_state smart_menu at the main menu. If the heap differs from run 1, the watch watches the wrong word and the note says so.
+on_fail continue
+log bench: start scene mc_sm436
+watch 0xA316DE44 4 any
+include boot_to_menu
+wait_state menu 1 1200 30
+log mc3: main menu
+log_state smart_menu
+log_state 0x8392945C>436
+log_state 0x8392945C>436>0
+unwatch 0xA316DE44
+log bench: done
+wait_frames 30
+quit

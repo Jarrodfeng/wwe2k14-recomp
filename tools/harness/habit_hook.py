@@ -37,6 +37,8 @@ MSG = {
                "piped to python, no long `py -c`: quoting through a shell has corrupted scripts before (S109: a silent \\b)."),
     'read': ("Read source files with `py tools\\q\\q.py multi \"show FILE:N-M\" \"show FILE2:N-M\" ...` (several ranges in one call) "
              "or the Read tool, not sed -n / cat / head / tail / Get-Content."),
+    'guard': ("A guard check is its own command (LESSONS, S111): run `py tools\\harness\\tidy.py --guard PATH...` alone, read its verdict "
+              "(REFUSE stops the clean-up), then run the clean-up in a separate call."),
 }
 
 
@@ -90,6 +92,10 @@ def why_refused(cmd):
         body = cmd[m.end():end if end >= 0 else len(cmd)]
         if len(body) > 200 or '\n' in body:
             return 'inline', 'py -c of %d characters' % len(body)
+    # 3b. a guard check chained with what it guards (S111 2026-11-29: `tidy.py --guard P; <sweep>` ran the sweep after the guard REFUSED)
+    m = re.search(r'tidy\.py\b(?:(?!;|&&|\|\||\n).)*--guard\b(?:(?!;|&&|\|\||\n).)*(?:;|&&|\|\||\n)\s*\S', cmd)      # `2>&1` and a pipe stay part of the guard call
+    if m:
+        return 'guard', 'tidy.py --guard chained with another command'
     # 4. shell reads of source files
     # the reader must be the COMMAND (start, or after | ; & ( or a newline), not a word inside another command's arguments
     # (S110: `q.py multi "ours text tail --in tools/q/x.py"` was refused as a `tail`)
@@ -134,9 +140,12 @@ def selftest():
         ('savegrep', r'py tools\q\q.py decomp sub_82000000 > C:\Users\J\AppData\Local\Temp\claude\x\scratchpad\d.txt; grep -n stw C:\Users\J\AppData\Local\Temp\claude\x\scratchpad\d.txt'),
         ('savegrep', 'py tools/q/q.py field 268 --writes 2>&1 | tee /tmp/claude/scratchpad/agents/a/f.txt && rg "sub_8283" /tmp/claude/scratchpad/agents/a/f.txt'),
         ('savegrep', r'py tools\q\q.py multi "callers X" > $env:SCRATCH\scratchpad\c.txt; Select-String -Path C:\t\scratchpad\c.txt -Pattern foo'),
+        ('guard', r'py -I tools\harness\tidy.py --guard out\harness\index\x.db 2>&1 | Select-Object -Last 2; py -I -c "import x; x.sweep()"'),
+        ('guard', 'py tools/harness/tidy.py --guard out/a && rm -rf out/a'),
     ]
     allow = [
         r'py tools\q\q.py callers 0x82BDB460',
+        r'py -I tools\harness\tidy.py --guard out\harness\index\x.db 2>&1 | Select-Object -Last 2',
         'py tools/q/q.py multi "ours refs X" "show src/a.h:10-40"',
         r'py -I tools\harness\lane_time.py 2>&1 | Select-Object -Last 40',
         "git commit -q -m \"$(cat <<'EOF'\nS110: a message\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",

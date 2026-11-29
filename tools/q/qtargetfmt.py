@@ -44,7 +44,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402  (_mask, _match)
+import qfxjoin as CD   # noqa: E402  (_mask, _match)
 import qostate as O       # noqa: E402  (default_reader: the tree at a ref)
 
 REPO = CD.REPO

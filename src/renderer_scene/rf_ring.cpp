@@ -57,13 +57,16 @@ uint32_t InstanceOf(const RingRows& e) { return e.klass == kRcSkirt ? uint32_t(e
 
 // S103 L32F: the slot state of ONE ModelCache (kept on the cache: a new cache starts empty, no address key). Each cache remembers the ring set key it last posed for: when the set changes, THIS cache's
 // old pools are retired here (rf_c_core.cpp retires them only in the cache that rebuilt the set) and its state starts empty. `shared` = the planted twin: one state for every cache, nothing retired.
-ArenaSet::RingState& RingStateFor(ModelCache& mc, const std::string& set_key, bool shared) {
+// S111 CARBIND review: the same when the set's ring pieces took a repaint in place (`paint_gen` = ArenaSet::paint.ring_gen, moved by paint_bind.h Sync): this cache's posed models hold the old picture.
+ArenaSet::RingState& RingStateFor(ModelCache& mc, const std::string& set_key, uint64_t paint_gen, bool shared) {
   static ArenaSet::RingState g_shared;
   if (shared) return g_shared;
   std::shared_ptr<void>& slot = mc.RingStateSlot();
-  if (!slot || mc.RingSetKey() != set_key) {
+  if (!slot || mc.RingSetKey() != set_key || static_cast<ArenaSet::RingState*>(slot.get())->paint_gen != paint_gen) {
     if (!mc.RingSetKey().empty()) mc.RetireOther(PoolPrefix(mc.RingSetKey()), "\x01");
-    slot = std::make_shared<ArenaSet::RingState>();
+    auto fresh = std::make_shared<ArenaSet::RingState>();
+    fresh->paint_gen = paint_gen;
+    slot = std::move(fresh);
     mc.RingSetKey() = set_key;
   }
   return *static_cast<ArenaSet::RingState*>(slot.get());
@@ -222,7 +225,7 @@ bool RingRun(BuildCtx& ctx, int run) {
       continue;
     }
     const RingRows* e = pc.e;
-    if (!rsp) rsp = &RingStateFor(ctx.models, as->key, PlantsRef().ring_shared_state);   // S103 L32F: this cache's own slot state; a set-key change retires this cache's old pools
+    if (!rsp) rsp = &RingStateFor(ctx.models, as->key, as->paint.ring_gen, PlantsRef().ring_shared_state);   // S103 L32F: this cache's own slot state; a set-key change (S111 CARBIND: or a repaint of the ring pieces) retires this cache's old pools
     ArenaSet::RingState& rs = *rsp;
     const int g = GroupOf(*e);
     const int asked = KeyOf(*e, ours_g[g], alt);

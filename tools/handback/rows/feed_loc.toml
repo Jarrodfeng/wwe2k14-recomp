@@ -1,0 +1,4 @@
+name = "feed_loc"
+order = 395
+reads = '''src\ every guest-read helper of these shapes (Ld8..Ld64 by name; in q feed's folders also Rd8..Rd64 / LdF / RdF; or a function that memcpy-loads from a guest address and byte-swaps) takes WWE_FEED_LOC_PARAM, so the coverage recorder sees its reads (S111 FEEDLOC; planted twins; GuestPtr / byte-loop readers under other names and forwarders are not seen)'''
+script = 'tools/lint/feed_loc_lint.py'

@@ -1,0 +1,13 @@
+name = "route"
+module = "qroute"
+errors = ["qroute.RouteError"]
+usage_slot = "u35"
+
+[[usage]]
+order = 62
+text = '''  route TEXT... | --words W .. [--json] [--kinds claim,doc,page,unit,ours] [--rebuild]   a symptom in plain words -> pages, units, claims, our sites as LEADS: one any-word BM25 search over keyed cards
+                                 (claim rows, docs sections, unit readings, page prose, our function readings), the hits vote for units (tools/q/qroute.py)'''
+
+[[route]]
+order = 146
+text = '''- a symptom in a player's words, no address yet -> pages, units, claims, our sites: route WORDS'''

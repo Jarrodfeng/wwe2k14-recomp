@@ -1,0 +1,5 @@
+name = "units"
+order = 110
+reads = '''every offline unit (tools\**\build_X_unit.ps1 + X_unit.cpp) whose source, #include closure or script the diff touches: built, then run (a build error / non-zero exit = FAIL); `py -I tools\handback\check_units.py --list` names them (the diff)'''
+func = "check_units"
+gate = "units"

@@ -7,4 +7,4 @@ usage_slot = "u35"
 
 [[usage]]
 order = 88
-text = '''  lib UNIT | --stats | --build  is a unit third-party library code (Havok, Wwise, Lua, Bink, zlib, LZX, CRT)? by strings or by range (tools/q/qlib.py)'''
+text = '''  lib UNIT | FUNC | --stats | --build  is a unit third-party library code (Havok, Wwise, Lua, Bink, zlib, LZX, CRT)? by strings or by range (tools/q/qlib.py); FUNC (sub_82CAE7D0) = its Xbox SDK library (d3d, xg, xcomp, file, image, xaudio, xapi) + rule + confidence (qxdk.py) + the D3D API name our docs state for it, with its source (qlibapi.py; `lib --api` lists them; no name = unnamed); gate form `--callers-of lib:d3d,xg` in read pick / rjoin (`lib:d3d,xg,-span` without the span rule's rows)'''

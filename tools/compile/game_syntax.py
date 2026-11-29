@@ -12,12 +12,16 @@ build (default off), with that build's own flags (read from the tree's own confi
 does not compile is skipped for that build only. BASE default: HEAD^1 when HEAD is a merge commit, else the merge-base with the main checkout's current branch (the rule of only_base below); the changed set also holds uncommitted edits. Without --changed the old fixed list runs (the off build since S111 COMPILEOFF; it was the stream build).
 S105 PCH: --changed parses every plain game unit with a precompiled header (src\\pch_units.h: the STL headers the real build force-includes into every plain unit (S106 G4-4), no Windows headers; tools\\compile\\syntax_pch.py has the rules) built once per build + tree root into
 <store>\\pch; units with other flags, main.cpp and units that #define before their first #include skip it (printed). --no-cache / GAME_SYNTAX_NO_CACHE=1 = no store and no PCH.
+S111 GSCOV: the `cov` build = the coverage build (WWE2K14_COVERAGE=1, out\\build\\win-amd64-coverage-off, stream-free): src\\coverage.h's block, census_host.h, probe_plugin.h, equiv_cov.h and the host halves of icall_observe /
+store_watch / feed_seen exist only there: cov compiles src\\main.cpp and every changed unit whose text (or an included header's) names WWE2K14_COVERAGE (cov_units; the cvar shards), each with its own command from main's coverage-off build (the tree's own configure does not resolve the
+coverage preset). `--build cov` asks for it; --changed adds it whenever main.cpp is in the unit set (--no-auto-cov skips). No configured coverage-off build = a BLOCKED line naming tools\\coverage\\configure.ps1, exit 1.
 Not covered: Android guards, the AVX2 (off-v3) build, tool builds (a note only); --files / --no-twin are ignored with --changed. On the main checkout the default base is the last sha this tool PASSED
 on the branch (out\\game_syntax\\last_pass_<branch>.txt) when an ancestor of HEAD, else HEAD^1; in any other tree (a builder worktree) it is the merge-base with the main checkout's branch. 0 units = `NOTHING CHECKED`
 (exit 0, not a PASS); a failed git call = FAIL.
 S106 GSMAIN: the flags come from the CHECKED TREE'S OWN configure-only CMake run (tools\\compile\\syntax_cfg.py: a placeholder source folder, main's cache entries, `ninja -t commands`; ~5 s the first time per
 tree-config, a hit afterwards), NOT from main's out\\build, so a tree whose CMakeLists.txt differs from main's is checked with ITS flags; a tree that does not configure = FAIL (cmake's last lines). Exit 4
-(NEEDS-MAIN: the units compile but main's configured build does not describe the tree) happens only on the FALLBACK, when cmake / ninja / main's cache are missing, and the output says so.
+(NEEDS-MAIN: the units compile but main's configured build does not describe the tree) happens on the FALLBACK, when cmake / ninja / main's cache are missing, and for the cov build (its flags are always
+main's coverage folder), each time only when a CMake input's CONTENT differs from main's (S111 NEEDSMAIN: line ends are not content), and the output says so.
 Not seen: tool / viewer builds (they list their own sources in tools\\**\\build*.ps1): a changed file one of those names prints a note to build that tool.
 
 clang -fsyntax-only of src\\main.cpp and src\\renderer_adapter\\live.cpp (and any unit --files names; each must be one the main build compiles), with the flags the MAIN
@@ -74,7 +78,8 @@ def _syntax_workers():
 
 
 BUILD_DIR = os.path.join('out', 'build', 'win-amd64-release')
-BUILD_DIRS = {'on': BUILD_DIR, 'off': os.path.join('out', 'build', 'win-amd64-release-off')}
+BUILD_DIRS = {'on': BUILD_DIR, 'off': os.path.join('out', 'build', 'win-amd64-release-off'), 'cov': os.path.join('out', 'build', 'win-amd64-coverage-off')}
+COV_UNITS = ('src/main.cpp',)   # S111 GSCOV: the units the cov build always holds (main.cpp: the host halves of src\coverage.h's block, census_host.h, probe_plugin.h, equiv_cov.h, icall_observe / store_watch / feed_seen); cov_units adds every unit whose text names WWE2K14_COVERAGE
 
 
 def main_checkout(root):
@@ -109,9 +114,67 @@ def build_commands(main, build_rel=BUILD_DIR):
     return [ln for ln in r.stdout.splitlines() if ' -c ' in ln]
 
 
+class Blocked(RuntimeError):
+    """A build that cannot be checked because its reference build was never configured (never a silent skip)."""
+
+
+def cov_lines(main_dir, why=None, root=None):
+    """S111 GSCOV: the compile lines of the coverage build = main's own out\\build\\win-amd64-coverage-off (`ninja -t commands`; main.cpp's own command), not the tree's configure: the coverage preset is not
+    one syntax_cfg resolves. Blocked (naming tools\\coverage\\configure.ps1) when main never configured it. The reasons the tree's CMake inputs differ from main's go to `why` (NEEDS-MAIN, as the fallback)."""
+    bd = os.path.join(main_dir, BUILD_DIRS['cov'])
+    if not os.path.isfile(os.path.join(bd, 'build.ninja')):
+        raise Blocked('BLOCKED: the coverage build (WWE2K14_COVERAGE) cannot be checked: %s has no build.ninja; configure it once with tools\\coverage\\configure.ps1 (under the run lock, see its header)' % bd)
+    if why is not None and root is not None:
+        why.extend(w for w in cmake_state(root, main_dir, ['cov']) if w not in why)
+    return build_commands(main_dir, BUILD_DIRS['cov'])
+
+
+COV_RE = re.compile(r'\bWWE2K14_COVERAGE\b')
+
+
+def cov_units(root, units):
+    """S111 GSCOV: the units among `units` whose own text, or the text of any header they include (quoted includes, transitively, resolved as units_for_changed does), names WWE2K14_COVERAGE: the
+    code that exists only in the coverage build (src\\coverage.h's block, census_host.h, the host halves, the cvar shards' `#if defined(WWE2K14_COVERAGE)`). Found from the text, no list. src/main.cpp is always one."""
+    src = os.path.join(root, 'src')
+    info = {}   # normalised path -> (names the macro, [included normalised paths])
+    for dp, _dn, fn in os.walk(src):
+        for f in fn:
+            if f.endswith(('.cpp', '.h', '.hpp', '.inc', '.inl')):
+                p = os.path.join(dp, f)
+                try:
+                    txt = open(p, encoding='utf-8', errors='replace').read()
+                except OSError:
+                    continue
+                incs = []
+                for inc in INC_RE.findall(txt):
+                    hit = [q for q in (os.path.join(b, inc) for b in (dp, src, root)) if os.path.isfile(q)]
+                    if hit:
+                        incs.append(_norm(hit[0]))
+                info[_norm(p)] = (bool(COV_RE.search(txt)), incs)
+    memo = {}
+
+    def has(k):
+        if k in memo:
+            return memo[k]
+        memo[k] = False   # an include cycle ends here
+        own, incs = info.get(k, (False, []))
+        memo[k] = own or any(has(i) for i in incs)
+        return memo[k]
+    return sorted(set(u for u in units if u == 'src/main.cpp' or has(_norm(os.path.join(root, u)))))
+
+
+def with_auto_cov(builds, units, auto=True, cov_set=None):
+    """S111 GSCOV: --changed adds the cov build whenever src/main.cpp is in the unit set (only main.cpp includes coverage.h), unless it is already asked for or `auto` is off (--no-auto-cov)."""
+    if auto and 'cov' not in builds and any(u in (COV_UNITS if cov_set is None else cov_set) for u in units):
+        return list(builds) + ['cov']
+    return list(builds)
+
+
 def build_lines_for(root, main_dir, b, why=None):
     """S106 GSMAIN: the compile command lines of build `b` ('on' | 'off') for the tree `root`: its own configure (syntax_cfg), the root rewritten to main's. ConfigureFailed (the tree does not
     configure) propagates: a real FAIL, never stale flags. Only when cmake / ninja / main's cache are missing does it fall back to main's out\\build (loudly) and append cmake_state's reasons to `why`."""
+    if b == 'cov':
+        return cov_lines(main_dir, why, root)
     try:
         return _cfg.commands(root, main_dir, b)
     except _cfg.Unavailable as e:
@@ -643,6 +706,13 @@ def _read(p):
         return None
 
 
+def _content(p):
+    """S111 NEEDSMAIN: a CMake input's text as configure reads it: CRLF -> LF (core.autocrlf=true checks a worktree out with CRLF while main's tool-written generated/rexglue.cmake
+    holds LF: the same committed blob, different bytes, a false 'differs' that stopped every landing touching src/main.cpp). None = the file is missing."""
+    b = _read(p)
+    return None if b is None else b.replace(b'\r\n', b'\n')
+
+
 def cmake_content_unchanged_since(main_dir, t, rel='CMakeLists.txt'):
     """S105 E (S106 GSN N3: any `rel`, default CMakeLists.txt): True when main's `rel` holds the same CONTENT it had when build.ninja was written at time t (a touched / re-checked-out file has a newer mtime and the same bytes:
     that was a false NEEDS-MAIN alarm). Stamp = the checkout the ninja was configured from: the newest `git reflog HEAD` entry made at or before t (whole seconds); the working file must equal that
@@ -666,11 +736,11 @@ def cmake_content_unchanged_since(main_dir, t, rel='CMakeLists.txt'):
 
 
 def cmake_state(root, main_dir, builds):
-    """Why the main checkout's configured builds may not describe this tree: any file configure reads (syntax_cfg.REAL_INPUTS) differs from main's, or a build.ninja is older than ANY of them
-    in main (S106 GSN note 3: it used to test CMakeLists.txt's mtime only; a newer VERSION / preset / keep_stream list / rexglue.cmake is the same stale build)."""
+    """Why the main checkout's configured builds may not describe this tree: any file configure reads (syntax_cfg.REAL_INPUTS) differs from main's in CONTENT (line ends ignored, S111 NEEDSMAIN),
+    or a build.ninja is older than ANY of them in main (S106 GSN note 3: it used to test CMakeLists.txt's mtime only; a newer VERSION / preset / keep_stream list / rexglue.cmake is the same stale build)."""
     why = []
     for f in _cfg.REAL_INPUTS:   # S106 GSMAINF N6: every file configure reads (not just CMakeLists.txt / CMakePresets.json)
-        if _read(os.path.join(root, f)) != _read(os.path.join(main_dir, f)):
+        if _content(os.path.join(root, f)) != _content(os.path.join(main_dir, f)):
             why.append('%s differs from the main checkout\'s' % f)
     for b in builds:
         ninja = os.path.join(main_dir, BUILD_DIRS[b], 'build.ninja')
@@ -710,7 +780,10 @@ def run_changed(a, root, main_dir):
     print('base %s: %d changed files -> %d src units' % (base, len(ch), len(units)))
     for c, ps in sorted(tool_build_notes(root, ch).items()):
         print('note: %s is also compiled by tool builds (%s): build those tools (game_syntax cannot see them)' % (c, ', '.join(ps[:3])))
-    builds = ['on', 'off'] if a.build == 'both' else [a.build]
+    covset = cov_units(root, units)
+    builds = with_auto_cov(['on', 'off'] if a.build == 'both' else [a.build], units, not a.no_auto_cov, covset)
+    if 'cov' in builds and a.build != 'cov':
+        print('note: src/main.cpp is in the unit set: the coverage build (cov) is checked too (--no-auto-cov to skip)')
     why = []   # S106 GSMAIN: filled by build_lines_for only on the fallback to main's out\build (cmake_state's reasons)
     cmake_txt = (_read(os.path.join(root, 'CMakeLists.txt')) or b'').decode('utf-8', 'replace').replace('\\', '/')
     cache_file = load_cache(main_dir)
@@ -720,6 +793,9 @@ def run_changed(a, root, main_dir):
     for b in builds:
         try:
             build_lines[b] = build_lines_for(root, main_dir, b, why)   # S106 GSMAIN: the tree's own configure (was: build_commands(main_dir, BUILD_DIRS[b]))
+        except Blocked as e:
+            print('%s' % e)
+            return 1
         except RuntimeError as e:   # ConfigureFailed (the tree does not configure) or the fallback's own failure
             print('FAIL: [%s] %s' % (b, e))
             return 1
@@ -729,7 +805,7 @@ def run_changed(a, root, main_dir):
     cm_changed = [f for f in _cfg.REAL_INPUTS if f in ch]
     if cm_changed:
         added = set()
-        for b in builds:
+        for b in (x for x in builds if x != 'cov'):   # the coverage build's flags are main's, no base configure to compare
             try:
                 base_lines = _cfg.commands(_cfg.RevTree(root, base), main_dir, b)
             except (_cfg.Unavailable, _cfg.ConfigureFailed) as e:
@@ -748,6 +824,8 @@ def run_changed(a, root, main_dir):
     for b in builds:
         want, other = ('-DWWE2K14_KEEP_STREAM=1', '-DWWE2K14_KEEP_STREAM=0') if b == 'on' else ('-DWWE2K14_KEEP_STREAM=0', '-DWWE2K14_KEEP_STREAM=1')
         for u in units:
+            if b == 'cov' and (u not in covset or u.startswith(LAUNCHER_PREFIXES)):
+                continue   # a unit whose text (with its includes) never names WWE2K14_COVERAGE is the same text as in off; the launcher target is not in the coverage game build
             try:
                 fl = flags_for(build_lines[b], main_dir.replace('\\', '/'), u)
                 per_unit[u] += 1
@@ -758,6 +836,9 @@ def run_changed(a, root, main_dir):
             # wrong-build check below is for game units only (S103 DLF: also src/audio_import/audio_import.cpp, launcher-only per CMakeLists; its sibling lookup.cpp is a game unit and stays checked); the launcher unit is compiled with its target's own flags (one job per build: the same flags in both).
             if not u.startswith(LAUNCHER_PREFIXES) and (want not in fl or other in fl):
                 print('FAIL: the %s build\'s flags for %s do not carry %s (or carry %s): the wrong build was read' % (b, u, want, other))
+                return 1
+            if (b == 'cov') != ('-DWWE2K14_COVERAGE=1' in fl):
+                print('FAIL: the %s build\'s flags for %s %s -DWWE2K14_COVERAGE=1: the wrong build was read' % (b, u, 'lack' if b == 'cov' else 'carry'))
                 return 1
             fl = with_pch(root, u, fl)
             unit_flags.setdefault(u, fl)
@@ -782,7 +863,7 @@ def run_changed(a, root, main_dir):
             stream_skipped.append(u)
             continue
         if u in cmake_txt:
-            for b in builds:
+            for b in (x for x in builds if x != 'cov'):
                 fl = flags_for(build_lines[b], main_dir.replace('\\', '/'), 'src/start_settings.cpp')
                 jobs.append(('%s [%s] (not in the configured build: start_settings.cpp\'s flags borrowed)' % (u, b), fl, os.path.join(root, u)))
         else:
@@ -821,7 +902,7 @@ def run_changed(a, root, main_dir):
             print('PCH: %d units parsed with it, %d rebuilt after a clang rejection, %d fell back, %d PCH builds (%s)' % (
                 PCH_STATS['used'], PCH_STATS['rebuilt'], PCH_STATS['fallback'], sum(r['builds'] for r in refs), '+'.join(builds)))
             for r in (r for r in refs if r.get('main')):
-                print('main.cpp PCH (pch_main.h, %s build): %s' % ('on' if '-DWWE2K14_KEEP_STREAM=1' in r['args'] else 'off',
+                print('main.cpp PCH (pch_main.h, %s build): %s' % ('cov' if '-DWWE2K14_COVERAGE=1' in r['args'] else 'on' if '-DWWE2K14_KEEP_STREAM=1' in r['args'] else 'off',
                       ('built in %.1f s' % r['build_s']) if r['builds'] else ('reused' if r['path'] else 'not needed (store hit) or not built')))
             for r in refs:
                 if r['note']:
@@ -859,7 +940,8 @@ def run_changed(a, root, main_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--changed', nargs='?', const='auto', default=None, metavar='BASE')
-    ap.add_argument('--build', choices=('on', 'off', 'both'), default='off', help="default off = the stream-free build the players run; on = the stream build, both = on + off (only by name)")
+    ap.add_argument('--build', choices=('on', 'off', 'both', 'cov'), default='off', help="default off = the stream-free build the players run; on = the stream build, both = on + off (only by name); cov = the coverage build (main.cpp + the units whose text names WWE2K14_COVERAGE, main's out\\build\\win-amd64-coverage-off flags; --changed adds it by itself when such a unit is in the unit set)")
+    ap.add_argument('--no-auto-cov', action='store_true', help='--changed: do not add the cov build when a WWE2K14_COVERAGE unit is in the unit set')
     ap.add_argument('--root', default='.')
     ap.add_argument('--files', default='')
     ap.add_argument('--no-twin', action='store_true')
@@ -880,6 +962,9 @@ def main():
         return 1
     if a.changed:
         return run_changed(a, root, main_dir)
+    if a.build == 'cov':
+        print('FAIL: --build cov needs --changed (the fixed list is the off build)')
+        return 1
     cache_file = load_cache(main_dir)
     files = DEFAULT_FILES + [f.strip().replace('\\', '/') for f in a.files.split(',') if f.strip()]
     why = []   # S106 GSMAINF N6: filled on the fallback to main's out\\build, like the --changed mode

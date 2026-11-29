@@ -29,7 +29,7 @@ Sources of truth (read on every call; nothing about the game committed here):
           map's effect prefixes (the `liquid_of(` line); a case body is read for `tex(mat.F)` (a material texture), the stand-ins,
           `cube_slot[slotn] = K` / `liquid_slot` / `lm_image` (one of our maps);
         - jboy.h: which sampler names load into which Material field (`pname == "X" ... slot = &mat.F`): the ROLE check.
-  game  - the name table sub_82BAAEE8 fills (qconstdiff.load_game: rows of bank 7 / 8 are the samplers, the register is the slot),
+  game  - the name table sub_82BAAEE8 fills (qfxjoin.load_game: rows of bank 7 / 8 are the samplers, the register is the slot),
           per effect group (the common table + the effect's own sub-table, by its lowercased name);
         - the player's material records (asset index, table `material`, columns `samplers` and `technique_word`): GAME-MATERIAL = the
           effect's records that name the row's sampler with a texture AND whose technique samples the slot (count, the commonest
@@ -38,8 +38,8 @@ Sources of truth (read on every call; nothing about the game committed here):
         - the player's effect files (tools/shaders/effect_table.py: _startup / car / edit pacs, every file's table merged): which
           pixel sampler slots each technique's passes read (the pass's shader by name in our fx registry);
         - code that names the sampler string (q index `strrefs`, any function but sub_82BAAEE8): GAME-CODE with the functions.
-        - the model draw's pass flags (qconstdiff.load_pass_flags, sub_82BDA038; S111 CONSTPASS): a technique's pass the draw never
-          picks for the effect (qconstdiff.reachable_passes) does not count.
+        - the model draw's pass flags (qfxjoin.load_pass_flags, sub_82BDA038; S111 CONSTPASS): a technique's pass the draw never
+          picks for the effect (qfxjoin.reachable_passes) does not count.
         - S111 MUSCLEMAP: when the character switch goes through `muscle_map::Role` (muscle_map.h), slot kSlot of a fragment that
           defines the ReadsMuscle word, on a bind that is not change-colour, takes its role (ctx `dry+muscle` / `wet+muscle`), and
           `muscle_map::Image` binds its material field; any other shape of muscle_map.h is a PROBLEM.
@@ -58,7 +58,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402  (the name-table walker, the masks, the resolver routing: by import, never edited here)
+import qfxjoin as CD   # noqa: E402  (the name-table walker, the masks, the resolver routing: by import, never edited here)
 
 REPO = CD.REPO
 FX_DIR = CD.FX_DIR
@@ -68,7 +68,7 @@ CC = 'src/scene_live/change_colour.h'
 JBOY = 'src/assets/jboy.h'
 MUSCLE = 'src/renderer_scene/muscle_map.h'   # S111 MUSCLEMAP: read only when the character switch goes through muscle_map::Role
 SAMPLERS = 'src/assets/material_samplers.h'   # S111 UNIFY2: the sampler name -> field table jboy.h calls (absent at older refs: then jboy.h holds the chain)
-SAMPLER_TYPES = (7, 8)          # a name-table row's word +24: 7 / 8 = sampler rows (qconstdiff.BANK_STAGES: the float banks)
+SAMPLER_TYPES = (7, 8)          # a name-table row's word +24: 7 / 8 = sampler rows (qfxjoin.BANK_STAGES: the float banks)
 STANDINS = ('black_cube_', 'neutral_normal_', 'black_', 'white_', 'grey_')
 # our own variables the draw-time replacement line reads (front_end.cpp Record), named for the reader; an unlisted one prints as is
 MAP_NAMES = {'cube': "the object's ambient cube (BuildAmbientCube)", 'rd_map': "the frame's shadow map (or the props map)",
@@ -512,7 +512,7 @@ def ours_front(effect, stage, slot, readers, ours):
 # ------------------------------------------------------------------ game
 def sampler_rows(table, effect):
     """the sampler rows (bank 7 / 8) the game can bind for this effect: the common table + its own sub-table. The group pick is
-    qconstdiff.group_rows' (copied: that function keeps the float banks only)."""
+    qfxjoin.group_rows' (copied: that function keeps the float banks only)."""
     lc = effect.lower()
     bases = []
     common = [g for g in table['groups'] if g['mode'] == 'common']
@@ -590,8 +590,8 @@ def technique_reads(fx_dir=None, flags=None, tables=None):
     """-> ({effect lower-case: {technique: frozenset(pixel sampler slots) or None}}, None), or (None, why) without the player's effect
     files. A technique's slots = the slots our fx registry gives the pixel shader of each of its passes, every file's table merged (a
     slot counts when ANY file's shader at any pass reads it); a shader the registry does not name makes the technique None (cannot
-    tell: its records count as sampling every slot). flags = qconstdiff.load_pass_flags (S111 CONSTPASS): a pass the model draw never
-    picks for the effect (not in qconstdiff.reachable_passes) is skipped; None = every pass counts. tables = effect_table.load_all()'s
+    tell: its records count as sampling every slot). flags = qfxjoin.load_pass_flags (S111 CONSTPASS): a pass the model draw never
+    picks for the effect (not in qfxjoin.reachable_passes) is skipped; None = every pass counts. tables = effect_table.load_all()'s
     result when the caller has it (the selftest reads the files once)."""
     try:
         res = tables
@@ -785,7 +785,7 @@ def run(con, a, read=None, fx_dir=None):
     if not any(r['type'] in SAMPLER_TYPES for r in table['rows']):
         problems.append(f'name table: no sampler rows read from sub_{CD.NAME_TABLE_FN:08X}')
     names, totals, techs = sampler_names(source=getattr(a, 'source', 'game'))
-    if names is None:   # said, not a PROBLEM (as q constdiff): every game row then reads GAME-NOREC / GAME-CODE
+    if names is None:   # said, not a PROBLEM (as q exprdiff): every game row then reads GAME-NOREC / GAME-CODE
         print('NOTE: no asset index (q asset builds it): GAME-MATERIAL cannot be told from GAME-NOREC', file=sys.stderr)
     flags, ferr = CD.load_pass_flags(con)
     if flags is None:   # said, not a PROBLEM: every pass of a technique then counts (more slots sampled: never a false OK)
@@ -826,7 +826,7 @@ def run(con, a, read=None, fx_dir=None):
               f"{sum((totals or {}).values())} (asset index); technique filter {'on: ' + str(len(treads)) + ' effects of the player' + chr(39) + 's effect files' if treads else 'OFF (' + str(terr) + ')'}; "
               f"our chains {', '.join(c['fn'] + ':' + str(c['line']) for c in ours['chains'])}; the character switch {FRONT}:{ours['switch_line']}")
         print(f"not bound through our material binds (not compared): {len(skipped)} effects, {sum(skipped.values())} slots")
-        print(f"passes: {'only those the model draw can pick (qconstdiff.reachable_passes, the pass flags of sub_' + format(CD.PASS_FLAGS_FN, '08X') + ')' if flags else 'every pass of a technique (the pass flags were not read)'}"
+        print(f"passes: {'only those the model draw can pick (qfxjoin.reachable_passes, the pass flags of sub_' + format(CD.PASS_FLAGS_FN, '08X') + ')' if flags else 'every pass of a technique (the pass flags were not read)'}"
               + (f"; the character switch goes through {MUSCLE}:{ours['roles']['muscle']['line']} (slot {ours['roles']['muscle']['slot']} of an "
                  f"{ours['roles']['muscle']['define']} fragment)" if ours['roles'].get('muscle') else ''))
     for p in problems:

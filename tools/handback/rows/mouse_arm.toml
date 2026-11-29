@@ -1,0 +1,5 @@
+name = "mouse_arm"
+order = 385
+reads = '''src\mouse_*.h every armed mouse state is one mouse_ask word carrying who armed it (no separate stamp, no raw armed field, no literal source) and no step clears a word whole after reading its source (S111 ARMSRC2 / ARMATOMIC; planted twins)'''
+script = 'tools/lint/mouse_arm_lint.py'
+gate = "mouse_arm_gate:gate"

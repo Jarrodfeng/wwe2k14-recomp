@@ -292,7 +292,7 @@ int main() {
   CHECK(Bit(0x92005000));
   wwe2k14_stw_hit(kF1, 30, 0x92005000, 4);
   // the physical views show physical p at 0xA0000000 + p, 0xC0000000 + p and 0xE0000000 + p - 0x1000 (the 0xE view sits at
-  // file offset 0x1000: generated wwe2k14_pch.h:123-128, rex/system/xmemory.h:31), each over 512 MB (0xB / 0xD / 0xF too)
+  // file offset 0x1000: generated wwe2k14_pch.h REX_PHYS_HOST_OFFSET, rex/system/xmemory.h rex::memory::detail's physical-heap offset note), each over 512 MB (0xB / 0xD / 0xF too)
   sw::Add(0xA0006000, 4);
   CHECK(Bit(0xC0006000) && Bit(0xE0005000));
   wwe2k14_stw_hit(kF1, 31, 0xE0005000, 4);

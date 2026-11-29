@@ -1,5 +1,7 @@
 // Lane 139 (SH3 slice 2) unit test: the plane shadow chain's record, writer and pure functions. 0 game runs, no GPU. Build: tools\shadow\build_plane_unit.ps1.
 //   plane_unit.exe FILE.plane [FILE.plane ...] [--plant NAME]
+// check-cmd: py -I tools\shadow\plane_shadow_check.py unit
+// check-needs: {main}\out\lane86\brock\capture;{main}\out\lane86\bryan\capture;{main}\out\s101\lane92\case_20261112_122658_040_0_pc_run_exit\capture
 // FILE = tools\shadow\plane_oracle.py's dump of a capture (Check B, run 7079, Bryan). Everything here is the SHIPPED code: record_io (the sections), plane_hook.h (the writer's tracker), plane_sites.h (the
 // committed table of upload sites the tracker accepts AND the oracle driver replays), plane_shadow_core.h (BuildMask / BuildBlur / Matches / the board), plane_oracle.h.
 //   A. the record: write -> read -> write is byte-identical; a record without the sections reads as empty; an unknown layout version drops only the plane tables (plane_errors); DropIfBad.

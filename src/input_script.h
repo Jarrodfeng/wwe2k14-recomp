@@ -57,11 +57,13 @@
 //                                 produces a SetSong; that one is kept for the rest of the script; tab=KEY is pressed after a full cycle without any answer
 //   set BUTTONS LT RT LX LY RX RY set the full pad state until the next set/press (what recordings use);
 //                                 settings are changed with `cvar`, not `set`
-//   screenshot LABEL              save the current guest output to captures/NNN_LABEL.webp (S111; .png / .bmp with --wwe2k14_screenshot_format)
+//   screenshot LABEL              save the current guest output to captures/NNN_LABEL.webp (S111; .png / .bmp with --wwe2k14_screenshot_format). S111 SHOTORDER:
+//                                 the step ends its frame: the picture is the guest frame the step ran at (owner mode: the tick the guest posts next), so every line above the shot is in it and every
+//                                 line below it is not; the next step runs exactly one frame later and a `wait_frames N` right after it counts from the shot's frame
 //   shot SUBJECT N [LABEL]        (S108 SHOT) a screenshot of this frame AND the scene record the host draws for it (the host state a one-frame record lacks goes with it: body scales,
 //                                 liquid maps, created-superstar bytes), saved to captures/NNN_pPID/LABEL.rsc for the offline rig (frame_rig --subject SUBJECT:N). SUBJECT =
 //                                 face | wrestler | stage | prop, N = slot / stage slot / prop id; LABEL defaults to SUBJECT_N. Stream-free build only (no scene host: the step fails)
-//   record LABEL                  (S108 SHOT) the record only, no screenshot
+//   record LABEL                  (S108 SHOT) the record only, no screenshot. S111 SHOTORDER: the record of the guest frame the step ran at; the step ends its frame, as `screenshot`
 //   screenshot_every N LABEL [dup] (Session 10) from now on, a screenshot every N frames in the background while
 //                                 the script runs, captures/NNN_LABEL_01.webp, _02, ...; `screenshot_every 0` stops
 //                                 it. Runs alongside the other steps (e.g. a long wait_state for a match's end).
@@ -109,6 +111,19 @@
 //   dump_struct NAME [ADDR]       Session 30: log every field of a known object (tools/input_scripts/structs.toml:
 //                                 SmartMenu, MessageManager, SequenceManager, LogoEditor, ...) at its base chain, or
 //                                 at ADDR (hex); checked reads (src/structs.h)
+//   answer_box ID BUTTON [NOTE]   S111 BOOTPROMPT: a standing answer (src/box_answer_core.h): whenever the game's message box (states msgbox 2 =
+//                                 waiting, msgbox_text = its text id) waits with text id ID, press BUTTON (a ParseButtons name) once the pad is idle,
+//                                 and log "boot: box ID answered BUTTON (NOTE)"; a box not in the table is logged once and left alone. Takes no
+//                                 frame, moves no wait_file / event mark (the answer is not a script press). The table: nav/boot_boxes.txt.
+//                                 A YES / NO box (msgbox_kind 2 / 3) is pressed only with A or B alone and only while msgbox_button is on NO;
+//                                 a list box (4 / 5) never: refused with one warning (box_answer::RefuseWhy; a YES can delete save data).
+//   mouse_move X Y                S111 MOUSEVERBS (src/mouse_script_core.h): the pointer to (X, Y) in the game's 1280 x 720 screen (the space of the
+//                                 menus' boxes), delivered as a real mouse move into src/mouse_menu.h's listener on the UI thread
+//   mouse_click left|right [X Y]  a click there (with X Y the pointer moves first; without, at the last point: an earlier mouse verb must have one)
+//   mouse_wheel N                 N notches, + = DOWN, - = UP (1..50). All three take no frame and set no sync mark: follow with wait_frames /
+//                                 wait_state. While a script runs the listener drops the OS mouse (a stray real mouse must not disturb the
+//                                 route); only these scripted events pass. A failed delivery (no listener, no position) FAILS the line;
+//                                 with --wwe2k14_mouse_menus off or the mnk mouse mapping on the event is dropped with a [mouse] warning.
 //   include FILE                  Session 30: the lines of FILE in place (expanded at load). FILE is looked up beside
 //                                 this script, then in tools/input_scripts/nav/ and tools/input_scripts/ (walking up
 //                                 from the script; ".txt" may be left out), so `include boot_to_menu` takes the
@@ -185,7 +200,10 @@
 #pragma once
 
 #include "thread_name.h"  // S102 H1
+#include "box_answer_core.h"  // S111 BOOTPROMPT: answer_box (the standing answers to the game's message boxes)
+#include "mouse_script_core.h"  // S111 MOUSEVERBS: mouse_move / mouse_click / mouse_wheel (parse, pointer, the injector pointer)
 #include "shown_frame.h"  // S103 lane SHOT: CaptureShownFrame
+#include "shot_order_core.h"  // S111 SHOTORDER
 #include "pending_work.h"  // Session 100: the new renderer's named pictures in flight
 #include "music_picker_ui.h"  // lane 292: PickerIsOpen (the keystroke gate below), light: no ImGui / SDK types
 #include "music_preview_seen.h"  // lane 303: press_until_preview (two atomics, no includes)
@@ -448,6 +466,7 @@ inline void NoteShotDropped(const std::string& label) {
 }
 
 // `periodic` = a `screenshot_every` shot (may drop at the write cap); every other caller is a NAMED shot (`screenshot`, `shot`, retry / fail pictures, bookmarks): it holds, never drops.
+// S111 SHOTORDER (src/shot_order_core.h): the request is armed HERE, on the calling thread, naming its tick (shot_order::WantNow: a script step's own guest frame, any other caller the last tick posted); the worker takes it.
 inline void SaveScreenshot(const std::string& label, bool skip_repeat = false, bool periodic = false) {
   // S111 SHOTDIET review N2 (src/shot_policy.h): at most 2 writes in flight (the slot is left by the worker's InFlight)
   if (periodic) {
@@ -465,17 +484,17 @@ inline void SaveScreenshot(const std::string& label, bool skip_repeat = false, b
   // Session 82: the capture on this (guest) thread in replay mode, see wwe2k14_replay_exact_shots.
   auto early = std::make_shared<rex::ui::RawImage>();
   bool early_ok = false, early_taken = false;
-  // S103 SHOT (review F2): the exact capture on the guest thread is the SDK presenter's guest frame; in owner mode (our renderer shows the picture, on its own thread, frames behind the guest) the picture is
-  // "the one last presented", not the guest frame of this line: the early path is for non-owner runs only, and the log says so.
-  if (REXCVAR_GET(wwe2k14_replay_exact_shots) && rex::det::Enabled() && REXCVAR_GET(wwe2k14_rdr_owner)) {
-    static std::atomic<bool> told{false};
-    if (!told.exchange(true)) REXLOG_WARN("[wwe2k14][input] wwe2k14_replay_exact_shots is not exact in owner mode: a screenshot is the picture our renderer last presented, not this guest frame's");
-  }
+  // S103 SHOT (review F2): the exact capture on the guest thread is the SDK presenter's guest frame, so this early path is for non-owner runs only. In owner mode the
+  // shot is already the step's own guest frame (S111 SHOTORDER: shot_order::WantNow, the host serves that tick), so owner mode needs no warning here.
   if (REXCVAR_GET(wwe2k14_replay_exact_shots) && rex::det::Enabled() && !REXCVAR_GET(wwe2k14_rdr_owner)) {
     early_taken = true;
     early_ok = wwe2k14::CaptureShownFrame(*early);   // lane SHOT: owner mode takes our renderer's last presented picture
   }
-  std::thread([label, early, early_ok, early_taken, skip_repeat] { wwe2k14::NameThread(L"input_shot");
+  // S111 SHOTORDER: owner mode: the request is registered now, for the picture of this step's tick (the lines above the shot are in it; the step after it runs in the next guest frame and is not).
+  // Ticket 0 (not owner mode, a stream build): the worker asks as before.
+  const uint64_t want = early_taken ? 0 : shot_order::WantNow();
+  const uint64_t ticket = early_taken ? 0 : wwe2k14::ArmShownFrame(want);
+  std::thread([label, early, early_ok, early_taken, skip_repeat, ticket, want] { wwe2k14::NameThread(L"input_shot");
     struct InFlight {
       ~InFlight() { g_screenshots_in_flight.fetch_sub(1), shot_policy::g_write_gate.Leave(); }
     } in_flight;
@@ -484,8 +503,12 @@ inline void SaveScreenshot(const std::string& label, bool skip_repeat = false, b
     if (early_taken) {
       if (early_ok) image = std::move(*early);
     } else {
-      wwe2k14::CaptureShownFrame(image);
+      wwe2k14::CaptureShownFrameArmed(image, ticket);
       shown_frame = wwe2k14::t_shown_guest_frame;
+      // S111 SHOTORDER review: a keyed request the host could not serve from its own tick is said, never saved silently as if it were (later: a copy in flight kept the host from reading that tick,
+      // so steps after the shot may show; earlier: that tick never presented: dropped by the mailbox, not drawn, or a frame with no picture)
+      if (const char* off = ticket && image.width ? shot_order::Mismatch(want, shown_frame) : nullptr)
+        REXLOG_WARN("[wwe2k14][input] screenshot '{}': the picture is guest frame {}, the step asked for guest frame {} ({})", label, (unsigned long long)shown_frame, (unsigned long long)want, off);
     }
     const std::string shown_note = shown_frame == wwe2k14::kShownFrameUnknown ? std::string() : " guest frame " + std::to_string((unsigned long long)shown_frame);
     if (!image.width || !image.height) {
@@ -637,11 +660,13 @@ class InputScript {
 
   // Once per guest frame (VdSwap).
   void OnFrame(uint64_t frame) {
+    const shot_order::StepFrameScope step_frame(frame);   // S111 SHOTORDER: a screenshot / record asked by a step (or screenshot_every) below names this frame's tick, the one the guest posts next
     GuestWatchOnFrame(frame);  // watch hits / snap ranges (no-op unless a script armed one)
     if (diag::On()) diag::OnFrame(frame);  // Session 95: the diagnostic run (the frame ring, scenes, the watchdog's beat)
     screen_text::OnFrame(frame);  // Session 30 (no-op outside harness runs)
     std::unique_lock<std::mutex> lock(mutex_);
     frame_ = frame;
+    if (active_) BoxWatch();  // S111 BOOTPROMPT: the standing answers (no-op until an `answer_box` line ran)
     while (active_) {
       Advance();
       if (!cvar_pending_) break;
@@ -970,7 +995,9 @@ class InputScript {
     kPage,                             // S110 GOTO: `page N [back]` (frames = record id, hold = back; src/menu_goto_core.h)
     kHome,                             // S110 HOMESTEP: `home` (B one page at a time to the settled main menu; src/menu_home.h)
     kWm30Fire, kWm30Step,              // S110 FIRELINE: text = the verb's arguments (value = "fire" / "step"; src/wm30_script_core.h)
-    kScreenshotOnCut                   // S111 SHOTDIET: frames = N after the cut, text = PREFIX, value = "off" to stop
+    kScreenshotOnCut,                  // S111 SHOTDIET: frames = N after the cut, text = PREFIX, value = "off" to stop
+    kMouse,                            // S111 MOUSEVERBS: text = the verb (mouse_move / mouse_click / mouse_wheel), value = its arguments (src/mouse_script_core.h)
+    kAnswerBox                         // S111 BOOTPROMPT: frames = the box's text id, pad.buttons = the button, text = its name, value = the note
   };
   struct Step {
     Op op;
@@ -1224,6 +1251,8 @@ class InputScript {
   // states.toml (a live batch passes a name in the exe folder: tools/input_scripts/states.toml above it is found).
   bool Parse(std::istream& in, const std::string& path) {
     parse_error_.clear();
+    answers_.Reset();  // S111 BOOTPROMPT: a new script has its own table
+    mouse_ptr_ = {};   // S111 MOUSEVERBS review: ... and its own pointer (a live batch's position-less click never uses an earlier batch's point)
     std::vector<std::string> include_stack{NormalIncludePath(path)};
     if (!ParseLines(in, path, 0, 0, {}, include_stack)) return false;
     return CheckParsedSteps(path);
@@ -1499,6 +1528,26 @@ class InputScript {
             if (!ok) why = "screenshot_every N LABEL [dup]";
           }
         }
+      } else if (cmd == "answer_box") {  // S111 BOOTPROMPT: answer_box ID BUTTON [NOTE...]
+        step.op = Op::kAnswerBox;
+        int64_t box_id = 0;
+        ok = bool(words >> box_id >> step.text) && box_id > 0 && box_id < 0x7FFFFFFF && ParseButtons(step.text, step.pad.buttons) && step.pad.buttons != 0;
+        if (ok) {
+          step.frames = uint64_t(box_id);
+          std::getline(words, step.value);
+          const size_t b = step.value.find_first_not_of(" \t");
+          step.value = b == std::string::npos ? std::string() : step.value.substr(b);
+          ok = ResolveState(path, "msgbox", box_state_idx_, why) && ResolveState(path, "msgbox_text", box_text_idx_, why) &&
+               ResolveState(path, "msgbox_kind", box_kind_idx_, why) && ResolveState(path, "msgbox_button", box_cursor_idx_, why);
+        } else {
+          why = "answer_box ID BUTTON [NOTE]";
+        }
+      } else if (cmd == "mouse_move" || cmd == "mouse_click" || cmd == "mouse_wheel") {  // S111 MOUSEVERBS: checked here, run as the listener's own events (src/mouse_menu.h Inject)
+        step.op = Op::kMouse;
+        step.text = cmd;
+        step.value = RestOfLine(words);
+        mouse_script::Verb checked;
+        ok = mouse_script::Parse(cmd, step.value, checked, why);
       } else if (cmd == "screenshot_on_cut") {  // S111 SHOTDIET: screenshot_on_cut [N] PREFIX | off
         step.op = Op::kScreenshotOnCut;
         std::string first;
@@ -1907,9 +1956,9 @@ class InputScript {
       if (!step_started_) {
         step_started_ = true;
         FlightOnScriptStep(step.line, int(step.op), step.text);  // no-op unless --wwe2k14_flight_recorder
-        step_start_frame_ = frame_;
         press_attempt_ = 0;
         preview_step_calls_ = music_seen::calls.load(std::memory_order_relaxed);
+        step_start_frame_ = shot_order::StartFrame(after_shot_, index_, step.op == Op::kWaitFrames, frame_);   // S111 SHOTORDER: a `wait_frames` right after a shot counts from the shot's frame
         preview_seen_ = false;
         tab_phase_ = 0;
         preview_phase_ = 0, preview_cycles_ = 0, preview_cand_ = 0;
@@ -1925,6 +1974,7 @@ class InputScript {
                       event_mark_, frame_);
         }
       }
+      bool ends_frame = false;   // S111 SHOTORDER: a `screenshot` / `shot` step ends this frame's step loop (the next step runs one frame later, never more)
       switch (step.op) {
         case Op::kWaitFrames:
           if (frame_ - step_start_frame_ < step.frames) return;
@@ -2284,9 +2334,10 @@ class InputScript {
             ++packet_;
           }
           break;
-        case Op::kScreenshot:
+        case Op::kScreenshot:   // S111 SHOTORDER: the request names this step's tick; the step ends the frame's step loop, the next step runs at frame + 1 (shot_order_core.h)
           REXLOG_INFO("[wwe2k14][input] line {}: screenshot '{}' (frame {})", L(step), step.text, frame_);
           SaveScreenshot(step.text);
+          ends_frame = true;
           break;
         case Op::kShot:
         case Op::kRecord: {  // S108 SHOT: the host saves the record it draws next (and the host state it lacks), then the usual screenshot of the same frame
@@ -2294,13 +2345,14 @@ class InputScript {
           else REXLOG_INFO("[wwe2k14][input] record: label {}", step.text);
           const std::string path = (wwe2k14::RunCaptureDir() / (step.text + ".rsc")).string();
           std::string why;
-          if (!wwe2k14::g_record_save_owner || !wwe2k14::g_record_save_owner(path, why)) {
+          if (!wwe2k14::g_record_save_owner || !wwe2k14::g_record_save_owner(path, why, shot_order::WantNow())) {   // S111 SHOTORDER: the record of the same tick as the picture below
             REXLOG_ERROR("[wwe2k14][input] script FAILED at line {}: {} '{}': the scene record cannot be saved: {} (frame {})", L(step), step.op == Op::kShot ? "shot" : "record", step.text,
                          why.empty() ? std::string("no scene host (the stream build has none)") : why, frame_);
             FailWithScreenshot(fmt::format("shot_fail_l{}", Tag(step)));
             return;
           }
           if (step.op == Op::kShot) SaveScreenshot(step.text);
+          ends_frame = true;   // S111 SHOTORDER: as `screenshot` (a `record` too: the record is this step's tick, so the step after it runs one frame later)
           break;
         }
         case Op::kScreenshotEvery:  // Session 10: OnFrame takes them while the script runs
@@ -2317,6 +2369,28 @@ class InputScript {
             REXLOG_INFO("[wwe2k14][input] line {}: screenshot_every 0 (stopped, frame {})", L(step), frame_);
           }
           break;
+        case Op::kAnswerBox: {   // S111 BOOTPROMPT: add the row (no frame, no sync mark: the engine answers the box itself, BoxWatch)
+          box_answer::Entry row;
+          row.id = uint32_t(step.frames), row.buttons = step.pad.buttons, row.button = step.text, row.note = step.value;
+          answers_.Add(row);
+          REXLOG_INFO("[wwe2k14][input] line {}: answer_box {} {} {}", L(step), row.id, row.button, row.note);
+          break;
+        }
+        case Op::kMouse: {   // S111 MOUSEVERBS: one scripted mouse event into the listener (UI thread); no frame, no sync mark: follow with wait_frames / wait_state
+          mouse_script::Verb mv;
+          std::string why;
+          bool sent = mouse_script::Parse(step.text, step.value, mv, why);
+          const mouse_script::InjectFn inject = mouse_script::g_inject.load();
+          if (sent && !inject) why = "no mouse listener (the app installs src/mouse_menu.h)", sent = false;
+          if (sent) sent = inject(mv, mouse_ptr_, why);
+          if (!sent) {
+            REXLOG_ERROR("[wwe2k14][input] script FAILED at line {}: {} {}: {} (frame {})", L(step), step.text, step.value, why, frame_);
+            FailWithScreenshot(fmt::format("mouse_fail_l{}", Tag(step)));
+            return;
+          }
+          REXLOG_INFO("[wwe2k14][input] line {}: {} {} (frame {})", L(step), step.text, step.value, frame_);
+          break;
+        }
         case Op::kScreenshotOnCut:   // S111 SHOTDIET: the host reads the watch once per drawn tick (cut_shot.h)
           if (step.value == "off") {
             StopCutShots();
@@ -2799,6 +2873,10 @@ class InputScript {
       }
       ++index_;
       step_started_ = false;
+      if (ends_frame) {   // S111 SHOTORDER
+        shot_order::Ended(after_shot_, index_, frame_);
+        return;
+      }
     }
     REXLOG_INFO("[wwe2k14][input] script finished at frame {}; real controller active again", frame_);
     Finish(false);
@@ -2832,6 +2910,33 @@ class InputScript {
       }
     }
     return false;
+  }
+
+  // S111 BOOTPROMPT: once per guest frame, under mutex_, before the step runs. Reads the box (states msgbox / msgbox_text; msgbox_kind /
+  // msgbox_button only while a listed box waits), asks the pure core (src/box_answer_core.h) and does what it says. A press is made only on an
+  // idle pad and released only if the pad is still ours (no input of the script since: packet_ unchanged); sync_mark_ and event_mark_ are
+  // never touched, so wait_file's open count and the bus waits see the run as without the answer.
+  void BoxWatch() {
+    if (answers_.Empty()) return;
+    uint32_t st = 0, id = 0;
+    const bool ok = ReadGuestState(states_[box_state_idx_], &st) && ReadGuestState(states_[box_text_idx_], &id);
+    box_answer::Choice choice;
+    if (ok && st == box_answer::kBoxWaiting && answers_.Listed(id))
+      choice.readable = ReadGuestState(states_[box_kind_idx_], &choice.kind) && ReadGuestState(states_[box_cursor_idx_], &choice.cursor);
+    const box_answer::Act a = answers_.Tick(frame_, ok, st, id, pad_ == PadState{}, choice);
+    if (a.kind == box_answer::Act::kPress) {
+      pad_ = PadState{};
+      pad_.buttons = a.buttons;
+      ++packet_;
+      box_packet_ = packet_;
+    } else if (a.kind == box_answer::Act::kRelease && packet_ == box_packet_ && pad_.buttons == a.buttons) {
+      pad_ = PadState{};
+      ++packet_;
+    }
+    if (!a.log.empty()) {
+      if (a.warn) REXLOG_WARN("[wwe2k14][input] {}", a.log);
+      else REXLOG_INFO("[wwe2k14][input] {}", a.log);
+    }
   }
 
   // Session 27: a script failure (every "script FAILED" path) = remember it for --wwe2k14_input_result, then end.
@@ -2990,6 +3095,7 @@ class InputScript {
   bool press_released_ = false;  // press_until_file: the current press's HOLD has ended
   bool cvar_pending_ = false;            // Advance stopped at a `cvar` step for OnFrame to apply
   bool step_diag_started_ = false;       // Session 95: a diag_scene is running
+  shot_order::AfterShot after_shot_;     // S111 SHOTORDER: set when a `screenshot` / `shot` step ended its frame; read once by the next step's start
   uint64_t periodic_every_ = 0;          // Session 10: screenshot_every interval (0 = off)
   uint64_t periodic_next_ = 0;           // ... frame of the next one
   uint32_t periodic_count_ = 0;          // ... taken so far (label suffix)
@@ -2998,6 +3104,11 @@ class InputScript {
   std::vector<std::string> forbidden_;   // armed fail_if_file patterns (lowercase)
   bool forbidden_hit_ = false;           // a forbidden file was opened; the next frame applies on_fail
   std::vector<GuestState> states_;       // states the script uses (states.toml entries + inline chains)
+  mouse_script::Pointer mouse_ptr_;      // S111 MOUSEVERBS: the script's own pointer (a click with no X Y uses the last point)
+  box_answer::Answerer answers_;         // S111 BOOTPROMPT: the `answer_box` table (BoxWatch)
+  size_t box_state_idx_ = 0, box_text_idx_ = 0;  // ... its states (msgbox, msgbox_text, msgbox_kind, msgbox_button), resolved by the verb's parse
+  size_t box_kind_idx_ = 0, box_cursor_idx_ = 0;
+  uint32_t box_packet_ = 0;              // packet_ of the answer's press (released only while the pad is still that press)
   bool states_loaded_ = false;           // states.toml has been read (only when a script names a state)
   uint32_t state_hold_ = 0;              // wait_state: consecutive matching frames so far
   uint64_t state_frame_ = 0;             // wait_state: frame of the last read

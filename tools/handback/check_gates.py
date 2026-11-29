@@ -1,6 +1,7 @@
 r"""S111 CHECKFAST: which check.py lint rows may be SKIPped on a diff that holds nothing the lint reads.
 
-check.py asks GATES[row name](change) for a row that has a gate: a string (the first changed path that is an input) = RUN the row; None = no input in the diff = SKIP
+Which rows are gated, and by which function here, is the `gate` key of the row's own file (tools\handback\rows\NAME.toml, check_rows.py; S111 STRUCTCUT): this file holds the
+gate functions, not a list of rows. check.py asks GATES[row name](change) for a row that has a gate: a string (the first changed path that is an input) = RUN the row; None = no input in the diff = SKIP
 with the reason "no input of this lint in the diff". A row with no gate runs on every invocation. `check.py --all-rows` ignores every gate (the forced full run).
 
 Why (LANETIME audit, S111): `frame_tick` (median 72 s) and `kind_last` (59 s) were two long poles that ran on every check, 0 FAIL in 60+ runs, and set check.py's
@@ -24,7 +25,7 @@ import posixpath
 import re
 import sys
 
-SELF = ('tools/handback/check.py', 'tools/handback/check_gates.py')
+SELF = ('tools/handback/check.py', 'tools/handback/check_gates.py', 'tools/handback/check_rows.py')
 CODE_EXT = ('.h', '.hpp', '.cpp', '.cc', '.inc')
 QUIET = ('docs/', '.claude/', 'db/', 'out/')   # a path under these (or any .md) is read by none of the coarse rows
 
@@ -148,16 +149,95 @@ def pipeline_seed(ch):
     return None
 
 
-GATES = {'frame_tick': frame_tick, 'kind_last': kind_last, 'pipeline_seed': pipeline_seed,
-         'cd_levels': _cdf('levels', True), 'cd_targetfmt': _cdf('targetfmt', False), 'cd_draworder': _cdf('draworder', False),
-         'cvar_link': _coarse, 'one_definition': _coarse, 'cvar_shard': _coarse, 'build_list': _coarse}
+def units(ch):
+    """S111 UNITROW: the `units` row's inputs: a path of the diff that is an input of a runnable offline unit (tools\\handback\\check_units.py: the unit's source and
+    script, its quoted-include closure, the files its script names)."""
+    hit = _self(ch)
+    if hit:
+        return hit
+    if 'tools/handback/check_units.py' in ch.status:
+        return 'tools/handback/check_units.py'
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_units
+    t = check_units.touched(check_units.discover(ch.root, ch.read), list(ch.status))
+    return '%s (input of %s)' % (t[0][1], t[0][0].name) if t else None
+
+
+def q_totals(ch):
+    """S111 SILENTCUT: the q totals selftest reads the q verbs: any file under tools\\q\\ is an input."""
+    hit = _self(ch)
+    if hit:
+        return hit
+    return next((p for p in sorted(ch.status) if p.startswith('tools/q/')), None)
+
+
+def qcache(ch):
+    """S111 TOOLBATCH1: the q-cache row reads tools\\q\\ (every module: the cache writers), its own table and the known-debt list."""
+    hit = _self(ch)
+    if hit:
+        return hit
+    for p in sorted(ch.status):
+        if p.startswith('tools/q/') or p in ('tools/lint/qcache_lint.py', 'tools/lint/qcache_known.txt'):
+            return p
+    return None
+
+
+RULE1_OWN = ('tools/lint/game_copy_lint.py', 'tools/lint/game_copy_index.py', 'tools/lint/game_copy_allow.txt', 'tools/lint/twin_lint.py', 'tools/lint/twin_allow.txt',
+             'tools/lint/diff_scope.py')
+
+
+def twin(ch):
+    """S111 RULE1LINT: a changed .py file (the lint reads the .py files of the diff), or its own files. (game_copy is NOT gated: it reads the added lines of docs\\ too, which the
+    docs-only SKIP rule of this file would hide.)"""
+    hit = _self(ch) or next((p for p in RULE1_OWN if p in ch.status), None)
+    if hit:
+        return hit
+    return next((p for p in sorted(ch.status) if p.endswith('.py') and ch.status[p] != 'D'), None)
+
+
+def rowmap_inputs(ch):
+    """S111 ROWMAPLINT: a changed src\\ / probes\\ code file, or the lint's own files."""
+    hit = _self(ch) or next((p for p in ('tools/scene/rowmap_lint.py',) if p in ch.status), None)
+    if hit:
+        return hit
+    return next((p for p in sorted(ch.status) if p.startswith(('src/', 'probes/')) and p.endswith(CODE_EXT) and ch.status[p] != 'D'), None)
+
+
+def claims_inputs(ch):
+    """S111 CLAIMCLASH: a changed db\\claims\\*.json, or the lint's own files."""
+    hit = _self(ch) or next((p for p in ('tools/lint/claim_clash_lint.py', 'tools/lint/claim_clash_roads.py', 'tools/q/roads.toml', 'tools/q/qroads.py') if p in ch.status), None)
+    if hit:
+        return hit
+    return next((p for p in sorted(ch.status) if p.startswith('db/claims/') and p.endswith('.json') and ch.status[p] != 'D'), None)
+
+
+GATES = {}   # {row name: gate function}: filled by check.py from the `gate` keys of tools\handback\rows\*.toml (check_rows.py); this file holds the gate FUNCTIONS only
+
+
+def make_gate(spec):
+    """The gate function a row file names (`gate`; `cdf` takes gate_arg / gate_any_src; `coarse` = _coarse; `module:function` = a function in another module of
+    tools\\handback), or None for a row with no gate."""
+    ref = spec.get('gate')
+    if not ref:
+        return None
+    if ref == 'cdf':
+        return _cdf(spec['gate_arg'], bool(spec.get('gate_any_src', False)))
+    if ref == 'coarse':
+        return _coarse
+    if ':' in ref:
+        import check_rows
+        return check_rows.resolve(ref, {})
+    return globals()[ref]
 
 
 def decide(ch, name):
-    """(run?, why): the first input in the diff, or the SKIP reason. A row with no gate always runs."""
+    """(run?, why): the first input in the diff, or the SKIP reason. A row with no gate always runs; a change to the row's own file runs it."""
     g = GATES.get(name)
     if g is None:
         return True, 'no gate'
+    own = 'tools/handback/rows/%s.toml' % name
+    if own in ch.status:
+        return True, own
     hit = g(ch)
     if hit:
         return True, hit

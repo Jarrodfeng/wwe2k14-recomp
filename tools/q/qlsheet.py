@@ -64,17 +64,18 @@ LIB_SYSTEMS = {'Havok': ('engine', 'other', 'unknown', 'pose', 'model', ''), 'Ww
 
 
 def reader_system(uid):
-    """the newest reading's system of a unit ('' = none stated), or None when the unit has no reading"""
+    """the best reading's system of a unit ('' = none stated), or None when the unit has no reading (qreadbest.py)"""
     import sqlite3
     import qread
+    import qreadbest
     if not os.path.exists(qread.READ_DB):
         return None
     c = sqlite3.connect('file:%s?mode=ro' % qread.READ_DB.replace('\\', '/'), uri=True)
     try:
-        r = c.execute('select system from unit_read where unit_id=? order by id desc limit 1', (uid,)).fetchone()
+        r = qreadbest.best_row(c, uid)
     finally:
         c.close()
-    return (r[0] or '') if r else None
+    return (r['system'] or '') if r else None
 
 
 def FUNC_unnamed(rest):

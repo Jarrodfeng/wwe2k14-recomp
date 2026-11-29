@@ -1,0 +1,7 @@
+name = "q_real_cases"
+order = 560
+reads = '''tools\q\ (gate: any file of it): large REAL q cases (callargs sub_8290B4F8 r3, sub_82C79000 r5) must keep their answer COUNTS (constant sites not below, `?` sites not above the recorded numbers in rows\q_real_cases.json) and finish inside 10x the warm time; planted twin: callargs --budget 1 --total 1 must fail the counts'''
+script = 'tools/q/qperf_check.py'
+rooted = false
+timeout = 600
+gate = "q_totals"

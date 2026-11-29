@@ -19,6 +19,14 @@ Fence lines start at column 0. A fence of four or more backticks carries text th
 same or a longer run of backticks. Anything else in the section (prose, other fences, the proof commands) is ignored; a heading that is not
 a site heading ends the current site. The carried text has no trailing newline of its own: lines are joined with LF.
 
+DELETION (S111 LANDCOPY): removed text that came from the GAME is never quoted in a ```current block (the landing would commit the note, and with it
+  the game's text). Under the site heading write a fenced block opened by "```delete" holding one range per line:
+      lines A-B sha1 <40 hex>
+  A-B = 1-based inclusive line numbers of the file AS COMMITTED (every range of the site counts on the original file; ranges must not overlap),
+  sha1 = of those lines, LF-normalised, each line followed by "\n" (`py -I tools\handback\note_sites.py --sha1 FILE A-B` prints it, and the
+  line count). --check / --apply compare the hash first and refuse a site whose lines are not those (the file moved on, or a wrong range); the
+  lines are removed before the site's current/new pairs are applied. A site may hold ```delete blocks and pairs, not a ```file block. Not
+  idempotent: after the apply the lines are gone, so a second run reports a hash mismatch (land_note's --amend resets the file first).
 --check: per site OK / OK (already applied) / NOT FOUND / AMBIGUOUS / ERROR. Texts are compared after normalising CRLF to LF on both sides.
   `current` must occur in the file EXACTLY ONCE. A `file` site must not exist yet (or be identical: already applied).
   Last line: `note_sites: N sites, M edits, K new files: OK|FAIL`; exit 0 only on OK.
@@ -40,6 +48,7 @@ CLAIMS (S111 LODGE): a note may carry ONE fenced block opened by "```claims" (co
 Stdlib only; reads the note and the files it names; 0 game runs."""
 import argparse
 import difflib
+import hashlib
 import os
 import re
 import sys
@@ -50,6 +59,7 @@ SITE_RE = re.compile(r"^#{1,6}\s+Site\s+\d+\s*:\s*(.+?)\s*$")
 NOSITES_RE = re.compile(r"^no sites:(.*)$", re.I)
 FENCE_RE = re.compile(r"^(\s*)(`{3,})\s*([A-Za-z]*)\s*$")
 LINEHINT_RE = re.compile(r":\d+(-\d+)?$")
+DELETE_RE = re.compile(r"^lines\s+(\d+)-(\d+)\s+sha1\s+([0-9a-fA-F]{40})$")
 
 TEMPLATE = """## Sites the build will touch
 
@@ -73,6 +83,14 @@ TEMPLATE = """## Sites the build will touch
 // the whole new file
 int main() { return 0; }
 ```
+
+Removing text that came from the GAME (names, tables, listings)? Never quote it in ```current (the landing refuses a note that carries copied game text). Use the deletion form under the site heading:
+
+### Site 3: src/example/old_table.h
+```delete
+lines 120-168 sha1 0123456789abcdef0123456789abcdef01234567
+```
+(`py -I tools\\handback\\note_sites.py --sha1 FILE 120-168` prints the hash; the range counts on the file as committed.)
 
 Nothing to change? Replace the sites by ONE line at column 0 (and no "### Site" heading): No sites: <the reason, not empty>
 
@@ -150,6 +168,17 @@ def parse_note_full(text):
                 if not [x for x in body.split("\n") if x.strip() and not x.strip().startswith("#")]:
                     raise NoteError("line %d: empty ```proof block (one prove.py command per line)" % (i + 1))
                 proof = body + "\n"
+            elif in_sec and cur_site is not None and indent == "" and tag.lower() == "delete":
+                if pend_cur is not None or cur_site["file"] is not None:
+                    raise NoteError("line %d: site %r: a ```delete block cannot follow an open ```current or sit with a ```file block" % (i + 1, cur_site["path"]))
+                rows = [x.strip() for x in body.split("\n") if x.strip()]
+                if not rows:
+                    raise NoteError("line %d: empty ```delete block (one `lines A-B sha1 <40 hex>` per line)" % (i + 1))
+                for r in rows:
+                    dm = DELETE_RE.match(r)
+                    if not dm or int(dm.group(1)) < 1 or int(dm.group(2)) < int(dm.group(1)):
+                        raise NoteError("line %d: bad ```delete row %r (the form is `lines A-B sha1 <40 hex>`, 1 <= A <= B)" % (i + 1, r))
+                    cur_site["deletes"].append((int(dm.group(1)), int(dm.group(2)), dm.group(3).lower()))
             elif in_sec and cur_site is not None and indent == "" and tag.lower() in ("current", "new", "file"):
                 tag = tag.lower()
                 if tag == "current":
@@ -166,7 +195,7 @@ def parse_note_full(text):
                     cur_site["edits"].append((pend_cur[0], body))
                     pend_cur = None
                 else:
-                    if cur_site["edits"] or pend_cur is not None or cur_site["file"] is not None:
+                    if cur_site["edits"] or cur_site["deletes"] or pend_cur is not None or cur_site["file"] is not None:
                         raise NoteError("line %d: site %r has a ```file block and another block" % (i + 1, cur_site["path"]))
                     cur_site["file"] = body + "\n"
             i = j + 1
@@ -189,7 +218,7 @@ def parse_note_full(text):
                 s = SITE_RE.match(ln)
                 if s:
                     path = LINEHINT_RE.sub("", s.group(1).strip().strip("`"))
-                    cur_site = {"path": path, "edits": [], "file": None, "line": i + 1}
+                    cur_site = {"path": path, "edits": [], "deletes": [], "file": None, "line": i + 1}
                     sites.append(cur_site)
         i += 1
     close_site()
@@ -206,8 +235,8 @@ def parse_note_full(text):
     if not sites:
         raise NoteError("section found, but it has no '### Site N: <path>' heading (nothing to change? write one line: `No sites: <reason>`)")
     for s in sites:
-        if not s["edits"] and s["file"] is None:
-            raise NoteError("line %d: site %r has no ```current/```new pair and no ```file block" % (s["line"], s["path"]))
+        if not s["edits"] and not s["deletes"] and s["file"] is None:
+            raise NoteError("line %d: site %r has no ```current/```new pair, no ```delete block and no ```file block" % (s["line"], s["path"]))
     return sites, proof
 
 
@@ -217,6 +246,43 @@ def read_file(path):
     crlf = "\r\n" in raw
     mixed = crlf and re.search(r"(?<!\r)\n", raw) is not None
     return raw.replace("\r\n", "\n"), ("\r\n" if crlf else "\n"), mixed
+
+
+def lines_sha1(text, a, b):
+    """-> (sha1 hex of lines a..b (1-based, inclusive) of LF text, each followed by LF, number of lines of the text)."""
+    rows = text.split("\n")
+    if rows and rows[-1] == "":
+        rows.pop()
+    part = rows[a - 1:b]
+    return hashlib.sha1(("\n".join(part) + "\n").encode("utf-8", "surrogateescape")).hexdigest(), len(rows)
+
+
+def apply_deletes(text, deletes, tag="delete"):
+    """-> (new text, [messages], ok). Every range counts on the ORIGINAL text; the hash of each is checked before anything is removed."""
+    msgs, ok = [], True
+    spans = sorted(deletes)
+    for (a1, b1, _h1), (a2, _b2, _h2) in zip(spans, spans[1:]):
+        if a2 <= b1:
+            return text, ["%s: ERROR: the ranges %d-%d and %d-%d overlap" % (tag, a1, b1, a2, _b2)], False
+    for a, b, h in spans:
+        got, total = lines_sha1(text, a, b)
+        if b > total:
+            msgs.append("%s lines %d-%d: HASH MISMATCH: the file has only %d lines" % (tag, a, b, total))
+            ok = False
+        elif got != h:
+            msgs.append("%s lines %d-%d: HASH MISMATCH: the lines of the file hash to %s, the note says %s (the file changed, or the range is wrong)" % (tag, a, b, got, h))
+            ok = False
+        else:
+            msgs.append("%s lines %d-%d: OK (sha1 matches, %d lines removed)" % (tag, a, b, b - a + 1))
+    if not ok:
+        return text, msgs, False
+    rows = text.split("\n")
+    tail = rows[-1] == ""
+    if tail:
+        rows.pop()
+    for a, b, _h in reversed(spans):
+        del rows[a - 1:b]
+    return "\n".join(rows) + ("\n" if tail else ""), msgs, True
 
 
 def first_diff(a, b):
@@ -274,7 +340,16 @@ def check_sites(sites, root):
                 status, msgs = "FAIL", ["ERROR: the file has mixed line endings (CRLF and LF); fix it first"]
             else:
                 changed, applied = False, 0
+                if s["deletes"]:
+                    text, dmsgs, dok = apply_deletes(text, s["deletes"])
+                    msgs += dmsgs
+                    if dok:
+                        changed = True
+                    else:
+                        status = "FAIL"
                 for k, (cur, new) in enumerate(s["edits"], 1):
+                    if status != "OK":
+                        break
                     tag = "edit %d" % k
                     nnew = text.count(new)
                     ncur = text.count(cur)
@@ -310,7 +385,7 @@ def report(sites, results):
         print("%s  %s" % ("OK  " if status in ("OK", "APPLIED") else "FAIL", s["path"]))
         for m in msgs:
             print("      " + m)
-    nedit = sum(len(s["edits"]) for s in sites)
+    nedit = sum(len(s["edits"]) + len(s["deletes"]) for s in sites)
     nfile = sum(1 for s in sites if s["file"] is not None)
     ok = all(st in ("OK", "APPLIED") for st, _ in results)
     print("note_sites: %d sites, %d edits, %d new files: %s" % (len(sites), nedit, nfile, "OK" if ok else "FAIL"))
@@ -360,11 +435,21 @@ def main(argv=None):
     ap.add_argument("--check", metavar="NOTE")
     ap.add_argument("--apply", metavar="NOTE")
     ap.add_argument("--template", action="store_true")
+    ap.add_argument("--sha1", nargs=2, metavar=("FILE", "A-B"), help="print the sha1 and the line count the ```delete form needs for lines A-B of FILE")
     ap.add_argument("--root", default=".", help="repo root the site paths are relative to (default: the current folder)")
     ap.add_argument("--resolver-table", default=None, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.template:
         sys.stdout.write(TEMPLATE)
+        return 0
+    if a.sha1:
+        m = re.match(r"^(\d+)-(\d+)$", a.sha1[1])
+        if not m or not os.path.isfile(a.sha1[0]):
+            print("note_sites: --sha1 FILE A-B (an existing file, 1 <= A <= B)")
+            return 1
+        text, _eol, _mixed = read_file(a.sha1[0])
+        h, total = lines_sha1(text, int(m.group(1)), int(m.group(2)))
+        print("lines %s sha1 %s    (the file has %d lines)" % (a.sha1[1], h, total))
         return 0
     note = a.check or a.apply
     if not note or (a.check and a.apply):

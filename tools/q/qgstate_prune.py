@@ -13,6 +13,8 @@ Unknown never prunes: a caller with an unknown register, an observed indirect ca
 predecessors above the site (the chain stops there), a compare of two registers, a jump table (not read: the facts keep no case value).
 The condition is conjunctive: each register's values must satisfy ALL its conditions at once, per value.
 """
+import bisect
+
 M32 = 0xFFFFFFFF
 END = 1 << 30                   # qgstate_inherit's observed tail call marker (no site)
 CHAIN_CAP = 24
@@ -45,6 +47,7 @@ class Pruner:
     def __init__(self, src):
         self.src = src
         self._req = {}
+        self._rels = {}     # function address -> its instruction offsets, sorted (QSLOW: _cond walked every instruction of the function per branch)
 
     # ---------------------------------------------------------------- what fn needs at a site
     def requires(self, fn, site):
@@ -83,7 +86,10 @@ class Pruner:
         return out
 
     def _cond(self, F, ins, p, pb, kind):
-        rels = [r for r in ins if p <= F['addr'] + r < pb['end']]
+        srt = self._rels.get(F['addr'])
+        if srt is None:
+            srt = self._rels[F['addr']] = sorted(ins)
+        rels = srt[bisect.bisect_left(srt, p - F['addr']):bisect.bisect_left(srt, pb['end'] - F['addr'])]
         if not rels or kind not in ('br', 'fall'):
             return None
         last = ins[max(rels)]

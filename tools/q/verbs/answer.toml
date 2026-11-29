@@ -1,0 +1,14 @@
+name = "answer"
+module = "qanswer"
+errors = ["qanswer.AnswerError"]
+
+[[usage]]
+order = 59
+text = '''  answer "SYMPTOM" [--json] [--budget S] [--no-pack] [--out PACK]   a symptom -> the settled cause in SECONDS when it is already lodged (no probe): ONE mechanical verdict
+                                 LODGED (a [C] claim row / settle-note answer / system section that covers the symptom's specific words and agrees on the function: the note, game
+                                 functions, our sites, the line to act on) / PARTIAL (the area, "send a probe with this pack") / NOT LODGED; the pack is written in the background
+                                 (out\briefs\answer_<slug>.md); wall budget 20 s, what was skipped is printed; rule in tools/q/qanswer.py'''
+
+[[route]]
+order = 144
+text = '''- BEFORE any probe for a symptom: is its cause already lodged (seconds, a verdict, no model): answer "SYMPTOM"'''

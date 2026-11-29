@@ -1,0 +1,4 @@
+name = "caster_loop"
+order = 470
+reads = '''src\ every CasterMeshCasts( / SkinChunkAbsent( call: the wrestler caster loops are the known set and each applies the piece rule (planted twins run each time)'''
+script = 'tools/lint/caster_loop_lint.py'

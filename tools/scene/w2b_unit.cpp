@@ -1,13 +1,16 @@
 // S103 lane W2B (docs\agents\s103\W2.md, W2_ADV.md): offline proof of the spring-hair rows of a wrestler's SUBM pieces. 0 game runs, no game files: synthetic JBOY blobs, a fake record, the pure headers.
-//   1. the loader: forced names (kami_b / spring) are appended even when the body has them (the body keeps its copy), root -> Bip by the alias table (the Rock's pad), l_elbow is an extra with its tag, a piece never maps to
-//      another piece's appended bone, the first owner match wins;
+//   1. the loader: forced names (the two prefixes sub_8259E720 maps to -1) are appended even when the body has them (the body keeps its copy), alias slot 0's `from` is mapped to its `to` by the alias table
+//      (the Rock's pad), a name with no alias and no owner node is an extra with its tag, a piece never maps to another piece's appended bone, the first owner match wins;
 //   2. the alias table: 42 pairs, the pairs the Rock pad needs;
 //   3. the palette plan (bone_tag_rows.h): a full match, an absent piece (its rows zero, the body kept), the count-only twin, malformed records, rows no model node takes (entry 29), the planted twin that refuses the body;
 //   4. the record: section 66 round trip, and an old record without it.
+// S111 NODENAMES review (CLAUDE.md rule 1): no name of the game is written here. The test skeletons are built from the game's own strings, read from the player's image (out\harness\index\image.bin above
+// the working folder, node_alias.h's reader): the alias pairs by slot (NodeAliasFrom / NodeAliasTo) and the two 6-byte prefixes sub_8259E720 compares (0x8201E614, 0x8201E61C). The other names are ours.
 // Build: tools\scene\build_w2b_unit.ps1   Run: out\tools\w2b_unit.exe [--plant NAME]   (plants make exactly their named check fail)
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -70,13 +73,39 @@ int IndexOf(const assets::Model& m, const std::string& name, int piece_id) {
   return -1;
 }
 
+// At most `max` bytes of the C string at a guest address of the player's image ("" when there is no image).
+std::string ImageString(uint32_t addr, size_t max) {
+  std::string s;
+  if (std::FILE* f = assets::node_alias_detail::OpenImageFile()) {
+    char b[32] = {};
+    if (max < sizeof b && std::fseek(f, long(addr - assets::node_alias_detail::kImageBase), SEEK_SET) == 0 && std::fread(b, 1, max, f) == max)
+      for (size_t i = 0; i < max && b[i]; ++i) s += b[i];
+    std::fclose(f);
+  }
+  return s;
+}
+std::string From(int k) { return assets::NodeAliasCount() ? assets::NodeAliasFrom(k) : ""; }
+std::string To(int k) { return assets::NodeAliasCount() ? assets::NodeAliasTo(k) : ""; }
+
 }  // namespace
 
 int main(int argc, char** argv) {
   std::string plant;
   for (int i = 1; i + 1 < argc; ++i)
     if (std::string(argv[i]) == "--plant") plant = argv[i + 1];
+  // S111 NODENAMES: --dump-aliases prints the pairs the C++ reader read from the image (stdout only; tools\scene\w2b_alias_check.py compares them with the decoder's)
+  for (int i = 1; i < argc; ++i)
+    if (std::string(argv[i]) == "--dump-aliases") {
+      for (int k = 0; k < assets::NodeAliasCount(); ++k) std::printf("{\"%s\", \"%s\"},\n", assets::NodeAliasFrom(k), assets::NodeAliasTo(k));
+      return assets::NodeAliasCount() == assets::kNodeAliasCount ? 0 : 1;
+    }
   using namespace rdr_scene;
+
+  // the game's strings the tests are built from (slot numbers of kNodeAliasSources; see the header comment)
+  const std::string hair_prefix = ImageString(0x8201E614u, 6), spring_prefix = ImageString(0x8201E61Cu, 6);
+  const std::string root_from = From(0), root_to = To(0), head = To(4), upper_arm = To(6), forearm = To(7);
+  Check(hair_prefix.size() == 6 && spring_prefix.size() == 6 && !root_from.empty() && !head.empty() && !upper_arm.empty() && !forearm.empty(),
+        "the test names: the two forced prefixes and alias slots 0 / 4 / 6 / 7 read from the player's image");
 
   // ---- 0. the entry filter (ENT): the game's own key list (sub_8271EF80) ----
   {
@@ -88,26 +117,37 @@ int main(int argc, char** argv) {
     Check(assets::WrestlerEntryIsModel(3, true) && assets::WrestlerEntryIsModel(26, true), "entry filter: a prop pac keeps its slots 1..9");
   }
   // ---- 2. the alias table ----
-  Check(assets::kNodeAliasCount == 42, "alias table: 42 (from, to) pairs (sub_82BD24C8, table 0x8392DDC0)");
-  Check(std::strcmp(assets::NodeAliasOf("root"), "Bip") == 0 && std::strcmp(assets::NodeAliasOf("l_kote"), "Bip L Forearm") == 0 && std::strcmp(assets::NodeAliasOf("r_kote"), "Bip R Forearm") == 0 && std::strcmp(assets::NodeAliasOf("r_tsumasaki"), "Bip R Toe0") == 0 && std::strcmp(assets::NodeAliasOf("bone03"), "null") == 0, "alias: root -> Bip, l_kote -> Bip L Forearm, r_kote -> Bip R Forearm, r_tsumasaki -> Bip R Toe0, bone03 -> null (-1)");
-  Check(assets::NodeAliasOf("Root") == nullptr && assets::NodeAliasOf("l_elbow") == nullptr && assets::NodeAliasOf("kami_b00") == nullptr, "alias: only a-z names, l_elbow has none");
+  Check(assets::kNodeAliasCount == 42 && assets::NodeAliasCount() == 42, "alias table: 42 (from, to) pairs (sub_82BD24C8, table 0x8392DDC0), read from the player's image (out\\harness\\index\\image.bin above the working folder)");
+  {
+    const auto maps = [&](int k) { const char* to = assets::NodeAliasOf(From(k).c_str()); return to && To(k) == to; };
+    bool none = assets::NodeAliasCount() == 42;
+    for (int k = 21; k <= 24; ++k) none = none && To(k) == assets::kNodeAliasNone;
+    Check(maps(0) && maps(7) && maps(11) && maps(20) && maps(41), "alias: slots 0, 7, 11, 20 and 41 map their `from` to their `to`");
+    const char* to23 = assets::NodeAliasOf(From(23).c_str());
+    Check(none && to23 && std::strcmp(to23, assets::kNodeAliasNone) == 0,"alias: slots 21-24 read the game's \"null\" buffer source, the loader's kNodeAliasNone (-1)");
+    std::string upper = root_from;
+    if (!upper.empty()) upper[0] = char(std::toupper(static_cast<unsigned char>(upper[0])));
+    Check(assets::NodeAliasOf(upper.c_str()) == nullptr && assets::NodeAliasOf("pad_tip") == nullptr && assets::NodeAliasOf((hair_prefix + "00").c_str()) == nullptr,
+          "alias: only a-z names (slot 0's `from` with an upper-case first byte misses), a name of ours and a forced name have none");
+  }
 
   // ---- 1. the loader ----
   {
     // body: 6 nodes, including a chain name the piece also has (the 612 case)
-    std::vector<Node> body = {{"Bip", -1, 0}, {"Bip Head", 0, 1}, {"Bip L UpperArm", 0, 1}, {"Bip L Forearm", 2, 1}, {"kami_b09", 1, 1}, {"kami_b09_00", 4, 1}};
+    std::vector<Node> body = {{root_to, -1, 0}, {head, 0, 1}, {upper_arm, 0, 1}, {forearm, 2, 1}, {hair_prefix + "09", 1, 1}, {hair_prefix + "09_00", 4, 1}};
     assets::Model m;
     Check(Load(m, MakeJboy(body), 0) && m.main_bones == 6 && m.bones.size() == 6 && m.bones[4].piece_id == -1, "loader: the body's own nodes are main_bones, tagged -1");
     // piece 10000: the hair chain (forced names, one of them also in the body), plus a body node by name
-    std::vector<Node> hair = {{"Bip Head", -1, 0}, {"kami_b00", 0, 5}, {"kami_b00_00", 1, 5}, {"kami_b09", 0, 5}, {"kami_b09_00", 3, 5}, {"spring01", 0, 1}};
+    std::vector<Node> hair = {{head, -1, 0}, {hair_prefix + "00", 0, 5}, {hair_prefix + "00_00", 1, 5}, {hair_prefix + "09", 0, 5}, {hair_prefix + "09_00", 3, 5}, {spring_prefix + "01", 0, 1}};
     Check(Load(m, MakeJboy(hair), 10000), "loader: a hair piece loads");
-    Check(m.bones.size() == 6 + 5 && m.bones[0].name == "Bip" && m.bones[4].name == "kami_b09" && m.bones[4].piece_id == -1, "loader: five forced nodes appended, the body keeps its own kami_b09 (W2_ADV row 5)");
-    const int a = IndexOf(m, "kami_b09", 10000), b0 = IndexOf(m, "kami_b00", 10000), sp = IndexOf(m, "spring01", 10000);
+    Check(m.bones.size() == 6 + 5 && m.bones[0].name == root_to && m.bones[4].name == hair_prefix + "09" && m.bones[4].piece_id == -1, "loader: five forced nodes appended, the body keeps its own forced node 4 (W2_ADV row 5)");
+    const int a = IndexOf(m, hair_prefix + "09", 10000), b0 = IndexOf(m, hair_prefix + "00", 10000), sp = IndexOf(m, spring_prefix + "01", 10000);
     Check(a >= 6 && b0 >= 6 && sp >= 6 && m.bones[size_t(a)].piece_node == 3 && m.bones[size_t(b0)].piece_node == 1, "loader: a forced name is appended with its (piece id, node index) tag even when the body has the name");
-    Check(m.bones[size_t(IndexOf(m, "kami_b09_00", 10000))].parent == a, "loader: the piece's chain parent is the piece's own kami_b09, not the body's (the piece copy is simulated)");
+    const int chain = IndexOf(m, hair_prefix + "09_00", 10000);
+    Check(chain >= 0 && m.bones[size_t(chain)].parent == a, "loader: the piece's chain parent is the piece's own forced node, not the body's (the piece copy is simulated)");
     // piece 10010: the same forced name again: never maps to piece 10000's bone (R5)
-    std::vector<Node> hair2 = {{"Bip Head", -1, 0}, {"kami_b00", 0, 5}};
-    Check(Load(m, MakeJboy(hair2), 10010) && m.bones.size() == 6 + 5 + 1 && IndexOf(m, "kami_b00", 10010) == 11, "loader: a second piece's forced name gets its own bone (R5: never merged into another piece's)");
+    std::vector<Node> hair2 = {{head, -1, 0}, {hair_prefix + "00", 0, 5}};
+    Check(Load(m, MakeJboy(hair2), 10010) && m.bones.size() == 6 + 5 + 1 && IndexOf(m, hair_prefix + "00", 10010) == 11, "loader: a second piece's forced name gets its own bone (R5: never merged into another piece's)");
     // the extras are exactly the bones after main, in loader order: piece id ascending, node ascending
     bool canon = true;
     for (size_t i = m.main_bones + 1; i < m.bones.size(); ++i)
@@ -115,14 +155,15 @@ int main(int argc, char** argv) {
     Check(canon, "loader: the extras are in canonical order (piece id ascending, then node)");
   }
   {
-    // the Rock's pad (W2_ADV R1): piece 26 nodes `vector root Bip L UpperArm ... l_Elbow_j Bip L Forearm ... l_elbow`; root -> Bip by the alias, l_elbow has no alias and no owner node
-    std::vector<Node> body = {{"Bip", -1, 0}, {"Bip L UpperArm", 0, 1}, {"Bip L Forearm", 1, 1}};
-    std::vector<Node> pad = {{"vector", -1, 0}, {"root", 0, 0}, {"Bip L UpperArm", 1, 1}, {"l_Elbow_j", 2, 1}, {"Bip L Forearm", 3, 1}, {"l_elbow", 4, 1}};
+    // the Rock's pad (W2_ADV R1): piece 26 = a top node, slot 0's `from`, the upper arm, a joint, the forearm, a tip; slot 0's `from` -> its `to` by the alias, the top / joint / tip (names of ours: no alias,
+    // no owner node) are the pad's extras
+    std::vector<Node> body = {{root_to, -1, 0}, {upper_arm, 0, 1}, {forearm, 1, 1}};
+    std::vector<Node> pad = {{"pad_top", -1, 0}, {root_from, 0, 0}, {upper_arm, 1, 1}, {"pad_joint", 2, 1}, {forearm, 3, 1}, {"pad_tip", 4, 1}};
     assets::Model m;
     const bool ok = Load(m, MakeJboy(body), 0) && Load(m, MakeJboy(pad), 26);
-    Check(ok && IndexOf(m, "root", 26) < 0, "Rock pad: `root` is mapped to Bip by the alias table, not appended");
-    Check(ok && IndexOf(m, "l_elbow", 26) >= 0 && IndexOf(m, "l_Elbow_j", 26) >= 0 && IndexOf(m, "vector", 26) >= 0, "Rock pad: l_elbow / l_Elbow_j / vector (no alias, no owner node) are the pad's extras, tagged (26, node)");
-    Check(ok && IndexOf(m, "Bip L UpperArm", 26) < 0 && IndexOf(m, "Bip L Forearm", 26) < 0, "Rock pad: the body names map by name");
+    Check(ok && IndexOf(m, root_from, 26) < 0, "Rock pad: alias slot 0's `from` is mapped to its `to` by the alias table, not appended");
+    Check(ok && IndexOf(m, "pad_tip", 26) >= 0 && IndexOf(m, "pad_joint", 26) >= 0 && IndexOf(m, "pad_top", 26) >= 0, "Rock pad: the top / joint / tip (no alias, no owner node) are the pad's extras, tagged (26, node)");
+    Check(ok && IndexOf(m, upper_arm, 26) < 0 && IndexOf(m, forearm, 26) < 0, "Rock pad: the body names map by name");
     Check(ok && m.bones.size() == 3 + 3, "Rock pad: three extras, in the tags the record side collects from the game's -1 words (copy flag 1)");
   }
 

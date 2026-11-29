@@ -233,6 +233,9 @@ def main(argv):
 
 def _main(argv):
     argv = list(argv)
+    if ('--arena' in argv or '--paint' in argv or '--records' in argv or (argv and not argv[0].startswith('--') and argv[0] not in ('titles', 'options', 'dlc', 'caw', 'threads', 'all', 'check'))):
+        import arena_save   # S111 QSAVE: `q save PATH [--arena SLOT] [--paint] [--json]` = every created arena in a save (tools/save/arena_save.py)
+        return arena_save.main(argv)
     data = None
     as_json = '--json' in argv
     names = '--names' in argv

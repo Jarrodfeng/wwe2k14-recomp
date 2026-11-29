@@ -1,0 +1,4 @@
+name = "start_parity"
+order = 180
+reads = '''every src\ file, start_paths.txt and its rig globs, the keep_stream lists, CMakeLists.txt'''
+script = 'tools/scene/start_parity_lint.py'

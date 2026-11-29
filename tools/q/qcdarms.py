@@ -36,7 +36,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402
+import qfxjoin as CD   # noqa: E402
 import qostate as O       # noqa: E402
 
 SCOPE_RE = re.compile(r'\b([A-Za-z][\w-]*)\s+pass(?:es)?\s+only\b')

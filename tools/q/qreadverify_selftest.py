@@ -172,11 +172,12 @@ def main():
         hd = [x for x in txt.splitlines() if x.startswith('read:')]
         check(hd and hd[0].endswith(' [v:refuted]'), 'sheet: read: header carries [v:refuted] (%s)' % hd)
         check('read set_up_sign_board_text [r:medium] [v:refuted]' in txt, 'sheet: the proposed name carries [v:refuted]')
-        # S111 FOLD review: a sheet made FOR A READER carries no earlier reading (purpose + confidence, proposed names, their verdicts):
-        # a reading shown them took part of its answer and its confidence from them (the rule that removed the # NEIGHBOURS part)
+        # S111 FOLD review: a sheet made FOR A READER carries no proposed names or their verdicts (a name shown took part of its answer).
+        # S111 READBEST: it DOES carry the unit's stored readings (the read: line with the best reading's verdict), so a re-read sharpens them
         rt = sheet(qsheet, db, earlier=False)
-        check(not [x for x in rt.splitlines() if x.startswith('read:')] and '[r:' not in rt and '[v:' not in rt and 'set_up_sign_board_text' not in rt,
-              'reader sheet (earlier=False): no read: line, no proposed name, no verdict tag')
+        check([x for x in rt.splitlines() if x.startswith('read:')] and '[r:' not in rt and 'set_up_sign_board_text' not in rt
+              and not any('[v:' in x for x in rt.splitlines() if x.startswith('sub_') or x[:1].isdigit()),
+              'reader sheet (earlier=False): the read: line of the stored reading, no proposed name, no verdict tag on a function line')
         check(rt.split('\n')[0] == txt.split('\n')[0], 'reader sheet: the same unit header as the full sheet')
 
     # a newer reading of the unit and a newer name for sub_8250B7F0: the verdicts on the earlier reading tag nothing

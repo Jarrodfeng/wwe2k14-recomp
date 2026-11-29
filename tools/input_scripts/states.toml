@@ -346,3 +346,11 @@ chain = "0x839400F8>0>80>976"
 meaning = "the colour picker's 2-axis position, axis 1 (page +976); valid while menu_page = 0x821BAA68"
 evidence = "as threads_colour_a0"
 confidence = "static only"
+
+# ---- Create a Superstar editor (S111 FIXCAS review) ----
+
+[cas_template_mode]
+chain = "0x839BFC7C>4596"
+meaning = "the CAW root's template-mode word [root+4596]: 1 while a NEW superstar's editor waits for its template pick (TEMPLATES list / preset page, tabs off), 0 once the pick is made"
+evidence = "set by the host's start sub_833BE3B8 +58, cleared by the host's update sub_833BFA48 +6A4 (right after it turns the tabs on, sub_833C7060(T, 1) at +678); src/cas_goto.h kRootTemplateMode reads the same word (S110 run 229: 'template picked by the SUPERSTAR row itself' = template mode 0)"
+confidence = "static (the word is cas_goto's, read live in S110 run 229; this state's own value not yet logged)"

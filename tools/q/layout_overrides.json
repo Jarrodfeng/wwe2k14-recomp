@@ -1,0 +1,4 @@
+{
+ "about": "S111 LAYOUTLAYER: REVIEWED settled-layout facts that no lodged claim states (grammar and use: tools/q/qlayout.py docstring). A row: key (vt:0xVT+OFF | g:0xADDR+OFF | ctor:sub_X+OFF), spec (value[:TYPE] | ptr[:0xVT] | embedded:0xVT[:SIZE] | array:STRIDExCOUNT[:ELEM], optional *OUTERSTRIDE), label, mark (C / L), why (what states it when no claim does), reviewed (who, session). A row without why / reviewed is refused when q struct loads. Prefer a claim row in a probe note; this file is the exception.",
+ "rows": []
+}

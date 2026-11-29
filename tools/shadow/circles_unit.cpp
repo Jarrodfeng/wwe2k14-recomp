@@ -1,5 +1,7 @@
 // Lane 136 (SH3 slice 1) unit test: the circle blob shadows' record, writer and pure functions. 0 game runs, no GPU. Build: tools\shadow\build_circles_unit.ps1.
 //   circles_unit.exe FILE.circ [FILE.circ ...] [--live-mesh FILE.lmesh] [--plant NAME]
+// check-cmd: py -I tools\shadow\circles_ours_check.py unit
+// check-needs: {main}\out\lane86\brock\capture;{main}\out\lane86\bryan\capture;{main}\out\s101\lane92\case_20261112_122658_040_0_pc_run_exit\capture
 // FILE = tools\shadow\circles_oracle.py's dump of a capture (Check B, run 7079, Bryan). Everything here is the SHIPPED code: record_io (the sections), circle_hook.h (the writer's tracker,
 // driven with a fake guest memory laid out big-endian where sub_82812E90 holds the constants), circle_shadow_core.h (BuildRows, the mesh conversion, the board), circle_oracle.h.
 //   A. the record: write -> read -> write is byte-identical; a record without the sections reads as empty; a mesh index past its vertices is refused.

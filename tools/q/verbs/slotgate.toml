@@ -1,0 +1,13 @@
+name = "slotgate"
+module = "qslotgate"
+errors = ["qslotgate.SlotGateError"]
+qerror = false
+broken_pipe = false
+
+[[usage]]
+text = '''  slotgate SLOT [ARENA] [--look match|entrance|cutscene|all] [--writers]   which rule of the game's per-slot look gate (sub_824E7190) shows / hides a stage or created-arena slot per look, from its
+                                 50001 flags: SHOWN / HIDDEN / DEPENDS (on which word, set by which writer when which condition) and ours (stage_slot_vis.h SlotLookSkipped, compiled) with DIFF
+                                 when they differ; ARENA = bgNN | caen[K] (default caen0; `q asset slot caen K [N]` lists the created arena's flag rows) (tools/q/qslotgate.py)'''
+
+[[route]]
+text = '''- is a stage / created-arena slot (the header 240 / 241, a logo, a screen) shown in the match / entrance / cutscene, and by which word: slotgate SLOT [caen[K] | NN]'''

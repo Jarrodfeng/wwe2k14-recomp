@@ -1,0 +1,5 @@
+name = "spv_split"
+order = 450
+reads = '''src\renderer\shaders\spv: no header holds a word array, each array defined once, fx_spv_data.cpp includes every effect with a current sha and no own shader, fx_own_shaders.cpp holds kOwnShaders with current sha lines, fx_registry.h names no kFx_ outside sizeof( (the words only through rdr::fx::Words), no tool build script lists fx_spv_data.cpp for sources that never call Words (spv_readers.py; its planted twins run each time)'''
+script = 'tools/renderer/spv_split_lint.py'
+timeout = 300

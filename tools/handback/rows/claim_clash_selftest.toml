@@ -1,0 +1,5 @@
+name = "claim_clash_selftest"
+order = 511
+reads = '''tools\lint\claim_clash_selftest.py: the claim_clash lint's planted twins, including case 10 (a planted denial and overwrite of a real [C] claim on a copy of db\claims must FAIL, so the tuned thresholds cannot go blind); runs when a claims file or the lint changes'''
+script = 'tools/lint/claim_clash_selftest.py'
+gate = "claims_inputs"

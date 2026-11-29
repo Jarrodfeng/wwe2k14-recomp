@@ -1,0 +1,4 @@
+name = "alpha_source"
+order = 410
+reads = '''src\renderer_scene\ every ProgramFor( call / `x->alpha_test =` that reads Material::alpha_test alone: a pass_state row, InstancedDraw::alpha_test, a game constant or `// ALPHA-SOURCE: <why>` is needed (known rows in tools\lint\alpha_source_known.txt; planted twins run each time)'''
+script = 'tools/lint/alpha_source_lint.py'

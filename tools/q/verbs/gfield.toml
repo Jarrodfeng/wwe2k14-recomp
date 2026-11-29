@@ -1,0 +1,13 @@
+name = "gfield"
+module = "qgfield"
+needs = "con"
+errors = ["qgfield.GFieldError"]
+
+[[usage]]
+order = 60
+text = '''  gfield g:ADDR OFF [--writes | --reads] [--limit N] [--no-callers]   the writers and readers of [[ADDR] + OFF]: follow the global word's load (r = [ADDR], or a getter's result), then +OFF; the object is never typed, so a hub global the field index
+                                   cannot type (q field OFF --global ADDR: 0 accesses) and a typed one that q struct merges with other classes both answer (tools/q/qgfield.py; q look OFF@g:ADDR asks it as the global-rooted part)'''
+
+[[route]]
+order = 147
+text = '''- the writers / readers of a field of the object a GLOBAL points to (the load, then +OFF; a manager's +136): gfield g:ADDR OFF  (q look OFF@g:ADDR includes it)'''

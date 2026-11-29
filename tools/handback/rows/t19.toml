@@ -1,0 +1,4 @@
+name = "t19"
+order = 310
+reads = '''tools\ .py, case_scene.cpp, record_io.*, renderer_adapter\live.cpp, repo-root *.tmp'''
+script = 'tools/lint/t19_lint.py'

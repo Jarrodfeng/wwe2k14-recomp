@@ -1,0 +1,12 @@
+name = "ourfields"
+module = "qourfields"
+errors = ["qourfields.OurFieldsError"]
+
+[[usage]]
+order = 77
+text = '''  ourfields STRUCT FUNC [--var NAME] [--comb FUNC2] [--consts FILE] [--only LIVE|LITERAL|UNASSIGNED] [--json]   per field of a builder struct of OURS, what FUNC assigns it: LIVE (traced to data; `Float(r, kName)` reads
+                                 show S+offset) / LITERAL (a fixed number) / UNASSIGNED (keeps the default) (tools/q/qourfields.py, tools/lint/fieldsrc.py)'''
+
+[[route]]
+order = 153
+text = '''- which fields a builder function of ours takes from live data and which from a literal or the default (PostParams in post_from_record::Build): ourfields STRUCT FUNC'''

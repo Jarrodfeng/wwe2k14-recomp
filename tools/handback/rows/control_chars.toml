@@ -1,0 +1,4 @@
+name = "control_chars"
+order = 10
+reads = '''added lines of added / modified text files (the diff)'''
+func = "check_control_chars"

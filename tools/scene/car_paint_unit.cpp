@@ -19,6 +19,7 @@
 //   late_paint_ignored    once the set is built, a flush is no longer read again   -> "built.rebuilt_with_painted"      (S108 CAP3)
 //   tail_corner     mip 0 of a packed-tail texture read from the tail's corner      -> "tail.mip0_read"                  (S108 CAP2; the shared reader's g_tex_plant 4)
 //   header_unseen   a read entry whose handle now names another header is not read again -> "key.same_handle_new_header" (S111 KEYFRESH)
+//   alpha_stale     a material keeps the FILE picture's alpha share after the bind  -> "bind.alpha_of_the_drawn_picture" (S111 CAALOGO2)
 // S108 CAP2: part D (the manager's words decide), part T (tail textures laid out by the SDK's own functions, tools\scene\sdk_tex_layout.cpp), part C (--game: CASD 3's tail textures).
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -106,8 +107,9 @@ static void WriteObject(Forged& f, uint32_t index, const std::string& name, cons
 }
 // S108 CAP2: the CAA manager [0x836F2C04] and the words the latch reads (docs\research\s108\CAP2_plan.md): +40 / +41 bytes (the branch's sub-state, the category), +48 (the loop runs),
 // +72 (the load machine), +76 (the edit machine), +156 byte (categories copied). mgr = 0: no manager.
+constexpr uint32_t kMgrGlobal = 0x836F2C04u;   // S111 CARBIND: the manager's global, written for part D (car_paint.h no longer reads it)
 static void Mgr(uint32_t mgr, uint32_t s72, uint32_t w48, uint32_t c41, uint32_t n156 = 0, uint32_t e76 = 8) {
-  g.W32(carpaint::kPaintMgrGlobal, mgr);
+  g.W32(kMgrGlobal, mgr);
   if (!mgr) return;
   g.W32(mgr + 40, (4u << 24) | ((c41 & 255u) << 16));
   g.W32(mgr + 48, w48), g.W32(mgr + 72, s72), g.W32(mgr + 76, e76), g.W32(mgr + 156, (n156 & 255u) << 24);
@@ -216,6 +218,57 @@ static std::string Fmt(const char* f, ...) {
   return b;
 }
 
+// S111 CARBIND: the dev self-check that left car_paint.h Apply, kept as the unit's own comparison: each texture of `file` whose name the snapshot binds (the first entry of the name, read whole as
+// BC1 / BC2 / BC3), the game's chain against the file's picture: equal, the game's header names fewer levels (`shorter`), or differs (by shape, by mip 0, or mip 0 equal and a later level).
+struct SelfCheckOut {
+  uint32_t same = 0, differs = 0, shorter = 0, differ_shape = 0, differ_mip0 = 0, differ_levels = 0;
+  uint32_t short_guest_min = 0, short_guest_max = 0, short_file_min = 0, short_file_max = 0;
+  std::string short_example, levels_names;   // the first `shorter` one (name, levels game / file, fetch dwords 4 and 5); each levels-only one "name@first differing level"
+};
+static SelfCheckOut SelfCheck(const assets::Model& file, const carpaint::Snapshot& s) {
+  SelfCheckOut out;
+  std::unordered_map<std::string, size_t> first;
+  for (size_t i = 0; i < s.pics.size(); ++i)
+    if (!s.pics[i].name.empty()) first.emplace(s.pics[i].name, i);   // (emplace keeps the first: the game's rule)
+  for (const assets::Texture& t : file.textures) {
+    if (t.live || t.faces != 1) continue;
+    const auto it = first.find(carpaint::Lower(t.name));
+    if (it == first.end()) continue;
+    const carpaint::Pic& p = s.pics[it->second];
+    const assets::TexFormat f = carpaint::FormatOf(p.game_format);
+    if (!p.ok || !p.data || f == assets::TexFormat::kUnknown) continue;
+    if (!(t.format == f && t.width == p.width && t.height == p.height)) {
+      ++out.differs, ++out.differ_shape;
+      continue;
+    }
+    const uint32_t bpb = f == assets::TexFormat::kBC1 ? 8 : 16;
+    const size_t common = carpaint::ChainBytes(p.width, p.height, std::min(p.mips, t.mips), bpb);
+    const bool prefix = common <= p.data->size() && common <= t.data.size() && std::memcmp(p.data->data(), t.data.data(), common) == 0;
+    if (prefix && p.mips == t.mips) {
+      ++out.same;
+    } else if (prefix && p.mips < t.mips) {
+      out.short_guest_min = out.shorter ? std::min(out.short_guest_min, p.mips) : p.mips, out.short_guest_max = std::max(out.short_guest_max, p.mips);
+      out.short_file_min = out.shorter ? std::min(out.short_file_min, t.mips) : t.mips, out.short_file_max = std::max(out.short_file_max, t.mips);
+      if (!out.shorter) out.short_example = Fmt("%s %u/%u fetch4 %08X fetch5 %08X", p.name.c_str(), p.mips, t.mips, p.fetch4, p.fetch5);
+      ++out.shorter;
+    } else {
+      const size_t m0 = carpaint::ChainBytes(p.width, p.height, 1, bpb);
+      const bool mip0 = m0 <= p.data->size() && m0 <= t.data.size() && std::memcmp(p.data->data(), t.data.data(), m0) == 0;
+      ++out.differs, ++(mip0 ? out.differ_levels : out.differ_mip0);
+      if (mip0) {
+        uint32_t lv = 1;
+        for (size_t at = m0; lv < std::min(p.mips, t.mips); ++lv) {
+          const size_t n = carpaint::ChainBytes(std::max(p.width >> lv, 1u), std::max(p.height >> lv, 1u), 1, bpb);
+          if (at + n > p.data->size() || at + n > t.data.size() || std::memcmp(p.data->data() + at, t.data.data() + at, n) != 0) break;
+          at += n;
+        }
+        out.levels_names += (out.levels_names.empty() ? "" : " ") + p.name + "@" + std::to_string(lv);
+      }
+    }
+  }
+  return out;
+}
+
 int main(int argc, char** argv) {
   std::string game;
   for (int i = 1; i < argc; ++i) {
@@ -224,7 +277,7 @@ int main(int argc, char** argv) {
     else if (a == "--plant" && i + 1 < argc) g_plant = argv[++i];
   }
   const std::map<std::string, int> plants = {{"file_kept", 1},      {"no_reread", 2},   {"silent_fail", 3},    {"budget_ignored", 4},       {"last_dup_wins", 5},
-                                             {"gen_ignored", 6},    {"not2d_reported", 7}, {"late_paint_ignored", 8}, {"never_ready_unread", 9}, {"header_unseen", 10}, {"tail_corner", 100}};
+                                             {"gen_ignored", 6},    {"not2d_reported", 7}, {"late_paint_ignored", 8}, {"never_ready_unread", 9}, {"header_unseen", 10}, {"alpha_stale", 11}, {"tail_corner", 100}};
   if (!g_plant.empty()) {
     if (!plants.count(g_plant)) return std::printf("unknown plant %s\n", g_plant.c_str()), 2;
     if (g_plant == "tail_corner") gt::g_tex_plant = 4;   // the shared reader's plant: mip 0 of a tail texture read from the tail's corner (its block offset ignored)
@@ -284,15 +337,38 @@ int main(int argc, char** argv) {
     for (const auto& ms : ar.missing) names += ms.name + " (" + ms.why + ") ";
     Check(ar.missing.size() == 1 && ar.missing[0].name == "light_00", "report.unreadable_named", names.empty() ? "nothing reported" : names);
     Check(Named(m, "light_00")->data == file.textures[3].data, "report.file_picture_for_missing");
-    Check(ar.same == 1 && ar.shorter == 1 && ar.differs == 4, "check.equal_short_differ", Fmt("equal %u short %u differ %u", ar.same, ar.shorter, ar.differs));
-    Check(ar.differ_mip0 == 4 && ar.differ_levels == 0 && ar.differ_shape == 0 && ar.short_guest_min == 1 && ar.short_guest_max == 1 && ar.short_file_min == 10 && ar.short_file_max == 10,
-          "check.split_short_levels", Fmt("differ mip0 %u levels %u shape %u; short game %u..%u file %u..%u", ar.differ_mip0, ar.differ_levels, ar.differ_shape, ar.short_guest_min, ar.short_guest_max,
-                                          ar.short_file_min, ar.short_file_max));
+    const SelfCheckOut sc = SelfCheck(file, *s2);   // S111 CARBIND: the self-check is the unit's own now
+    Check(sc.same == 1 && sc.shorter == 1 && sc.differs == 4, "check.equal_short_differ", Fmt("equal %u short %u differ %u", sc.same, sc.shorter, sc.differs));
+    Check(sc.differ_mip0 == 4 && sc.differ_levels == 0 && sc.differ_shape == 0 && sc.short_guest_min == 1 && sc.short_guest_max == 1 && sc.short_file_min == 10 && sc.short_file_max == 10,
+          "check.split_short_levels", Fmt("differ mip0 %u levels %u shape %u; short game %u..%u file %u..%u", sc.differ_mip0, sc.differ_levels, sc.differ_shape, sc.short_guest_min, sc.short_guest_max,
+                                          sc.short_file_min, sc.short_file_max));
     const std::string census = carpaint::CensusLine(*s2, ar, carpaint::TheStore().Counts());
     std::printf("info: %s\n", census.c_str());
-    Check(census.find("e.g. slo_window 1/10 fetch4 00000000 fetch5 00000200") != std::string::npos, "census.short_example", "the first short texture with its level-count fetch dwords");
+    Check(sc.short_example.find("slo_window 1/10 fetch4 00000000 fetch5 00000200") != std::string::npos, "check.short_example", "the first short texture with its level-count fetch dwords");
     const assets::Texture* sw = Named(m, "slo_window");
     Check(sw && sw->mips == 1 && sw->data.size() == carpaint::ChainBytes(512, 256, 1, 8), "bind.levels_as_the_game_names", sw ? Fmt("mips %u", sw->mips) : "");
+
+    {   // S111 CAALOGO2: the material's alpha share follows the picture Apply binds: a part file's opaque BC1 the game holds as DXT5 with alpha (the census `shape` case: ji_meta f1 -> f20)
+      assets::Model mo;
+      assets::Texture ft;
+      ft.name = "ji_meta", ft.format = assets::TexFormat::kBC1, ft.width = 8, ft.height = 4, ft.mips = 1;
+      ft.data = {0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};   // colour0 > colour1 in both blocks: four-colour mode, opaque
+      mo.textures.push_back(ft);
+      assets::Material mt;
+      mt.diffuse = 0, mt.diffuse_alpha_clear = assets::AlphaClearShare(ft);   // the loader's rule on the file's picture: 0
+      mo.materials.push_back(mt);
+      carpaint::Snapshot so;
+      carpaint::Pic po;
+      po.name = "ji_meta", po.ok = true, po.tried = true, po.width = 8, po.height = 4, po.game_format = 20, po.mips = 1;
+      po.data = std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{0x00, 0x00, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0,    // DXT5 block 0: alpha 0 / 0, every index 0 (alpha 0)
+                                                                                  0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0});  // block 1: alpha 255 / 255 (opaque)
+      so.pics.push_back(po);
+      carpaint::ApplyResult aro;
+      carpaint::Apply(mo, so, aro);
+      const float share = mo.materials[0].diffuse_alpha_clear;
+      Check(mt.diffuse_alpha_clear == 0.f && aro.bound == 1 && share == 0.5f, "bind.alpha_of_the_drawn_picture",
+            Fmt("file share %.3f, bound %u, after the bind %.3f (want 0.5: 16 of 32 texels alpha 0)", double(mt.diffuse_alpha_clear), aro.bound, double(share)));
+    }
 
     // the game repaints caa_m_toronB in place and flushes it (sub_822A1DD8 -> sub_82CA6BE0 -> the hook's NoteFlush)
     const uint64_t h_before = s2->hash;
@@ -379,18 +455,17 @@ int main(int argc, char** argv) {
     m.textures.push_back(step);
     m.textures.back().data.back() ^= 0x5A;   // the file's last level differs, mip 0 equal
     carpaint::ApplyResult ar;
+    const SelfCheckOut sc = c ? SelfCheck(m, *c) : SelfCheckOut();   // (before Apply: m still holds the file's pictures)
     if (c) carpaint::Apply(m, *c, ar);
     std::string names;
     for (const auto& ms : ar.missing) names += ms.name + " (" + ms.why + ") ";
     const carpaint::Counters cn = carpaint::TheStore().Counts();
     Check(c && c->complete && ar.missing.empty() && ar.bound == 4 && cn.not2d == 1, "report.not2d_quiet",
           Fmt("complete %d bound %u not2d %llu missing: %s", int(c && c->complete), ar.bound, (unsigned long long)cn.not2d, names.empty() ? "none" : names.c_str()));
-    Check(ar.differ_levels == 1 && ar.differ_mip0 == 3 && ar.differ_shape == 0, "check.differ_levels_only",
-          Fmt("differ mip0 %u levels_only %u shape %u", ar.differ_mip0, ar.differ_levels, ar.differ_shape));
-    // CAP2 review (run 17: levels_only 3, shape 4, unnamed): the census names each levels_only texture with its first differing level (the mip-reader question needs the names)
-    const std::string census_l = c ? carpaint::CensusLine(*c, ar, cn) : std::string();
-    std::printf("info: %s\n", census_l.c_str());
-    Check(census_l.find("levels_only: slo_step@7") != std::string::npos, "census.levels_names", "the levels_only texture named with its first differing level");
+    Check(sc.differ_levels == 1 && sc.differ_mip0 == 3 && sc.differ_shape == 0, "check.differ_levels_only",
+          Fmt("differ mip0 %u levels_only %u shape %u", sc.differ_mip0, sc.differ_levels, sc.differ_shape));
+    // CAP2 review (run 17: levels_only 3, shape 4, unnamed): each levels_only texture is named with its first differing level (the mip-reader question needs the names)
+    Check(sc.levels_names.find("slo_step@7") != std::string::npos, "check.levels_names", "the levels_only texture named with its first differing level: " + sc.levels_names);
     carpaint::TheStore().Clear();
   }
 
@@ -410,18 +485,16 @@ int main(int argc, char** argv) {
     carpaint::OnLatch(stage3, &Rd, 7);
     const auto sb = For(stage3);
     const uint64_t h_built = sb ? sb->hash : 0;
-    Check(fo && sb && sb->complete && sb->ready && sb->built_take == 1 && !sb->built_game.mgr && !sb->seen_busy, "built.first_complete_take_manager_null",
-          sb ? Fmt("ready %d at take %u, manager %08X", int(sb->ready), sb->built_take, sb->built_game.mgr) : "no snapshot");
+    Check(fo && sb && sb->complete && sb->ready && sb->takes == 1, "built.first_complete_take_manager_null",
+          sb ? Fmt("ready %d complete %d at take %u (no manager)", int(sb->ready), int(sb->complete), sb->takes) : "no snapshot");
     assets::Model m0;
     m0.textures.push_back(Tex("caa_m_toronB", TF::kBC3, 256, 128, 9, 170));
     m0.textures.push_back(Tex("caa_headderA", TF::kBC1, 256, 128, 9, 171));
     carpaint::ApplyResult ar0;
     if (sb) carpaint::Apply(m0, *sb, ar0);
-    Check(sb && std::string(carpaint::GameText(*sb)).find("built_take 1 built_game none game: mgr 00000000") != std::string::npos, "census.built_before_the_game", "built_take 1, built_game none");
     Mgr(mgr, 3, 1, 5, 5);   // the game creates and starts its manager: the load machine at 3, the category loop running
     carpaint::OnLatch(stage3, &Rd, 7);
-    Check(For(stage3)->ready && For(stage3)->seen_busy && For(stage3)->hash == h_built && For(stage3)->built_take == 1, "built.manager_appears_keeps_set",
-          "the manager's words gate nothing: the built set stays, built_take stays 1, seen_busy is evidence");
+    Check(For(stage3)->ready && For(stage3)->hash == h_built, "built.manager_appears_keeps_set", "the manager's words are not read: the built set stays");
     const assets::Texture paint_a = Tex("caa_m_toronB", TF::kBC3, 256, 128, 9, 72), paint_b = Tex("caa_headderA", TF::kBC1, 256, 128, 9, 73);   // the game paints (colour, pattern, logo) in place
     Forge(paint_a, 30, "caa_m_toronB", fa, true), Forge(paint_b, 31, "caa_headderA", fb, true);
     guest_tex_dirty::NoteFlush(fa.header), guest_tex_dirty::NoteFlush(fb.header);   // sub_82CA6BE0, the unlock flush
@@ -437,22 +510,18 @@ int main(int argc, char** argv) {
           sd ? Fmt("the set identity moved %d, painted pictures bound %u (reread %llu)", int(sd->hash != h_built), ar.bound, (unsigned long long)carpaint::TheStore().Counts().reread) : "no snapshot");
     const std::string census = sd ? carpaint::CensusLine(*sd, ar, carpaint::TheStore().Counts()) : std::string();
     std::printf("info: %s\n", census.c_str());
-    Check(census.find("ready 1 built_take 1 built_game none game: mgr 35000000 readable 1 seen_busy 1 load72 4 loop48 0 cat41 255 copied156 28 edit76 8") != std::string::npos, "census.game_words",
-          "the census names when the set was built (take, the manager at that take) and the manager's words now");
     carpaint::TheStore().Clear();
 
-    // the manager exists at the first complete take, mid paint: built there too (it gates nothing), built_game carries the words
+    // the manager exists at the first complete take, mid paint: built there too (its words are not read)
     Mgr(mgr, 3, 1, 5, 5);
     carpaint::OnLatch(stage3, &Rd, 8);
     const auto sm = For(stage3);
-    Check(sm && sm->ready && sm->built_take == 1 && sm->built_game.mgr == mgr && sm->built_game.load == 3 && sm->built_game.loop == 1 && sm->built_game.category == 5 &&
-              carpaint::GameText(*sm).find("built_game load72 3 loop48 1 cat41 5") != std::string::npos,
-          "built.during_paint_named", "the set is built mid paint, the census says so");
+    Check(sm && sm->ready && sm->takes == 1, "built.during_paint", "the set is built mid paint at the first complete take");
     carpaint::TheStore().Clear();
 
-    g.W32(carpaint::kPaintMgrGlobal, 0x3F000000u);   // a manager pointer whose words do not read: nothing gates, the words are reported unreadable
+    g.W32(kMgrGlobal, 0x3F000000u);   // a manager pointer whose words do not read: nothing reads them, the set is ready
     carpaint::OnLatch(stage3, &Rd, 10);
-    Check(For(stage3) && For(stage3)->ready && !For(stage3)->game.readable, "built.unreadable_manager_still_ready");
+    Check(For(stage3) && For(stage3)->ready, "built.unreadable_manager_still_ready");
     carpaint::TheStore().Clear();
     Mgr(0, 0, 0, 0);
   }
@@ -569,7 +638,8 @@ int main(int argc, char** argv) {
         size_t tex_bytes = 0;
         for (const assets::Texture& t : copy.textures) tex_bytes += t.data.size();
         Check(ar.bound == ids.size() && ar.missing.empty(), "real.all_bound", Fmt("bound %u missing %zu file_only %u dup %u", ar.bound, ar.missing.size(), ar.file_only, ar.dup));
-        Check(ar.same == ar.bound && ar.differs == 0 && ar.shorter == 0, "real.every_level_equal", Fmt("equal %u differ %u short %u (the guest chain read back against the file, every level)", ar.same, ar.differs, ar.shorter));
+        const SelfCheckOut sc = SelfCheck(real, *s);   // S111 CARBIND: the unit's comparison (the store's chains against the file, every level)
+        Check(sc.same == ar.bound && sc.differs == 0 && sc.shorter == 0, "real.every_level_equal", Fmt("equal %u differ %u short %u (the guest chain read back against the file, every level)", sc.same, sc.differs, sc.shorter));
         std::printf("TIMING rebuild CPU part: copy of the pristine %.1f ms, Apply %.1f ms; textures in the model %.2f MB (each family model that uses a texture uploads its own copy: front_end AddModel has no sharing)\n",
                     std::chrono::duration<double, std::milli>(t2 - t1).count(), std::chrono::duration<double, std::milli>(t3 - t2).count(), tex_bytes / 1048576.0);
       }
@@ -637,7 +707,7 @@ int main(int argc, char** argv) {
         if (copy.textures[i].data != real.textures[i].data || copy.textures[i].mips != real.textures[i].mips) equal = false, bad += real.textures[i].name + " ";
       for (const auto& ms : ar.missing) bad += ms.name + " not taken (" + ms.why + ") ";
       Check(equal && banner && jeep, "real.tail_textures_equal",
-            Fmt("%zu tail textures (banner01 %d, mb_jeep1 %d), bound %u, equal %u: %s%s", ids.size(), int(banner), int(jeep), ar.bound, ar.same, names.c_str(), bad.c_str()));
+            Fmt("%zu tail textures (banner01 %d, mb_jeep1 %d), bound %u, equal %u: %s%s", ids.size(), int(banner), int(jeep), ar.bound, s ? SelfCheck(real, *s).same : 0u, names.c_str(), bad.c_str()));
     }
   }
   std::printf("RESULT %s (%d checks, %d failed)\n", g_fail ? "FAIL" : "OK", g_checks, g_fail);

@@ -2,14 +2,14 @@ r"""q variantdiff: per wrestler material, the shader the GAME draws it with in e
 
     py tools/q/q.py variantdiff [--effect E] [--pac P] [--flag DIFF|HOLE|UNSETTLED|HABIT|OK ...] [--contexts] [--json] [--ref REF]
 
-`q constdiff` / `q texdiff` diff what goes INTO a shader; this diffs WHICH shader (fx registry variant) each yCh_ material ends up
+`q exprdiff` / `q texdiff` diff what goes INTO a shader; this diffs WHICH shader (fx registry variant) each yCh_ material ends up
 drawing with. One group per (effect, technique word, spec-power record) of the player's material records (the asset index, table
 `material`), evaluated in every scene context the pass rule reads: the model mode word (0 / 2: the only two the game makes, seam
 material_switches 0x825A20A0 / 0x825A1D48) and whether the frame has a shadow map; plus, for an effect whose part entry word +20 is set,
 the +16 term (model +620 == 1, open).
   GAME  - the pass = base 1 (a wrestler model is skinned) + step A (sub_82BD4F88: entry +12 set -> mode 0: +0 with a spec-power
           record, else +8; mode 2: +8) + step B (sub_82BD5EE0: +2 with entry +4 and a shadow map; +16 with entry +20 and model +620 == 1),
-          the entry words read from sub_82BDA038's listing on every call (qconstdiff.load_pass_flags); the shader pair = that
+          the entry words read from sub_82BDA038's listing on every call (qfxjoin.load_pass_flags); the shader pair = that
           (technique, pass) row of the player's pac\_startup.pac effect table (tools/shaders/effect_table.py, named by our fx registry).
   OURS  - parsed from our code with file:line (a changed shape is a PROBLEM, exit 2): technique_pick.h CharClassOf / CharPassOf (the
           class lists, the pass rule), front_end.cpp's CharPassOf call (the hair class's shadow bit) and its table bind, and
@@ -40,7 +40,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import qconstdiff as CD   # noqa: E402  (the comment mask, the brace matcher, the pass flags of sub_82BDA038: by import)
+import qfxjoin as CD   # noqa: E402  (the comment mask, the brace matcher, the pass flags of sub_82BDA038: by import)
 
 REPO = CD.REPO
 FX_DIR = CD.FX_DIR
@@ -663,7 +663,12 @@ def main(argv, con):
     ap.add_argument('--contexts', action='store_true', help='print the OK contexts too')
     ap.add_argument('--ref', help='read our code at this git ref (git show) instead of the working tree')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--picker', action='store_true', help='every pair our ChooseEffect can return per effect against the game table rows (qvariantdiff_picker.py)')
+    ap.add_argument('--all', action='store_true', help='with --picker: every effect (the default)')
     a = ap.parse_args(argv)
+    if a.picker:
+        import qvariantdiff_picker as PK
+        return PK.run(a)
     try:
         return run(con, a)
     except (VariantDiffError, CD.DiffError) as e:

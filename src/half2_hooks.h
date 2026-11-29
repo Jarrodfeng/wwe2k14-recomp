@@ -13,6 +13,7 @@
 // Off (the default): one atomic load per draw, then the writer as before.
 #pragma once
 
+#include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <atomic>
 #include <rex/system/xmemory.h>  // PhysicalHostOffset (Session 90: never a literal 0x1000)
 
@@ -60,7 +61,8 @@ inline constexpr uint32_t kVertexShaderOffset = 13072;  // the vertex shader obj
 inline constexpr uint32_t kPixelShaderOffset = 13068;   // the pixel shader object
 
 // The generated code's address translation (REX_RAW_ADDR; since Session 95 a plain add on Windows too).
-inline uint32_t Load32(const uint8_t* base, uint32_t address) {
+inline uint32_t Load32(const uint8_t* base, uint32_t address WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(address, 4);
   uint32_t be;
   std::memcpy(&be, base + address + ::rex::memory::detail::PhysicalHostOffset(address), 4);
   return std::byteswap(be);

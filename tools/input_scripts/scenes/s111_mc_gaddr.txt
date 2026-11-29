@@ -1,0 +1,16 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true
+# S111 lane MC_RUNS, run 9 (docs\research\s111\MC_RUNS.md), row 29 prep: the screen requester G = [0x83924744] at the main menu, to see whether its heap address repeats from run to run
+# (the SmartMenu's did not: 0xA316DC90 / 0xA316DBD0). If it repeats, s111_mc_exit1_watch.txt watches G+4 / +8 / +80 / +84 with the guest frame of every write.
+on_fail continue
+log bench: start scene mc_gaddr
+include boot_to_menu
+wait_state menu 1 1200 30
+log mc9: main menu
+log_state 0x83924744
+log_state 0x83924744>4
+log_state 0x83924744>8
+log_state 0x83924744>80
+log_state 0x83924744>84
+log bench: done
+wait_frames 30
+quit

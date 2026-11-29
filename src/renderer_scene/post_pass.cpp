@@ -715,7 +715,8 @@ PostParams DefaultPostParams(uint32_t width, uint32_t height, bool entrance) {
   const float w = float(width), h = float(height);
   const float qx = 4.f / w, qy = 4.f / h, ex = 8.f / w, ey = 8.f / h;  // one texel of the quarter / eighth-size images
   p.dof = true, p.fog = true, p.bloom = entrance, p.glare = false, p.film = false;
-  // combine constants (post_effects.md, measured: match run 4511, entrance Bryan run 4522 / S98 rule)
+  // combine constants (post_effects.md, measured: match run 4511, entrance Bryan run 4522 / S98 rule). The viewer's look: a live frame takes every S-backed value (flags, c20 / c21 / c27 / c29 / c30 /
+  // c31 / c32, the bright threshold, the downsample's c21.w) from S in post_from_record::Build (S111 POSTDEFAULTS); the tap tables below are the game's own code, reproduced.
   if (entrance) {
     const float a[4] = {INFINITY, 100.7f, 0, 0.7f}, bb[4] = {0, 0.985158f, 0, 0};
     std::memcpy(p.DOFParam, a, 16), std::memcpy(p.DOFParam2, bb, 16);

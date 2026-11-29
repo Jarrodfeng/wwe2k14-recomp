@@ -1,0 +1,13 @@
+name = "cmpchain"
+module = "qcmpchain"
+needs = "con"
+errors = ["qcmpchain.CmpChainError", "qcmpchain.qdecomp.DecompError"]
+
+[[usage]]
+order = 66
+text = '''  cmpchain FUNC [--words N] [--json]   a factory that compares a name against string constants and builds an object per match: one row per compare {string, new size,
+                                 constructor, constant args (a stack struct prints its words)}, a repeat of an earlier string marked DEAD / repeat (tools/q/qcmpchain.py)'''
+
+[[route]]
+order = 151
+text = '''- which names a name -> constructor factory accepts and what each builds (strcmp chain, dead repeats): cmpchain FUNC'''

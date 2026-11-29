@@ -202,7 +202,7 @@ void SceneHost::ExpireRecordRequests() {
     // render-clock: ctl - the 10 s give-up of a save request nothing served; gates a log line, no picture value reads it
     const auto now = std::chrono::steady_clock::now();
     for (auto it = rec_paths_.begin(); it != rec_paths_.end();) {
-      if (now - it->second > std::chrono::seconds(10)) late.push_back(std::move(it->first)), it = rec_paths_.erase(it);
+      if (now - it->at > std::chrono::seconds(10)) late.push_back(std::move(it->path)), it = rec_paths_.erase(it);
       else ++it;
     }
     rec_active_.store(!rec_paths_.empty() || rec_job_ != nullptr, std::memory_order_relaxed);
@@ -222,7 +222,7 @@ void SceneHost::PollQuit() {
   }
   if (shot_active_.load(std::memory_order_relaxed)) {   // lane SHOT: no frame came within the poll: a copy in flight has landed by now; a request not queued is served from F as it is (the one drain)
     PollShot();
-    ServeShotSync();
+    ServeShotSync(last_handled_frame_, true);   // S111 SHOTORDER: F is the picture of the last tick handled
   }
   if (renderer_) store_progress::ServeFlush(store_progress::g_progress, [&] { renderer_->FlushPipelineStore(); });   // S105 B3 F1
   if (!quit_req_.exchange(false, std::memory_order_acq_rel)) return;
@@ -264,6 +264,13 @@ bool SceneHost::ReadPresent(std::vector<uint8_t>& rgba, uint32_t& width, uint32_
 
 // lane SHOT (review F1 / F4 / F5 / F6). Host thread. The readback of F rides the frame about to be rendered (Renderer::QueueReadback: persistent staging, no drain) and is handed over when its fence has
 // signalled (PollShot, every Handle and every idle poll). One copy is in flight at a time and answers every request whose sequence it covers; a request that arrives meanwhile gets the next copy.
+// S111 SHOTORDER (shot_mu_ held): the answers no armed ticket can still ask for (covers below the oldest outstanding ticket; all of them when none is outstanding: a cut-watch copy nobody waits for).
+template <class Answers>
+static void PruneShotAnswers(Answers& answers, const std::set<uint64_t>& outstanding) {
+  const uint64_t floor = outstanding.empty() ? ~0ull : *outstanding.begin();
+  while (!answers.empty() && answers.front()->covers < floor) answers.pop_front();
+}
+
 void SceneHost::PublishShot(uint64_t covers, bool ok, std::vector<uint8_t>&& rgba, uint32_t w, uint32_t h, uint64_t frame) {
   auto ans = std::make_shared<ShotAnswer>();
   ans->covers = covers, ans->frame = frame, ans->ok = ok, ans->rgba = std::move(rgba), ans->w = w, ans->h = h;
@@ -274,8 +281,10 @@ void SceneHost::PublishShot(uint64_t covers, bool ok, std::vector<uint8_t>&& rgb
     shot_prev_ = ans;
     if (prev && prev->ok && ok) { auto late = std::make_shared<ShotAnswer>(*prev); late->covers = covers; ans = late; }
   }
-  shot_ans_ = ans;
+  shot_answers_.push_back(ans);   // S111 SHOTORDER: a ticket's answer is kept until its caller took it (a later answer never replaces it)
   if (shot_covered_ < covers) shot_covered_ = covers;
+  shot_wants_.Prune(shot_covered_);
+  PruneShotAnswers(shot_answers_, shot_outstanding_);
   shot_active_.store(shot_req_ > shot_covered_ || shot_inflight_, std::memory_order_relaxed);
   shot_cv_.notify_all();
 }
@@ -286,8 +295,8 @@ void SceneHost::QueueShot(uint64_t guest_frame) {
   uint64_t covers = 0;
   {
     std::lock_guard lock(shot_mu_);
-    if (shot_req_ <= shot_covered_) return;
-    covers = shot_req_;
+    covers = shot_wants_.Covers(shot_covered_, shot_req_, guest_frame, true);   // S111 SHOTORDER: the tickets this tick's picture serves (its own tick's, and the ones that name none)
+    if (!covers) return;
   }
   rdr::ImageRef ref;
   const rdr::ImageId shown = Shown();   // S103 CHS C6: F, or `out` while F is stale
@@ -334,12 +343,12 @@ void SceneHost::QueueCutShot(uint64_t guest_frame) {
 }
 
 // ---- S108 SHOT-A: the subject-shot record save -----------------------------------------------------------------------------------------------------------------------------------------------
-bool SceneHost::RequestRecordSave(const std::string& path, std::string& why) {
+bool SceneHost::RequestRecordSave(const std::string& path, std::string& why, uint64_t want) {
   if (!renderer_ || !core_.Running()) { why = "the scene host is not running"; return false; }
   if (path.empty()) { why = "no path"; return false; }
   std::lock_guard lock(rec_mu_);
   // render-clock: ctl - when a save was asked, for the 10 s "no drawn frame came" answer; no picture value reads it
-  rec_paths_.emplace_back(path, std::chrono::steady_clock::now());
+  rec_paths_.push_back(RecAsk{path, std::chrono::steady_clock::now(), want});
   rec_active_.store(true, std::memory_order_relaxed);
   return true;
 }
@@ -347,13 +356,20 @@ bool SceneHost::RequestRecordSave(const std::string& path, std::string& why) {
 // Before the RenderFrame of the frame whose record is wanted. `drew` = this handled frame's 3D draw succeeded (DrawResult::Ok, presented from OUR picture): only such a record is the picture shown.
 void SceneHost::QueueRecordSave(uint64_t host_frame, const Msg& m, bool drew) {
   if (rec_job_ || !drew || !m.record) return;   // one save at a time; the requests wait for a drawn frame
-  std::vector<std::string> paths;
+  std::vector<std::string> paths, off;
+  const uint64_t j = m.guest_frame;
   {
     std::lock_guard lock(rec_mu_);
-    for (auto& p : rec_paths_) paths.push_back(std::move(p.first));
-    rec_paths_.clear();
-    if (paths.empty()) { rec_active_.store(false, std::memory_order_relaxed); return; }
+    for (auto it = rec_paths_.begin(); it != rec_paths_.end();) {
+      if (it->want > j) { ++it; continue; }   // S111 SHOTORDER: a request for a later tick waits for that tick's draw (the screenshot of the same step is of that tick)
+      if (it->want && it->want != j) off.push_back("[wwe2k14][input] scene record " + it->path + ": the record is guest frame " + std::to_string((unsigned long long)j) + ", the step asked for guest frame " +
+                                                   std::to_string((unsigned long long)it->want) + " (that tick drew no 3D frame, or the host never drew it)");
+      paths.push_back(std::move(it->path));
+      it = rec_paths_.erase(it);
+    }
+    if (paths.empty()) { rec_active_.store(!rec_paths_.empty(), std::memory_order_relaxed); return; }
   }
+  for (const std::string& l : off) Log(l);
   auto job = std::make_shared<RecJob>();
   job->paths = std::move(paths), job->record = m.record, job->guest_frame = m.record->header.guest_frame, job->host_frame = host_frame;
   rdr_scene::snapshot::BodyScaleRows(*m.record, job->scales, job->scale_holes);   // the scale the host used for each wrestler (BodyScaleFor), now: the table moves on
@@ -449,14 +465,17 @@ void SceneHost::PollShot() {
   }
 }
 
-// No frame is coming (the host's 100 ms idle poll, or a message that presented nothing): F is still the picture shown. The one drain, rare by construction.
-void SceneHost::ServeShotSync() {
+// No frame is coming (the host's 100 ms idle poll, or a message that presented nothing), or (S111 SHOTORDER) a keyed request for a tick the host already drew is still open when the next tick arrives: F is
+// still the picture shown. The drain. The answer is labelled with the guest frame of the present that put the picture there (shown_frame_), never the tick asked for (review: a dropped tick).
+void SceneHost::ServeShotSync(uint64_t up_to, bool unkeyed) {
   if (shot_inflight_ || f_ == rdr::kNoImage) return;
   uint64_t covers = 0;
   {
     std::lock_guard lock(shot_mu_);
-    if (shot_req_ <= shot_covered_) return;
-    covers = shot_req_;
+    // S111 SHOTORDER: only what a picture of tick `up_to` serves: a request for a tick the host has not handled yet waits for it. `unkeyed` false = before a draw (Handle): the keyed tickets F serves, and the
+    // tickets before them (review: an unkeyed one ahead no longer holds them to the next draw); unkeyed ones after them are left to that draw's copy (ShotWants::BeforeDraw)
+    covers = unkeyed ? shot_wants_.Covers(shot_covered_, shot_req_, up_to, true) : shot_wants_.BeforeDraw(shot_covered_, shot_req_, up_to);
+    if (!covers) return;
   }
   std::vector<uint8_t> pixels;
   uint32_t w = 0, h = 0;
@@ -464,7 +483,7 @@ void SceneHost::ServeShotSync() {
   ref.image = Shown();   // S103 CHS C6
   const bool ok = renderer_->ReadImage(ref, pixels, w, h) && w && h && pixels.size() >= size_t(w) * h * 4;
   shot_inflight_curve_ = curve_, shot_inflight_curve_set_ = curve_set_;
-  PublishShot(covers, ok, std::move(pixels), w, h, 0);
+  PublishShot(covers, ok, std::move(pixels), w, h, shown_frame_);
 }
 
 // ---- S103 RBC: scene read-backs ------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -584,18 +603,34 @@ void SceneHost::ServeSceneSync() {
 }
 
 bool SceneHost::CaptureShown(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height, uint32_t timeout_ms, uint64_t* guest_frame) {
-  if (!renderer_ || !core_.Running()) return false;
+  const uint64_t ticket = ArmShot(0);
+  return ticket && TakeShot(ticket, rgba, width, height, timeout_ms, guest_frame);
+}
+
+// S111 SHOTORDER: any thread, never blocks.
+uint64_t SceneHost::ArmShot(uint64_t want) {
+  if (!renderer_ || !core_.Running()) return 0;
+  std::lock_guard lock(shot_mu_);
+  if (shot_stop_) return 0;
+  const uint64_t ticket = ++shot_req_;   // F4: only an answer that covers this sequence is this caller's
+  shot_wants_.Add(ticket, want);
+  shot_outstanding_.insert(ticket);
+  shot_active_.store(true, std::memory_order_relaxed);
+  return ticket;
+}
+
+bool SceneHost::TakeShot(uint64_t ticket, std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height, uint32_t timeout_ms, uint64_t* guest_frame) {
   std::shared_ptr<const ShotAnswer> ans;
   {
     std::unique_lock lock(shot_mu_);
-    if (shot_stop_) return false;
-    const uint64_t mine = ++shot_req_;   // F4: only an answer that covers this sequence is this caller's
-    shot_active_.store(true, std::memory_order_relaxed);
-    ++shot_waiters_;
-    const bool got = shot_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return shot_stop_ || (shot_ans_ && shot_ans_->covers >= mine); });
-    --shot_waiters_;
-    if (got && !shot_stop_) ans = shot_ans_;
-    if (shot_waiters_ == 0) shot_ans_.reset();   // (a 4K picture is not kept for nobody)
+    auto answer_of = [&]() -> std::shared_ptr<const ShotAnswer> {   // the first answer published that covers this ticket
+      for (const auto& a : shot_answers_) if (a->covers >= ticket) return a;
+      return nullptr;
+    };
+    const bool got = shot_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return shot_stop_ || answer_of(); });
+    if (got && !shot_stop_) ans = answer_of();
+    shot_outstanding_.erase(ticket);
+    PruneShotAnswers(shot_answers_, shot_outstanding_);   // (a 4K picture is not kept for nobody)
     if (!got) shot_active_.store(shot_req_ > shot_covered_ || shot_inflight_, std::memory_order_relaxed);
   }
   if (!ans || !ans->ok || ans->rgba.size() < size_t(ans->w) * ans->h * 4) return false;
@@ -928,6 +963,8 @@ void SceneHost::ServePortrait(const std::shared_ptr<const Rec>& cur, uint64_t j)
 void SceneHost::Handle(Msg& m) {
   const uint64_t shot_presented0 = core_.counters().presented;
   if (PollDue()) PollShot();   // lane SHOT (+ S103 RBC scene copies): a copy queued by an earlier frame whose fence has signalled
+  // S111 SHOTORDER: a request for a tick BEFORE this one that no draw has answered (the host was past that tick when the script asked): F still holds that tick's picture, and this tick's draw is about to replace it. Serve it now.
+  if (m.guest_frame > 0 && shot_active_.load(std::memory_order_relaxed) && !shot_inflight_) ServeShotSync(m.guest_frame - 1, false);
   if (rec_active_.load(std::memory_order_relaxed)) ExpireRecordRequests();   // S108 SHOT review: the 10 s give-up while messages keep coming (no idle poll then)
   const uint64_t j = m.guest_frame;
   last_handled_frame_ = j;   // S103 RBC fix2 (F1)
@@ -1258,6 +1295,7 @@ void SceneHost::Handle(Msg& m) {
     }
     static_assert(uint8_t(Source::Black) == 3 && sizeof(c.by_source) / sizeof(c.by_source[0]) == 4, "by_source holds one slot per Source");
     ++c.presented, ++c.by_source[uint8_t(plan.source)];   // PBS: presents by Source
+    shown_frame_ = j;   // S111 SHOTORDER review: the guest frame of the picture now shown (the label of a drain answer: ServeShotSync)
     if (opts_.on_present) opts_.on_present();
     if (PollDue()) PollShot();   // (the copy this frame carried may already have landed)
   } else if (f.ours && built_this_frame) {
@@ -1268,7 +1306,7 @@ void SceneHost::Handle(Msg& m) {
     if (!bl.empty()) Log(bl);
   }
   if (core_.counters().presented == shot_presented0 && scene_active_.load(std::memory_order_relaxed) && !scene_inflight_) ServeSceneSync();   // S103 RBC: a message that presented nothing still answers a scene request from `out`
-  if (core_.counters().presented == shot_presented0 && shot_active_.load(std::memory_order_relaxed) && !shot_inflight_) ServeShotSync();   // lane SHOT (review F5): a message that presented nothing (or only a handled hold) still answers the request from F
+  if (core_.counters().presented == shot_presented0 && shot_active_.load(std::memory_order_relaxed) && !shot_inflight_) ServeShotSync(j, true);   // lane SHOT (review F5): a message that presented nothing (or only a handled hold) still answers the request from F
   if (m.record && opts_.frame_done) opts_.frame_done(j);   // S103 PN4: this record's rows are drawn (or the frame was held): the picture resolver trims / releases (A5)
   {   // PBS: the [host] census + presents by source also every 5 s of wall clock (not only every 600 frames / at exit: a phone killed at 7 s printed none)
     const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

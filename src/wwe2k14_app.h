@@ -130,6 +130,7 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
 #include "wm30_boot.h"       // S103 lane WMB: --wwe2k14_wm30_direct (a 30 Years match with no 30 Years menus; owner-update tick, default off)
 #include "menu_goto.h"       // S110 GOTO: !page rec=N (a front-end flow record opened through the game's own mailbox; live channel, test / tooling path, off until used)
 #include "cas_launch.h"      // S110 CASENTRY: --wwe2k14_launch=@cas (Create a Superstar, no menu input) and --wwe2k14_cas_flow_dump (dev; owner-update tick, default off)
+#include "tex_dump_cvars.h"  // S111 TEXDUMP: --wwe2k14_tex_dump / --wwe2k14_tex_dump_frame (dev / test; the dump of our bound image and the game's guest copy, default off)
 #include "wm30_fire.h"     // S101 lane 108: !wm30 fire BANK (a 30 Years scene fired through the game's own Lua call 1003; live channel, default off)
 #include "upscale_guard.h"  // Session 37: a failed FSR turns itself off with a notice (with --wwe2k14_fsr)
 #include "direct_start.h"   // Session 53: a release started without the launcher (hand-off, settings file, message)
@@ -138,6 +139,7 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
 #include "keyboard_player.h"  // Session 76: --wwe2k14_keyboard_own_player (the keyboard is a player of its own)
 #include "focus_widget.h"  // Session 91: which input widget has the input, and its cursor (the navigator's game_where)
 #include "mouse_menu.h"  // Session 67: --wwe2k14_mouse_menus (the mouse points, clicks and scrolls in the list menus)
+#include "ui_box_recorder.h"  // S111 UIBOXREC: where the game drew each layout element this frame (read by the colour square, mouse_colour.h; gate: --wwe2k14_mouse_menus, never in a match)
 #include "create_readback.h"  // Session 57: --wwe2k14_readback_sequences (exact readback in the create modes, default on)
 #include "load_pipeline_wait.h"  // Session 57: --wwe2k14_load_pipeline_wait (no skipped draws during in-game loads)
 #include "post_swap.h"  // Session 72: our post-effect shaders (gpu_native_shader_swap)
@@ -1279,7 +1281,8 @@ class Wwe2k14App : public rex::ReXApp {
     wwe2k14::runin::InstallBind();  // Session 16: F9 = run-in (no-op unless --wwe2k14_runin)
     wwe2k14::photo::Install();  // Session 33 photo mode; no-op unless --wwe2k14_photo_mode
     wwe2k14::typing::Install(window());  // Session 55; no-op unless --wwe2k14_keyboard_typing
-    wwe2k14::mouse_menu::Install(window());  // Session 67 (the cvar is checked per event: live switchable)
+    wwe2k14::mouse_menu::Install(  // Session 67 (the cvar is checked per event: live switchable); S111 MOUSEVERBS: the poster the script's mouse verbs use
+        window(), [this](std::function<void()> f) { return app_context().CallInUIThreadDeferred(std::move(f)); });
     wwe2k14::wm30::Install();   // Session 34; no-op unless --wwe2k14_wm30
     wwe2k14::bookmark::Install(harness);  // Session 29: F11 = "that, just now" bundle (Session 58: players too)
 #if WWE2K14_STREAM()  // S103 P9 (A24)

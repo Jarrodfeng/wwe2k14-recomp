@@ -1,0 +1,4 @@
+name = "new_src"
+order = 30
+reads = '''added / renamed .cpp files (the diff) against the build lists'''
+func = "check_new_src"

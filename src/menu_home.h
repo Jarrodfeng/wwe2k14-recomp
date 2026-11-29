@@ -13,6 +13,7 @@
 #include "game_state.h"
 #include "menu_goto_core.h"
 #include "menu_home_core.h"
+#include "event_bus_msgbox.h"   // BoxBody: the one reader of the box's body text
 
 namespace wwe2k14::menu_home {
 
@@ -35,10 +36,12 @@ inline bool ReadHost(const char* name, uint32_t* out) {
 
 // The box's own text for messages (MSGBOX claim 11 [C]: expanded at box+361). The encoding is not read [U]: printable ASCII only.
 inline std::string BoxText(uint32_t box) {
-  std::string s;
+  // The one box-text reader (src\event_bus_msgbox.h BoxBody: the wrapped lines joined; a first-NUL cut kept only the first line, S111).
   const uint8_t* p = g_env.bytes ? g_env.bytes(box + kBoxChars) : nullptr;
-  for (uint32_t i = 0; p && i < 80 && p[i] >= 0x20 && p[i] < 0x7F; ++i) s += char(p[i]);
-  return s;
+  if (!p) return {};
+  static_assert(kBoxChars == wwe2k14::events::msgbox::kBoxChars, "the box text offset");
+  const uint32_t base = box + kBoxChars;
+  return wwe2k14::events::msgbox::BoxBody([&](uint32_t a) { return p[a - base]; }, box, 80);
 }
 
 inline View ReadView(uint64_t frame) {

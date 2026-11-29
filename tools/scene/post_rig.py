@@ -52,6 +52,8 @@ def parse_consts(text):
     out['depth_linear'] = bool(d and d.group(1) == 'linear')
     w = re.search(r'const ps g_f4DOFParam2 c\d+ x1: ([^\n]+)', text)   # the downsample's c21: its .w is what S+172 must hold (same unit)
     out['down_w'] = float(w.group(1).split()[3]) if w else 0.0003
+    dc = re.search(r'const ps g_fDownColor c\d+ x1: ([^\n]+)', text)   # S111 POSTDEFAULTS: the bright pass's c16.x is what S+196 must hold
+    out['down_color'] = float(dc.group(1).split()[0]) if dc else 0.0
     return out
 
 
@@ -75,6 +77,10 @@ def make_row(c, bad=False):
         s[OFF[k] // 4] = word_of(x)
     for i in range(3):
         s[OFF['fogc27'] // 4 + i] = word_of(c['RGB'][i])
+    if 'Alpha' in c:   # S111 POSTDEFAULTS: c29 = S+688.., c30 = S+692.. (sub_82C1B668): c29.y and c30.x are one word
+        s[688 // 4] = word_of(c['Alpha'][0])
+        s[692 // 4] = word_of(c['Alpha'][1])
+    s[196 // 4] = word_of(c['down_color'])   # S+196 -> the bright pass's c16.x (sub_82C1CC30)
     if 'BloomScale' in c:
         s[OFF['bloomc31'] // 4] = word_of(c['BloomScale'][0])
         s[OFF['bloomc32'] // 4] = word_of(c['StarScale'][0])

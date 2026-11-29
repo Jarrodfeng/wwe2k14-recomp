@@ -26,14 +26,16 @@ import qnames  # noqa: E402
 import qunits  # noqa: E402
 import qseen  # noqa: E402
 import qread  # noqa: E402
+import qreadbest  # noqa: E402
 import qreadverify  # noqa: E402
 import qpattern  # noqa: E402
 import qpattern_rules2  # noqa: E402
+import qsheetgpu  # noqa: E402
 
 SRC = os.path.dirname(os.path.dirname(HERE))
 RANK = {'high': 3, 'medium': 2, 'low': 1, 'unknown': 0}
 CONF = {'high': 'h', 'medium': 'm', 'low': 'l', 'unknown': '?'}
-PRIO = {'anc': 80, 'strsig': 78, 'obs': 75, 'ind': 70, 'vslot': 65, 'str': 60, 'out': 50, 'in': 55, 'fld': 30}
+PRIO = {'shape': 90, 'anc': 80, 'strsig': 78, 'obs': 75, 'ind': 70, 'vslot': 65, 'str': 60, 'out': 50, 'gpu': 72, 'in': 55, 'fld': 30}
 WIDE = ('open', 'offset', 'cand')
 NOISE = re.compile(r'^__(save|rest)')
 MAXKB = 12
@@ -190,9 +192,11 @@ def kind_of(text):
 
 def build(c, uid, max_kb=MAXKB, earlier=True):
     """-> (text, flags). flags: has_name, has_anchor, has_observed, size_full (bytes before the cap), dropped.
-    earlier=False: the sheet a READER is given (q read pick, pick --reread, qlsheet_todo): no earlier model reading of the unit (the `read:`
-    line with its confidence), no reader-proposed name `read NAME [r:..]` and no probe verdict tag. S111 FOLD: a reading shown them took part
-    of its answer and its confidence from them (the same rule that removed the listing sheets' # NEIGHBOURS part); `q sheet` keeps them."""
+    earlier=False: the sheet a READER is given (q read pick, pick --reread, qlsheet_todo): no reader-proposed name `read NAME [r:..]` and no
+    function verdict tag. S111 FOLD: a name shown them took part of its answer. S111 READBEST: the unit's STORED READINGS are on every sheet of
+    an already-read unit (best in full, the others one line each: qreadbest.sheet_lines), so a re-read sharpens what is stored instead of
+    replacing it blind (S111 FOLD had hidden them: 158 high opus readings were re-labelled low by readers who never saw them). A unit never
+    read has none, so a fresh reader still reads blind."""
     u = c.units.execute('select lo,hi,n_funcs from unit where unit_id=?', (uid,)).fetchone()
     if not u:
         raise SheetError('no unit %s (0..%d)' % (uid, c.n_units - 1))
@@ -282,6 +286,8 @@ def build(c, uid, max_kb=MAXKB, earlier=True):
     sites_total = sites_seen = 0
     n_vslot = 0
     conflicts = []
+    shp = collections.Counter()
+    gpu = qsheetgpu.calls(c, lo, hi, xdk=qsheetgpu.xdk_for(c))      # RENDER100: D3D-layer callees by address (the out line counts the unnamed ones only)
     fv = qreadverify.func_verdicts(lo, hi) if earlier else {}        # VERIFYMARK: [v:..], the verdict on the newest reading
     rd_names = qread.proposed_names(lo, hi) if earlier else {}      # reader candidates: tagged [r:..], never counted as a name
     for f in members:
@@ -314,6 +320,11 @@ def build(c, uid, max_kb=MAXKB, earlier=True):
         if f not in rd_names and f in fv:        # a probe's verdict on the function itself (no read name to hang it on)
             hdr = hdr.rstrip() + qreadverify.tag(fv[f])
         lines.append(('hdr', hdr))
+        so = c.shapes.shape(f) if getattr(c, 'shapes', None) else None      # S111 SHAPECLASS: the mechanical shape (qshape.py), set by the pick tools
+        if so is not None:
+            shp[so.cls] += 1
+            if so.cls != 'logic':         # a function with no shape line is logic (q fn prints why)
+                lines.append(('shape', ' ' + so.line()))
         anc = []
         if f in hf:
             anc.append('hook ' + ','.join(hf[f][:2]))
@@ -348,6 +359,8 @@ def build(c, uid, max_kb=MAXKB, earlier=True):
             o = set(x for x in outs[f] if not (c.label(x) and NOISE.match(c.label(x))))
             if o:
                 lines.append(('out', ' ' + edge_line('out', o)))
+        if f in gpu:
+            lines.append(('gpu', qsheetgpu.line(c, gpu[f], gpu.drop)))
         # indirect: static
         ic = icalls.get(f, [])
         if ic:
@@ -408,9 +421,19 @@ def build(c, uid, max_kb=MAXKB, earlier=True):
             'game names: ' + (lst(allg, 8) if allg else 'none'),
             'db names: ' + (lst(sorted(set(dnames)), 8) if dnames else 'none') +
             ('  systems: ' + ' '.join('%s=%d' % kv for kv in sysc.most_common(6)) if sysc else '')] + conflicts
-    rl = qread.read_line(uid) if earlier else None
-    if rl:
-        head.append(rl + qreadverify.tag(qreadverify.unit_verdict(uid)))
+    if gpu:
+        head.append(qsheetgpu.header(gpu, c))
+    rc = qread.open_ro()                 # S111 READBEST: every sheet of an already-read unit carries its stored readings (qreadbest.sheet_lines)
+    if rc is not None:
+        try:
+            if getattr(c, 'shapes', None):
+                head.append(c.shapes.page_line(rc, uid))        # S111 SHAPECLASS: the unit's current page (qclaimview.page_units)
+                nm = sum(v for k, v in shp.items() if k != 'logic')
+                head.append('shapes: %d of %d mechanical%s; no shape line = logic'
+                            % (nm, sum(shp.values()), ' (' + ' '.join('%s %d' % kv for kv in shp.most_common() if kv[0] != 'logic') + ')' if nm else ''))
+            head += qreadbest.sheet_lines(rc, uid, qreadverify.tag)
+        finally:
+            rc.close()
     # footer: only the counts that are not zero
     foot = []
     wsum = sum(wide_n.values())

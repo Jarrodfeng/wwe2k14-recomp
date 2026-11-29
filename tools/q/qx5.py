@@ -551,7 +551,10 @@ def print_cvar(r, args):
 WRITE_RX = '(?:\\s*(?:=(?!=)|\\+=|-=|\\*=|/=|\\|=|&=|\\^=|<<=|>>=|\\+\\+|--)|\\s*\\.\\s*(?:store|exchange|fetch_\\w+|push_back|emplace\\w*|insert|erase|clear|assign|reset|swap|resize)\\s*\\()'
 
 
-ANDROID_FILES_VER = 1
+if HERE not in sys.path:
+    sys.path.append(HERE)
+import qcodestamp   # noqa: E402  S111 TOOLBATCH1 (qcache_lint): keyed on the code that scans too
+ANDROID_FILES_VER = '1/' + qcodestamp.stamp('qx5.py')
 
 
 def android_files(root):

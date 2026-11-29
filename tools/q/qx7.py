@@ -9,8 +9,6 @@ r"""qx7: two whole-game indexes over the generated listing (S103 lane QX4): virt
         SLOT_OFFSET is a byte offset (0x34 = slot 13: offset / 4). Default = sites whose receiver pointer was loaded `lwz rY,0(rZ)` (a real vtable call);
         --all also lists the other `lwz OFF(rY)` + mtctr calls (a callback field of a struct). --class VT = only sites whose class is known to be VT (an address
         of a vtable, any slot address of it, or a class-name substring); it says how many sites of that offset have an UNRESOLVED receiver (they may belong to the class).
-        --vt 0xVT (S111 QVCALLVT, tools/q/qvcallvt.py) = the same for a RAW vtable address with no RTTI (menu pages, frames): the class and its derived classes
-        come from the constructors (q class), a site is kept when its receiver traces to one (the `how` column), the others are counted (other class / unresolved).
     py tools/q/q.py nodes [CATEGORY] [--json] [--limit N]
         the draw-node registry: every `bl 0x82C30A10` (sub_82C30A10(node, category, on)) call site: enclosing function, category (a `li r4,N`, else the unresolved
         source), the node's vtable (the constant stored at +0 of the node in the enclosing function), the class name, and slot 1 (vtable + 4: the node's draw
@@ -44,8 +42,9 @@ VERSION = 4      # S105 D (F1): also in the FILE NAME (vcall.s4.db, db_name()): 
 
 
 def db_name():
-    """the table's file name carries the version (vcall.s2.db): a q of another version uses ANOTHER file and never opens, wipes or rebuilds this one (the design of qasset.db_name)"""
-    return 'vcall.s%d.db' % VERSION
+    """the table's file name carries the version AND the class-pass stamp (vcall.s4.<stamp12>.db, S111 VCALLNAME): a q of another version, or a checkout whose qclassflow.py
+    differs, uses ANOTHER file and never opens, wipes or rebuilds this one (the design of qflow_db.db_name); a stale stamp is just an old file beside it"""
+    return 'vcall.s%d.%s.db' % (VERSION, classflow_stamp())
 
 
 def vdb_path():
@@ -59,9 +58,30 @@ def other_index_files(path=None):
     d = os.path.dirname(path)
     me = os.path.basename(path)
     try:
-        return sorted(f for f in os.listdir(d) if re.match(r'^vcall(\.s\d+)?\.db$', f) and f != me)
+        return sorted(f for f in os.listdir(d) if re.match(r'^vcall(\.s\d+)?(\.[0-9a-f]{12})?\.db$', f) and f != me)
     except OSError:
         return []
+
+def prune_old(path, keep=3, min_age_s=3600):
+    r"""S111 VCALLNAME: tools\harness\tidy_out.py holds harness/index whole, so a table of a stale class-pass stamp (vcall.s<V>.<stamp12>.db) is pruned here, after a
+    successful build of the default file: this file + the `keep - 1` newest others stay, and none younger than min_age_s (another checkout may be reading it)"""
+    d, me = os.path.dirname(path), os.path.basename(path)
+    if os.path.normcase(d) != os.path.normcase(IDX) or me != db_name():
+        return []
+    rows = []
+    for f in os.listdir(d):
+        if f != me and re.match(r'^vcall\.s\d+\.[0-9a-f]{12}\.db$', f):
+            rows.append((os.path.getmtime(os.path.join(d, f)), f))
+    gone = []
+    for mt, f in sorted(rows, reverse=True)[keep - 1:]:
+        if time.time() - mt >= min_age_s:
+            try:
+                os.remove(os.path.join(d, f))
+                gone.append(f)
+            except OSError:
+                pass      # a reader holds it: the next build prunes it
+    return gone
+
 
 INS_RE = re.compile(r'^\t// ([A-Za-z][\w.+\-]*) ?(.*?)\s*$')
 LABEL_RE = re.compile(r'^loc_([0-9A-F]{8}):')
@@ -715,6 +735,13 @@ def _fingerprint():
         return '?'
 
 
+def classflow_stamp():
+    r"""S111 GLOBCLASS: a stamp of the class pass (tools\q\qclassflow.py, the rules that fill icall_target): it keys the shared table beside the codegen fingerprint, so an
+    edit of a rule rebuilds the table on the next open (VERSION is hand-bumped; tools\lint\qcache_lint.py)"""
+    import qcodestamp
+    return qcodestamp.stamp('qclassflow.py')
+
+
 def _free_ram_gb():
     try:
         import ctypes
@@ -748,10 +775,67 @@ def _index_con():
     return c
 
 
+WAIT_BUILD_S = 900.0     # a caller that finds another process building waits at most this long for it
+
+
+def _is_fresh(path):
+    """the table at `path` opens and carries this version (and, for the shared file, this fingerprint)"""
+    if not os.path.exists(path):
+        return False
+    try:
+        c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        try:
+            meta = dict(c.execute('SELECT key, value FROM meta').fetchall())
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return False
+    return not (meta.get('version') != str(VERSION) or (path == vdb_path() and (meta.get('fingerprint') != _fingerprint() or meta.get('classflow_code') != classflow_stamp())
+                                                        and os.path.isdir(GEN)))
+
+
 def build(path=None, gen=None, jobs=None, quiet=False, files=None, index_con=None):
+    """ONE build at a time per table (S111 SLICECACHE: ten q processes found the table stale at once and each built its own, 82 dead temps of 270 KB-22 MB were
+    left): qpublish's lock `<path>.lock`; a caller that finds a live builder waits for it and returns when the table is fresh, else builds itself. The temp
+    `<path>.<pid>.tmp` is removed whatever happens here, and temps of dead pids are swept (qpublish.sweep)."""
+    import qpublish
+    path = path or vdb_path()
+    qpublish.sweep(path)
+    lk, t0 = qpublish.acquire(path), time.time()
+    # S111 review: inside a q call the watchdog (qtimeout.DEADLINE, 120 s) fires long before WAIT_BUILD_S and kills a waiter with a line that does not say
+    # why; the wait ends 5 s before it instead, with an error naming the builder (a waiter holds no lock and no temp: nothing is left behind either way)
+    dl = getattr(sys.modules.get('qtimeout'), 'DEADLINE', None)
+    limit = min(t0 + WAIT_BUILD_S, dl - 5.0) if dl else t0 + WAIT_BUILD_S
+    said = False
+    while not lk:
+        pid = qpublish.holder(path)
+        if pid is None:       # the builder is gone (or finished): fresh table -> use it; else take the lock ourselves
+            if files is None and _is_fresh(path):
+                return path
+            lk = qpublish.acquire(path)
+        elif time.time() > limit:
+            raise XError(f'another process (pid {pid}) is building {path} (~2 min; waited {time.time() - t0:.0f} s): ask again when it is done, '
+                         f'or py tools\\q\\qx7.py --build by hand when it is gone')
+        else:
+            if not said:
+                print(f'q: pid {pid} is building {path}: waiting for it (up to {limit - t0:.0f} s)', file=sys.stderr)
+                said = True
+            time.sleep(1.0)
+    try:
+        return _build(path, gen, jobs, quiet, files, index_con)
+    finally:
+        tmp = f'{path}.{os.getpid()}.tmp'
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        qpublish.release(lk)
+
+
+def _build(path, gen, jobs, quiet, files, index_con):
     """scan every generated recomp .cpp into vcall.s<VERSION>.db (atomic: temp file, then replace)"""
     from concurrent.futures import ProcessPoolExecutor
-    path = path or vdb_path()
     gen = gen or GEN
     t0 = time.time()
     con = index_con or _index_con()
@@ -802,7 +886,8 @@ def build(path=None, gen=None, jobs=None, quiet=False, files=None, index_con=Non
     nn = out.execute('SELECT COUNT(*) FROM nodes').fetchone()[0]
     out.executemany('INSERT INTO meta VALUES (?,?)', [('version', str(VERSION)), ('fingerprint', _fingerprint()), ('built', time.strftime('%Y-%m-%d %H:%M')),
                                                        ('seconds', f'{time.time() - t0:.1f}'), ('jobs', str(jobs)), ('files', str(len(files))),
-                                                       ('switch_bctr', str(n_switch)), ('icall_sites', str(len(icalls))), ('classflow', cftext)])
+                                                       ('switch_bctr', str(n_switch)), ('icall_sites', str(len(icalls))), ('classflow', cftext),
+                                                       ('classflow_code', classflow_stamp())])
     out.commit()
     out.close()
     delay, waited = 0.25, 0.0      # a reader holding the old file open (Windows) refuses the replace: back off ~30 s, then give up quietly (S105 D, F-2)
@@ -821,6 +906,7 @@ def build(path=None, gen=None, jobs=None, quiet=False, files=None, index_con=Non
             time.sleep(delay)
             waited += delay
             delay = min(delay * 2, 4.0)
+    prune_old(path)
     if not quiet:
         other = other_index_files(path)      # S105 D: files of other versions beside ours are left alone, named here
         print(f'q: built {path}: {nv} virtual-call rows, {nn} node registrations, {len(files)} files, {jobs} workers, {time.time() - t0:.1f} s'
@@ -830,16 +916,7 @@ def build(path=None, gen=None, jobs=None, quiet=False, files=None, index_con=Non
 
 def open_vdb(path=None):
     path = path or vdb_path()
-    stale = True
-    if os.path.exists(path):
-        try:
-            c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
-            meta = dict(c.execute('SELECT key, value FROM meta').fetchall())
-            c.close()
-            stale = meta.get('version') != str(VERSION) or (path == vdb_path() and meta.get('fingerprint') != _fingerprint() and os.path.isdir(GEN))
-        except sqlite3.Error:
-            stale = True
-    if stale:
+    if not _is_fresh(path):
         build(path)
     c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
     c.row_factory = sqlite3.Row
@@ -913,7 +990,6 @@ def vcall_main(argv, con=None):
     ap = argparse.ArgumentParser(prog='q vcall')
     ap.add_argument('offset', help='slot byte offset (0x34 = slot 13)')
     ap.add_argument('--class', dest='cls', default=None, help='vtable address (any slot address of it) or a class-name substring')
-    ap.add_argument('--vt', default=None, metavar='0xVT', help='S111 QVCALLVT: a RAW vtable address (no RTTI needed): the sites whose receiver traces to an object of that class (qvcallvt.py)')
     ap.add_argument('--all', action='store_true', help='also the non-vtable `lwz OFF(rY)` calls')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--limit', type=int, default=60)
@@ -933,23 +1009,8 @@ def vcall_main(argv, con=None):
     nonvt = sum(1 for r in rows if not r['via_vt'])
     if not a.all:
         rows = [r for r in rows if r['via_vt']]
-    vt_how, vt_other, vt_unres, vt0 = {}, 0, 0, None
-    if a.vt:
-        if a.cls:
-            raise XError('--vt and --class are two ways to name the class: give one')
-        import qvcallvt
-        import qslice
-        try:
-            kept, vt_other, vt_unres, tg = qvcallvt.pick(qslice.QSource(icon), parse_num(a.vt), rows)
-        except (qvcallvt.VcvError, qvcallvt.qstruct.StructError, qslice.SliceError) as e:
-            raise XError(str(e))
-        vt0 = tg.vt
-        vt_how = {r['site']: h for r, h in kept}
-        rows = [r for r, _h in kept]
 
     def classes_of(r):
-        if vt0 is not None:
-            return [vt0]
         if r['cls']:
             return [r['cls']]
         if r['this_recv']:
@@ -968,6 +1029,14 @@ def vcall_main(argv, con=None):
         if not sel_vt:
             sel_vt = {vt for vt, n in cnames.items() if c.lower() in (n or '').lower()}
         if not sel_vt:
+            import qvcallraw      # S111 QMISS7: a vtable address with no RTTI is a class too (qvcallraw.py)
+            raw = qvcallraw.parse(c)
+            if raw is not None and qvcallraw.is_raw_vtable(icon, Img(), raw):
+                if a.reg or a.value:
+                    raise XError(f'--class {c}: a vtable with no RTTI takes no --reg / --value (qvcallraw.py has no per-tier argument histogram); '
+                                 f'q vcall {a.offset} --reg {a.reg or "rN"} gives it over every site at that offset')
+                import qdecomp
+                return qvcallraw.run(icon, v, Img(), raw, off, a, names, cnames, slot_of, hx, lambda m: qdecomp.decompile(icon, m)['lines'])
             raise XError(f'--class {c}: no RTTI vtable / class matches')
     res = []
     unresolved = 0
@@ -981,8 +1050,6 @@ def vcall_main(argv, con=None):
                 continue
         res.append({'site': hx(r['site']), 'func': f"sub_{r['func']:08X}", 'name': names.get(r['func'], ''), 'kind': r['kind'], 'via_vtable': bool(r['via_vt']),
                     'receiver': r['recv'], 'r3_is_receiver': bool(r['r3ok']), 'classes': [{'vt': hx(c), 'name': cnames.get(c, '?')} for c in cl]})
-        if vt0 is not None:
-            res[-1]['how'] = vt_how[r['site']]
     if a.reg or a.value:
         import qargs
         try:
@@ -991,15 +1058,13 @@ def vcall_main(argv, con=None):
             raise XError(str(e))
     if a.json:
         print(json.dumps({'offset': off, 'slot': off // 4, 'sites_at_offset': total, 'non_vtable_hidden': 0 if a.all else nonvt,
-                          'unresolved_omitted': unresolved if sel_vt is not None else (vt_unres if vt0 is not None else None),
-                          'other_class_omitted': vt_other if vt0 is not None else None, 'sites': res}, indent=1))
+                          'unresolved_omitted': unresolved if sel_vt is not None else None, 'sites': res}, indent=1))
         return 0
     print(f'q vcall 0x{off:X} (slot {off // 4}): {len(res)} site(s) listed of {total} `lwz {off}(rY)` + mtctr call site(s) in the generated code')
     for x in res[:a.limit]:
         cl = ', '.join(f"{c['name']}@{c['vt']}" for c in x['classes'][:3]) + (' ...' if len(x['classes']) > 3 else '')
         print(f"  {x['site']}  {x['func']:13s} {x['name'][:34]:34s} {x['kind']:4s} recv: {x['receiver']}" + (f'  class: {cl}' if cl else '')
-              + ('' if x['via_vtable'] else '  [not a vtable load]') + ('' if x['r3_is_receiver'] else '  [FLAG: r3 at the call is not the receiver]')
-              + (f"  <- {x['how']}" if 'how' in x else ''))
+              + ('' if x['via_vtable'] else '  [not a vtable load]') + ('' if x['r3_is_receiver'] else '  [FLAG: r3 at the call is not the receiver]'))
     if len(res) > a.limit:
         print(f'  ... {len(res) - a.limit} more (--limit N)')
     flagged = sum(1 for x in res if not x['r3_is_receiver'])
@@ -1009,8 +1074,6 @@ def vcall_main(argv, con=None):
         print(f'  ({nonvt} more site(s) read the pointer from a field that is not `lwz rY,0(rZ)`: --all)')
     if sel_vt is not None:
         print(f'  ({unresolved} site(s) of this offset have a receiver whose class the straight-line code does not show: they may belong to the class)')
-    if vt0 is not None:
-        print(f'  (--vt {hx(vt0)}: {vt_other} site(s) traced to another class are left out; {vt_unres} site(s) whose receiver the slicer cannot type are left out: they may belong to the class)')
     print("  (receiver tracked through the function's branches (paths met at labels); `this` = the function's own r3; classes for `this` = RTTI vtables the function is a slot of)")
     return 0
 

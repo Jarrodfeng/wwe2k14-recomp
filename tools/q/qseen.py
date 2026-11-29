@@ -9,7 +9,9 @@ Source: every out/harness/coverage/*/icalls.tsv of the main checkout (folders en
 script did later), written by a run with --wwe2k14_coverage=true --wwe2k14_icalls=true. Header `func lr target`, hex.
 A bctrl row's call site is lr - 4. When lr - 4 is not a static indirect site (vcall.s*.db `icall`), the row is a TAIL call from
 `func` (a tail bctr has no site of its own): stored with site 0 and joined on func.
-The table lives in out/harness/index/seen.s1.db (rebuilt when the set of tsv files, their mtimes / sizes, or the static site table change).
+The table lives in out/harness/index/seen.s1.<stamp12>.db (S111 VCALLNAME: the stamp is the vcall table's class-pass stamp, qx7.classflow_stamp, so a checkout whose
+rules differ has its own file and none rebuilds another's); rebuilt when the set of tsv files, their mtimes / sizes, or the static site table (its name, codegen
+fingerprint and class-pass stamp) change.
 MAY BE INCOMPLETE: observed = seen in N runs, never a complete list. A site or caller not listed has not been seen in a run,
 which is not "never calls".
 """
@@ -24,7 +26,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = r'C:\Users\Jarrod\wwe2k14-recomp'
 IDX = os.path.join(MAIN, 'out', 'harness', 'index')
 COV = os.path.join(MAIN, 'out', 'harness', 'coverage')
-SEEN_DB = os.path.join(IDX, 'seen.s1.db')
+sys.path.insert(0, HERE)
+import qx7  # noqa: E402
+
+
+def seen_name():
+    """seen.s1.<stamp12>.db: the file name carries the vcall table's rule stamp (qx7.classflow_stamp), never one shared file (the design of qx7.db_name)"""
+    return 'seen.s1.%s.db' % qx7.classflow_stamp()
+
+
+SEEN_DB = os.path.join(IDX, seen_name())
 INCOMPLETE = 'observed = seen in the recorded runs, never a complete list; a site or caller not listed has not been seen, which is not "never calls".'
 MASK = 0xFFFFFFFF
 
@@ -34,15 +45,21 @@ class SeenError(Exception):
 
 
 def vdb_file():
-    """the static indirect-site table: whatever vcall.s*.db the index folder holds at the newest version (read only, never built here)"""
+    """the static indirect-site table (read only, never built here): WWE_QVCALL_DB, else this checkout's own table (qx7.vdb_path: its version + rule stamp), else the
+    newest vcall.s*.db the folder holds (version, then mtime) when this checkout's has not been built yet"""
     env = os.environ.get('WWE_QVCALL_DB')
     if env:
         return env
+    mine = os.path.join(IDX, qx7.db_name())
+    if os.path.exists(mine):
+        return mine
     best = None
     for f in glob.glob(os.path.join(IDX, 'vcall.s*.db')):
-        m = re.search(r'vcall\.s(\d+)\.db$', f)
-        if m and (best is None or int(m.group(1)) > best[0]):
-            best = (int(m.group(1)), f)
+        m = re.search(r'vcall\.s(\d+)(\.[0-9a-f]{12})?\.db$', f)
+        if m:
+            k = (int(m.group(1)), os.path.getmtime(f))
+            if best is None or k > best[0]:
+                best = (k, f)
     return best[1] if best else None
 
 
@@ -63,9 +80,36 @@ def ro(path):
 def stamp(files, vdb):
     parts = ['%s:%d:%d' % (run_name(f), int(os.stat(f).st_mtime), os.stat(f).st_size) for f in files]
     if vdb and os.path.exists(vdb):
-        st = os.stat(vdb)
-        parts.append('vdb:%s:%d:%d' % (os.path.basename(vdb), int(st.st_mtime), st.st_size))
+        parts.append('vdb:%s:%s' % (os.path.basename(vdb), vdb_stamp(vdb)))      # the table's own stamp, not its mtime (S111 VCALLNAME)
     return '|'.join(parts)
+
+
+def vdb_stamp(vdb):
+    """the vcall table's codegen fingerprint + class-pass stamp (its meta rows); '' for a table without them (a test's)"""
+    try:
+        c = ro(vdb)
+        try:
+            m = dict(c.execute('select key, value from meta'))
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return ''
+    return '%s.%s' % (m.get('fingerprint', ''), m.get('classflow_code', ''))
+
+
+def sweep_tmp(db_path):
+    """remove the `<db>.tmp<pid>` files a failed build left (a PermissionError of os.replace, a kill): only those of a pid that is gone, never this process's own"""
+    import qpublish
+    for p in glob.glob(glob.escape(db_path) + '.tmp*'):
+        try:
+            pid = int(p[len(db_path) + 4:])
+        except ValueError:
+            continue
+        if pid != os.getpid() and not qpublish.pid_alive(pid):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 def static_sites(vdb):
@@ -130,6 +174,7 @@ def build(verbose=False, db_path=None):
         for k in keys:
             count[k] = count.get(k, 0) + 1
         runs_meta.append((run_name(f), len(rows), int(os.stat(f).st_mtime)))
+    sweep_tmp(db_path)
     tmp = db_path + '.tmp%d' % os.getpid()
     if os.path.exists(tmp):
         os.remove(tmp)
@@ -145,7 +190,25 @@ def build(verbose=False, db_path=None):
     w.executemany('insert into meta values (?,?)', [('stamp', stamp(files, vdb)), ('build_s', '%.1f' % (time.time() - t0))])
     w.commit()
     w.close()
-    os.replace(tmp, db_path)
+    delay, waited = 0.25, 0.0      # a reader holding the file (Windows) refuses the replace: back off ~10 s, then drop the temp and keep the old file (as qx7.build)
+    while True:
+        try:
+            os.replace(tmp, db_path)
+            break
+        except PermissionError:
+            if waited >= 10:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                if not os.path.exists(db_path):
+                    raise
+                print('q: a reader holds %s: the new table was not swapped in, answering from the old one' % db_path, file=sys.stderr)
+                return
+            time.sleep(delay)
+            waited += delay
+            delay = min(delay * 2, 2.0)
+    sweep_tmp(db_path)
     if verbose:
         print('seen.s1.db: %d runs, %d distinct (site, func, target) rows, %.1f s' % (len(files), len(count), time.time() - t0), file=sys.stderr)
 

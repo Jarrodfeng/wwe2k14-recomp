@@ -1,0 +1,4 @@
+name = "rowmap"
+reads = '''src\ / probes\ code: a SmartMenu row mapped to an item as scroll + row instead of menu_scroll ListItemAt (record +188)'''
+script = 'tools/scene/rowmap_lint.py'
+gate = 'rowmap_inputs'

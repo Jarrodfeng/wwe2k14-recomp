@@ -1,0 +1,55 @@
+# harness: flags --wwe2k14_coverage=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_replay_mode=true
+# S111 lane MC_RUNS, run 13 (docs\research\s111\MC_RUNS.md), row 25: do `sub_828257D0` / `sub_82825838` (the options manager's SmartMenu create / destroy) run in the ONLINE menu offline
+# (main menu item 4, Xbox Live; the Xbox Live notice) and in Create a Story? COVERAGE exe only (out\build\win-amd64-coverage-off; windows end at each `mark`, the function lists are
+# out\harness\coverage\<run>\NN_<text>.txt). The stored coverage (19 scenarios, incl. the story route s44_story_check / s111 sweeps) already has 0 hits of both (MENUFIX13): the new window is the online menu.
+# Path: main menu, DOWN until cursor 4 (Xbox Live), A; the notice's text is logged; `home` answers the box by kind (src\menu_home.h) and backs to the main menu; then CREATIONS (cursor 3)
+# > STORY (DOWN x5) > A (the story menu), A (open) for the Create a Story window. Marks name the window that ENDS at them. Never saves, never answers a save prompt.
+on_fail continue
+log bench: start scene mc_cov_online
+include boot_to_menu
+wait_state menu 1 1200 30
+mark 1 main_menu
+log mcc: Xbox Live (main menu item 4)
+press_until_state DOWN cursor >=4 24 30 5 if_needed
+press_until_state UP cursor 4 24 30 5 if_needed
+screenshot mcc_on_xbl
+mark 2 to_online
+press A
+wait_frames 300
+log_text 16
+log_state seq
+log_state menu
+screenshot mcc_online_1
+mark 3 online_menu_a
+wait_frames 300
+log_text 16
+log_state seq
+log_state menu
+screenshot mcc_online_2
+mark 4 online_menu_b
+log mcc: home (answers the box, backs out)
+home
+wait_state menu 1 1200 30 optional
+mark 5 home
+log mcc: CREATIONS > STORY
+include menu_to_creations
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+wait_frames 30
+mark 6 creations_menu
+press A
+wait_frames 300
+log_text 12
+screenshot mcc_story_menu
+mark 7 story_menu
+press A
+wait_frames 600
+log_text 12
+screenshot mcc_story_open
+mark 8 story_open
+log bench: done
+wait_frames 30
+quit

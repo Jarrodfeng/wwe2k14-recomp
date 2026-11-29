@@ -38,7 +38,7 @@ inline uint32_t ProbeWord(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
   std::memcpy(&v, base + a, 4);
   return std::byteswap(v);
 }
-inline float ProbeFloat(const uint8_t* base, uint32_t a) { return std::bit_cast<float>(ProbeWord(base, a)); }
+inline float ProbeFloat(const uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) { return std::bit_cast<float>(ProbeWord(base, a WWE_FEED_LOC_ARG)); }   // S111 FEEDLOC2: the caller's line, not this one
 
 // One line per DISTINCT early-return reason (run 13 printed nothing: this says why, and the "hook alive" line says whether sub_827F8808's hook is reached at all).
 inline void ProbeWhy(int code, const char* why, uint64_t frame, uint32_t mgr, uint32_t n, uint32_t rigs, uint32_t objs) {

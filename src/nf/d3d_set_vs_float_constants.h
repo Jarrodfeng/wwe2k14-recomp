@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include "../feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
 #include <cstdint>
 #include <cstring>
 
@@ -39,7 +40,8 @@ REXCVAR_DECLARE(std::string, wwe2k14_nf_d3d_set_vs_float_constants);
 
 namespace wwe2k14::nf_d3d_set_vs_float_constants {
 
-inline uint64_t Ld64(uint8_t* base, uint32_t a) {
+inline uint64_t Ld64(uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 8);
   uint64_t v;
   std::memcpy(&v, native_fn::Host(base, a), 8);
   return __builtin_bswap64(v);

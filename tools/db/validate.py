@@ -111,10 +111,12 @@ CLAIM_CODE_RE = re.compile(
     + r'|(?<![\w.])(?:%s)[+-]?\s+(?:cr\d\s*,\s*)?(?:sub_|loc_|lbl_|0x8[23])' % _BRANCHES
     + r'|(?<![\w.-])(?:blr|bctr|bctrl|beqlr|bnelr|bltlr|bgtlr|blelr|bgelr)(?![\w-])', re.I)
 CLAIM_FIELDS = ('address', 'function', 'offset', 'mark', 'claim', 'evidence', 'note')
-CLAIM_OPTIONAL = ('seam', 'ours', 'verdict', 'system', 'kind', 'key', 'name', 'site', 'scope', 'rev')   # kind / key / name / site: the TYPE column (S111 INDEX_PLAN lane B); scope (ABSLINT); rev (INDEX-REV)
+CLAIM_OPTIONAL = ('seam', 'ours', 'verdict', 'system', 'kind', 'key', 'name', 'site', 'scope', 'rev', 'supersedes', 'settled')   # settled (GAPCLOSE: COVERED|HABIT|DIFFERS on a [C] row); kind / key / name / site: the TYPE column (S111 INDEX_PLAN lane B); scope (ABSLINT); rev (INDEX-REV); supersedes (CLAIMCLASH review)
+CLAIM_SUPERSEDES_RE = re.compile(r'^docs/research/[\w./-]+\.md(?: \+0x[0-9A-Fa-f]+)?$')   # the form tools/handback/claims.py supersedes_value writes
 CLAIM_MAX = 300
 CLAIM_EVIDENCE_MAX = 200
 CLAIM_VERDICTS = ('match', 'replace', 'repeat')
+CLAIM_SETTLED = ('COVERED', 'HABIT', 'DIFFERS')
 SINGLE_LABEL_RE = re.compile(r'single label|needs? (?:a )?second label|\b[AB] only\b', re.I)
 NO_LABEL_RE = re.compile(r'not studied by either labell?er|neither labell?er|added by the reconciler', re.I)
 # "labels: ..." evidence items (the db's own convention for key systems).
@@ -470,6 +472,10 @@ def check_claim_rows(rep, rel, rows):
             code = claim_code(r['scope'])
             if code:
                 rep.err('claims', where, 'scope carries game code %r (db/ holds summaries only: say it in our own words)' % (code,))
+        if 'supersedes' in r and not (isinstance(r['supersedes'], str) and CLAIM_SUPERSEDES_RE.match(r['supersedes'])):
+            rep.err('claims', where, 'supersedes %r is not one note path docs/research/sNNN/NAME.md [+0xOFF] (tools/handback/claims.py writes it)' % (r.get('supersedes'),))
+        if 'settled' in r and not (r.get('mark') == 'C' and r.get('settled') in CLAIM_SETTLED):
+            rep.err('claims', where, 'settled %r is COVERED|HABIT|DIFFERS on a [C] row only (tools/handback/claims.py writes it)' % (r.get('settled'),))
         if 'rev' in r and not (r.get('mark') == 'C' and isinstance(r['rev'], str) and r['rev'].strip()):
             rep.err('claims', where, 'rev is a non-empty string on a [C] row only (tools/handback/rev_mark.py computes it)')
         check_claim_type(rep, where, r)

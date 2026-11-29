@@ -14,6 +14,8 @@ For a probe (which runs in the MAIN checkout and must never edit it) or the main
      hash of every path the note touches (and the note) in the main checkout's working tree is recorded before and compared after; a
      changed path fails loudly (exit 6) UNLESS main's HEAD moved and the path now equals the blob at the new HEAD (someone committed it).
      Main's HEAD moving or other paths changing is one informational line, never an error (the main session works while a landing runs)
+  2b. S111 LANDCOPY: the game_copy lint (tools\handback\note_copy.py) runs over every current / new / file block and the whole note: copied game
+     text refuses the landing (exit 8, the block named, nothing created). Text removed FROM the game's data goes in note_sites.py's ```delete form.
   3. the note is copied into the worktree (an uncommitted note in the main checkout is the normal case), then note_sites.py --check and
      --apply with --root = the worktree. A site that is not OK: its lines are printed, the worktree stays, exit 2
   3b. S111: the note's ```claims rows are lodged as the note's own file db\claims\<sNNN>_<NOTE>.json in the worktree (tools\handback\lodge_note.py,
@@ -65,7 +67,8 @@ def say(msg=""):
 AMEND_PLANT = ""  # selftest only: "old_reset" = the old amend (resets only the note's own paths)
 SEAM_PLANT = ""   # selftest only: "no_reanchor" switches the re-anchor step of land_seam.reconcile off
 LODGE_PLANT = ""  # selftest only: "own_only" = the old landing (lodges only the landing note's claims block)
-LOG_PLANT = ""    # selftest only: "fixed" = the old single log name, deleted before each compile (the WinError 32 twin)
+COPY_PLANT = ""   # selftest only: "off" = the old landing (no game_copy lint over the note)
+LOG_PLANT = ""  # selftest only: "fixed" = the old single log name, deleted before each compile (the WinError 32 twin)
 CODE_PATHS = ("src", "tools", "generated/rexglue.cmake")   # what the full compile covers: identical here = identical compile result
 MAIN_ROOT = None  # set by main(): the main checkout; git() runs nothing but `worktree add` and read-only queries there
 MAIN_READ_ONLY = {"rev-parse", "status", "cat-file", "hash-object", "check-ref-format", "show", "log", "diff", "config", "ls-files"}
@@ -294,6 +297,7 @@ def main(argv=None):
     ap.add_argument("--keep-going", action="store_true")
     ap.add_argument("--amend", action="store_true")
     ap.add_argument("--repo", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--no-copy-index", action="store_true", help=argparse.SUPPRESS)   # selftest: skip the player's table index (the listing check still runs)
     ap.add_argument("--compile-cmd", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--prove-cmd", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--lodge-resolver-table", default=None, help=argparse.SUPPRESS)   # selftest: lodge_note.py's fixed address table (no code index)
@@ -367,6 +371,18 @@ def land(a, src_root, main_root, ctx):
         say("land_note: REFUSED: the note itself lies under %s (it is committed with the branch). Next: move the note out of game_data/, generated/, out/ "
             "and run again." % note_rel)
         return 4
+    # S111 LANDCOPY (hard rule 1): the landing commits the note and every `new` block; copied game text (a pasted listing, a run of the game's
+    # table) anywhere in them refuses the landing before anything is created. Removed game data is written with the ```delete form, never quoted.
+    probs, notice = ([], None) if COPY_PLANT == "off" else load_module("note_copy").check_note(note_text, sites, note_rel, use_index=not a.no_copy_index)
+    if notice:
+        say("land_note: note_copy: " + notice)
+    if probs:
+        for p in probs[:20]:
+            say("land_note: COPIED GAME TEXT: " + p)
+        say("land_note: REFUSED (exit 8): the note carries text copied from the game (%d hit(s) above; the block is named). Next: take the text out of the note; to REMOVE "
+            "game data from a file use the deletion form (a ```delete block under the site heading: `lines A-B sha1 <hash>`, `py -I tools\\handback\\note_sites.py --sha1 FILE A-B` "
+            "prints the hash), never a quoted ```current block. Nothing was created." % len(probs))
+        return 8
     # what this tool could damage in the main checkout: the touched paths and the note (hash + modified + index entry, before anything is created)
     claims_path = load_module("lodge_note").claims_rel(note_rel)   # S111 LODGE: the claims file the lodge writes (in the worktree, never in main)
     ctx["watch"] = snap_paths(main_root, list(touched) + [note_rel, claims_path])

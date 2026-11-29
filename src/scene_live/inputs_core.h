@@ -240,7 +240,7 @@ inline bool ReadStagePageClock(ReadFn read, uint32_t& cache, uint32_t& misses, r
     if (misses++ % kPageClockRescan != 0) return false;
     uint32_t owner = 0;
     if (!ReadWord(read, kTaskOwnerGlobal, owner) || owner < 0x40000000u || owner >= 0xE0000000u) return false;
-    const auto rd = [&](uint32_t a, uint32_t& v) { return ReadWord(read, a, v); };
+    const auto rd = [&](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return ReadWord(read, a, v WWE_FEED_LOC_ARG); };   // S111 FEEDLOC2
     task_walk::GroupInfo gi;
     const bool ok = task_walk::ReadGroup(rd, owner, kPageClockGroup, gi);
     if (info) *info = gi;

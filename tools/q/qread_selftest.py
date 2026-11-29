@@ -156,6 +156,11 @@ def main():
           'bundle: the readings of one system with range and observed-writer counts, no other unit')
     check('FEED BAR' in qreadsys.bundle('model', c, udb2, [10, 5, 1, 2, 3, 0, 2], None) and 'no stored reading' in qreadsys.bundle('ai', c, udb2),
           'bundle: feed bar row when given; an empty system says so')
+    bs = qreadsys.bundle('model', c, udb2, [10, 5, 1, 2, 3, 0, 2, 4, 3], None)    # S111 FEEDLOC2: + 4 stream-only sites, 3 reached without them
+    check('Stream-free build: 4 of those sites' in bs and 'without them 6 read sites, 3 reached (50.0%)' in bs and 'Stream-free build' not in qreadsys.bundle('model', c, udb2, [10, 5, 1, 2, 3, 0, 2], None),
+          'bundle: the feed bar names the stream-only sites and the stream-free ratio when the row carries them (twin: a 7-column row prints no such line)')
+    check('FEED BAR: none for this page' in bt and 'FEED BAR' not in qreadsys.bundle('ai', c, udb2),
+          'bundle: a page with writer counts and no bar says why; without writer counts nothing is printed')
     c.close()
     r = qreadsys.store_system(SYS_ANSWER, 'writerM', db)
     check(r['parsed'] == ['engine'] and len(r['skipped']) == 2 and r['facts'] == 2 and r['bad_facts'] == 1,
@@ -207,13 +212,28 @@ def main():
               'read system: a stored non-fixed name prints its stored page (explain, open lines, facts) (%s)' % txt[:80])
         rc, txt = run_system('create_nothing')
         check(rc == 2 and 'create_story' in txt and 'stored pages' in txt, 'read system: a name neither stored nor fixed is refused with the stored names (%s)' % txt[:120])
+        # S111 QBRIEF3: a RENDER100 open row names a page without the prefix: exactly one page matches -> read it and say which; several -> refused
+        w = sqlite3.connect(pdb)
+        for pg in ('render100_draw_record', 'render100_targets_post', 'render100_targets_scene'):
+            w.execute("insert into system_read(system,explain,model,when_) values (?,?,'writerR','2026-11-27 02:00:00')", (pg, 'The %s page.' % pg))
+        w.commit()
+        w.close()
+        rc, txt = run_system('draw_record')
+        check(rc == 0 and 'the one page that matches is render100_draw_record' in txt and 'STORED PAGE: render100_draw_record' in txt and 'The render100_draw_record page.' in txt,
+              'read system: a bare RENDER100 page name reads the one page and says which (%s)' % txt[:160])
+        rc, txt = run_system('targets')
+        check(rc == 2 and 'render100_targets_post' in txt and 'render100_targets_scene' in txt and '2 pages match' in txt,
+              'read system: a bare name two pages match is refused with both (%s)' % txt[:160])
+        rc, txt = run_system('targets_post')
+        check(rc == 0 and 'render100_targets_post' in txt and 'STORED PAGE: render100_targets_post' in txt, 'read system: the full tail of one page name works (%s)' % txt[:160])
         rc, with_page = run_system('engine')
         w = sqlite3.connect(pdb)
         w.execute("delete from system_read where system='engine'")
         w.commit()
         w.close()
         rc2, old = run_system('engine')
-        check(rc == 0 and rc2 == 0 and with_page == qreadsys.stored_page(real_open_ro(path=db), 'engine') + '\n' + old and old.startswith('SYSTEM: engine'),
+        check(rc == 0 and rc2 == 0 and with_page.startswith(qreadsys.stored_page(real_open_ro(path=db), 'engine') + '\n') and with_page.endswith('\n' + old)
+              and old.startswith('SYSTEM: engine'),
               'read system: a fixed name keeps its old bundle byte for byte, the stored page printed before it (%d, %d bytes)' % (len(with_page), len(old)))
     finally:
         qread.open_ro = real_open_ro

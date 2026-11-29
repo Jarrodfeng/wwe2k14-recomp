@@ -1,0 +1,11 @@
+name = "unitfacts"
+module = "qunitfacts"
+errors = ["qunitfacts.UnitFactsError"]
+
+[[usage]]
+order = 63
+text = '''  unitfacts UNIT_ID|sub_X [--blind] [--json]   every function of a unit in one call, biggest first: size, shape, strings, text ids + text, absolute reads with image values, outside callers, outside callees, D3D calls, classes; unit footer; --blind = game facts only, no db name / purpose / page (tools/q/qunitfacts.py)'''
+
+[[route]]
+order = 149
+text = '''- the facts of every function of a unit at once (strings, text ids, constant reads, callers, callees, D3D): unitfacts UNIT_ID|sub_X [--blind]'''

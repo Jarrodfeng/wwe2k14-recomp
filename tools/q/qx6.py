@@ -366,6 +366,7 @@ def asm_main(argv, con, resolve, root=None):
     if a.json:
         print(json.dumps(r, indent=1))
     else:
+        r['call'] = list(argv)
         print_asm(r)
     return 0
 
@@ -483,7 +484,8 @@ def print_asm(r):
             s += '   <= ' + ','.join(f'{x:08X}' for x in row['from'][:8]) + (' ...' if len(row['from']) > 8 else '')
         print(s)
     if r.get('truncated'):
-        print(f'... {r["truncated"]} more (--limit N)')
+        import qtotals      # S111 SILENTCUT: shown K of N and the exact call (the rows were cut at --limit, default 400)
+        print('... ' + qtotals.cut_line(len(r['rows']), len(r['rows']) + r['truncated'], ['asm'] + list(r.get('call') or [])) + '; or a part: --range A..B')
     for _off, text in r.get('facts', []):
         print(text)
 

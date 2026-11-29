@@ -2,11 +2,8 @@
 // by the mouse"). --wwe2k14_mouse_menus (default on).
 //
 // The lists of the main-menu system (the main menu, PLAY, CREATIONS, OPTIONS, ...: the SmartMenu, docs\systems\
-// menu_ui.md / menus.md) draw through a fixed set of row slots in one panel. Found with the label probe (run 042,
-// probes\probes.cpp Session 67 + tools\menus\label_dump.py):
-//   - sub_8283B118(r3 = the row table R, r4 = the slot index, r5 = the text id) fills one filled row every frame (R+4 =
-//     the table's capacity, 20; the main menu fills 9 slots: 8 rows in the panel and one below it for the scroll); it
-//     sets the text through the label element's method sub_82B53068(r3 = the element), called from inside it.
+// menu_ui.md / menus.md) draw through a fixed set of row slots in one panel (S111 MOUSEBOX: panel 1's row widget
+// SM+11664, rows of element indices; docs\systems\menu_ui.md section 3b; first found with the label probe, run 042):
 //   - The element's world matrix is at +720..+783 (sub_82B42DC0; +704 is a separate 0/1 word set by sub_82B07808: S111
 //     MENUFIX13 W7): the translation (the row box's centre, in the game's 1280 x 720
 //     screen: the layout root is 1280 x 720) at +768 / +772; the drawn box size at +448 / +452 (295.8 x 24 in the main
@@ -16,13 +13,17 @@
 //     context's record (src\menu_scroll.h ListScroll: SM + 1388 + 5292 * [SM+268], sub_8283EAD8; S111 MOUSESCROLL: +1388
 //     alone is context 0's, wrong whenever context 1 is live) (0 at the top of the main menu, 1 with QUIT
 //     TO DESKTOP highlighted; the slots then hold items 1-8).
-// So the item under the mouse = scroll + the slot whose box holds it. The mouse moves the game's own cursor there, only
+// So the item under the mouse = the list's item at position scroll + the row whose box holds it (src\menu_scroll.h
+// ListItemAt: the list holds only the items it accepts). The mouse moves the game's own cursor there, only
 // when it moves onto another item (a still mouse never fights the pad): a jump of more than one row puts the cursor on
 // the target's neighbour and one UP / DOWN press lets the game's own move land on the target (its sound, highlight,
 // action code and preview); a left click on an item presses A once the cursor is on it; the wheel presses UP / DOWN;
-// a right click presses B anywhere in the main-menu system (lists and the screens opened from them: back).
-// Presses: one frame pressed, one released (the fastest the list takes, run 4350). Off while the keyboard-as-pad mapping holds the mouse for the right
-// stick (mnk_mode + mnk_mouse), while an input script plays, while a screen (menu id >= 1000) or a message box is over
+// a right click presses the screen's own back button anywhere outside a match (S111 RCLICKBACK, src\mouse_back.h: the
+// legend's B, else its BACK / CANCEL button, else B).
+// S111 MOUSEBOX: the list's moves / accept go into the SmartMenu mixin's own press word (src\mouse_press.h), right click
+// stays a pad button. Off while the keyboard-as-pad mapping holds the mouse for the right
+// stick (mnk_mode + mnk_mouse), while an input script plays (the OS mouse: the script's own mouse verbs pass, S111
+// MOUSEVERBS, src\mouse_script_core.h), while a screen (menu id >= 1000) or a message box is over
 // the list, and never in a match (Jarrod's standing rule, Session 67). The window's picture is 16:9, centred (letterboxed) unless present_letterbox is off.
 #pragma once
 
@@ -52,8 +53,20 @@
 #include "frame_stats.h"   // g_guest_frame (VdSwap count)
 #include "guest_read.h"    // GuestWordReadableFast
 #include "input_script.h"  // g_mouse_pad_filter
+#include "mouse_layout.h"  // S111 MOUSEGRID: the select screen's grid cells and slots from the game's layout
+#include "mouse_ask.h"     // S111 MOUSESTATE: the SmartMenu's (target, select) ask as one atomic word
 #include "menu_scroll.h"   // S111 MOUSESCROLL: ListScroll (the live context's list scroll)
+#include "mouse_hit.h"     // S111 MOUSEBOX: element boxes from the game's world matrix, layout names, item links
+#include "mouse_back.h"    // S111 RCLICKBACK: the right click's button = the screen's back, from its button legend
+#include "mouse_press.h"   // S111 MOUSEBOX: presses into one input object's own press word
+#include "mouse_cas.h"     // S111 MOUSECAS: the Create a Superstar editor's list rows
+#include "mouse_creation.h"  // S111 WIRE: the creation suite's families (colour square, CAS tabs, editor pages, arena, story)
+#include "mouse_smart_core.h"  // S111 BUDGET: the SmartMenu lists' press step (pure, unit-tested)
+#include "mouse_grid_core.h"   // S111 MOUSENATIVE: the grids' press steps (pure, unit-tested)
+#include "mouse_ingame.h"  // S111 MOUSEPAUSE / MOUSECONFIRM: the in-match pause menu and its questions (rows, clicks, wheel, back)
 #include "music_picker_ui.h"  // lane 292: PickerIsOpen
+#include "ui_list_rules.h"   // S111 MOUSEBOX review: a UI list's items the cursor cannot rest on
+#include "mouse_script_core.h"  // S111 MOUSEVERBS: the script's mouse verbs (parse, pointer, pixel <-> screen, the event-source gate)
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus);
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus_log);
@@ -66,17 +79,29 @@ constexpr uint32_t kMessageManagerPtr = 0x839294BC, kMessageStateOffset = 16;
 // The sequence manager: [[0x839400F8]+0]+48 = the current sequence id, 9 = in game (docs\systems\menu_ui.md).
 constexpr uint32_t kSequenceManagerPtr = 0x839400F8, kSequenceIdOffset = 48, kSequenceInGame = 9;
 constexpr uint32_t kCursorOffset = 352, kMenuOffset = 364;  // the scroll: ListScroll below (src\menu_scroll.h)
+// S111 MOUSEBOX: the SmartMenu's input mixin (SM+48: its press word is what the list input sub_82842C08 reads), the row
+// slide's ramp entries (SM+436: the list input runs only while ramp 0's word +56 is 0, sub_82842C08 +10..+20), and panel
+// 1's row widget (SM+11664, sub_8283E388: +0 the rows, 20 bytes of element indices each: select_set / Text_1 / three bar
+// pieces; +4 the row count; +64 the bound layout, whose +12 word is the node the indices are into: S111 MAINMENUBOX,
+// src\mouse_hit_core.h RowNode / RowTextElement own those offsets).
+constexpr uint32_t kSmMixinOffset = 48, kSmRampEntriesOffset = 436, kRampBusyOffset = 56, kSmCurrentRowsOffset = 11664,
+                   kRowsCountOffset = 4;
 constexpr uint32_t kElemX = 768, kElemY = 772, kElemW = 448, kElemH = 452;
 // The panel shows 8 rows: the main menu's 9th item (QUIT TO DESKTOP) sits in a slot below it and the list scrolls
 // after the 8th (run 042); CREATIONS shows 8 of its 9 items the same way (Session 27 screenshots).
-constexpr int kPanelRows = 8;
+constexpr int kPanelRows = mouse_smart_core::kPanelRows;  // (8)
 constexpr float kUiW = 1280, kUiH = 720;
 constexpr uint16_t kPadUp = 0x0001, kPadDown = 0x0002, kPadA = 0x1000, kPadB = 0x2000;
 // A press set in frame N is seen from the next frame's input poll (after VdSwap) until release_frame: hold 2 = seen in
 // one frame; gap 0 = the next press is set in N + 2, seen in N + 3. One frame pressed, one released took every press
 // (run 4350: 6 presses, 6 rows); 2 held + 3 released (the first version) made a fixed pace Jarrod felt as lag.
 constexpr int kHoldFrames = 2, kGapFrames = 0;
-constexpr int kMaxPresses = 40;
+constexpr int kMaxPresses = mouse_smart_core::kMaxPresses;  // (40)
+static_assert(mouse_smart_core::kLapseFrames == mouse_press::kExpireFrames && mouse_smart_core::kPressUp == mouse_press::kUp &&
+              mouse_smart_core::kPressDown == mouse_press::kDown && mouse_smart_core::kPressAccept == mouse_press::kAccept);
+static_assert(mouse_grid_core::kPressUp == mouse_press::kUp && mouse_grid_core::kPressDown == mouse_press::kDown &&
+              mouse_grid_core::kPressLeft == mouse_press::kLeft && mouse_grid_core::kPressRight == mouse_press::kRight &&
+              mouse_grid_core::kPressAccept == mouse_press::kAccept);
 constexpr int kMaxSlots = 16;
 
 struct Box {
@@ -85,28 +110,19 @@ struct Box {
 };
 
 struct State {
-  // Game thread (the row hooks): this frame's rows, built slot by slot, then published.
-  int slot_count = 0;
-  std::array<Box, kMaxSlots> building{};
-  std::mutex mutex;                 // guards `rows` / `rows_visible` (published once a frame, read by the UI thread)
-  std::array<Box, kMaxSlots> rows{};
-  int rows_visible = 0;
-  std::atomic<int64_t> seen_ms{0};  // when the rows were last published
-  // The mouse (UI thread -> game thread): the item to move to, a pending click, wheel presses.
-  std::atomic<int> target{-1};
-  std::atomic<bool> select{false};
-  std::atomic<int> wheel{0};        // + = DOWN presses wanted, - = UP
-  std::atomic<uint64_t> back_until{0};  // right click: B is held until this guest frame (not counting it)
+  // The mouse (UI thread -> the press step on the game thread): the item to move to, a pending click, wheel presses.
+  mouse_ask::AskCell ask;           // the item to move to + a pending click on it + who armed it, ONE word (S111 MOUSESTATE / ARMATOMIC)
+  mouse_ask::CountCell wheel;       // + = DOWN presses wanted, - = UP, and who armed them (one word, S111 ARMATOMIC)
+  std::atomic<uint64_t> back_until{0};  // right click: its button (mouse_back::g_right_click_button) is held until this guest frame (not counting it)
   int hover_item = -1;              // UI thread: the item under the mouse at the last move (-1 = none), in the list
   uint32_t hover_menu = 0;          // the open list then (SmartMenu +364)
-  // Game thread: the press in progress (guest frames).
-  uint64_t build_frame = 0;         // the frame whose rows `building` holds
-  uint64_t next_frame = 0;          // no new press before this frame
-  std::atomic<uint64_t> release_frame{0};  // the press is held until this frame
+  // Game thread (the press step): the target being walked to, the presses spent on it, no press before next_frame; the
+  // SmartMenu, its open list and the frame of the last step (the budget lapses when one changes: src\mouse_smart_core.h).
   int active_target = -2, presses = 0;
-  std::atomic<uint16_t> buttons{0};
-  std::atomic<uint64_t> moves{0}, selects{0};
-  uint32_t logged_menu = 0xFFFFFFFF;  // game thread: the list whose rows were logged last
+  uint64_t next_frame = 0;
+  uint32_t step_sm = 0, step_list = 0;
+  uint64_t step_frame = 0;
+  uint32_t logged_menu = 0xFFFFFFFF;  // UI thread: the list logged last
   rex::ui::Window* window = nullptr;
 };
 
@@ -115,9 +131,14 @@ inline State& S() {
   return s;
 }
 
-// Inside sub_8283B118 on this thread (set-text runs on every thread): in a row call, and the box its set-text gave.
-inline thread_local bool t_in_row = false;
-inline thread_local Box t_row{};
+// (S111 MOUSEBOX: the rows' boxes are read from the game's row widget, SmartRowAt below; no set-text capture.)
+
+// S111 MOUSEVERBS review / ARMATOMIC: the menus' per-frame steps (game thread) act on what a mouse event armed. Each armed word
+// carries the source of the event that armed it (src\mouse_ask.h, written with the value by the listener): while a script runs a
+// step drops what the OS mouse armed (a leftover from before the script: a pad route's presses must not fight it), only the word
+// it read (mouse_ask::Unheld), and follows what the script's own mouse verbs armed. The OS mouse cannot arm anything while a
+// script runs (MouseHeld, at the listener).
+inline bool StepHolds(bool armed_by_script) { return mouse_script::StepHolds(g_input_script.Busy(), armed_by_script); }
 
 inline int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -137,7 +158,30 @@ inline uint32_t SmartMenu() { return Read32(kSmartMenuPtr); }
 inline bool ListScroll(uint32_t sm, int& scroll) {
   return menu_scroll::ListScroll(sm, [](uint32_t a) { return Read32(a); }, scroll);
 }
-inline bool ListUp() { return S().seen_ms.load() && NowMs() - S().seen_ms.load() < 150; }
+// The open list's item count in the live context (word +20 of its list record, src\menu_scroll.h ListItemCount): the rows
+// at positions past it keep the hidden select_set (sub_828407A0 +248). False when the context word is not 0 / 1.
+inline bool ListCount(uint32_t sm, int& count) {
+  return menu_scroll::ListItemCount(sm, [](uint32_t a) { return Read32(a); }, count);
+}
+// The item at list position `pos` / the list position of an item (src\menu_scroll.h: the list holds only the accepted
+// items, packed; the cursor SM+352 is an item), -1 when none.
+inline int ListItemAt(uint32_t sm, int pos) { return menu_scroll::ListItemAt(sm, [](uint32_t a) { return Read32(a); }, pos); }
+inline int ListPosOf(uint32_t sm, int item) { return menu_scroll::ListPosOf(sm, [](uint32_t a) { return Read32(a); }, item); }
+
+// UI thread: the open list's row (0 = the panel's first) under the game-screen point, or -1. Row k's Text_1 element of
+// panel 1's widget (SM+11664; its index is into the bound layout's +12 node, as the game's row filler reads it:
+// src\mouse_hit_core.h RowAt, S111 MAINMENUBOX), shown and holding text, for a position below the list's count; its box
+// from its world matrix (mouse_hit.h: the row slide included). Row k shows list position scroll + k (sub_8283EAD8 places
+// position - scroll in row k; the item there: ListItemAt). Only the panel's 8 rows (kPanelRows, run 042: the 9th filled
+// row sits below the panel for the scroll).
+inline int SmartRowAt(uint32_t sm, float ux, float uy) {
+  int scroll = 0, items = 0;
+  if (!ListScroll(sm, scroll) || !ListCount(sm, items)) return -1;
+  const uint32_t widget = mouse_hit::Word(sm + kSmCurrentRowsOffset);
+  const int count = std::min(std::min(int(mouse_hit::Word(widget + kRowsCountOffset)), kPanelRows), items - scroll);
+  return mouse_hit_core::RowAt(widget, count, ux, uy, mouse_hit::Word, mouse_hit::Float,
+                               [](uint32_t e) { return mouse_hit::Shown(e) && mouse_hit::HasText(e); });
+}
 
 // In a match (Jarrod, Session 67: "we shouldn't use any mouse controls in matches"). The SmartMenu does not exist
 // there anyway (menu_ui.md); this says it outright.
@@ -160,79 +204,49 @@ inline bool ListActive(uint32_t sm) {
   return st == 0 || st == 5;
 }
 
-// Game thread, once per guest frame (VdSwap count, frame_stats.h) in which the list's rows were set: publish the last
-// frame's rows, then the next step of a press toward the target. (Run 4340: counting frames by the slot index coming
-// round again gave several "frames" in one while the cursor moved: presses 10 ms apart.)
-inline void OnMenuFrame(uint64_t frame) {
+// S111 MOUSEBOX: the SmartMenu lists' press step (mouse_press.h), on the game thread at the fill of the SmartMenu's mixin
+// (SM+48), which runs only while that mixin has the input. The walk is src\mouse_smart_core.h Step (S111 BUDGET): this is its
+// gate, its guest and its log line. The game's own move lands on the target (sub_82842C08: the cursor sound, the action code
+// +368, the preview, the highlight; Session 67 run 4350); while the row slide runs (ramp 0 of SM+436 busy) the list input
+// skips its tick (sub_82842C08 +10..+20), so no press then.
+struct SmartEnv {
+  uint32_t Rd(uint32_t a) const { return Read32(a); }
+  int Cursor(uint32_t sm) const { return int(Read32(sm + kCursorOffset)); }
+  void StoreCursor(uint32_t sm, int item) const {
+    rex::memory::store_and_swap<uint32_t>(Guest(sm + kCursorOffset), uint32_t(item));
+  }
+  uint32_t List(uint32_t sm) const { return Read32(sm + kMenuOffset); }
+  bool RampBusy(uint32_t sm) const {
+    return mouse_hit::Word(mouse_hit::Word(sm + kSmRampEntriesOffset) + kRampBusyOffset) != 0;
+  }
+};
+inline uint32_t SmartStep(uint32_t mixin, bool& done) {
   State& s = S();
-  {
-    std::lock_guard lock(s.mutex);
-    s.rows = s.building;
-    s.rows_visible = std::min(s.slot_count, kPanelRows);
-  }
-  if (const uint32_t sm0 = SmartMenu(); sm0 && Read32(sm0 + kMenuOffset) != s.logged_menu && s.building[0].set &&
-      s.building[0].x1 - s.building[0].x0 > 2 && s.building[0].y0 > 1) {  // (a list's first frames have no layout)
-    s.logged_menu = Read32(sm0 + kMenuOffset);
-    const Box& b = s.building[0];
-    REXLOG_INFO("[wwe2k14][mouse] list {}: {} slots in its table, {} rows in the panel; row 0 box ({:.0f},{:.0f})-"
-                "({:.0f},{:.0f})", s.logged_menu, s.slot_count, s.rows_visible, b.x0, b.y0, b.x1, b.y1);
-  }
-  s.building = {};
-  s.seen_ms = NowMs();
-  if (frame < s.next_frame) return;  // a press held, then released
   const uint32_t sm = SmartMenu();
-  if (!ListActive(sm) || g_input_script.Busy() || InMatch() || music_picker::PickerIsOpen()) {  // the song picker is open (lane 292): its targets are dropped; a screen / message box over the list, a script: idle
-    s.target = -1;
-    s.select = false;
-    s.wheel = 0;
-    return;
-  }
-  uint16_t press = 0;
-  if (const int w = s.wheel.load(); w != 0) {
-    s.wheel.fetch_sub(w > 0 ? 1 : -1);
-    press = w > 0 ? kPadDown : kPadUp;
-  } else if (const int target = s.target.load(); target >= 0) {
-    if (target != s.active_target) s.active_target = target, s.presses = 0;
-    const int cursor = int(Read32(sm + kCursorOffset));
-    if (cursor == target) {
-      int expected = target;
-      s.target.compare_exchange_strong(expected, -1);  // (unless the mouse already asked for another)
-      if (s.select.exchange(false)) press = kPadA, ++s.selects;
-    } else if (++s.presses > kMaxPresses) {  // never got there: give up (a list we read wrong)
-      s.target = -1;
-      s.select = false;
-      return;
-    } else {
-      // More than one row away: the cursor goes on the row next to the target (on screen, so the move does not scroll)
-      // and one press lets the game's own move finish onto it (sub_82842C08 stores the cursor, plays the sound, looks
-      // up the item's action code +368, updates the preview and the highlight; Session 67 listing + watch, run 4350).
-      // A jump costs one press instead of one per row.
-      int from = cursor;
-      if (target - cursor > 1 || cursor - target > 1) {
-        int scroll = 0;
-        from = target > cursor ? target - 1 : target + 1;
-        if (ListScroll(sm, scroll)) {  // (no live context: the plain neighbour)
-          if (from < scroll) from = target + 1;
-          if (from >= scroll + kPanelRows) from = target - 1;
-        }
-        rex::memory::store_and_swap<uint32_t>(Guest(sm + kCursorOffset), uint32_t(from));
-      }
-      press = target > from ? kPadDown : kPadUp;
-      ++s.moves;
-    }
-  }
-  if (!press) return;
+  // the gate: a screen / message box over the list, the song picker (lane 292) drop the asks
+  const bool open = sm && mixin == sm + kSmMixinOffset && ListActive(sm) && !InMatch() && !music_picker::PickerIsOpen();
+  // S111 MOUSEVERBS review: while a script runs, what the OS mouse armed (a leftover from before it) is dropped, the ask with
+  // its budget; what the script's own mouse verbs armed walks on (StepHolds). One load gives each word and its source, and the
+  // drop takes only the word read: a script's arm written since is kept (S111 ARMATOMIC, mouse_ask::Unheld)
+  if (mouse_ask::Unheld(s.ask, StepHolds).dropped) mouse_smart_core::Traits::LapseBudget(s.active_target);
+  mouse_ask::Unheld(s.wheel, StepHolds);
+  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
+  SmartEnv env;
+  const uint32_t press = mouse_smart_core::Step(s, env, sm, open, frame, done);
+  if (!press) return 0;
   if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-    REXLOG_INFO("[wwe2k14][mouse] frame {}: press {} (cursor {}, target {})", frame,
-                press == kPadA ? "A" : press == kPadUp ? "UP" : "DOWN", int(Read32(sm + kCursorOffset)), s.target.load());
-  s.buttons = press;
-  s.release_frame = frame + kHoldFrames;
-  s.next_frame = frame + kHoldFrames + kGapFrames;
+    REXLOG_INFO("[wwe2k14][mouse] frame {}: press word {:X} (cursor {}, target {})", frame, press,
+                int(Read32(sm + kCursorOffset)), s.ask.Load().target);
+  return press;
+}
+
+// UI thread: (re)arm the SmartMenu's press step after the mouse asked for something.
+inline void ArmSmart() {
+  if (const uint32_t sm = SmartMenu()) mouse_press::Arm(sm + kSmMixinOffset, &SmartStep);
 }
 
 // Game thread (XamInputGetState, player 1): our press on top of the real pad, only while the list still draws (A
 // opens another screen: the press must not stay held into it).
-inline void GridPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame);
 inline void SlotPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame);
 inline void ListPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame);
 inline void ArenaPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame);
@@ -246,11 +260,9 @@ inline void PadFilter(rex::input::X_INPUT_STATE* state) {
     REXCVAR_SET(wwe2k14_mouse_menus_dump, false);
     DumpTextElements();
   }
-  if (const uint16_t add = s.buttons.load(); add && frame < s.release_frame && NowMs() - s.seen_ms.load() < 40)
-    state->gamepad.buttons = uint16_t(state->gamepad.buttons | add);
-  if (frame < s.back_until.load()) state->gamepad.buttons = uint16_t(state->gamepad.buttons | kPadB);  // right click
-  GridPadFilter(state, frame);  // the superstar grid's jump / A
-  SlotPadFilter(state, frame);  // the player slots' moves / A
+  if (frame < s.back_until.load())  // right click: the screen's back (src\mouse_back.h)
+    state->gamepad.buttons = uint16_t(state->gamepad.buttons | mouse_back::g_right_click_button.load());
+  SlotPadFilter(state, frame);  // the player slots' moves / A (S111 MOUSENATIVE: the superstar grid presses its own mixin, GridStep)
   ListPadFilter(state, frame);  // the UI lists' jump / A
   ArenaPadFilter(state, frame);  // the arena tiles' jump / A
   LegendPadFilter(state, frame);  // the legend's A / B clicked
@@ -267,9 +279,26 @@ inline bool RightButtonBound() {
 // The keyboard-as-pad mapping holds the mouse for the right stick: leave the mouse to it. Also while an input script
 // plays (harness routes; the live channel's batches): it has the controller, a stray pointer must not move its menus.
 // And never in a match.
-inline bool MouseTaken() {
-  return (rex::cvar::GetFlagByName("mnk_mode") == "true" && rex::cvar::GetFlagByName("mnk_mouse") == "true") ||
-         g_input_script.Busy() || InMatch() || music_picker::PickerIsOpen();  // lane 292: the USER PLAYLIST picker takes the mouse (its own overlay reads it)
+inline bool MnkHoldsMouse() {
+  return rex::cvar::GetFlagByName("mnk_mode") == "true" && rex::cvar::GetFlagByName("mnk_mouse") == "true";
+}
+inline bool MouseHeld() {
+  // S111 MOUSEVERBS: a running script holds back the OS mouse; an event the script delivered itself (mouse_script::Scope) passes.
+  return mouse_script::Held(MnkHoldsMouse(), g_input_script.Busy(), mouse_script::Scripted()) ||
+         music_picker::PickerIsOpen();  // lane 292: the USER PLAYLIST picker takes the mouse (its own overlay reads it)
+}
+// S111 FIXSTORY: a match (sequence 9) holds the mouse except while the Create-A-Story editor, which runs in sequence 9, runs
+// (src\mouse_story_gate.h: its story program and story object); PauseHasMouse below keeps the plain sequence test.
+inline bool MouseTaken() { return MouseHeld() || mouse_story_gate::MatchHoldsMouse(); }
+// S111 MOUSEPAUSE / MOUSECONFIRM: in a match the mouse reaches the pause menu and the questions it opens only, while one of
+// their list widgets has the input and the pause is up (src\mouse_ingame.h Up); never the gameplay controls.
+inline bool PauseHasMouse() { return InMatch() && !MouseHeld() && mouse_ingame::Up(); }
+
+// The picture fills the window (no letterbox, no wide / tall factor): the plain scaling.
+inline bool PlainPicture() {
+  auto factor = [](const char* n) { return std::strtod(rex::cvar::GetFlagByName(n).c_str(), nullptr); };
+  return rex::cvar::GetFlagByName("present_letterbox") == "false" && factor("gpu_wide_factor") <= 1.001 &&
+         factor("gpu_tall_factor") <= 1.001;
 }
 
 // UI thread: the window pixel (x, y) in the game's 1280 x 720 screen; false outside the picture.
@@ -280,14 +309,7 @@ inline bool ToUi(int32_t x, int32_t y, float& ux, float& uy) {
   if (ww <= 0 || wh <= 0) return false;
   // Session 72 part 9: with --wwe2k14_aspect wider / taller than 16:9 (src\ultrawide.h) the presenter stretches the
   // frame, but the menus are squeezed into it first: on screen they are the centred 16:9 again.
-  auto factor = [](const char* n) { return std::strtod(rex::cvar::GetFlagByName(n).c_str(), nullptr); };
-  if (rex::cvar::GetFlagByName("present_letterbox") == "false" && factor("gpu_wide_factor") <= 1.001 &&
-      factor("gpu_tall_factor") <= 1.001) {
-    ux = float(x) * kUiW / ww, uy = float(y) * kUiH / wh;
-  } else {
-    const float k = std::min(ww / kUiW, wh / kUiH), ox = (ww - kUiW * k) / 2, oy = (wh - kUiH * k) / 2;
-    ux = (float(x) - ox) / k, uy = (float(y) - oy) / k;
-  }
+  mouse_script::PixelToUi(float(x), float(y), ww, wh, PlainPicture(), ux, uy);
   return ux >= 0 && uy >= 0 && ux < kUiW && uy < kUiH;
 }
 
@@ -295,20 +317,19 @@ inline bool ToUi(int32_t x, int32_t y, float& ux, float& uy) {
 inline int ItemAt(int32_t x, int32_t y, uint32_t& menu) {
   float ux = 0, uy = 0;
   menu = 0;
-  if (!ListUp() || !ToUi(x, y, ux, uy)) return -1;
+  if (!ToUi(x, y, ux, uy)) return -1;
   const uint32_t sm = SmartMenu();
   if (!ListActive(sm)) return -1;
   menu = Read32(sm + kMenuOffset);
+  const int row = SmartRowAt(sm, ux, uy);
+  int scroll = 0;
+  if (row < 0 || !ListScroll(sm, scroll)) return -1;
   State& s = S();
-  std::lock_guard lock(s.mutex);
-  for (int i = 0; i < s.rows_visible; ++i) {
-    const Box& b = s.rows[size_t(i)];
-    if (b.set && ux >= b.x0 && ux < b.x1 && uy >= b.y0 && uy < b.y1) {
-      int scroll = 0;
-      return ListScroll(sm, scroll) ? scroll + i : -1;
-    }
+  if (menu != s.logged_menu) {
+    s.logged_menu = menu;
+    REXLOG_INFO("[wwe2k14][mouse] list {}: rows from the game's row widget (SmartMenu+11664), scroll {}", menu, scroll);
   }
-  return -1;
+  return ListItemAt(sm, scroll + row);  // (the item shown there: the list skips the refused items)
 }
 
 // ---- Session 67, part 3: the superstar select grid (setup screen 2000; docs\systems\menus.md "superstar select").
@@ -320,25 +341,26 @@ inline int ItemAt(int32_t x, int32_t y, uint32_t& menu) {
 // the start set to the target itself (the walk tests its start first, skipping only the cell the cursor is on), so the
 // game's own move lands on the target (its preview, frame and sound). Selectable: the cell's character id sub_8293A180(table, column,
 // row) is not 512 (empty) and sub_8282C298(model, id) says yes; model = [screen + 56796], table = [[model+16] + 56792].
-// Cell centres measured on the screen (1280 x 720): x = 199 + 44.05 * (column - 1), y = 409 + 50 * row, rows 0-3; the
-// DIVAS tab's grid sits on the same lattice (AJ Lee: column 9 at x 551); the tab row is row 4 (kTabs).
-constexpr float kGridX0 = 199.0f, kGridDx = 44.05f, kGridY0 = 409.0f, kGridDy = 50.0f, kCellHalfW = 22.0f,
-                kCellHalfH = 25.0f;
-constexpr int kGridRows = 4, kGridMaxCol = 22;
+// S111 MOUSEGRID: where the cells are on screen is the game's own layout (mouse_layout.h SelectCellAt): the cells and the
+// tab row are elements of the select screen's YXMLBIN layout, the ones the game puts each player's grid cursor on
+// (sub_8282C320; rows 0-3 by sub_82828E40's tables, the tabs by sub_82828D30's ranges), placed by the draw of record 125
+// (DrawFacePanel). S67's measured lattice (x 199 + 44.05 (column - 1), y 409 + 50 row) agreed within 1 px and is gone.
 constexpr uint32_t kGridScreenOffset = 220, kGridRowOffset = 20, kGridColOffset = 36, kScreenModelOffset = 56796,
                    kModelTableHolderOffset = 16, kTableOffset = 56792, kEmptyCell = 512;
+// W's class: the select panel's input mixin (the one vtable whose slot 37 is sub_82856B40, q vtable --of): an armed W whose
+// memory now holds another object (the screen closed) is not stepped (GridStep calls guest code on pointers read from W).
+constexpr uint32_t kSelectPanelMixinVtable = 0x82038500;
 constexpr uint16_t kPadLeft = 0x0004, kPadRight = 0x0008;
 
 struct Grid {
   std::atomic<uint32_t> widget{0};   // W, the grid seen last (game thread)
   std::atomic<int64_t> seen_ms{0};   // when its per-frame copy last ran
-  std::atomic<int> target_col{-1}, target_row{-1};  // UI -> game: the cell to jump to (-1 = none)
-  std::atomic<bool> select{false};
+  // UI -> game: the cell to jump to (mouse_ask::RowCol, -1 = none) + a pending click on it (A) + who armed it, ONE word (S111
+  // ARMATOMIC: the cell, its select and the source change together)
+  mouse_ask::AskCell ask;
   int hover_col = -2, hover_row = -2;  // UI thread: the cell under the pointer at the last move
-  // Game thread.
+  // Game thread (GridStep, at the grid mixin's fill; S111 MOUSENATIVE: no pad buttons).
   uint64_t next_frame = 0;
-  std::atomic<uint64_t> release_frame{0};
-  std::atomic<uint16_t> buttons{0};
   bool jump_pending = false;
   int jump_col = 0, jump_row = 0, active_col = -1, active_row = -1, tries = 0;
   uint32_t jump_screen = 0, jump_side = 0;
@@ -353,28 +375,12 @@ inline bool GridUp() { return G().seen_ms.load() && NowMs() - G().seen_ms.load()
 
 // The tab row (row 4): the walk snaps columns 0-2 / 3-5 / 17-19 / 20-22 to the tabs at 0 CUSTOM SUPERSTARS, 3
 // DOWNLOADED SUPERSTARS, 17 DIVAS (SUPERSTARS while the divas show), 20 MANAGERS and takes those outright (listing
-// 0x8282C7EC-0x8282C908). Boxes measured on the screen (run 4352).
-struct Tab {
-  float x0, x1;
-  int col;
-};
-constexpr Tab kTabs[] = {{135, 262, 0}, {266, 396, 3}, {882, 1012, 17}, {1016, 1146, 20}};
-constexpr float kTabY0 = 588, kTabY1 = 634;
+// 0x8282C7EC-0x8282C908). Their boxes are the tab pictures' (S111 MOUSEGRID, mouse_layout.h).
 constexpr int kTabRow = 4;
 
-// UI thread: the grid cell (or tab) under the game-screen point, or false.
-inline bool CellAt(float ux, float uy, int& col, int& row) {
-  if (uy >= kTabY0 && uy < kTabY1) {
-    for (const Tab& t : kTabs)
-      if (ux >= t.x0 && ux < t.x1) return col = t.col, row = kTabRow, true;
-    return false;
-  }
-  row = int(std::lround((uy - kGridY0) / kGridDy));
-  col = int(std::lround((ux - kGridX0) / kGridDx)) + 1;
-  if (row < 0 || row >= kGridRows || col < 0 || col > kGridMaxCol) return false;
-  return std::fabs(ux - (kGridX0 + kGridDx * float(col - 1))) <= kCellHalfW &&
-         std::fabs(uy - (kGridY0 + kGridDy * float(row))) <= kCellHalfH;
-}
+// UI thread: the grid cell (or tab) under the game-screen point, or false (the game's own cell boxes; between two cells'
+// pictures, 4 px across and 2 px down, nothing).
+inline bool CellAt(float ux, float uy, int& col, int& row) { return mouse_layout::SelectCellAt(ux, uy, col, row); }
 
 // Game thread: a guest call with word arguments (the registers put back after).
 inline uint32_t CallGuest(PPCContext& ctx, uint8_t* base, void (*fn)(PPCContext&, uint8_t*), uint32_t a0, uint32_t a1,
@@ -412,10 +418,11 @@ inline bool CellSelectable(PPCContext& ctx, uint8_t* base, uint32_t w, int col, 
 constexpr uint32_t kGridSideOffset = 232;
 inline int MouseSide();
 
-// Game thread, once a frame while the grid has the input (sub_82856B40's hook): the next step toward the target.
-inline void OnGridFrame(PPCContext& ctx, uint8_t* base, uint32_t w) {
+// Game thread, once a frame while the grid has the input (sub_82856B40's hook: slot 37 of the panel mixin's dispatch, after its
+// fill): the grid the mouse's side drives. S111 MOUSENATIVE: the press is GridStep's, at the next fill of that mixin.
+inline void OnGridFrame(uint32_t w) {
   Grid& g = G();
-  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
+  mouse_layout::NoteSelectScreen(Read32(w + kGridScreenOffset));  // S111 MOUSEGRID: [W + 220] = the select screen
   const int side = MouseSide();
   if (side >= 0 ? Read32(w + kGridSideOffset) != uint32_t(side) : g_mouse_user.load() != 0) return;
   if (!GridUp())  // (it had not run for 150 ms: the grid got the input again)
@@ -423,52 +430,50 @@ inline void OnGridFrame(PPCContext& ctx, uint8_t* base, uint32_t w) {
                 int32_t(Read32(w + kGridSideOffset)), int(Read32(w + kGridColOffset)), int(Read32(w + kGridRowOffset)));
   g.widget = w;
   g.seen_ms = NowMs();
-  if (frame < g.next_frame) return;
-  const int tc = g.target_col.load(), tr = g.target_row.load();
-  if (tc < 0) return;
-  if (!SmartMenu() || g_input_script.Busy() || InMatch()) {
-    g.target_col = g.target_row = -1;
-    g.select = false;
-    return;
-  }
-  if (tc != g.active_col || tr != g.active_row) g.active_col = tc, g.active_row = tr, g.tries = 0;
-  const int col = int(Read32(w + kGridColOffset)), row = int(Read32(w + kGridRowOffset));
-  uint16_t press = 0;
-  if (col == tc && row == tr) {
-    int expected = tc;
-    if (g.target_col.compare_exchange_strong(expected, -1)) g.target_row = -1;
-    if (g.select.exchange(false)) press = kPadA;
-  } else if (++g.tries > 3 || !CellSelectable(ctx, base, w, tc, tr)) {  // empty cell, or it did not land: leave it
-    if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-      REXLOG_INFO("[wwe2k14][mouse] grid: column {} row {} not reached (tries {}); cursor at {} / {}", tc, tr, g.tries,
-                  col, row);
-    g.target_col = g.target_row = -1;
-    g.select = false;
-    return;
-  } else {
-    // The walk (sub_8282C648) tests its start cell first and only skips the player's own current cell (listing
-    // 0x8282C95C-0x8282CA9C), so the start is the target itself (run 4354: a start on the left neighbour stopped there,
-    // one to the left: Jarrod "it's offset").
-    g.jump_col = tc;
-    g.jump_row = tr;
-    g.jump_screen = Read32(w + kGridScreenOffset);
-    g.jump_side = Read32(w + kGridSideOffset);
-    g.jump_pending = true;
-    press = kPadRight;
-  }
-  if (!press) return;
-  if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-    REXLOG_INFO("[wwe2k14][mouse] grid frame {}: press {} (cursor {} / {}, target {} / {})", frame,
-                press == kPadA ? "A" : press == kPadRight ? "RIGHT" : "LEFT", col, row, tc, tr);
-  g.buttons = press;
-  g.release_frame = frame + kHoldFrames;
-  g.next_frame = frame + kHoldFrames + 1;  // (the move is in the next frame; check it the frame after)
 }
 
-inline void GridPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
+// S111 MOUSENATIVE: the superstar grid's press step (src\mouse_grid_core.h GridStep; src\mouse_press.h), on the game thread at
+// the fill of the grid W = the panel's own input mixin (vtable 0x82038500: slot 8 the fill, slot 37 sub_82856B40), before that
+// tick's dispatch: the jump's RIGHT (8, the walk's start = the target, the sub_8282F550 hook) or the pick (16) goes into W + 56
+// and the game's own move / accept takes it in that tick. The pad press it replaces (S67) was held two frames, seen a poll later
+// by every mixin on the pad, and allowed one press every third frame: the grid hover's lag.
+struct GridEnv {
+  PPCContext& ctx;
+  uint8_t* base;
+  bool Current(uint32_t w) const { return w == G().widget.load() && Read32(w) == kSelectPanelMixinVtable; }
+  bool Pressed(uint32_t w) const { return Read32(w + mouse_press::kPressWord) != 0; }  // (after the game's fill: the player's)
+  int Col(uint32_t w) const { return int(Read32(w + kGridColOffset)); }
+  int Row(uint32_t w) const { return int(Read32(w + kGridRowOffset)); }
+  bool Selectable(uint32_t w, int col, int row) const { return CellSelectable(ctx, base, w, col, row); }
+  bool Open() const { return SmartMenu() && !InMatch(); }
+  bool Holds(bool armed_by_script) const { return StepHolds(armed_by_script); }
+  void GaveUp(int tc, int tr, int tries, int col, int row) const {
+    if (REXCVAR_GET(wwe2k14_mouse_menus_log))
+      REXLOG_INFO("[wwe2k14][mouse] grid: column {} row {} not reached (tries {}); cursor at {} / {}", tc, tr, tries, col, row);
+  }
+};
+inline uint32_t GridStep(PPCContext& ctx, uint8_t* base, uint32_t w, bool& done) {
   Grid& g = G();
-  if (const uint16_t add = g.buttons.load(); add && frame < g.release_frame && NowMs() - g.seen_ms.load() < 60)
-    state->gamepad.buttons = uint16_t(state->gamepad.buttons | add);
+  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
+  GridEnv env{ctx, base};
+  const uint32_t press = mouse_grid_core::GridStep(g, env, w, frame, done);
+  if (g.jump_pending) g.jump_screen = Read32(w + kGridScreenOffset), g.jump_side = Read32(w + kGridSideOffset);
+  if (press && REXCVAR_GET(wwe2k14_mouse_menus_log))
+    REXLOG_INFO("[wwe2k14][mouse] grid frame {}: press word {:X} (cursor {} / {}, target {} / {})", frame, press,
+                env.Col(w), env.Row(w), g.jump_col, g.jump_row);
+  return press;
+}
+
+// UI thread: arm the grid's press step on the grid seen last (the mouse's side).
+inline void ArmGrid() {
+  if (const uint32_t w = G().widget.load()) mouse_press::Arm(w, &GridStep);
+}
+
+// UI thread, before a grid hover / wheel arms: a pending click wins while its press step can still spend it; one whose step
+// is gone (mouse_press::Live: done, replaced by another action or expired) lapses, the SmartMenu's and the UI lists' rule (S111
+// MOUSENATIVE review: else it held every later hover off, and the next arm stepped it, accept included).
+inline void LapseClick(mouse_ask::AskCell& ask, uint32_t mixin) {
+  if (const mouse_ask::Ask p = ask.Load(); p.select() && !mouse_press::Live(mixin)) ask.ClearIf(p);
 }
 
 // ---- Session 67, part 4: the player slots of the select screens (1P / COM; Jarrod's 6-man screen, runs 4356-4360).
@@ -476,63 +481,24 @@ inline void GridPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
 // = manager + [manager + 11000] * 1100 + (index + 1) * 156, manager = [0x839294C0]) holds the controller driving it
 // at +60 (-1 = COM): the player's slot is the participant whose +60 is 0 (run 4356: L0 -> 0, one DOWN -> 2, RIGHT -> 3).
 // Participants are numbered left to right, row by row (Jarrod: "it might be left to right"). The slot choice runs
-// sub_82856E58 once per slot a frame (its panel: [panel + 276] = the participant; hooked: the mode and the slot count).
-// Where the slots are on screen is not in any object found (the label objects, the panels, their page and layout node
-// hold no position, runs 4358-4360), so the layouts are measured from screenshots (run 4358, 1280 x 720: label row
-// centres; a slot's bar spans y - 36 .. y + 18, the left column x 120-600, the right 680-1150, triple threat's top slot
-// centred 370-830) and chosen by the setup screen's menu id (2000 + the match type; families from
-// db\ids\match_types.json "sides": the first type of each family seen). Other families (6-man tag, handicaps, the
-// Elimination Chamber, Royal Rumbles) have no slot hover until measured; a layout is used only while the number of slot
-// panels drawn matches it. A hover steps the controller there with LEFT / RIGHT (the other column) and UP / DOWN (another
-// row), one press at a time, looking again after each.
+// sub_82856E58(panel) once per panel a frame (sub_82861D50 +190: r3 = the panel; [panel + 264] = the select screen,
+// [screen + 44 + 4 i] its panels, [panel + 276] = the participant; hooked: the screen and the input).
+// S111 MOUSEGRID: where each slot is on screen is the game's own number, for every match layout (handicaps, the
+// Elimination Chamber, the Royal Rumble too): every frame the panel's draw sub_828620B8 writes the panel's place (its
+// dummy element [panel + 296]'s layout position, plus the panel floats when the participant is paired) into the record
+// node of its name bar (+80 / +84, sub_823BF9E8) and draws the bar there; the slot's box is that bar's picture pieces
+// (mouse_layout.h SlotBox; S67's screenshot layouts and the menu-id families are gone). A hover steps the controller there
+// with LEFT / RIGHT (the other column) and UP / DOWN (another row), one press at a time, looking again after each.
 constexpr uint32_t kParticipantManagerPtr = 0x839294C0, kParticipantBlockOffset = 11000, kParticipantStride = 156,
                    kParticipantBlockStride = 1100, kParticipantControllerOffset = 60, kPanelParticipantOffset = 276;
 
-struct SlotPos {
-  float x0, x1, y;  // the slot's bar (x) and its label row's centre (y)
-};
-struct SlotLayout {
-  int count;
-  SlotPos slot[6];
-};
-constexpr float kSlotLx0 = 120, kSlotLx1 = 600, kSlotRx0 = 680, kSlotRx1 = 1150, kSlotCx0 = 370, kSlotCx1 = 830;
-constexpr SlotLayout kOneOnOne = {2, {{kSlotLx0, kSlotLx1, 341}, {kSlotRx0, kSlotRx1, 341}}};
-constexpr SlotLayout kTag = {4, {{kSlotLx0, kSlotLx1, 286}, {kSlotRx0, kSlotRx1, 286}, {kSlotLx0, kSlotLx1, 342},
-                                 {kSlotRx0, kSlotRx1, 342}}};
-constexpr SlotLayout kTriple = {3, {{kSlotCx0, kSlotCx1, 314}, {kSlotLx0, kSlotLx1, 370}, {kSlotRx0, kSlotRx1, 370}}};
-constexpr SlotLayout kFour = {4, {{kSlotLx0, kSlotLx1, 314}, {kSlotRx0, kSlotRx1, 314}, {kSlotLx0, kSlotLx1, 370},
-                                  {kSlotRx0, kSlotRx1, 370}}};
-constexpr SlotLayout kSix = {6, {{kSlotLx0, kSlotLx1, 258}, {kSlotRx0, kSlotRx1, 258}, {kSlotLx0, kSlotLx1, 314},
-                                 {kSlotRx0, kSlotRx1, 314}, {kSlotLx0, kSlotLx1, 370}, {kSlotRx0, kSlotRx1, 370}}};
-// Match types by family (db\ids\match_types.json: ONE ON ONE / "01", "0101" + TAG TEAM, "012" + TRIPLE THREAT >
-// NORMAL, "0123" + FATAL 4-WAY > NORMAL, "012345"; 6-man tag "010101": the same six rows, 1P top left, the others
-// COM in record order, run 4361 screenshot + records at menu 2008).
-constexpr int kOneOnOneTypes[] = {0, 26, 33, 49, 54, 55, 59, 60, 67, 68, 72, 77, 81};
-constexpr int kTagTypes[] = {3, 4, 7, 9, 10, 12, 29, 50, 56, 61, 69, 73, 78};
-constexpr int kTripleTypes[] = {13, 30, 51, 57, 62, 70, 74, 79};
-constexpr int kFourTypes[] = {14, 31, 34, 52, 58, 63, 71, 75, 80};
-constexpr int kSixTypes[] = {35, 53, 76, 8, 11};
-
-inline const SlotLayout* LayoutForMenu(uint32_t menu) {
-  if (menu < 2000 || menu >= 2200) return nullptr;
-  const int t = int(menu) - 2000;
-  auto in = [t](const auto& list) { return std::find(std::begin(list), std::end(list), t) != std::end(list); };
-  if (in(kOneOnOneTypes)) return &kOneOnOne;
-  if (in(kTagTypes)) return &kTag;
-  if (in(kTripleTypes)) return &kTriple;
-  if (in(kFourTypes)) return &kFour;
-  if (in(kSixTypes)) return &kSix;
-  return nullptr;
-}
-
 struct Slots {
   std::atomic<int64_t> seen_ms{0};  // the slot choice's handler last ran
-  uint64_t count_frame = 0;         // game thread: panels drawn this frame / the last
-  int calls_this_frame = 0;
-  std::atomic<int> panels{0};
+  uint64_t count_frame = 0;         // game thread: the frame of the handler's last call
+  uint32_t building = 0;            // game thread: the participants whose handler ran this frame (bit p)
+  std::atomic<uint32_t> live{0};    // the same, of the last whole frame: the slots on screen
   // UI -> game.
-  std::atomic<int> target{-1};
-  std::atomic<bool> select{false};
+  mouse_ask::AskCell ask;  // the slot to step to (-1 = none) + a pending click (A) + who armed it, ONE word (S111 ARMATOMIC)
   int hover = -2;  // UI thread
   // Game thread presses.
   uint64_t next_frame = 0;
@@ -548,12 +514,7 @@ inline Slots& SL() {
 
 inline bool SlotsUp() { return SL().seen_ms.load() && NowMs() - SL().seen_ms.load() < 150; }
 
-// The layout of the screen now, if it is one we measured and its slot count matches the panels drawn.
-inline const SlotLayout* CurrentLayout() {
-  const uint32_t sm = SmartMenu();
-  const SlotLayout* l = sm ? LayoutForMenu(Read32(sm + kMenuOffset)) : nullptr;
-  return l && l->count == SL().panels.load() ? l : nullptr;
-}
+// (S111 MOUSEGRID: the slots' boxes are the game's own, mouse_layout.h SlotBox; no measured layouts to pick.)
 
 // The participant the mouse's controller drives (0; Session 76: the keyboard's, g_mouse_user), or -1.
 inline int PlayerSlot(int count) {
@@ -566,12 +527,11 @@ inline int PlayerSlot(int count) {
   return -1;
 }
 
-// Session 76: the side the mouse's controller holds on a select screen with a measured layout, else -1. By the setup
-// menu alone: CurrentLayout's drawn-panel check fails while the grids have the input (run 4816).
+// Session 76: the side the mouse's controller holds on the select screen seen last (its panels, all of them: the slot
+// handler's live set is not the participants while the grids have the input, run 4816), else -1.
 inline int MouseSide() {
-  const uint32_t sm = SmartMenu();
-  const SlotLayout* layout = sm ? LayoutForMenu(Read32(sm + kMenuOffset)) : nullptr;
-  return layout ? PlayerSlot(layout->count) : -1;
+  const int count = mouse_layout::PanelCount(mouse_layout::SelectScreen());
+  return count > 0 ? PlayerSlot(count) : -1;
 }
 
 // Game thread, once a frame while the slot choice has the input: the next press toward the target.
@@ -579,55 +539,64 @@ inline void OnSlotFrame() {
   Slots& sl = SL();
   const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
   if (frame < sl.next_frame) return;
-  const int target = sl.target.load();
+  // S111 ARMATOMIC: one load = the slot, its select and who armed it (held: dropped, only the word read)
+  const mouse_ask::Ask ask = mouse_ask::Unheld(sl.ask, StepHolds).value;
+  const int target = ask.target;
   if (target < 0) return;
-  const SlotLayout* layout = CurrentLayout();
-  const int cur = layout ? PlayerSlot(layout->count) : -1;
-  if (!layout || cur < 0 || target >= layout->count || !SmartMenu() || GridUp() || g_input_script.Busy() ||
-      InMatch()) {
-    sl.target = -1;
-    sl.select = false;
+  // Only the slots whose handler ran last frame (the screen builds six panels for every match, sub_82830190: a panel
+  // the draw skips keeps a stale or never-written bar record).
+  const uint32_t screen = mouse_layout::SelectScreen(), live = sl.live.load();
+  int count = 0;
+  for (int p = 0; p < mouse_layout::kMaxPanels; ++p) count += mouse_layout::Live(live, p);
+  const int cur = PlayerSlot(mouse_layout::kMaxPanels);
+  const auto box = [&](int p) {
+    return mouse_layout::Live(live, p) ? mouse_layout::SlotBoxOf(screen, p) : mouse_layout::Rect{};
+  };
+  const mouse_layout::Rect a = box(cur), b = box(target);
+  if (cur < 0 || !a.set || !b.set || !SmartMenu() || GridUp() || InMatch()) {
+    sl.ask.ClearIf(ask);
     return;
   }
   if (target != sl.active_target) sl.active_target = target, sl.tries = 0;
   uint16_t press = 0;
   if (cur == target) {
-    int expected = target;
-    sl.target.compare_exchange_strong(expected, -1);
-    if (sl.select.exchange(false)) press = kPadA;
+    if (sl.ask.ClearIf(ask) && ask.select()) press = kPadA;  // spent only if still the ask read: the A goes with it
   } else if (++sl.tries > 8) {
-    sl.target = -1;
-    sl.select = false;
+    sl.ask.ClearIf(ask);
     return;
-  } else {
-    const SlotPos &a = layout->slot[cur], &b = layout->slot[target];
-    const float ax = (a.x0 + a.x1) / 2, bx = (b.x0 + b.x1) / 2;
+  } else {  // by the slot boxes' centres (a 3-way's top slot, centred at x 600, steps as the left column, as before)
+    const float ax = a.Cx(), bx = b.Cx();
     if ((ax < 640) != (bx < 640)) press = bx < ax ? kPadLeft : kPadRight;  // the other column
-    else if (std::fabs(b.y - a.y) > 4) press = b.y < a.y ? kPadUp : kPadDown;
+    else if (std::fabs(b.Cy() - a.Cy()) > 4) press = b.Cy() < a.Cy() ? kPadUp : kPadDown;
     else press = bx < ax ? kPadLeft : kPadRight;
   }
   if (!press) return;
   if (REXCVAR_GET(wwe2k14_mouse_menus_log))
     REXLOG_INFO("[wwe2k14][mouse] slots frame {}: press {:04X} (player in slot {}, target {}, {} slots)", frame, press,
-                cur, target, layout->count);
+                cur, target, count);
   sl.buttons = press;
   sl.release_frame = frame + kHoldFrames;
   sl.next_frame = frame + kHoldFrames + 1;
 }
 
-// Game thread, each call of the slot choice's handler (one per slot a frame).
-inline void OnSlotHandler() {
+// Game thread, each call of the slot choice's handler (one per panel a frame; r3 = the panel).
+inline void OnSlotHandler(uint32_t panel) {
   Slots& sl = SL();
+  const bool own = mouse_layout::IsPanel(panel);
+  if (own) mouse_layout::NoteSelectScreen(mouse_layout::Word(panel + mouse_layout::kPanelScreen));
   const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
-  if (frame != sl.count_frame) {  // the first slot of a new frame
-    if (sl.count_frame) sl.panels = sl.calls_this_frame;
-    sl.calls_this_frame = 0;
+  if (frame != sl.count_frame) {  // the first panel of a new frame: the last frame's set is whole
+    const bool fresh = !SlotsUp();
+    sl.live = fresh ? 0u : sl.building;
+    sl.building = 0;
     sl.count_frame = frame;
-    if (!SlotsUp()) REXLOG_INFO("[wwe2k14][mouse] player slots have the input");
+    if (fresh) REXLOG_INFO("[wwe2k14][mouse] player slots have the input");
     sl.seen_ms = NowMs();
     OnSlotFrame();
   }
-  ++sl.calls_this_frame;
+  if (const int p = own ? int(mouse_layout::Word(panel + mouse_layout::kPanelParticipant)) : -1;
+      p >= 0 && p < mouse_layout::kMaxPanels)
+    sl.building |= 1u << p;
 }
 
 inline void SlotPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
@@ -636,15 +605,9 @@ inline void SlotPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
     state->gamepad.buttons = uint16_t(state->gamepad.buttons | add);
 }
 
-// UI thread: the slot under the game-screen point, or -1.
+// UI thread: the slot (its participant) under the game-screen point, or -1 (S111 MOUSEGRID: the name bar's own box).
 inline int SlotAt(float ux, float uy) {
-  const SlotLayout* layout = CurrentLayout();
-  if (!layout) return -1;
-  for (int i = 0; i < layout->count; ++i) {
-    const SlotPos& p = layout->slot[i];
-    if (ux >= p.x0 && ux < p.x1 && uy >= p.y - 36 && uy < p.y + 18) return i;
-  }
-  return -1;
+  return mouse_layout::SlotAt(mouse_layout::SelectScreen(), SL().live.load(), ux, uy);
 }
 
 // ---- Session 67, part 5: the UI system's list widget (the PLAY / MATCH RULES / SELECT ARENA bar after the superstar
@@ -664,6 +627,9 @@ inline int SlotAt(float ux, float uy) {
 constexpr uint32_t kListIndexOffset = 88, kListOwnerOffset = 8, kListNodeIdOffset = 576, kListLayoutOffset = 584,
                    kListCountOffset = 612, kOwnerTreeOffset = 8, kTreeNodeCountOffset = 140, kTreeNodesOffset = 704,
                    kNodeStride = 272, kElemParentOffset = 16, kElemStringOffset = 1136;
+// S111 MOUSEBOX: the list's input mixin (a 220-byte mixin made by sub_82B48218 +D8..+128; the list step sub_82B49A70 and the
+// page input sub_82B4A858 read its press word): the item jump / pick / value arrow press it (mouse_press.h).
+constexpr uint32_t kListMixinOffset = 924;
 constexpr int kMaxListItems = 24, kMaxUiLists = 4;
 
 // The page header of a list's screen (MATCH RULES: "LB /// RB ENVIRONMENT"; run 4363, the text dump): the LB / RB
@@ -694,7 +660,7 @@ constexpr float kLegendY0 = 645, kLegendY1 = 668, kLegendEntranceX0 = 348, kLege
                 kLegendLtX0 = 512, kLegendSplitX = 538, kLegendPaceX1 = 750;
 
 struct UiList {
-  uint32_t list = 0, nodes = 0;
+  uint32_t list = 0, nodes = 0, node = 0;  // node: the list's layout node (its elements: the labels, mouse_hit.h)
   bool legend = false;  // the match setup bar: its legend's ENTRANCE / MATCH PACE take clicks
   int layout = 0, count = 0, page = 0, pages = 0;  // pages > 1: the header below is set
   std::array<Box, kMaxListItems> items{}, values{};  // values: a row's value text (vertical lists), for its arrows
@@ -710,19 +676,15 @@ struct UiHit {
 };
 
 struct UiLists {
-  // Set-text (any thread): text elements by parent, in the order their text was first set.
-  std::mutex children_mutex;
-  std::unordered_map<uint32_t, std::vector<uint32_t>> children;
-  std::unordered_map<uint32_t, uint32_t> text_id;  // element -> the text id its text was last set from
-  size_t child_total = 0;
   // Game thread -> UI thread: the lists that stepped lately.
   std::mutex mutex;
   std::array<UiList, kMaxUiLists> lists{};
   std::atomic<int64_t> seen_ms{0};
   // UI -> game.
-  std::atomic<uint32_t> target_list{0}, page_nodes{0}, direct_nodes{0};
-  std::atomic<int> target{-1}, page_target{-1};
-  std::atomic<uint16_t> after{0}, direct{0};
+  // Each ONE word with who armed it (S111 ARMATOMIC, mouse_ask::KeyedCell): the item (key = the list, target = the item, act =
+  // the press on reaching it: A / LEFT / RIGHT, 0 = a hover: the list, the item and the press change together); a header or
+  // legend button (key = the tree's node array, act = the button); a page mark (key = the node array, target = the page).
+  mouse_ask::KeyedCell item, direct, page;
   uint32_t hover_list = 0;  // UI thread
   int hover = -1;
   // Game thread presses.
@@ -731,6 +693,7 @@ struct UiLists {
   std::atomic<uint16_t> buttons{0};
   int active_target = -1, tries = 0, page_from = -1, page_tries = 0;
   uint32_t active_list = 0, logged_list = 0, logged_node = 0, refused_list = 0;
+  uint64_t step_next = 0;  // game thread (ListPressStep): no new item press before this frame
 };
 
 inline UiLists& UL() {
@@ -743,57 +706,35 @@ inline bool UiListsUp() { return UL().seen_ms.load() && NowMs() - UL().seen_ms.l
 // A guest word our code may read (inside a heap, readable page; src/guest_read.h), else 0.
 inline uint32_t SafeRead32(uint32_t a) { return a && !(a & 3) && GuestWordReadableFast(a) ? Read32(a) : 0; }
 
-// Set-text hook, after the call: file the element under its parent.
-inline void OnTextElement(uint32_t e, uint32_t id) {
-  const uint32_t parent = SafeRead32(e + kElemParentOffset);
-  if (!parent) return;
-  UiLists& u = UL();
-  std::lock_guard lock(u.children_mutex);
-  if (u.child_total > 40000) {  // screens come and go: start over (the open screen's labels come back as they are set)
-    u.children.clear();
-    u.text_id.clear();
-    u.child_total = 0;
-  }
-  u.text_id[e] = id;
-  std::vector<uint32_t>& v = u.children[parent];
-  if (std::find(v.begin(), v.end(), e) != v.end()) return;
-  v.push_back(e);
-  ++u.child_total;
-}
-
-// Debug (wwe2k14_mouse_menus_dump): every filed text element that still sits under its parent with a box on screen.
-inline void DumpTextElements() {
-  UiLists& u = UL();
-  std::lock_guard lock(u.children_mutex);
+// Debug (wwe2k14_mouse_menus_dump): every element with a box of the UI lists' nodes seen in the last second and of the
+// SmartMenu's row holder, with its layout name, kind, text id and box (S111 MOUSEBOX: read from the nodes, mouse_hit.h).
+inline void DumpElements(uint32_t holder, const char* what) {
   int n = 0;
-  for (const auto& [parent, elements] : u.children)
-    for (const uint32_t e : elements) {
-      if (SafeRead32(e + kElemParentOffset) != parent || !SafeRead32(e + kElemX)) continue;
-      const float x = ReadF(e + kElemX), y = ReadF(e + kElemY), w = ReadF(e + kElemW), h = ReadF(e + kElemH);
-      if (!(w > 0 && h > 0 && x > -100 && x < kUiW + 100 && y > -100 && y < kUiH + 100)) continue;
-      char text[48] = {};
-      if (const uint32_t str = SafeRead32(e + kElemStringOffset))
-        for (uint32_t i = 0; i + 1 < sizeof(text); ++i) {
-          const char c = char(*Guest(str + i));
-          if (!c) break;
-          text[i] = (c >= 32 && c < 127) ? c : '?';
-        }
-      const auto id = u.text_id.find(e);
-      REXLOG_INFO("[wwe2k14][mouse] dump: text {:08X} id {} '{}' centre ({:.0f}, {:.0f}) size {:.0f} x {:.0f}, parent "
-                  "{:08X}",
-                  e, id == u.text_id.end() ? 0u : id->second, text, x, y, w, h, parent);
-      ++n;
-    }
-  REXLOG_INFO("[wwe2k14][mouse] dump: {} text elements on screen ({} filed)", n, u.child_total);
-}
-
-inline bool BlankText(uint32_t str) {
-  for (uint32_t i = 0; i < 8; ++i) {
-    const char c = char(*Guest(str + i));
-    if (!c) return true;
-    if (c != ' ') return false;
+  const int32_t count = mouse_hit::ElementCount(holder);
+  for (int32_t i = 0; i < count && i < 512; ++i) {
+    const uint32_t e = mouse_hit::ElementAt(holder, i);
+    const mouse_hit::Rect r = mouse_hit::Box(e);
+    if (!r.set) continue;
+    REXLOG_INFO("[wwe2k14][mouse] dump {} {:08X}: element {} '{}' kind {} text id {} shown {} box ({:.0f}, {:.0f}) - "
+                "({:.0f}, {:.0f})",
+                what, holder, i, mouse_hit::Name(e), mouse_hit::Word(e + mouse_hit::kElemKind), mouse_hit::TextId(e),
+                mouse_hit::Shown(e) ? 1 : 0, r.x0, r.y0, r.x1, r.y1);
+    ++n;
   }
-  return false;
+  REXLOG_INFO("[wwe2k14][mouse] dump {} {:08X}: {} of {} elements have a box", what, holder, n, count);
+}
+inline void DumpTextElements() {
+  std::vector<uint32_t> nodes;
+  {
+    UiLists& u = UL();
+    std::lock_guard lock(u.mutex);
+    const int64_t now = NowMs();
+    for (const UiList& l : u.lists)
+      if (l.list && l.node && now - l.seen_ms < 1000) nodes.push_back(l.node);
+  }
+  for (const uint32_t node : nodes) DumpElements(node, "UI list node");
+  if (const uint32_t sm = SmartMenu())
+    DumpElements(mouse_hit::RowNode(mouse_hit::Word(sm + kSmCurrentRowsOffset)), "SmartMenu rows");
 }
 
 struct TextBox {
@@ -801,19 +742,20 @@ struct TextBox {
   float cx = 0, cy = 0;
 };
 
-// A filed text element still under `parent`, with text and a box: its box, else false.
-inline bool LabelBox(uint32_t e, uint32_t parent, TextBox& t) {
-  if (SafeRead32(e + kElemParentOffset) != parent || !SafeRead32(e + kElemX)) return false;
-  const uint32_t str = SafeRead32(e + kElemStringOffset);
-  if (!str || BlankText(str)) return false;
-  const float x = ReadF(e + kElemX), y = ReadF(e + kElemY), w = ReadF(e + kElemW), h = ReadF(e + kElemH);
-  if (!(w > 0 && h > 0 && w < 1280 && h < 200)) return false;
-  t = {{x - w / 2, y - h / 2, x + w / 2, y + h / 2, true}, x, y};
+// A shown text element holding text, with a box: its box, else false.
+inline bool LabelBox(uint32_t e, TextBox& t) {
+  if (!mouse_hit::Shown(e) || mouse_hit::Word(e + mouse_hit::kElemKind) != mouse_hit::kKindText || !mouse_hit::HasText(e))
+    return false;
+  const mouse_hit::Rect r = mouse_hit::Box(e);
+  if (!r.set || r.x1 - r.x0 >= 1280 || r.y1 - r.y0 >= 200) return false;
+  t = {{r.x0, r.y0, r.x1, r.y1, true}, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2};
   return true;
 }
 
-// Game thread, the list's input step (before it runs): publish the items' boxes (and the page header); then the next
-// press toward what the mouse asked for.
+// Game thread, the list's input step (before it runs): publish the items' boxes (and the page header), read from the
+// list's layout node (S111 MOUSEBOX: its own text elements, boxes from their world matrix, mouse_hit.h; an item-link table
+// in the node record, sub_82B3D100's, names each item's element exactly: the match setup bars of p3/0); then the next
+// header / page-mark press. The item jump / pick / value arrow are ListPressStep's (the list's own press word).
 inline void OnListStep(uint32_t list) {
   UiLists& u = UL();
   const int layout = int(SafeRead32(list + kListLayoutOffset)), count = int(SafeRead32(list + kListCountOffset));
@@ -824,24 +766,19 @@ inline void OnListStep(uint32_t list) {
   if (!nodes || id >= node_count) return;
   const uint32_t node = nodes + id * kNodeStride;
   UiList l;
-  l.list = list, l.nodes = nodes, l.layout = layout, l.count = count, l.page = int(id), l.seen_ms = NowMs();
+  l.list = list, l.nodes = nodes, l.node = node, l.layout = layout, l.count = count, l.page = int(id),
+  l.seen_ms = NowMs();
   std::vector<TextBox> texts;
-  {
-    std::lock_guard lock(u.children_mutex);
-    if (const auto it = u.children.find(node); it != u.children.end())
-      for (const uint32_t e : it->second)
-        if (TextBox t; texts.size() < 64 && LabelBox(e, node, t)) texts.push_back(t);
-    // The page header: the LB / RB glyphs in any node of this tree.
-    for (uint32_t j = 0; j < node_count && j < 32; ++j) {
-      const uint32_t nd = nodes + j * kNodeStride;
-      const auto it = u.children.find(nd);
-      if (it == u.children.end()) continue;
-      for (const uint32_t e : it->second) {
-        const auto tid = u.text_id.find(e);
-        if (tid == u.text_id.end() || (tid->second != kTextIdLb && tid->second != kTextIdRb)) continue;
-        TextBox t;
-        if (LabelBox(e, nd, t)) (tid->second == kTextIdLb ? l.lb : l.rb) = t.box;
-      }
+  for (int32_t i = 0, n = mouse_hit::ElementCount(node); i < n && i < 512 && texts.size() < 64; ++i)
+    if (TextBox t; LabelBox(mouse_hit::ElementAt(node, i), t)) texts.push_back(t);
+  // The page header: the LB / RB glyphs (text ids 45004 / 45008) in any node of this tree.
+  for (uint32_t j = 0; j < node_count && j < 32; ++j) {
+    const uint32_t nd = nodes + j * kNodeStride;
+    for (int32_t i = 0, n = mouse_hit::ElementCount(nd); i < n && i < 512; ++i) {
+      const uint32_t e = mouse_hit::ElementAt(nd, i);
+      const int32_t tid = mouse_hit::TextId(e);
+      if (tid != int32_t(kTextIdLb) && tid != int32_t(kTextIdRb)) continue;
+      if (TextBox t; LabelBox(e, t)) (tid == int32_t(kTextIdLb) ? l.lb : l.rb) = t.box;
     }
   }
   if (l.lb.set && l.rb.set && l.lb.x1 < l.rb.x0 && std::fabs(l.lb.y0 - l.rb.y0) < 4 && node_count >= 3)
@@ -851,12 +788,23 @@ inline void OnListStep(uint32_t list) {
   auto along = [layout](const TextBox& t) { return layout == 1 ? t.cx : t.cy; };
   auto across = [layout](const TextBox& t) { return layout == 1 ? t.cy : t.cx; };
   std::vector<TextBox> items;
+  // The node's item-link table, when it has one: item i's element is named by the layout (sub_82B3D100's table).
+  bool linked = false;
+  if (mouse_hit::LinkCount(node) > 0) {
+    items.resize(size_t(count));
+    int found = 0;
+    for (int i = 0; i < count; ++i)
+      if (TextBox t; LabelBox(mouse_hit::LinkedElement(node, i), t)) items[size_t(i)] = t, ++found;
+    linked = found == count;
+    if (!linked) items.clear();
+  }
   // Hidden items (records +32 bit 0; set-selected and the count skip them) keep their labels: MATCH RULES page 3
   // outside Extreme Rules has 6 items but 10 row labels, the four SLOT rows hidden (run 4364). Then a column of one
   // label per record is taken and the hidden records' labels dropped.
   const uint32_t records = SafeRead32(list + kListRecordsOffset);
   const int record_count = int(SafeRead32(list + kListRecordCountOffset));
   for (const int want : {count, record_count}) {
+    if (linked) break;
     float best = 1e9f;
     for (const TextBox& key : texts) {
       std::vector<TextBox> group;
@@ -883,7 +831,8 @@ inline void OnListStep(uint32_t list) {
     }
     return;
   }
-  std::sort(items.begin(), items.end(), [&](const TextBox& a, const TextBox& b) { return along(a) < along(b); });
+  if (!linked)  // (a linked list is already in item order)
+    std::sort(items.begin(), items.end(), [&](const TextBox& a, const TextBox& b) { return along(a) < along(b); });
   for (int i = 0; i < count; ++i) {  // each item's box reaches halfway to its neighbours; rows span their centred panel
     const TextBox& t = items[size_t(i)];
     Box b = t.box;
@@ -932,18 +881,22 @@ inline void OnListStep(uint32_t list) {
     u.release_frame = frame + kHoldFrames;
     u.next_frame = frame + kHoldFrames + 1;
   };
-  if (g_input_script.Busy() || InMatch()) {
-    u.target = -1, u.after = 0, u.page_target = -1, u.direct = 0;
+  if (InMatch()) {
+    u.item.Clear(), u.direct.Clear(), u.page.Clear();
     return;
   }
-  if (u.direct_nodes.load() == nodes)  // LB / RB clicked
-    if (const uint16_t d = u.direct.exchange(0)) return press(d, "header / legend button clicked");
-  if (const int pt = u.page_target.load(); pt >= 0 && u.page_nodes.load() == nodes) {  // a page mark clicked
+  // S111 ARMATOMIC: one load per word = the value and who armed it; a held one (a script runs and the OS mouse armed it) is
+  // dropped, and every drop takes only the word read (a script's arm the UI thread wrote since is kept)
+  mouse_ask::Unheld(u.item, StepHolds);
+  if (const mouse_ask::Keyed d = mouse_ask::Unheld(u.direct, StepHolds).value; d.act && d.key == nodes && u.direct.ClearIf(d))
+    return press(d.act, "header / legend button clicked");  // LB / RB clicked
+  const mouse_ask::Keyed pk = mouse_ask::Unheld(u.page, StepHolds).value;
+  if (const int pt = pk.target; pt >= 0 && pk.key == nodes) {  // a page mark clicked
     if (pt == int(id) || pt >= l.pages) {
-      u.page_target = -1;
+      u.page.ClearIf(pk);
     } else if (int(id) != u.page_from || frame >= u.page_timeout) {  // the last press took (or timed out): the next
       if (++u.page_tries > 8) {
-        u.page_target = -1;
+        u.page.ClearIf(pk);
       } else {
         u.page_from = int(id);
         u.page_timeout = frame + 60;
@@ -953,29 +906,62 @@ inline void OnListStep(uint32_t list) {
     }
     return;
   }
-  if (u.target_list.load() != list) return;
-  const int target = u.target.load();
-  if (target < 0) return;
-  if (target >= count) {
-    u.target = -1, u.after = 0;
-    return;
+}
+
+// S111 MOUSEBOX: the UI list's press step (mouse_press.h), on the game thread at the fill of the list's own mixin
+// ([list + 924]): the jump toward the target item (the step adds +-1 to [list + 88], so it starts next to the target and
+// one direction lets the game's set-selected land there: its sound and highlight), then the pick (accept) or the value
+// arrow (LEFT / RIGHT) asked for. Three frames between presses (the set-selected move can go through the pending move
+// +96 / +100). An item the cursor cannot rest on (src\ui_list_rules.h Refused: set-selected walks past it) gets no press
+// at all, so the highlight stays where it is; a target not reached in 4 presses (a list we read wrong) is given up.
+inline uint32_t ListPressStep(uint32_t mixin, bool& done) {
+  UiLists& u = UL();
+  const mouse_ask::Keyed ask = u.item.Load();  // S111 ARMATOMIC: the list, the item, the press after and who armed them
+  const uint32_t list = ask.key;
+  const int target = ask.target;
+  if (!list || target < 0 || SafeRead32(list + kListMixinOffset) != mixin || StepHolds(ask.scripted()) || InMatch()) {
+    done = true;  // (OnListStep drops a held word)
+    return 0;
   }
+  const int layout = int(SafeRead32(list + kListLayoutOffset)), count = int(SafeRead32(list + kListCountOffset));
+  if (target >= count || (layout != 0 && layout != 1) ||
+      ui_list_rules::Refused(list, [](uint32_t a) { return SafeRead32(a); }, target)) {
+    u.item.ClearIf(ask);
+    done = true;
+    return 0;
+  }
+  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
+  if (frame < u.step_next) return 0;
   if (target != u.active_target || list != u.active_list) u.active_target = target, u.active_list = list, u.tries = 0;
   const int index = int(Read32(list + kListIndexOffset));
+  uint32_t press = 0;
   if (index == target) {
-    int expected = target;
-    u.target.compare_exchange_strong(expected, -1);
-    if (const uint16_t a = u.after.exchange(0)) press(a, a == kPadA ? "pick" : "value arrow");
-    return;
+    if (!u.item.ClearIf(ask)) return 0;  // the mouse asked again since the load: the next fill walks that
+    const uint16_t a = ask.act;          // the press goes with the ask it was clicked with
+    press = a == kPadA ? mouse_press::kAccept : a == kPadLeft ? mouse_press::kLeft : a == kPadRight ? mouse_press::kRight : 0;
+    done = true;
+  } else if (++u.tries > 4) {  // never got there (a list we read wrong)
+    u.item.ClearIf(ask);
+    done = true;
+    return 0;
+  } else {
+    const bool forward = target > index;
+    if (std::abs(target - index) > 1)  // start the step next to the target
+      rex::memory::store_and_swap<uint32_t>(Guest(list + kListIndexOffset), uint32_t(forward ? target - 1 : target + 1));
+    press = layout == 1 ? (forward ? mouse_press::kRight : mouse_press::kLeft)
+                        : (forward ? mouse_press::kDown : mouse_press::kUp);
   }
-  if (++u.tries > 4) {  // a disabled item (set-selected walks past it)
-    u.target = -1, u.after = 0;
-    return;
-  }
-  const bool forward = target > index;
-  if (std::abs(target - index) > 1)  // the step adds +-1 to [list + 88]: start it next to the target
-    rex::memory::store_and_swap<uint32_t>(Guest(list + kListIndexOffset), uint32_t(forward ? target - 1 : target + 1));
-  press(layout == 1 ? (forward ? kPadRight : kPadLeft) : (forward ? kPadDown : kPadUp), "to the item");
+  if (!press) return 0;
+  u.step_next = frame + 3;
+  if (REXCVAR_GET(wwe2k14_mouse_menus_log))
+    REXLOG_INFO("[wwe2k14][mouse] UI list frame {}: press word {:X} (item {}, target {}, list {:08X})", frame, press,
+                index, target, list);
+  return press;
+}
+
+// UI thread: arm the press step on the list's own mixin.
+inline void ArmList(uint32_t list) {
+  if (const uint32_t m = SafeRead32(list + kListMixinOffset)) mouse_press::Arm(m, &ListPressStep);
 }
 
 inline void ListPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
@@ -1075,15 +1061,20 @@ struct Arena {
   std::array<ArenaTile, kMaxArenaTiles> tiles{};
   int count = 0;
   // UI -> game.
-  std::atomic<int> target_row{-1}, target_col{-1};
-  std::atomic<bool> select{false};
-  std::atomic<int> wheel{0};  // + = scroll down (rows), - = up
+  // Each ONE word with who armed it (S111 ARMATOMIC): the tile to jump to (mouse_ask::RowCol, -1 = none) + a pending click on it
+  // (A); the wheel's notches (+ = scroll down (rows), - = up).
+  mouse_ask::AskCell ask;
+  mouse_ask::CountCell wheel;
   int hover_row = -2, hover_col = -2;  // UI thread
-  // Game thread presses.
-  uint64_t next_frame = 0;
+  // Game thread presses: the header's on the pad (OnArenaHeader, ArenaPadFilter); the tiles' and the wheel's are ArenaStep's, at
+  // the grid's own fill (S111 MOUSENATIVE).
+  uint64_t next_frame = 0, step_next = 0;
   std::atomic<uint64_t> release_frame{0};
   std::atomic<uint16_t> buttons{0};
   int tries = 0, active_row = -1, active_col = -1;
+  int rows = 0;                                       // the rows of tiles shown (guarded by mutex)
+  std::atomic<uint32_t> widget{0};                   // the grid whose tiles were seen last (ArenaStep's mixin)
+  std::atomic<const SpriteGridClass*> cls{nullptr};  // its class
   int logged_count = -1;
   // The jump's start next to the target, set inside the game's move (sub_823BC968 hook) right before it runs: set
   // earlier, the screen's per-frame copy drew the highlight there for a frame (Jarrod, run 4363: "the option to the left
@@ -1095,8 +1086,8 @@ struct Arena {
   uint64_t jump_until = 0;
   // The header (LB /// RB): seen by the grid's per-frame update even on a tab with nothing to pick; clicks.
   std::atomic<int64_t> header_ms{0};
-  std::atomic<uint16_t> direct{0};  // LB / RB clicked
-  std::atomic<int> page_target{-1};  // a page mark clicked (0-2)
+  mouse_ask::KeyedCell direct;  // LB / RB clicked (act = the button; key unused), with who armed it (S111 ARMATOMIC)
+  mouse_ask::KeyedCell page;    // a page mark clicked (target 0-2; key unused), with who armed it
   uint64_t header_frame = 0, page_timeout = 0;
   int page_from = -1, page_tries = 0;
   // (A one-press page jump, starting sub_8286F280's tab step from the slot next to the target, never fired in run
@@ -1149,6 +1140,7 @@ inline void OnArenaFrame(uint32_t w, const SpriteGridClass& c) {
     std::lock_guard lock(a.mutex);
     a.tiles = tiles;
     a.count = n;
+    a.rows = n ? row + 1 : 0;
   }
   if (!ArenaUp() || n != a.logged_count) {
     a.logged_count = n;
@@ -1156,63 +1148,10 @@ inline void OnArenaFrame(uint32_t w, const SpriteGridClass& c) {
                 n, n ? row + 1 : 0, w, Read32(w + kGridWRowOffset), Read32(w + kGridWColOffset));
   }
   a.seen_ms = NowMs();
-  // The mouse's next press.
-  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
-  if (frame < a.next_frame) return;
-  // The wheel (a scrolling grid): onto the bottom / top shown row first (the jump below), then DOWN / UP scrolls.
-  if (const int wheel = a.wheel.load(); wheel && a.target_row.load() < 0) {
-    const int dir = wheel > 0 ? 1 : -1, scroll = c.scroll ? int(Read32(w + c.scroll)) : 0;
-    const int scroll_max = int(Read32(w + kGridRowsAllOffset)) - int(Read32(w + kGridRowsShownOffset));
-    if (!c.scroll || n == 0 || (dir > 0 ? scroll >= scroll_max : scroll <= 0) || g_input_script.Busy() || InMatch()) {
-      a.wheel = 0;  // nothing (more) to scroll
-    } else if (const int edge = dir > 0 ? row : 0, cr = int(Read32(w + kGridWRowOffset)); cr != edge) {
-      int len = 0;
-      for (int i = 0; i < n; ++i) len += tiles[size_t(i)].row == edge;
-      a.target_col = std::clamp(int(Read32(w + kGridWColOffset)), 0, std::max(len - 1, 0));
-      a.target_row = edge;
-    } else {
-      a.wheel -= dir;
-      if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-        REXLOG_INFO("[wwe2k14][mouse] arena frame {}: wheel press {} (scroll {})", frame, dir > 0 ? "DOWN" : "UP",
-                    scroll);
-      a.buttons = dir > 0 ? kPadDown : kPadUp;
-      a.release_frame = frame + kHoldFrames;
-      a.next_frame = frame + kHoldFrames + 1;
-      return;
-    }
-  }
-  const int tr = a.target_row.load(), tc = a.target_col.load();
-  if (tr < 0 || tc < 0) return;
-  int row_len = 0;
-  for (int i = 0; i < n; ++i) row_len += tiles[size_t(i)].row == tr;
-  if (tc >= row_len || g_input_script.Busy() || InMatch()) {
-    a.target_row = -1, a.target_col = -1, a.select = false;
-    return;
-  }
-  if (tr != a.active_row || tc != a.active_col) a.active_row = tr, a.active_col = tc, a.tries = 0;
-  const int cr = int(Read32(w + kGridWRowOffset)), cc = int(Read32(w + kGridWColOffset));
-  uint16_t press = 0;
-  if (cr == tr && cc == tc) {
-    a.target_row = -1, a.target_col = -1;
-    if (a.select.exchange(false)) press = kPadA;
-  } else if (++a.tries > 3 || row_len < 2) {
-    a.target_row = -1, a.target_col = -1, a.select = false;
-    return;
-  } else {  // next to the target in its row (set when the move runs), then one press onto it
-    const bool from_left = tc > 0;
-    a.jump_pending = true, a.jump_w = w, a.jump_row = tr, a.jump_col = from_left ? tc - 1 : tc + 1;
-    a.jump_target_row = tr, a.jump_target_col = tc;
-    a.jump_copy_row = c.copy_row, a.jump_copy_col = c.copy_col;
-    a.jump_until = frame + kHoldFrames + 3;
-    press = from_left ? kPadRight : kPadLeft;
-  }
-  if (!press) return;
-  if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-    REXLOG_INFO("[wwe2k14][mouse] arena frame {}: press {:04X} (at row {} column {}, target row {} column {})", frame,
-                press, cr, cc, tr, tc);
-  a.buttons = press;
-  a.release_frame = frame + kHoldFrames;
-  a.next_frame = frame + kHoldFrames + 1;
+  // S111 MOUSENATIVE: the tile jump / pick and the wheel are ArenaStep's, at this grid's own fill (the class first: the step
+  // reads it once it sees the widget)
+  a.cls = &c;
+  a.widget = w;
 }
 
 // The arena screen's header (run 4363 screenshot, 1280 x 720): LB at x 286-316, RB at 430-460, the three page marks
@@ -1249,18 +1188,21 @@ inline void OnArenaHeader(uint32_t w) {
     a.release_frame = frame + kHoldFrames;
     a.next_frame = frame + kHoldFrames + 1;
   };
-  if (g_input_script.Busy() || InMatch()) {
-    a.direct = 0, a.page_target = -1;
+  if (InMatch()) {
+    a.direct.Clear(), a.page.Clear();
     return;
   }
-  if (const uint16_t d = a.direct.exchange(0)) return press(d, "LB / RB clicked");
-  const int pt = a.page_target.load(), cur = ArenaTabIndex(w);
+  // S111 ARMATOMIC: each word with who armed it, one load; held: dropped, only the word read (a script's arm written since stays)
+  if (const mouse_ask::Keyed d = mouse_ask::Unheld(a.direct, StepHolds).value; d.act && a.direct.ClearIf(d))
+    return press(d.act, "LB / RB clicked");
+  const mouse_ask::Keyed pk = mouse_ask::Unheld(a.page, StepHolds).value;
+  const int pt = pk.target, cur = ArenaTabIndex(w);
   if (pt < 0) return;
   if (cur < 0 || pt == cur) {
-    a.page_target = -1;
+    a.page.ClearIf(pk);
   } else if (cur != a.page_from || frame >= a.page_timeout) {  // the last press took (or timed out): the next
     if (++a.page_tries > 6) {
-      a.page_target = -1;
+      a.page.ClearIf(pk);
       return;
     }
     a.page_from = cur;
@@ -1274,18 +1216,19 @@ inline void OnArenaHeader(uint32_t w) {
 inline bool ArenaHeaderClick(float ux, float uy) {
   Arena& a = AR();
   if (Inside(kArenaLb, ux, uy)) {
-    a.direct = kPadLb;
+    a.direct.Click({0, -1, kPadLb}, mouse_script::ArmedBy());
   } else if (Inside(kArenaRb, ux, uy)) {
-    a.direct = kPadRb;
+    a.direct.Click({0, -1, kPadRb}, mouse_script::ArmedBy());
   } else if (ux >= kArenaMarksX0 && ux < kArenaMarksX1 && uy >= kArenaMarksY0 && uy < kArenaMarksY1) {
     a.page_tries = 0, a.page_from = -1, a.page_timeout = 0;
-    a.page_target = std::clamp(int((ux - kArenaMarksX0) * 3 / (kArenaMarksX1 - kArenaMarksX0)), 0, 2);
+    const int page = std::clamp(int((ux - kArenaMarksX0) * 3 / (kArenaMarksX1 - kArenaMarksX0)), 0, 2);
+    a.page.Click({0, page, 0}, mouse_script::ArmedBy());
   } else {
     return false;
   }
   if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-    REXLOG_INFO("[wwe2k14][mouse] arena header click ({:.0f}, {:.0f}): button {:04X}, page {}", ux, uy, a.direct.load(),
-                a.page_target.load());
+    REXLOG_INFO("[wwe2k14][mouse] arena header click ({:.0f}, {:.0f}): button {:04X}, page {}", ux, uy, a.direct.Load().act,
+                a.page.Load().target);
   return true;
 }
 
@@ -1308,6 +1251,60 @@ inline bool ArenaTileAt(float ux, float uy, int& row, int& col) {
     }
   }
   return false;
+}
+
+// S111 MOUSENATIVE: the SELECT ARENA grids' press step (src\mouse_grid_core.h ArenaStep; src\mouse_press.h), on the game thread
+// at the fill of the grid W itself (classes 0x82039240 / 0x820394C0 / 0x82039390: slot 8 the fill, slot 4 the move
+// sub_823BC968), before that tick's dispatch: the tile jump's LEFT / RIGHT (the cursor next to the target, set inside the move
+// by the sub_823BC968 hook), the wheel's UP / DOWN (the class's scroll, slot 24) and the pick (16) go into W + 56.
+struct ArenaEnv {
+  const SpriteGridClass& c;
+  const std::array<ArenaTile, kMaxArenaTiles>& tiles;
+  int n = 0, rows = 0;
+  // the tiles' grid is still w and w still holds that class (an armed w whose screen closed holds another object)
+  bool Current(uint32_t w) const { return w == AR().widget.load() && Read32(w) == c.vtable; }
+  bool Pressed(uint32_t w) const { return Read32(w + mouse_press::kPressWord) != 0; }  // (after the game's fill: the player's)
+  int Row(uint32_t w) const { return int(Read32(w + kGridWRowOffset)); }
+  int Col(uint32_t w) const { return int(Read32(w + kGridWColOffset)); }
+  bool Scrolls() const { return c.scroll != 0; }
+  int Scroll(uint32_t w) const { return c.scroll ? int(Read32(w + c.scroll)) : 0; }
+  int ScrollMax(uint32_t w) const { return int(Read32(w + kGridRowsAllOffset)) - int(Read32(w + kGridRowsShownOffset)); }
+  int Tiles() const { return n; }
+  int Rows() const { return rows; }
+  int RowLen(int r) const {
+    int len = 0;
+    for (int i = 0; i < n; ++i) len += tiles[size_t(i)].row == r;
+    return len;
+  }
+  bool Open() const { return !InMatch(); }
+  bool Holds(bool armed_by_script) const { return StepHolds(armed_by_script); }
+};
+inline uint32_t ArenaStep(PPCContext&, uint8_t*, uint32_t w, bool& done) {
+  Arena& a = AR();
+  const SpriteGridClass* c = a.cls.load();
+  if (!c) {  // (no tiles seen yet: nothing was armed through ArmArena)
+    done = true;
+    return 0;
+  }
+  std::array<ArenaTile, kMaxArenaTiles> tiles{};
+  int n = 0, rows = 0;
+  {
+    std::lock_guard lock(a.mutex);
+    tiles = a.tiles, n = a.count, rows = a.rows;
+  }
+  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
+  ArenaEnv env{*c, tiles, n, rows};
+  const uint32_t press = mouse_grid_core::ArenaStep(a, env, w, frame, done);
+  if (a.jump_pending) a.jump_w = w, a.jump_copy_row = c->copy_row, a.jump_copy_col = c->copy_col;
+  if (press && REXCVAR_GET(wwe2k14_mouse_menus_log))
+    REXLOG_INFO("[wwe2k14][mouse] arena frame {}: press word {:X} (at row {} column {}, scroll {})", frame, press,
+                env.Row(w), env.Col(w), env.Scroll(w));
+  return press;
+}
+
+// UI thread: arm the arena step on the grid whose tiles were seen last.
+inline void ArmArena() {
+  if (const uint32_t w = AR().widget.load()) mouse_press::Arm(w, &ArenaStep);
 }
 
 // ---- Session 67, part 7: the button legend's A and B (Jarrod: "the A for Select and the B for back are pressable, just
@@ -1374,7 +1371,22 @@ inline void LegendPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
 class Listener final : public rex::ui::WindowInputListener {
  public:
   void OnMouseMove(rex::ui::MouseEvent& e) override {
-    if (!REXCVAR_GET(wwe2k14_mouse_menus) || MouseTaken()) return;
+    if (!REXCVAR_GET(wwe2k14_mouse_menus)) return;
+    if (PauseHasMouse()) {  // S111 MOUSEPAUSE / MOUSECONFIRM: hover moves the pause menu's (or its question's) cursor
+      float ux = -1, uy = -1;
+      const bool inside = ToUi(e.x(), e.y(), ux, uy);
+      mouse_ingame::Hover(inside, ux, uy);
+      return;
+    }
+    if (MouseTaken()) return;
+    {  // S111 WIRE: the creation suite (colour square, editor pages, Create-an-Arena, story, mixin pages); each family is quick when not up
+      float ux = 0, uy = 0;
+      if (ToUi(e.x(), e.y(), ux, uy) && mouse_creation::OnMove(ux, uy)) return;
+    }
+    if (mouse_cas::Up()) {  // S111 MOUSECAS: the Create a Superstar editor's list pages: hover moves the game's row cursor
+      float ux = 0, uy = 0;  // (a point on no row goes on to the handlers below, as before)
+      if (ToUi(e.x(), e.y(), ux, uy) && mouse_cas::OnMove(ux, uy)) return;
+    }
     State& s = S();
     // The slot handler keeps running while the portrait grid is open (run 4362: no grid hover after a slot click):
     // the grid goes first.
@@ -1383,8 +1395,9 @@ class Listener final : public rex::ui::WindowInputListener {
       const int slot = ToUi(e.x(), e.y(), ux, uy) ? SlotAt(ux, uy) : -1;
       Slots& sl = SL();
       if (slot != sl.hover) {
+        // a pending click wins (the word refuses the hover); a refused slot is not remembered, the next move aims it
+        if (slot >= 0 && !sl.ask.Aim(slot, mouse_script::ArmedBy())) return;
         sl.hover = slot;
-        if (slot >= 0) sl.target = slot;
         if (REXCVAR_GET(wwe2k14_mouse_menus_log) && slot >= 0)
           REXLOG_INFO("[wwe2k14][mouse] slots pointer game ({:.0f}, {:.0f}): slot {}", ux, uy, slot);
       }
@@ -1396,8 +1409,11 @@ class Listener final : public rex::ui::WindowInputListener {
       if (!ToUi(e.x(), e.y(), ux, uy) || !CellAt(ux, uy, col, row)) col = row = -1;
       Grid& g = G();
       if (col != g.hover_col || row != g.hover_row) {
+        // a pending click wins (the word refuses the hover); a refused cell is not remembered, the next move aims it
+        if (col >= 0) LapseClick(g.ask, g.widget.load());
+        if (col >= 0 && !g.ask.Aim(mouse_ask::RowCol(row, col), mouse_script::ArmedBy())) return;
         g.hover_col = col, g.hover_row = row;
-        if (col >= 0) g.target_row = row, g.target_col = col;
+        if (col >= 0) ArmGrid();  // S111 MOUSENATIVE: the press is the grid mixin's (GridStep)
         if (REXCVAR_GET(wwe2k14_mouse_menus_log) && col >= 0)
           REXLOG_INFO("[wwe2k14][mouse] grid pointer game ({:.0f}, {:.0f}): column {} row {}", ux, uy, col, row);
       }
@@ -1409,8 +1425,11 @@ class Listener final : public rex::ui::WindowInputListener {
       if (!ToUi(e.x(), e.y(), ux, uy) || !ArenaTileAt(ux, uy, row, col)) row = col = -1;
       Arena& a = AR();
       if (row != a.hover_row || col != a.hover_col) {
+        // a pending click wins (the word refuses the hover); a refused tile is not remembered, the next move aims it
+        if (row >= 0) LapseClick(a.ask, a.widget.load());
+        if (row >= 0 && !a.ask.Aim(mouse_ask::RowCol(row, col), mouse_script::ArmedBy())) return;
         a.hover_row = row, a.hover_col = col;
-        if (row >= 0) a.target_row = row, a.target_col = col;
+        if (row >= 0) ArmArena();  // S111 MOUSENATIVE: the press is the arena grid mixin's (ArenaStep)
         if (REXCVAR_GET(wwe2k14_mouse_menus_log) && row >= 0)
           REXLOG_INFO("[wwe2k14][mouse] arena pointer game ({:.0f}, {:.0f}): row {} column {}", ux, uy, row, col);
       }
@@ -1422,8 +1441,15 @@ class Listener final : public rex::ui::WindowInputListener {
       if (!ToUi(e.x(), e.y(), ux, uy) || !UiListHit(ux, uy, h)) h = {};
       UiLists& u = UL();
       if (h.item != u.hover || h.list != u.hover_list) {
+        if (h.item >= 0) {
+          // a pending click wins while its press step can still spend it; one whose step is gone (mouse_press::Live: done,
+          // replaced by another action or expired) lapses here (the SmartMenu's rule). A refused item is not remembered.
+          if (const mouse_ask::Keyed p = u.item.Load(); p.act && !mouse_press::Live(SafeRead32(p.key + kListMixinOffset)))
+            u.item.ClearIf(p);
+          if (!u.item.Aim({h.list, h.item, 0}, mouse_script::ArmedBy())) return;
+          ArmList(h.list);
+        }
         u.hover = h.item, u.hover_list = h.list;
-        if (h.item >= 0) u.target_list = h.list, u.target = h.item;
         if (REXCVAR_GET(wwe2k14_mouse_menus_log) && h.item >= 0)
           REXLOG_INFO("[wwe2k14][mouse] UI list pointer game ({:.0f}, {:.0f}): item {} of {:08X}", ux, uy, h.item,
                       h.list);
@@ -1433,24 +1459,54 @@ class Listener final : public rex::ui::WindowInputListener {
     uint32_t menu = 0;
     const int item = ItemAt(e.x(), e.y(), menu);
     if (item == s.hover_item && menu == s.hover_menu) return;  // only a move onto another item moves the cursor
+    if (item >= 0) {
+      // S111 MOUSESTATE: a pending click wins over the hover (a click commits at click time) while its press step can
+      // still spend it; one whose step is gone (mouse_press::Live: done, replaced by another action or expired) lapses
+      // here. A refused item is not remembered: the next move aims it once the click is spent.
+      if (!mouse_press::Live(SmartMenu() + kSmMixinOffset)) s.ask.Clear();
+      // S111 MOUSEVERBS review: the arm's source (StepHolds) goes in the word it writes, and only a hover that writes carries
+      // one: a refused one leaves the pending click's own (S111 ARMSRC2 review / ARMATOMIC)
+      if (!s.ask.Aim(item, mouse_script::ArmedBy())) return;
+    }
     if (REXCVAR_GET(wwe2k14_mouse_menus_log)) {
       float ux = -1, uy = -1;
       ToUi(e.x(), e.y(), ux, uy);
-      REXLOG_INFO("[wwe2k14][mouse] pointer ({}, {}) = game ({:.0f}, {:.0f}): item {} of list {} (list up: {})", e.x(),
-                  e.y(), ux, uy, item, menu, ListUp());
+      REXLOG_INFO("[wwe2k14][mouse] pointer ({}, {}) = game ({:.0f}, {:.0f}): item {} of list {}", e.x(), e.y(), ux, uy,
+                  item, menu);
     }
     s.hover_item = item, s.hover_menu = menu;
-    if (item >= 0) s.target = item;
+    if (item >= 0) ArmSmart();
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
-    if (!REXCVAR_GET(wwe2k14_mouse_menus) || MouseTaken()) return;
+    if (!REXCVAR_GET(wwe2k14_mouse_menus)) return;
+    if (PauseHasMouse()) {  // S111 MOUSEPAUSE / MOUSECONFIRM: left = the row's accept, right = its back (mouse_ingame::Back)
+      if (e.button() == rex::ui::MouseEvent::Button::kRight) {
+        if (!RightButtonBound()) mouse_ingame::Back();
+      } else if (e.button() == rex::ui::MouseEvent::Button::kLeft) {
+        float ux = -1, uy = -1;
+        const bool inside = ToUi(e.x(), e.y(), ux, uy);
+        mouse_ingame::Click(inside, ux, uy);
+      }
+      return;
+    }
+    if (MouseTaken()) return;
     // Right click = B (Jarrod: "the right click emulate a b-press so you can go back and forth"): on every screen
     // outside a match (MouseTaken: CineCam's mouse look uses the right button there). Also where the main-menu system
-    // is gone (Create a Superstar, 30 Years of WrestleMania; Jarrod: "so you can back out").
+    // is gone (Create a Superstar, 30 Years of WrestleMania; Jarrod: "so you can back out"); since S111 the screen's back.
     if (e.button() == rex::ui::MouseEvent::Button::kRight) {
       if (RightButtonBound()) return;
+      if (mouse_creation::OnRightClick()) return;  // S111 WIRE: the colour square's revert comes before the screen's back
+      // S111 RCLICKBACK (Jarrod: "not ... explicitly a B press, but more call what B does in the menus, so 'Back'"): the
+      // button the screen's button legend names for back (src\mouse_back.h RightClickButton: its B, else its BACK /
+      // CANCEL button, else its EXIT-like way out, else B; the open help popup's legend first).
+      uint32_t legend = 0;
+      bool popup = false;
+      const uint16_t button = mouse_back::RightClickButton([](uint32_t a) { return SafeRead32(a); }, &legend, &popup);
+      mouse_back::g_right_click_button = button;  // before the hold below: a poll that sees the hold sees this button
       S().back_until = g_guest_frame.load(std::memory_order_relaxed) + 2;  // seen by the next frame's input poll
-      if (REXCVAR_GET(wwe2k14_mouse_menus_log)) REXLOG_INFO("[wwe2k14][mouse] right click: B (sequence {})", SequenceId());
+      if (REXCVAR_GET(wwe2k14_mouse_menus_log))
+        REXLOG_INFO("[wwe2k14][mouse] right click: back = pad {:04X} ({} {}, sequence {})", button,
+                    popup ? "help popup" : "legend", legend, SequenceId());
       return;
     }
     if (e.button() != rex::ui::MouseEvent::Button::kLeft) return;
@@ -1458,14 +1514,21 @@ class Listener final : public rex::ui::WindowInputListener {
       float ux = 0, uy = 0;
       if (ToUi(e.x(), e.y(), ux, uy) && LegendClick(ux, uy)) return;
     }
+    {  // S111 WIRE: the creation suite (colour square, CAS tabs, editor pages, Create-an-Arena, story, mixin pages)
+      float ux = 0, uy = 0;
+      if (ToUi(e.x(), e.y(), ux, uy) && mouse_creation::OnClick(ux, uy)) return;
+    }
+    if (mouse_cas::Up()) {  // S111 MOUSECAS: a click on a list row of the Create a Superstar editor: move there, then A
+      float ux = 0, uy = 0;  // (a click on no row goes on to the handlers below, as before)
+      if (ToUi(e.x(), e.y(), ux, uy) && mouse_cas::OnClick(ux, uy)) return;
+    }
     if (SlotsUp() && !GridUp() && SmartMenu()) {  // the player slots: step there and pick it (A)
       float ux = 0, uy = 0;
       const int slot = ToUi(e.x(), e.y(), ux, uy) ? SlotAt(ux, uy) : -1;
       if (slot < 0) return;
       Slots& sl = SL();
       sl.hover = slot;
-      sl.target = slot;
-      sl.select = true;
+      sl.ask.Click(slot, mouse_script::ArmedBy());
       if (REXCVAR_GET(wwe2k14_mouse_menus_log)) REXLOG_INFO("[wwe2k14][mouse] slots click: slot {}", slot);
       return;
     }
@@ -1475,8 +1538,8 @@ class Listener final : public rex::ui::WindowInputListener {
       if (!ToUi(e.x(), e.y(), ux, uy) || !CellAt(ux, uy, col, row)) return;
       Grid& g = G();
       g.hover_col = col, g.hover_row = row;
-      g.target_row = row, g.target_col = col;
-      g.select = true;
+      g.ask.Click(mouse_ask::RowCol(row, col), mouse_script::ArmedBy());
+      ArmGrid();
       if (REXCVAR_GET(wwe2k14_mouse_menus_log))
         REXLOG_INFO("[wwe2k14][mouse] grid click: column {} row {}", col, row);
       return;
@@ -1491,8 +1554,8 @@ class Listener final : public rex::ui::WindowInputListener {
       if (!ToUi(e.x(), e.y(), ux, uy) || !ArenaTileAt(ux, uy, row, col)) return;
       Arena& a = AR();
       a.hover_row = row, a.hover_col = col;
-      a.target_row = row, a.target_col = col;
-      a.select = true;
+      a.ask.Click(mouse_ask::RowCol(row, col), mouse_script::ArmedBy());
+      ArmArena();
       if (REXCVAR_GET(wwe2k14_mouse_menus_log))
         REXLOG_INFO("[wwe2k14][mouse] arena click: row {} column {}", row, col);
       return;
@@ -1503,14 +1566,14 @@ class Listener final : public rex::ui::WindowInputListener {
       if (!ToUi(e.x(), e.y(), ux, uy) || !UiListHit(ux, uy, h)) return;
       UiLists& u = UL();
       if (h.direct) {
-        u.direct_nodes = h.nodes, u.direct = h.direct;
+        u.direct.Click({h.nodes, -1, h.direct}, mouse_script::ArmedBy());
       } else if (h.page >= 0) {
         u.page_tries = 0, u.page_from = -1, u.page_timeout = 0;
-        u.page_nodes = h.nodes, u.page_target = h.page;
+        u.page.Click({h.nodes, h.page, 0}, mouse_script::ArmedBy());
       } else {
         u.hover = h.item, u.hover_list = h.list;
-        u.after = h.after;
-        u.target_list = h.list, u.target = h.item;
+        u.item.Click({h.list, h.item, h.after}, mouse_script::ArmedBy());  // the list, the item, the press and its source: one word
+        ArmList(h.list);
       }
       if (REXCVAR_GET(wwe2k14_mouse_menus_log))
         REXLOG_INFO("[wwe2k14][mouse] UI list click: item {} (then {:04X}), page {}, button {:04X} of {:08X}", h.item,
@@ -1524,19 +1587,33 @@ class Listener final : public rex::ui::WindowInputListener {
     if (item < 0) return;
     State& s = S();
     s.hover_item = item, s.hover_menu = menu;
-    s.target = item;
-    s.select = true;
+    s.ask.Click(item, mouse_script::ArmedBy());
+    ArmSmart();
   }
   void OnMouseWheel(rex::ui::MouseEvent& e) override {
-    if (!REXCVAR_GET(wwe2k14_mouse_menus) || MouseTaken()) return;
+    if (!REXCVAR_GET(wwe2k14_mouse_menus)) return;
     const int detents = -e.scroll_y() / int(rex::ui::MouseEvent::kScrollPerDetent);  // wheel down = DOWN
-    if (ArenaUp() && SmartMenu()) {  // a scrolling arena grid (WRESTLEMANIA ARENAS): one row per notch
-      if (detents) AR().wheel = std::clamp(AR().wheel.load() + detents, -4, 4);
+    if (PauseHasMouse()) {  // S111 MOUSEPAUSE / MOUSECONFIRM: the pause menu's (or its question's) UP / DOWN
+      mouse_ingame::Wheel(detents);
       return;
     }
-    if (!ListUp() || !ListActive(SmartMenu())) return;
+    if (MouseTaken()) return;
+    if (mouse_creation::OnWheel(detents)) return;  // S111 WIRE: the Create-an-Arena list: one native UP / DOWN per notch
+    if (ArenaUp() && SmartMenu()) {  // a scrolling arena grid (WRESTLEMANIA ARENAS): one row per notch
+      if (detents) {
+        LapseClick(AR().ask, AR().widget.load());  // (a stale click would be stepped by this arm)
+        AR().wheel.Add(detents, mouse_script::ArmedBy(), -4, 4);
+        ArmArena();
+      }
+      return;
+    }
+    if (!ListActive(SmartMenu())) return;
     if (REXCVAR_GET(wwe2k14_mouse_menus_log)) REXLOG_INFO("[wwe2k14][mouse] wheel {} ({} detents)", e.scroll_y(), detents);
-    if (detents) S().wheel.fetch_add(std::clamp(detents, -4, 4));
+    if (detents) {
+      constexpr int kAny = mouse_ask::CountCell::kNoLimit;  // (the SmartMenu's notches add up unbounded, as before)
+      S().wheel.Add(std::clamp(detents, -4, 4), mouse_script::ArmedBy(), -kAny, kAny);
+      ArmSmart();
+    }
   }
 };
 
@@ -1545,53 +1622,79 @@ inline Listener& L() {
   return l;
 }
 
+// S111 MOUSEVERBS (game thread: the script's step): the mouse verbs, delivered into the Listener above on the UI thread, where the
+// window's real mouse events arrive (the app's poster: CallInUIThreadDeferred). The event is built as the window builds one (a window
+// pixel, the wheel in WHEEL_DELTA units) and marked scripted for this one call (mouse_script::Scope), so MouseHeld lets it through
+// while a running script still drops the OS mouse. false = `why`: no listener installed, or a click with no position yet.
+// (the poster returns false when the UI loop no longer takes functions: CallInUIThreadDeferred at shutdown)
+inline std::function<bool(std::function<void()>)>& UiPoster() {
+  static std::function<bool(std::function<void()>)> f;
+  return f;
+}
+inline bool Inject(mouse_script::Verb v, mouse_script::Pointer& pointer, std::string& why) {
+  if (!S().window || !UiPoster()) {
+    why = "the mouse listener is not installed (no window, or no UI-thread poster)";
+    return false;
+  }
+  if (!pointer.Resolve(v, why)) return false;
+  const bool posted = UiPoster()([v] {
+    rex::ui::Window* w = S().window;
+    if (!w) return;
+    // A setting that makes the listener drop the event says so (the line has passed: the settings are read per event).
+    if (!REXCVAR_GET(wwe2k14_mouse_menus))
+      REXLOG_WARN("[wwe2k14][mouse] a script mouse event is dropped: --wwe2k14_mouse_menus is off");
+    else if (MnkHoldsMouse())
+      REXLOG_WARN("[wwe2k14][mouse] a script mouse event is dropped: the keyboard-as-pad mapping holds the mouse (mnk_mode + mnk_mouse)");
+    const float ww = float(w->GetActualPhysicalWidth()), wh = float(w->GetActualPhysicalHeight());
+    if (ww <= 0 || wh <= 0) return;
+    int32_t x = 0, y = 0;
+    mouse_script::UiToPixel(v.ux, v.uy, ww, wh, PlainPicture(), x, y);
+    using Button = rex::ui::MouseEvent::Button;
+    mouse_script::Scope scripted;
+    Listener& l = L();
+    if (v.kind == mouse_script::Kind::kWheel) {
+      rex::ui::MouseEvent e(w, Button::kNone, x, y, 0, mouse_script::WheelScrollY(v.notches));
+      l.OnMouseWheel(e);
+      return;
+    }
+    if (v.has_xy) {  // the move first, as a real pointer arrives at the spot before it clicks
+      rex::ui::MouseEvent m(w, Button::kNone, x, y);
+      l.OnMouseMove(m);
+    }
+    if (v.kind == mouse_script::Kind::kClick) {
+      rex::ui::MouseEvent e(w, v.right ? Button::kRight : Button::kLeft, x, y);
+      l.OnMouseDown(e);
+    }
+  });
+  // The UI loop no longer takes functions (shutdown): the event is dropped; said once, the script's step goes on.
+  static std::atomic<bool> said{false};
+  if (!posted && !said.exchange(true))
+    REXLOG_WARN("[wwe2k14][mouse] a script mouse event is dropped: the UI thread no longer takes functions (shutting down)");
+  return true;
+}
+
 // From ReXApp::OnCreateDialogs (UI thread).
-inline void Install(rex::ui::Window* window) {
+inline void Install(rex::ui::Window* window, std::function<bool(std::function<void()>)> ui_post = {}) {
   if (!window) return;
   S().window = window;
+  UiPoster() = std::move(ui_post);  // S111 MOUSEVERBS: how the script's mouse verbs reach the UI thread
   window->AddInputListener(&L(), 10);  // below the ImGui overlays (64): they take the mouse first when open
   g_mouse_pad_filter = PadFilter;
+  mouse_script::g_inject.store(&Inject);  // S111 MOUSEVERBS: last (after the window and the poster: Inject reads both on the game thread)
   g_text_fetch_observer = OnTextFetch;
   REXLOG_INFO("[wwe2k14][mouse] list menus follow the mouse: {}", REXCVAR_GET(wwe2k14_mouse_menus) ? "on" : "off");
 }
 
 }  // namespace wwe2k14::mouse_menu
 
-REX_EXTERN(__imp__sub_8283B118);
 REX_EXTERN(__imp__sub_82B53068);
-// A list row (see the header): which slot, and (from the set-text call inside it) where its box is. Only calls that
-// reach the set-text count (run 4340: other calls that set nothing came several times a frame and cut the frames short).
-REX_HOOK_RAW(sub_8283B118) {
-  using namespace wwe2k14::mouse_menu;
-  if (!REXCVAR_GET(wwe2k14_mouse_menus)) return __imp__sub_8283B118(ctx, base);
-  const int slot = int(ctx.r4.s32);
-  const uint32_t rows = ctx.r3.u32;
-  t_row = {};
-  t_in_row = slot >= 0 && slot < kMaxSlots;
-  __imp__sub_8283B118(ctx, base);
-  t_in_row = false;
-  if (!t_row.set) return;  // nothing set: not a row of the open list
-  State& s = S();
-  if (const uint64_t frame = wwe2k14::g_guest_frame.load(std::memory_order_relaxed); frame != s.build_frame) {
-    OnMenuFrame(frame);  // the first row of a new frame
-    s.build_frame = frame;
-  }
-  s.slot_count = rows ? int(Read32(rows + 4)) : 0;
-  s.building[size_t(slot)] = t_row;
-}
-// A text element's set-text (every text in the game): inside a list row, that row's element and its box.
+// (S111 MOUSEBOX: the row filler sub_8283B118 is no longer hooked: the rows' boxes come from the row widget's elements and
+// the rows that hold items from the list's count, SmartRowAt.)
+// A text element's set-text (every text in the game): the set-text registry of the 2D draws' widget names.
 REX_HOOK_RAW(sub_82B53068) {
-  using namespace wwe2k14::mouse_menu;
-  if (t_in_row) {
-    const uint32_t e = ctx.r3.u32;
-    const float x = ReadF(e + kElemX), y = ReadF(e + kElemY), w = ReadF(e + kElemW), h = ReadF(e + kElemH);
-    // (a row is ~296 x 24; while a list comes back from a screen its first frame can have a 1280-wide box: run 4344)
-    if (w > 0 && h > 0 && w < 700 && h < 100) t_row = {x - w / 2, y - h / 2, x + w / 2, y + h / 2, true};
-  }
   const uint32_t element = ctx.r3.u32, id = ctx.r4.u32;
   __imp__sub_82B53068(ctx, base);
   wwe2k14::draw_origin::NoteText(base, element, id);  // S101 lane18: the set-text registry (widget names of the 2D draws; no-op unless the reader reads names)
-  if (REXCVAR_GET(wwe2k14_mouse_menus)) OnTextElement(element, id);  // filed under its parent (the UI lists' labels)
 }
 REX_EXTERN(__imp__sub_82B49A70);
 // A UI list's input step (see "the UI system's list widget"): it runs while the list has the focus.
@@ -1609,11 +1712,7 @@ REX_HOOK_RAW(sub_82856B40) {
   using namespace wwe2k14::mouse_menu;
   const uint32_t w = ctx.r3.u32;
   __imp__sub_82856B40(ctx, base);
-  if (REXCVAR_GET(wwe2k14_mouse_menus) && ctx.r3.u32 == 1 && w) {  // 1 = shown (it copied the cursor)
-    const PPCContext after = ctx;
-    OnGridFrame(ctx, base, w);
-    ctx = after;
-  }
+  if (REXCVAR_GET(wwe2k14_mouse_menus) && ctx.r3.u32 == 1 && w) OnGridFrame(w);  // 1 = shown (it copied the cursor)
 }
 // The select screen's move: our jump sets the walk's start to the target (the walk tests its start first).
 REX_HOOK_RAW(sub_8282F550) {
@@ -1632,8 +1731,9 @@ REX_EXTERN(__imp__sub_82856E58);
 // input.
 REX_HOOK_RAW(sub_82856E58) {
   using namespace wwe2k14::mouse_menu;
+  const uint32_t panel = ctx.r3.u32;  // sub_82861D50 +190: r3 = the panel
   __imp__sub_82856E58(ctx, base);
-  if (REXCVAR_GET(wwe2k14_mouse_menus)) OnSlotHandler();
+  if (REXCVAR_GET(wwe2k14_mouse_menus)) OnSlotHandler(panel);
 }
 REX_EXTERN(__imp__sub_8286BD68);
 // The SELECT ARENA grid's vtable +148 (see "the SELECT ARENA tiles"): every frame while the grid has the input.
@@ -1666,6 +1766,7 @@ REX_HOOK_RAW(sub_823BD358) {
   using namespace wwe2k14::mouse_menu;
   const uint32_t w = ctx.r3.u32;
   if (REXCVAR_GET(wwe2k14_mouse_menus) && w && SafeRead32(w) == kArenaVtable) OnArenaHeader(w);
+  wwe2k14::mouse_creation::OnTick(w);  // S111 WIRE: the Create-an-Arena screen's tick (outside the arena-grid test)
   __imp__sub_823BD358(ctx, base);
 }
 REX_EXTERN(__imp__sub_823BC968);

@@ -28,7 +28,7 @@ inline uint8_t ShadowKindHook(bool ours, uint32_t r13, uint64_t frame) {
   if (ours) return 0;
   struct Cache { uint32_t r13 = 0; uint64_t frame = ~0ull; uint32_t slot = 0; bool ok = false; };
   thread_local Cache c;
-  auto rw = [](uint32_t a, uint32_t& v) { return wwe2k14::wrestlers::ReadWord(a, v); };
+  auto rw = [](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return wwe2k14::wrestlers::ReadWord(a, v WWE_FEED_LOC_ARG); };
   if (c.r13 != r13 || c.frame != frame) {
     uint32_t sl = 0;
     c.ok = rdr_scene::live::casters::ReadThreadSlot(rw, r13, sl), c.slot = sl, c.r13 = r13, c.frame = frame;

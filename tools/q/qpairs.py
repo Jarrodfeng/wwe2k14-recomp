@@ -425,7 +425,9 @@ def update(root=None, force=False, log=None):
     con.executescript(SQL)
     m = {r['key']: r['value'] for r in con.execute('SELECT key, value FROM meta')}
     import qpairs_rel
-    stamp = '%d/rel %s%s' % (SCHEMA, qpairs_rel.VERSION, ' ' + qpairs_rel.PLANT if qpairs_rel.PLANT else '')   # a relation rule change rescans
+    import qcodestamp   # S111 TOOLBATCH1 (qcache_lint): the stamp of the builder code too, so an edit of the scanner rescans without a hand bump
+    stamp = '%d/rel %s%s code %s' % (SCHEMA, qpairs_rel.VERSION, ' ' + qpairs_rel.PLANT if qpairs_rel.PLANT else '',
+                                     qcodestamp.stamp('qpairs.py', 'qpairs_rel.py', 'qsym.py', '../split/read_unit.py'))   # a relation rule change rescans
     if m.get('schema') != stamp:
         con.executescript('DELETE FROM pairs; DELETE FROM files; DELETE FROM meta; DELETE FROM hooks;')
         m = {}
@@ -483,7 +485,8 @@ def update(root=None, force=False, log=None):
         if n or gone or db_rebuilt:
             import qpairs_rel
             qpairs_rel.finish(con)     # rule 3 (a hook's handler) reads every file's hooks: rerun over the table on any change
-        con.execute("INSERT OR REPLACE INTO meta VALUES('schema', ?)", (stamp,))
+        if m.get('schema') != stamp:       # DIFFKEY: written only when it changes: every open rewrote the file, so its mtime moved at each `q answer` and killed the gamediff cache key
+            con.execute("INSERT OR REPLACE INTO meta VALUES('schema', ?)", (stamp,))
     return con, {'scanned': n, 'removed': len(gone), 'db_rebuilt': db_rebuilt, 'files': len(now)}
 
 

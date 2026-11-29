@@ -156,6 +156,7 @@ STEPS = [
     ('session102-cvar-repeat-parse', '98851b186b7de78ee8ecfe1ef126da90ff5d689b'),  # a repeated string switch takes the last value (CLI11 TakeLast) + a FinalizeInit log (S102; pin 98851b1)
     ('session103-mnk-bare-modifiers', 'b2c661bd33fed1226820b7499b6f6ed027160e38'),  # S103 KBM: bare Shift / Control / Alt binds (bind_match.h exact-modifier rule; pin b2c661b)
     ('session105-android-poll-sentinel', 'c00feaf400f857435b078e88e83a062b30dd81d5'),  # S105 A10: Android SDL_HINT_POLL_SENTINEL=0 in the UI context (SDL #16713 busy-wait; pin = the commit once built)
+    ('session111-xresult-succeeded', 'e85dc3366032b7ad79faa6540483aa016e727bf1'),  # S111 XSUCCEEDED: XRESULT_SUCCEEDED for Win32 X_ERROR results, six sites (ListContent: headerless save folders listed with stale data, box 50331)
 ]
 # Numbers that belong to no step on wwe2k14-local (kept numbering stable): 104 = S99 scaled-readback-rumble, parked
 # (patches\rexglue-sdk\parked\), it was never merged. 109 / 110 (Session 101, lane 46) stay on their own branch until merged.
@@ -233,9 +234,21 @@ def verify():
     print(f'PASS: upstream {BASE} + {len(names)} diffs = {BRANCH} ({head}) exactly (tree {tree[:12]})')
 
 
+def makes_step(path, prev, c):
+    """True when the committed diff, applied on its step's start, gives exactly the step's tree. That is what a diff
+    file is for; its text is not (S111: git's default short hash grew from 7 to 8 characters and 114 committed diffs
+    compared "different" byte for byte; 114 is hand-made and never matched). export() never rewrites an existing file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / 'index'))
+        git('read-tree', prev, env=env)
+        r = subprocess.run(['git', '-C', str(SDK), 'apply', '--cached', '--binary', str(path)], capture_output=True,
+                           text=True, env=env)
+        return r.returncode == 0 and git('write-tree', env=env).strip() == git('rev-parse', f'{c}^{{tree}}').strip()
+
+
 def dry_run():
-    """Regenerate every diff in memory and compare with the committed file, byte for byte. Writes and deletes nothing.
-    Returns (same, different, new) name lists."""
+    """Regenerate every diff in memory; a committed file is the same when it matches byte for byte or gives its step's
+    tree (makes_step). Writes and deletes nothing. Returns (same, different, new) name lists."""
     check_steps()
     same, different, new = [], [], []
     for name, label, prev, c, style in plan():
@@ -243,7 +256,7 @@ def dry_run():
         path = OUT / name
         if not path.exists():
             new.append(name)
-        elif path.read_bytes() == data:
+        elif path.read_bytes() == data or makes_step(path, prev, c):
             same.append(name)
         else:
             different.append(name)

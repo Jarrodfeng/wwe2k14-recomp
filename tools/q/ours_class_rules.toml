@@ -1,0 +1,124 @@
+# OURS100 lane C (S111): the rules of `qoursclass.py` as DATA. One place to read what makes a function of ours a look decision.
+# Regexes are TOML literal strings (single quotes: no escapes). A rule change is picked up by the store itself (qoursdb keys its
+# schema on the bytes of this file). Section 1 of docs\research\s111\OURS100.md names the classes; the signal kinds are below.
+
+[scope]
+# the same four prefixes `q rjoin --ours` counts (qrjoin.OURS_PREFIXES)
+prefixes = ['src/renderer', 'src/scene', 'src/post', 'src/assets']
+
+[tool]
+# class TOOL: a viewer, a capture player, a test / selftest / unit, `main`
+path = '(?:^|/)(?:view|viewer|player|tests?|post_proof)/|_(?:test|selftest|unit)\.[A-Za-z]+$|(?:^|/)test_[^/]*$'
+name = '^main$'
+
+[vulkan]
+# plumbing words: a function with one of these and no look signal is PLUMB (Vulkan)
+token = '\bVk[A-Z]\w*|\bvk[A-Z]\w*|\bVK_\w+'
+
+[lookword]
+# a name that sounds like a look but carries no signal: PLUMB, said so in `why` (counted apart in --stats)
+name = 'light|colou?r|shadow|glow|fog|tint|bright|gloss|specular|reflect'
+
+[sampler_guard]
+# OURS100 section 1, plumbing guard: inside these dirs, with a Vulkan token in the function, the words mip / filter / Sampler alone are
+# texture-upload plumbing; the signal counts only when the same statement holds a numeric literal or a compare
+dirs = ['src/renderer/']
+literal_or_compare = '(?<![\w.])\d+(?![\w.])|[=!<>]=|(?<![<>-])[<>](?![<>=])'
+
+[roots]
+# data roots: operands of a site that come from game data in the same statement (DECIDES-DATA). The guest-read shapes of
+# qpairs_rel.GUEST are added by the code; these are the record / table words.
+rx = [
+  '\bReadWord\w*\s*\(',
+  '\bkTable\w*',
+  '\brec(?:ord)?\s*(?:\.|->|\[)',
+  '\bGuestRec\w*',
+]
+
+[signal.state]
+# a store into a DrawState / pass-state field (depth, cull, blend ...) or a use of the pass_state table
+rx = [
+  '[.>]\s*(?:cull|front_face|depth_test|depth_write|depth_compare|depth_clamp|stencil_test|depth_bias_enable|alpha_ref|alpha_test_func|blend_enable|src_color|dst_color|src_alpha|dst_alpha|color_write_mask)\s*(?:\[[^\]]*\])?\s*=(?!=)',
+  '[.>]\s*blend\s*\[[^\]]*\]\s*(?:\.\s*\w+)?\s*=(?!=)',
+  '\bpass_state::\w+',
+]
+
+[signal.pick]
+# a variant / technique / define test, a score
+rx = [
+  '\bHasDefine\s*\(',
+  '\bFX_[A-Z0-9_]+',
+  '\b(?:technique|variant)\w*\s*(?:[=!]=|\[)',
+  '\bscore\s*(?:[-+*/]?=)(?!=)',
+  '\bbest_score\b',
+  '\bkVariants\b',
+  '\bby_index\b',
+]
+
+[signal.const]
+# a float literal other than 0 / 1 / 2, or a `system[n] =` store
+rx = [
+  '(?<![\w.])(?!(?:[012](?:\.0*)?[fF]?)(?![\w.]))\d+\.\d*(?:[eE][-+]?\d+)?[fF]?(?![\w.])',
+  '(?<![\w.])(?!(?:[012][fF])(?![\w.]))\d+[fF](?![\w.])',
+  '\bsystem\s*\[\s*\d+\s*\]\s*=(?!=)',
+]
+
+[signal.order]
+rx = [
+  '\bStage::\w+',
+  '\b(?:stable_sort|sort_key|rank|turn)\b',
+  '\bstd::sort\b',
+  '(?<!memory_)\border\b',
+]
+
+[signal.sampler]
+rx = [
+  '\b\w*(?:[Ff]ilter|[Mm]ip|[Ss]ampler|address_[uvw]|anisotropy)\w*',
+]
+
+[signal.namecmp]
+# matched against the RAW statement (comments cut, literals kept): a compare against a string literal
+rx = [
+  '(?:==|!=)\s*"[^"\n]+"',
+  '"[^"\n]+"\s*(?:==|!=)',
+  '\b(?:strcmp|strncmp|_stricmp|_strnicmp|StartsWith|EndsWith|Contains|EqualsIgnoreCase|rfind|compare)\s*\([^;{}]*"[^"\n]+"',
+  '\.(?:find|starts_with|ends_with)\s*\(\s*"[^"\n]+"',
+]
+
+# S111 OURSCLASSFIX: guards. A [[guard]] says: a statement of this signal `kind` that matches `rx` (the raw statement) is NOT a decision site; it is stored as a
+# `guarded` site. Only reasons that hold in every folder live here (the labelled readings decide the labelled functions through `q ours queue`, not these rules).
+
+[[guard]]
+kind = 'pick'
+rx = '\bLog\s*\('
+why = 'a log statement that names a variant reports a pick, it does not make one'
+
+[[guard]]
+kind = 'state'
+rx = '\blast\.\w+'
+why = 'a last-set-state cache (a redundant-state filter): its fields are compared and refreshed, the decision is made by the caller'
+
+[[guard]]
+kind = 'order'
+rx = '\brank\+\+|\buint32_t rank\b'
+why = 'a counter named rank, not a sort key'
+
+[[guard]]
+kind = 'const'
+rx = '(?s)^(?!.*\bLog\s*\().*[/*]\s*(?:1e[0-9]|1048576\.0|1000\.0|600\.0)'
+why = 'a unit conversion (ns to us, bytes to MB, a 600-frame window) outside a log line'
+
+[switch]
+# a debug LOGGING switch (an environment variable named DEBUG / TRACE / LOG / DUMP / VERBOSE): stored as a `switch` site; a bool helper that holds one
+# never inherits the predicate rule. A planted-twin switch (WWE_RDR_L10_PLANT) is NOT matched: those are read as decisions (L10PlantOld).
+rx = [
+  '\bgetenv\s*\(\s*"\w*(?:DEBUG|TRACE|LOG|DUMP|VERBOSE)\w*"',
+]
+
+[predicate]
+# the predicate rule: a helper called inside a condition of a deciding function inherits the class when it returns bool / an enum
+cond = '\b(?:if|while|switch)\s*\(|&&|\|\||\?|!\s*[\w(]'
+
+[edge]
+# words a call regex finds that are not calls
+not_calls = ['if', 'while', 'for', 'switch', 'return', 'sizeof', 'alignof', 'decltype', 'static_cast', 'reinterpret_cast', 'const_cast', 'dynamic_cast', 'catch', 'defined', 'noexcept', 'static_assert', 'assert', 'operator', 'new', 'delete', 'throw', 'else', 'do', 'case', 'using', 'typeof', 'alignas']
