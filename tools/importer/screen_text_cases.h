@@ -11,10 +11,10 @@ static void ScreenTextCases(const std::string& mods) {
   namespace sx = importer::screen;
   std::printf("screen text (SEAT-C):\n");
   Say(sx::CountLine(5, 3, 102) == "5 imported, 3 of 102 seated", "count line: " + sx::CountLine(5, 3, 102));
-  Say(sx::NotSeatedWhy(102, 102) == "All 102 seats are taken. Kept in your library, and can be seated when a seat is free.",
-      "not seated, seats full: " + sx::NotSeatedWhy(102, 102));
-  Say(sx::NotSeatedWhy(10, 102).find("BUILD INTO GAME") != std::string::npos && sx::NotSeatedWhy(10, 102).find("taken") == std::string::npos,
-      "not seated, a seat is free: " + sx::NotSeatedWhy(10, 102));
+  Say(sx::NotSeatedWhy(95, 102, 103).find("DOWNLOADED SUPERSTARS") != std::string::npos && sx::NotSeatedWhy(95, 102, 103).find("LB / RB") != std::string::npos,
+      "not seated, more superstars than seats (S112 SEATCAP): the library's pages: " + sx::NotSeatedWhy(95, 102, 103));
+  Say(sx::NotSeatedWhy(10, 102, 11).find("BUILD INTO GAME") != std::string::npos && sx::NotSeatedWhy(10, 102, 11).find("DOWNLOADED") == std::string::npos,
+      "not seated, a seat is free: " + sx::NotSeatedWhy(10, 102, 11));
   {
     std::vector<importer::Superstar> v(5);
     v[0].slot = -1, v[0].name = "Zed";
@@ -71,7 +71,7 @@ static void ScreenTextCases(const std::string& mods) {
     };
     bool clean = true;
     std::string bad;
-    for (const std::string& s : {b, b1, k, c, c1, o, d, e, un, un1, sx::NotSeatedWhy(102, 102), sx::NotSeatedWhy(10, 102), sx::MigrationLine(importer::Migration::Pending),
+    for (const std::string& s : {b, b1, k, c, c1, o, d, e, un, un1, sx::NotSeatedWhy(95, 102, 103), sx::NotSeatedWhy(10, 102, 11), sx::MigrationLine(importer::Migration::Pending),
                                  sx::MigrationLine(importer::Migration::Kept)}) {
       for (const char* w : {"card", "frame", "inst", "seat none", "(s)", "it still needs", "converts it", "converts them"})
         if (s.find(w) != std::string::npos) clean = false, bad = s;
@@ -93,7 +93,26 @@ static void ScreenTextCases(const std::string& mods) {
     fsx::remove_all(m, ec);
     fsx::create_directories(m / "superstars", ec);
     Say(importer::MigrationState(PathU8(m)) == importer::Migration::None && sx::MigrationLine(importer::Migration::None).empty(), "migration: nothing on disk = None, no line");
-    Say(importer::SeatCount(PathU8(m)) == 102, "seat count before a frame is built: 102");
+      {  // S112 GAPSEATS review: no game files, no frame: 102, said as an estimate (the gap seats are counted once the game files are read)
+        const importer::slots::SeatTotal t = importer::SeatCountNow(PathU8(m), "", "", "");
+        Say(t.seats == 102 && t.estimate, "seat count before a frame is built, no game files: 102, an estimate");
+        Say(sx::CountLine(std::vector<importer::Superstar>(2), t) == "2 imported, 0 of 102 seated (up to 267 once the game files are read)" &&
+                sx::CountLine(std::vector<importer::Superstar>(2), importer::slots::SeatTotal{230, false}) == "2 imported, 0 of 230 seated",
+            "count line: the estimate says the gap seats come with the game files; an exact count says nothing more");
+      }
+        {  // S112 LAUNCHOPT review: a background count says when it has landed (SeatCountsLanded): the phone launcher asks SeatCount
+           // again then, instead of every 2 s. Game files that cannot be read: the count lands at once with 102.
+          const std::string root = PathU8(m / "no_game_files");
+          const uint64_t before = importer::SeatCountsLanded();
+          importer::SeatCount(PathU8(m), root, "", "", true);
+          bool landed = false;
+          for (int i = 0; i < 200 && !landed; ++i) {  // (at most 5 s)
+            landed = importer::SeatCountsLanded() != before;
+            if (!landed) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+          }
+          const importer::slots::SeatTotal again = importer::SeatCount(PathU8(m), root, "", "", false);
+          Say(landed && again.seats == 102, "seat count: a background count says it landed (SeatCountsLanded moves); asked again, it answers its count");
+        }
     { std::ofstream(m / "superstars" / "pack.json") << "{}"; }
     Say(importer::MigrationState(PathU8(m)) == importer::Migration::Pending && !sx::MigrationLine(importer::Migration::Pending).empty(), "migration: pack.json = Pending");
     // (SEAT-C review) an interrupted conversion: the old pack AND a library, no frame yet: still Pending (the next build continues it); the

@@ -11,13 +11,19 @@ text = '''  screens [--screen RX] [--missing] [--all] [--rebuild] [--json]   men
                                    LB / RB indicators clickable native / virtual / no / -; --lbrb = every input-mixin class with an LB / RB handler and its row
   screens --input [SCREEN_RX] [--unit U] [--vt 0xVT] [--all] [--json]   per screen: the input classes (mixin vtable, its offset in the object, press word / row / column
                                    fields, rect source: layout + record fields of the draw) from the vtable slots of the tick / fill / move (tools/q/qscreens_input.py);
-                                   a screen with a stored answer (db/screens/input.json) prints it first, marked STORED, the rest are marked GUESS (tools/q/qscreens_store.py)
+                                   a screen with stored blocks (db/screens/input_screens.json, one per screen and main class) prints them first, marked STORED,
+                                   the rest are marked GUESS (tools/q/qscreens_store.py)
+  screens --vt 0xVT|sub_CTOR       any of the 416 input classes from the input-class view (verdict, our rule rows' cursor / cells / value / tab fields,
+                                   notes' lines, claims, screens; real ctor first), then the class table's lines (tools/q/qscreens_classes.py: a cache
+                                   keyed on every file it reads, rebuilt by itself when one changes; never committed)
+  screens --classes [--verdict RX] [--rebuild]   the input-class census from that view (one line per class, totals by verdict); --rebuild = now, whatever the key
   screens --input [SCREEN_RX] --sheet DIR [--blind]   one sheet per screen (units + purposes, candidate classes with slots, census row, claims, answer format)
                                    + batch_list_NN for tools/harness/batch_tool.py plan; --blind (q's one blind switch, tools/q/qblind.py) leaves the stored answers
                                    and the lodged claims off
-  screens --input --store ANSWER_FILE [--into STORE_COPY]   a reader's `### SCREEN` answer blocks into db/screens/input.json (--into: that file instead,
-                                   a pilot's copy); a block whose evidence names no ctor / own slot function of each of its classes, or for a screen another
-                                   source settled, is refused'''
+  screens --input --store ANSWER_FILE [--into STORE_COPY]   a note's / reader's `### SCREEN` answer blocks into db/screens/input_screens.json (--into: that
+                                   file instead, a pilot's copy); a block is keyed by its screen and first mixin (a screen holds many); one whose evidence names no
+                                   ctor / own slot function of each of its classes, or whose key another source holds, is refused; `screens --store` alone
+                                   prints these rules and the answer format'''
 
 [[route]]
 order = 148

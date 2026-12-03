@@ -10,10 +10,18 @@
 #include <atomic>
 #include <cstdint>
 
+#include "cpu_heap_overflow_core.h"  // IsChunk (S113 LOADBIG)
+
 namespace wwe2k14::loader_cache {
 
 // The exact negation of the game's move test. true = skip (return "not cached" without calling the original).
 inline bool CacheInsertSkips(uint32_t f140, uint32_t f116) { return !(f140 != 0 && f116 == 0xFFFFFFFEu); }
+
+// S113 LOADBIG (docs\research\s113\LOADBIG.md): a loader-allocated buffer whose block word +12 (`heap_word`, read at buf-4) names an
+// overflow heap (56..63) is one the loader heap could never place (cpu_heap_overflow::Retry). The game's move gate (the loader heap's
+// size above the file's) refuses it when the file is at least the heap's size, yet the cache record is the only owner the game gives
+// a loader-allocated buffer: such a buffer is moved past the gate.
+inline bool MovesPastSizeGate(uint32_t heap_word) { return wwe2k14::cpu_heap_overflow::IsChunk(heap_word & 0xFFu); }
 
 inline std::atomic<uint64_t> g_skipped{0};   // copy REQUESTS skipped (counted before the game's size gate: some of these the original would have refused anyway)
 inline std::atomic<uint64_t> g_moved{0};     // moves the original really did (it returned r3 == 1)

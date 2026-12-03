@@ -63,6 +63,9 @@ inline std::string SourceAbs(const fs::path& root, const std::string& rel) {
   return PathU8(Under(root, rel));
 }
 
+// S112 ATTCORE: his attire rows in his card and his file (unity include: uses SourceRel / SourceAbs above).
+#include "library_attires.h"
+
 inline sc::Card CardOf(const Superstar& s, const fs::path& root) {
   sc::Card c;
   c.key = s.key;
@@ -89,6 +92,7 @@ inline void FillSuperstar(const fs::path& root, const sc::Card& c, Superstar& s,
   s.key = c.key, s.slot = c.seat, s.name = c.name, s.short_name = c.short_name, s.base_id = c.base, s.entrance_from = c.entrance;
   s.tron_from = c.tron_from, s.tron_slot = c.tron_slot, s.copy_ratings = c.copy_ratings;
   s.source_pac = ResolveSource(root, SourceAbs(root, c.source));
+  GetAttireLines(root, c, s);  // S112 ATTCORE: his attire rows (none = his one attire)
   for (int k = 0; k < 3 && portraits; ++k) {
     Bytes f;
     int w = 0, h = 0;
@@ -243,6 +247,8 @@ inline bool SaveCards(const fs::path& root, const PackState& st, std::vector<std
     } else {
       changed = true;
     }
+    PutAttireLines(c, s, root);  // S112 ATTCORE: his attire rows (extra lines; an older reader keeps them); a change makes his file again
+    if (old != existing.end() && !SameAttireLines(old->second, c)) changed = true;
     for (int k = 0; k < 3; ++k) {
       const fs::path f = RenderPng(root, c.key, k);
       if (c.render[k]) {

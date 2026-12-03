@@ -57,6 +57,9 @@ CONTRACTS = [
     ('grid_rest_is_the_walks_own_test', r'call\(sub_8282C298, \{walker, id\}\) != 0'),
     # a created superstar (id < 100) carries its name inline at its record +204 (sub_822C0D90); its row +6 is not a text id
     ('caw_name_is_inline', r'call\(sub_827D92F0, \{id\}\)'),
+    # S112 ABCSCREENS: the list-only screen's panels hold tab 5 (sub_828583D0 +24) and its tab walk returns at once (sub_828584F0 +20..+30): every row is a target
+    ('list_screen_is_tab_5', r'guard == 0 \? tab > 4 : tab != kListTab'),
+    ('list_screen_moves_over_every_row', r'if \(tab == kListTab\) return true;'),
 ]
 
 

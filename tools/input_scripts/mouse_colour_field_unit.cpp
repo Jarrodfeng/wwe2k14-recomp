@@ -15,6 +15,9 @@
 //     cache_any_element    an origin kept for one cursor element (layout, index) is used for another at the same page address
 //     other_refused        a click on the square while a strip / the palette is open is refused (S111 FIXCOLOUR2: the old rule)
 //     palette_cell_taken   a click on an open palette's cell inside the square's box is the square's (it would close the palette)
+//     commit_os            a commit carries no source (S114 SCRIPTSTAND review: the glue arms its A on the game thread, where it
+//                          would take the last arm's source: a script's click on an already-open field, its first mouse action
+//                          after an OS arm, was dropped by the press sink's stand-down)
 // The numbers are the game's: the colour classes' geometry (step 0.5294118 x, 0.24705882 y, base 0; bounds 0..255 both
 // axes, set by the colour page base; the circle placed at v * step + base by slot 44 on every colour class).
 #include <cstdio>
@@ -54,9 +57,10 @@ static cf::Act Move(cf::Picker& p, bool in, int32_t vx, int32_t vy) {
   if (g_plant == "move_first" && idle && in) a.setAxes = true, a.vx = vx, a.vy = vy;
   return a;
 }
-static cf::Act Left(cf::Picker& p, bool in, int32_t vx, int32_t vy) {
+static cf::Act Left(cf::Picker& p, bool in, int32_t vx, int32_t vy, bool scripted = false) {
   if (g_plant == "other_refused" && !p.Picking() && p.field == cf::Field::kOther) return cf::Act{};
-  cf::Act a = p.OnLeftClick(in, vx, vy);
+  cf::Act a = p.OnLeftClick(in, vx, vy, scripted);
+  if (g_plant == "commit_os") a.scripted = false;
   if (g_plant == "axes_before_open" && a.open) a.setAxes = true, a.vx = vx, a.vy = vy;
   if (g_plant == "open_when_open" && a.eat && a.setAxes && !a.commit && p.field == cf::Field::kOpen) a.open = true;
   return a;
@@ -74,6 +78,7 @@ static cf::Act Right(cf::Picker& p) {
 static cf::Act Sync(cf::Picker& p, uint32_t page, cf::Field f, bool armed, uint64_t frame) {
   const cf::Picker::State before = p.state;
   cf::Act a = p.Sync(page, f, armed, frame);
+  if (g_plant == "commit_os") a.scripted = false;
   if (g_plant == "stuck_opening" && before == cf::Picker::State::kOpening && p.state == cf::Picker::State::kIdle &&
       f != cf::Field::kOpen)
     p.state = cf::Picker::State::kOpening;
@@ -319,6 +324,28 @@ int main(int argc, char** argv) {
     CHECK(!p.Picking(), "an open that never landed kept the picker waiting");
     cf::Act m = Move(p, true, 5, 5);
     CHECK(!m.Any(), "move after a lost open acted");
+  }
+
+  // S114 SCRIPTSTAND review: a commit carries the source of the click that asked it (the glue arms the A with it on the game thread,
+  // mouse_press::Arm's sourced form): a script's click on a field already open, then its locking click; the OS's the same way; a lock
+  // asked while the open is in flight carries the lock click's source, whoever armed the open.
+  {
+    cf::Picker p;
+    Sync(p, kPage, cf::Field::kOpen, false, 10);
+    Left(p, true, 40, 50, true);
+    cf::Act a = Left(p, true, 90, 100, true);
+    CHECK(a.commit && a.scripted, "a script's lock on an open field: commit=%d scripted=%d", a.commit, a.scripted);
+    cf::Picker q;
+    Sync(q, kPage, cf::Field::kOpen, false, 10);
+    Left(q, true, 40, 50, false);
+    cf::Act b = Left(q, true, 90, 100, false);
+    CHECK(b.commit && !b.scripted, "the OS's lock: commit=%d scripted=%d", b.commit, b.scripted);
+    cf::Picker r;
+    Sync(r, kPage, cf::Field::kClosed, false, 10);
+    Left(r, true, 40, 50, false);
+    Left(r, true, 80, 90, true);
+    cf::Act s = Sync(r, kPage, cf::Field::kOpen, false, 11);
+    CHECK(s.commit && s.scripted, "a script's lock while the open is in flight: commit=%d scripted=%d", s.commit, s.scripted);
   }
 
   std::printf("mouse_colour_field_unit: %d failed%s%s\n", g_fail, g_plant.empty() ? "" : " (plant ",

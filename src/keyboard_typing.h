@@ -191,7 +191,11 @@ inline void OnWidgetFrame(uint32_t self, const std::function<void()>& move_curso
     s.queue.clear();
     REXLOG_INFO("[wwe2k14][typing] keyboard up (widget {:08X}): type on the PC keyboard ({} typed, {} not on the "
                 "grid so far)", self, s.typed.load(), s.ignored.load());
+#if !defined(__ANDROID__)
+    // S114 TOUCHIME: on a phone SDL's text input IS the phone's keyboard (SDL_StartTextInput shows it: Android registers no
+    // keyboard), so there it starts only on a tap on the input text (src\touch_ime.h), never with the game's keyboard.
     SetTextInput(true);
+#endif
   }
   s.widget = self;
   s.seen_ms = NowMs();

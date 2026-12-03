@@ -249,7 +249,7 @@ class TexResolver {
   std::unordered_map<uint32_t, uint8_t> noted_;
   std::vector<std::string> notes_;
   size_t notes_logged_ = 0;
-  uint32_t reads8888_ = 0;   // full 8888 reads this call (at most one: a picture is up to 4 MB)
+  uint32_t reads8888_ = 0;   // full 8888 reads this call (at most one: a picture is up to guest_tex::kMaxReadHard since S113 OURCAPS, the fetch's own size fields)
   struct Entry {
     uint64_t hash = 0, sample = 0;   // sample: the 8888 guard of the held bytes
     uint32_t width = 0, height = 0, format = 0;
@@ -316,7 +316,7 @@ class TexResolver {
       else ++st_.tex8888_rereads;
     }
     if (!e.hash || refresh_due) {
-      if (reads >= max_reads || (is8888 && reads8888_ >= 1)) {   // an 8888 picture is up to 4 MB: one full read a call
+      if (reads >= max_reads || (is8888 && reads8888_ >= 1)) {   // an 8888 picture is the largest kind (4 bytes a texel): one full read a call
         deferred = true;
         ++st_.deferred;
         if (dirty) ++st_.dirty_deferred;   // (the dirty mark stays set: the next call reads it)
@@ -342,7 +342,7 @@ class TexResolver {
       }
       std::vector<uint8_t> blocks;
       const auto p2 = [&](uint32_t a, uint32_t n, uint8_t* d) { return phys(a, n, d); };
-      const guest_tex::Why rw = guest_tex::ReadMip0(sh, p2, blocks, kGmMaxTexBytes);
+      const guest_tex::Why rw = guest_tex::ReadMip0(sh, p2, blocks, guest_tex::kMaxReadHard);   // S113 OURCAPS: the format's bound (the fetch's own size fields), no 4 MB budget of ours
       e.last_read = frame;
       e.why = uint8_t(rw);
       if (rw != guest_tex::Why::Ok || blocks.size() != GuestTexBytes(sh.width, sh.height, sh.game_format)) {

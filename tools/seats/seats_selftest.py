@@ -20,6 +20,11 @@ HEADER = os.path.join(REPO, 'src', 'seats_core.h')
 
 PLANTS = [
     ('frame_bank_twice_accepted', r'bank_twice = bank_twice \|\| o\.bank == s\.bank;', ';'),
+    # (S112 GAPSEATS review) the game's valid-id list differs: the gap seats leave the frame, a resident on one is held
+    ('gap_seats_kept_in_frame', r'\[\]\(const FrameSeat& s\) \{ return gs::IsGap\(s\.seat\); \}', '[](const FrameSeat&) { return false; }'),
+    ('gap_resident_not_held', r'    if \(!r\.held\.count\(it->seat\)\) r\.held\[it->seat\] = it->key \+ ": " \+ why;', '    ;'),
+    ('gap_resident_kept_seated', r'    it = r\.res\.erase\(it\);', '    ++it;'),
+    ('gap_drop_not_said', r'  if \(left\)(\r?\n)    r\.frame\.notes\.push_back\(', r'  if (false)\1    r.frame.notes.push_back('),
     # the card / frame consistency (a card that does not match the frame is left out)
     ('old_form_inst_accepted', r'if \(c\.inst\.seat != sc::kRefSeat \|\| c\.inst\.bank != sc::kRefBank \|\| sc::FileForm\(c\) != sc::kFileForm\)', 'if (false)'),
     ('file_form_unchecked', r' \|\| sc::FileForm\(c\) != sc::kFileForm\)', ')'),

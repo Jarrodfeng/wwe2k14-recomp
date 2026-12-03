@@ -1,0 +1,30 @@
+# harness: flags --wwe2k14_launch=sixpack --wwe2k14_launch_skip_entrances=true --wwe2k14_launch_arena=4 --wwe2k14_launch_participants=343,324,342,107,364,335 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# intent: owner on
+# Session 113 (remove the 512 MB limit): the memory check's six-man match (six wrestler slots at once, every slot's heaps and windows in use).
+# From scenes\s101_roster_sixpack.txt (S101 lane 158; that route's stream-only `cvar wwe2k14_rdr_live_picture` lines are left out: the
+# stream-free exe refuses them). Run it plain (the player default, --wwe2k14_mem_unbound on), with --wwe2k14_mem_squeeze=N (every game
+# budget divided by N: every slot overflows), or with --wwe2k14_mem_unbound=false (the console layout, the backup).
+# Steps: boot, launch, the bell (by state), the roster built (render roster_ready), shot 1, 25 s, shot 2, 12 s, quit.
+# Marks: 1 match_clock, 2 roster_wait_done, 3 shot1, 4 shot2, 5 end. on_fail quit.
+on_fail quit
+log bench: start scene s113_mem_sixpack
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_state match_clock >0 30000
+log scene=s113_mem_sixpack
+mark 1 match_clock
+wait_event render roster_ready 2400
+wait_frames 60
+mark 2 roster_wait_done
+log_text 8
+screenshot sc_s113_six_1
+mark 3 shot1
+wait_frames 1500
+screenshot sc_s113_six_2
+mark 4 shot2
+wait_frames 700
+log scene=end (match clock +2300)
+mark 5 end
+log bench: done
+quit

@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "importer/gap_seats.h"  // S112 GAPSEATS review: DropGapSeats (the game's unused gap ids)
 #include "seat_bind_core.h"  // S110 LIBSIZE: RetargetCard / RetargetDirRows at load, the EV file (SeatEvFile)
 #include "seat_card.h"
 
@@ -507,6 +508,31 @@ inline void HoldOldPack(const std::vector<int>& star_seats, Roster& out) {
   out.old_pack = true;
   for (int s : star_seats)
     if (s >= kFirstId && s <= kLastId) out.held[s] = kOldPackReason;
+}
+
+// S112 GAPSEATS review: the game side answers for a frame's gap seats (src\seat_gaps.h) only on the valid-id list importer\gap_seats.h knows. When the
+// running game's list differs (superstars::Load asks before anything reads the roster), the gap seats leave the frame for this run: it offers
+// 397..499 only, and a resident on a gap seat is not seated: his seat is HELD (hidden, saved state kept, as a card left out: D1). So no gap
+// character reaches the game without the hooks answering for him. One frame line says why. Returns how many seats left the frame.
+inline int DropGapSeats(Roster& r, const std::string& why) {
+  namespace gs = ::importer::gap_seats;
+  const size_t before = r.frame.seats.size();
+  r.frame.seats.erase(std::remove_if(r.frame.seats.begin(), r.frame.seats.end(), [](const FrameSeat& s) { return gs::IsGap(s.seat); }), r.frame.seats.end());
+  const int left = int(before - r.frame.seats.size());
+  int held = 0;
+  for (auto it = r.res.begin(); it != r.res.end();) {
+    if (!gs::IsGap(it->seat)) {
+      ++it;
+      continue;
+    }
+    if (!r.held.count(it->seat)) r.held[it->seat] = it->key + ": " + why;
+    ++held;
+    it = r.res.erase(it);
+  }
+  if (left)
+    r.frame.notes.push_back(std::to_string(left) + " gap seat(s) left out this run (the frame offers 397..499 only; " + std::to_string(held) +
+                            " character(s) on them held, saved state kept): " + why);
+  return left;
 }
 
 // D1, the Universe roster check (sub_82B75228 asks sub_82B62720(id, 1) and on 0 flags him (+7) on the current card (the id stays) and purges his Universe state,

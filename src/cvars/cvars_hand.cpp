@@ -21,3 +21,9 @@ REXCVAR_DEFINE_INT32(wwe2k14_scene_start_wait, -1, "wwe2k14",
                      "S110 ENTRWAIT2: the game's scene start (an entrance, a match with no entrance) waits behind its loading card until our scene's loads are done, so its own fade "
                      "in runs over a drawn scene. -1 = on in normal play, off in replay / det mode and in input-script runs; 1 = on (a check run); 0 = off")
     .range(-1, 1);
+
+// S114 PADVIS: declared by src\touch_padvis.h; defined here by hand (as ENTRWAIT2 above).
+REXCVAR_DEFINE_BOOL(wwe2k14_menu_touch, true, "wwe2k14",
+                    "S114 (Android): touch on the menus (tap to pick, tap again to go in); the touch controls hide on the menus and a corner icon "
+                    "brings them back, the pause keeps them. Off = the touch controls show everywhere and touching the menus does nothing. The "
+                    "phone launcher's MENU TOUCH");

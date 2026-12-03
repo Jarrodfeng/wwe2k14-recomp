@@ -161,6 +161,14 @@ def attribute(fn, lr, cop):
     return fn, 0, 1
 
 
+try:      # S112 QTIMELOG: a rebuild is noted in the call log (tools/q/qcalllog.py)
+    from qcalllog import timed as _timed
+except ImportError:
+    def _timed(_name):
+        return lambda f: f
+
+
+@_timed('feedseen table')
 def build(dirs, db_path=None, verbose=False, cop=None):
     t0 = time.time()
     db_path = db_path or DB

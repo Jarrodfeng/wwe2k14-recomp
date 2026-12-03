@@ -1,0 +1,39 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --wwe2k14_rdr_scene=2 --wwe2k14_s101_promotions=true --wwe2k14_replay_mode=true --wwe2k14_tex_dump=nameplate --wwe2k14_prop_census=true
+# intent: scene 2, flag --wwe2k14_tex_dump=nameplate, flag --wwe2k14_prop_census=true
+# S112 HELDPLATE run 5: s112_chk_plate_e4.txt with AJ Lee (298), holder of title 11 = belt 2308 (plated) in the frozen save. Question: is her belt HELD (event prop
+# 2xxx / 3xxx = left / right hand) and does its entry-4 plate show letters on the tip? (Jarrod's two no-name shots, Orton and Yokozuna, were both HELD belts on v0.4.4;
+# run 7437 proved a WORN entry-4 plate shows "DEAN AMBROSE".) Read `event prop made: id N k 4`, `belt_plate prop N ... ink`, `[scene][prop_draw] first prop N ... entry 4`, the shots.
+on_fail quit
+log bench: start scene chk_plate_held
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+log bench: main menu idle, firing the builder
+cvar wwe2k14_match_dry false
+cvar wwe2k14_match_compare ""
+cvar wwe2k14_match type=0;p=298:-1,324:-1;arena=5;pace=1
+cvar wwe2k14_match_go 105
+mark 1 builder_fired
+wait_state seq 9 3600 2
+log scene=entrances
+wait_frames 200
+screenshot plate_ent0
+wait_frames 200
+screenshot plate_ent1
+wait_state entrance_step_0 >=5 3600 2
+wait_frames 60
+screenshot plate_ent2
+wait_frames 90
+screenshot plate_hold1
+wait_frames 90
+screenshot plate_hold2
+wait_frames 90
+screenshot plate_hold3
+wait_frames 90
+screenshot plate_hold4
+wait_frames 90
+screenshot plate_hold5
+wait_state entrance_step_0 >=15 3600 2
+screenshot plate_ent6
+log plate: PASS
+quit

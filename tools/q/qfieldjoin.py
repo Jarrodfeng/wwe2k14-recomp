@@ -244,7 +244,55 @@ def struct_rows(root, fns, readers=None, feed_tsv=None):
     import qfieldstructs as SS
     if readers is None:
         _g, readers = game_fields()
-    return SS.build(root, feed_tsv, SS.game_offsets(readers), fns)
+    roots = SS.game_offsets(readers)
+    try:
+        key = _structs_key(root, feed_tsv, roots, fns)
+    except Exception:            # noqa: BLE001 - no key = no cache, the table as before
+        return SS.build(root, feed_tsv, roots, fns)
+    return _cached(STRUCTS_CACHE, root, key, lambda: SS.build(root, feed_tsv, roots, fns))
+
+
+STRUCTS_CACHE = 'structs.s1.pkl'     # under out\harness\index (qcache_lint row 'structs.s1.pkl')
+
+
+def _structs_key(root, feed_tsv, roots, fns):
+    """the table's whole input: the builder's code (qfieldstructs and every q module it imports), every src file (path, size, mtime), the feed
+    table's own stamp, the game's read offsets and our function list. Equal key = equal table."""
+    import hashlib
+    import qcodeclosure
+    import qfeedensure
+    h = hashlib.sha1()
+    h.update(qcodeclosure.stamp('qfieldstructs.py').encode())
+    h.update(qfeedensure.src_digest(root).encode())
+    h.update((qfeedensure.read_stamp(feed_tsv) or repr(feed_tsv)).encode() if feed_tsv else b'-')
+    h.update(repr(sorted((g, sorted(o)) for g, o in (roots or {}).items())).encode())     # {root name: set of offsets the game reads}
+    h.update(repr(sorted(fns or [])).encode())
+    return h.hexdigest()
+
+
+def _cached(name, root, key, build):
+    """S112 QLOOKFAST (2026-12-03, Jarrod: "Fix the q look absolutely"): qfieldstructs.build (~26 s) and the rest of our_fields (~8 s) scan every
+    src file of ours and ran on EVERY `q ours for` / `q look` of one function. Each result depends only on its key, so it is built once per key
+    and read after (written whole, tmp + replace; a different key overwrites it)."""
+    import pickle
+    path = os.path.join(root, 'out', 'harness', 'index', name)
+    try:
+        with open(path, 'rb') as f:
+            got = pickle.load(f)
+        if isinstance(got, dict) and got.get('key') == key:
+            return got['data']
+    except Exception:            # noqa: BLE001 - missing / unreadable / old form: build
+        pass
+    data = build()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = '%s.%d.tmp' % (path, os.getpid())
+        with open(tmp, 'wb') as f:
+            pickle.dump({'key': key, 'data': data}, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, path)
+    except Exception:            # noqa: BLE001 - a cache that cannot be written is only slower
+        pass
+    return data
 
 
 def our_fields(root=None, feed_tsv=None, oc=None, readers=None, table=None):
@@ -266,6 +314,55 @@ def our_fields(root=None, feed_tsv=None, oc=None, readers=None, table=None):
     finally:
         if own:
             ctx.__exit__(None, None, None)
+    if table is None:   # S112 QLOOKFAST: the whole result is one function of this key (the code, src, feed, game offsets, our fn / edge rows): built once per key
+        if readers is None:
+            _g, readers = game_fields()
+        key = _ours_key(root, feed_tsv, readers, fns, edges)
+        if key is not None:
+            return _cached(OURS_CACHE, root, key, lambda: _our_fields_body(root, feed_tsv, readers, fns, edges, None))
+    return _our_fields_body(root, feed_tsv, readers, fns, edges, table)
+
+
+OURS_CACHE = 'ours_fields.s1.pkl'    # under out\harness\index (qcache_lint row 'ours_fields.s1.pkl')
+
+
+def _ours_key(root, feed_tsv, readers, fns, edges):
+    """our_fields' cache key (None = no cache): the structs key + qfieldjoin's own code closure + our call edges"""
+    try:
+        import hashlib
+        import qcodeclosure
+        import qfieldstructs as SS
+        return hashlib.sha1((_structs_key(root, feed_tsv, SS.game_offsets(readers), fns) + qcodeclosure.stamp('qfieldjoin.py')
+                             + repr(sorted((k, sorted(v)) for k, v in edges.items()))).encode()).hexdigest()
+    except Exception:            # noqa: BLE001
+        return None
+
+
+def ours_fields_state(root=None):
+    """-> ('fresh' | 'stale' | 'missing', why): qrefresh's check of ours_fields.s1.pkl (S112 QLOOKFAST); the builder is `qfieldjoin.py` (main)"""
+    import pickle
+    import qfeedensure
+    import qoursdb
+    root = root or ROOT
+    path = os.path.join(root, 'out', 'harness', 'index', OURS_CACHE)
+    if not os.path.exists(path):
+        return 'missing', 'no %s' % OURS_CACHE
+    with qoursdb.opened(root) as (oc, _i):
+        fns = [(r[0], r[1], r[2], r[3]) for r in oc.execute('select file, name, start, end from fn')]
+        edges = collections.defaultdict(list)
+        for file, name, callee in oc.execute('select file, name, callee from edge'):
+            edges[(file, name)].append(callee)
+    _g, readers = game_fields()
+    key = _ours_key(root, qfeedensure.default_feed(root, log=lambda s: None), readers, fns, edges)
+    try:
+        with open(path, 'rb') as f:
+            got = pickle.load(f)
+    except Exception as e:       # noqa: BLE001
+        return 'stale', 'unreadable (%s)' % type(e).__name__
+    return ('fresh', 'key matches') if isinstance(got, dict) and got.get('key') == key else ('stale', 'the code, a src file, the feed, the game offsets or our fn rows changed')
+
+
+def _our_fields_body(root, feed_tsv, readers, fns, edges, table):
     import qfielduse        # S111 STRUCTWIDE2: the ours store has no function rows for most top-level headers: their functions come from the text brace scan
     fns = fns + qfielduse.extra_fns_of(root, {f[0] for f in fns})
     defined = collections.defaultdict(list)

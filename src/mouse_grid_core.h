@@ -43,6 +43,15 @@ struct Traits {
   static constexpr uint64_t kGap = 1;  // frames from a press to the next press (the move ran in the press's tick; the twin: 3)
 };
 
+// S114 SELECT2 review: the grid the mouse drives is the one the game fills from the mouse's pad. The input mixin's update
+// sub_823BD358 fills a mixin for pad p only when bit p of its pad mask (+8) is set (+D8 sub_823BCC00, then the fill slot 8 at
+// +108); the select panel's opener sub_8285F610 (+48) binds the panel's grid mixin (panel + 44) to the participant's controller
+// +60 through sub_823BCBD8 (1 << controller; -1 = every pad, a participant with no controller). S76's side test (W + 232 == the
+// first participant whose controller is the mouse's pad; none seated: any grid, for pad 0 only) refused a grid bound to every pad
+// while the pad sat on another participant, and the grid of a second participant the same pad sat on.
+constexpr uint32_t kMixinPadMask = 8;
+inline bool PadDrives(uint32_t pad_mask, int pad) { return pad >= 0 && pad < 32 && ((pad_mask >> uint32_t(pad)) & 1u); }
+
 // The superstar grid, at the fill of its mixin `w` in guest frame `frame`: the press bits (0 = none this tick); `done` when no
 // ask is left.
 template <class T = Traits, class St, class Env>

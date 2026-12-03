@@ -100,6 +100,7 @@ inline Why ReadChain(const uint32_t f[6], P&& phys, Chain& out, uint32_t max_byt
       top = (oy + by - 1) * l.row_bytes + (ox + bx) * s.bpb;
     }
     if (!top || top > kMaxReadHard) return Why::Size;
+    if (!PhysRangeOk(region, top)) return Why::Memory;   // S113 OURCAPS review: held to physical memory before the level's array is sized (ReadMip0's rule)
     src.assign(top, 0);
     if (!phys(region, top, src.data())) return Why::Memory;
     const size_t at = out.data.size();

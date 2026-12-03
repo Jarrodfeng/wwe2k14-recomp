@@ -47,9 +47,28 @@ TABLE = {
         },
     },
     # S111 EQUIVSAFE review: the two CYMem allocators placement_table / flow_build stub (heap_alloc_log.h): the original first, then After(),
-    # which returns at once unless a +dev build has --wwe2k14_heap_alloc_log (default false).
-    'sub_82C2DCD8': {'file': 'src\\heap_alloc_log.h', 'flags': {}, 'early_returns': 0, 'state': {}},
-    'sub_82C2F5A8': {'file': 'src\\heap_alloc_log.h', 'flags': {}, 'early_returns': 0, 'state': {}},
+    # which returns at once unless a +dev build has --wwe2k14_heap_alloc_log (default false). S113 CPUGROW: between them the overflow retry
+    # (cpu_heap_overflow::Retry), closed by --wwe2k14_mem_unbound=false.
+    'sub_82C2DCD8': {'file': 'src\\heap_alloc_log.h', 'flags': {'wwe2k14_mem_unbound': 'false'}, 'early_returns': 0, 'state': {}},
+    'sub_82C2F5A8': {'file': 'src\\heap_alloc_log.h', 'flags': {'wwe2k14_mem_unbound': 'false'}, 'early_returns': 0, 'state': {}},
+    # S113 CPUGROW (cpu_heap_overflow.h): the heap-id read answers an overflow heap only inside a retry; the aligned allocator retries
+    # after the original and the two re-cuts free overflow blocks before it, all three closed by --wwe2k14_mem_unbound=false.
+    'sub_82C2D8C0': {'file': 'src\\cpu_heap_overflow.h', 'flags': {}, 'early_returns': 1, 'state': {
+        'cpu_heap_overflow::t_heap_override': '-1 outside an overflow retry; a retry runs only inside the allocator hooks with --wwe2k14_mem_unbound on'}},
+    'sub_82C2F718': {'file': 'src\\cpu_heap_overflow.h', 'flags': {'wwe2k14_mem_unbound': 'false'}, 'early_returns': 0, 'state': {}},
+    'sub_82C2EA70': {'file': 'src\\cpu_heap_overflow.h', 'flags': {'wwe2k14_mem_unbound': 'false'}, 'early_returns': 0, 'state': {}},
+    'sub_82C2F000': {'file': 'src\\cpu_heap_overflow.h', 'flags': {'wwe2k14_mem_unbound': 'false'}, 'early_returns': 0, 'state': {}},
+    # S113 CPUGROW review: the re-cuts' lock walker; the original first, then the release of overflow blocks, which runs only inside a
+    # re-cut hook's range (t_release_first, set by the two hooks above only with --wwe2k14_mem_unbound on).
+    'sub_82C2DC88': {'file': 'src\\cpu_heap_overflow.h', 'flags': {}, 'early_returns': 0, 'state': {}},
+    # S113 TOPEDGE (cpu_heap_topedge.h), game bug fix GBF-4 (always on, no switch): the top-down search; before the original, a heap's
+    # empty top cell is kept out of it (its one early answer, 0, when that cell is the heap's only free block). It changes the game only
+    # in that state: a heap packed to its last cell, which no tester input lays.
+    'sub_82C2F3E0': {'file': 'src\\cpu_heap_topedge.h', 'flags': {}, 'early_returns': 1, 'state': {
+        'te::Before': 'true or edits the list only for a heap whose last cell is an empty free block (GBF-4), a state no tester input lays'}},
+    # S113 ENTPRE (entrance_preread.h): a row's directory size; the original first, then, at the entrance pre-read's gate only, the slot's
+    # buffer grown to the row and the gate's limit register set, closed by --wwe2k14_mem_unbound=false.
+    'sub_82C35FC0': {'file': 'src\\entrance_preread.h', 'flags': {'wwe2k14_mem_unbound': 'false'}, 'early_returns': 0, 'state': {}},
     # The game's forward memcpy, a native function (nf\memcpy_fwd.h): with --wwe2k14_nf_all=off its dispatch runs the original only (its
     # kNotifyWrites report around the call is host state: the new renderer's reader).
     'sub_82C79000': {'file': 'src\\nf\\memcpy_fwd.h', 'native': True, 'flags': {'wwe2k14_nf_all': 'off'}, 'early_returns': 0, 'state': {}},

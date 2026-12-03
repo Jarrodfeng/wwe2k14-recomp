@@ -306,9 +306,41 @@ def part_a3():
           and 'rank 1' in bad['ours']['drtr'], (bad['problems'], bad['ours']['drtr']))
 
 
+def part_a4():
+    """A11. S112 CUTFRONT: FrontEnd::Record draws the blended list's re-keyed rank in its own loop after Stage::BeforeRekeyed and the in-scene 2D hook draws its
+    late rows at BeforeRekeyed: the category-36 rows (lens, entrance flash) before the re-keyed body (42) and DRTR (43), as the game"""
+    d2 = doc('| 33 | each DRTR node | R | DRTR: blend on | C | - | - | [C] |\n'
+             '| 36 | the lens element and the entrance flash draw here | R | lens: z test on; entrance flash T_Rect z off | C | - | - | [C] |\n'
+             + REKEY)
+    drtr = D.Fam('drtr', r'each DRTR node', 'blend', r'DRTR: blend on', ('blended', ('wrestlers',), frozenset({'character'})), rekey=r'its DRTR 33 -> (\d+)')
+    bodies = D.Fam('bodies', r'each body node', 'blend', r'tested \+ blended', ('opaque', ('wrestlers',), ('char_slot', 'char_effect')), rekey=r'opaque node 13 \+ slot -> (\d+)',
+                   ent_ours=('blended', ('wrestlers',), frozenset({'place_block'})))
+    s2d = D.Fam('s2d', r'the entrance flash', 'nozw', r'entrance flash T_Rect z off', ('hook', 'scene2d_late'), 'blend')
+    fs = [drtr, bodies, s2d]
+    old_rec = record().replace('  run_stage(Stage::Maps);', '  draw_place::TakeLateBodies(a, b);\n  run_stage(Stage::Maps);')
+    new_rec = old_rec.replace('  for (const Item& it : blended) emit(it);\n',
+                              '  for (const Item& it : blended) emit(it);\n  run_stage(Stage::BeforeRekeyed);\n  for (const Item& it : rekeyed) emit(it);\n')
+    hooks_new = '    if (stage == Stage::BeforeOpaque && !early_.empty()) a();\n    else if (stage == Stage::BeforeRekeyed && !rows_.empty()) b();\n'
+    new_reader = reader(**{D.SEE: SEE3, DRAW_LISTS_FILE: LISTS, D.RECORD: new_rec, 'src/renderer_scene/frame_hooks.h': hooks_new})
+    en = D.run(new_reader, d2, fs, scene='entrance')
+    m = en['model']
+    ph = m['phases']
+    span = ph[ph.index('BLENDED'):ph.index('AfterBlended') + 1] if 'BLENDED' in ph and 'AfterBlended' in ph else ph
+    check('A11 no problems; phases BLENDED, BeforeRekeyed, REKEYED, AfterBlended in code order; kRankRekeyed read as 5',
+          en['problems'] == [] and span == ['BLENDED', 'BeforeRekeyed', 'REKEYED', 'AfterBlended'] and m.get('rekeyed_rank') == 5, (en['problems'], ph, m.get('rekeyed_rank')))
+    check('A11 entrance: the 36 rows before the re-keyed body (42) and DRTR (43): OK', v(en, 'bodies', 's2d') == 'OK' and v(en, 'drtr', 's2d') == 'OK',
+          (row(en, 'bodies', 's2d'), row(en, 'drtr', 's2d')))
+    de = D.run(new_reader, d2, fs)
+    check('A11 default scene: the bodies (13..21) and DRTR (33) still before the 36 rows: OK', v(de, 'bodies', 's2d') == 'OK' and v(de, 'drtr', 's2d') == 'OK',
+          (row(de, 'bodies', 's2d'), row(de, 'drtr', 's2d')))
+    tw = D.run(reader(**{D.SEE: SEE3, DRAW_LISTS_FILE: LISTS, D.RECORD: old_rec}), d2, fs, scene='entrance')
+    twin('the order before CUTFRONT (one blended loop, the hook at AfterBlended): the re-keyed body and DRTR drawn before the 36 rows',
+         v(tw, 'bodies', 's2d') == 'DIFF' and v(tw, 'drtr', 's2d') == 'DIFF', (row(tw, 'bodies', 's2d'), row(tw, 'drtr', 's2d')))
+
+
 def part_b():
     if subprocess.run(['git', 'rev-parse', '--verify', '--quiet', FADE_PARENT], cwd=D.ROOT, capture_output=True).returncode != 0:
-        print(f'SKIP B ({FADE_PARENT} not in this clone)')
+        check('B the FADEORDER parent is in this clone (no ref = no re-find: a FAIL, never a skip; S112 SHAPE-TIMING review)', False, FADE_PARENT)
         return
     with open(os.path.join(D.ROOT, D.DOC), encoding='utf-8') as f:
         text = f.read()
@@ -319,12 +351,21 @@ def part_b():
     for other in ('ring', 'arena', 'props'):
         check(f'B re-find FADEORDER: bodies vs {other} DIFF at {FADE_PARENT}', v(old, 'bodies', other) == 'DIFF', row(old, 'bodies', other))
         check(f'B bodies vs {other} OK at the tip', v(tip, 'bodies', other) == 'OK', row(tip, 'bodies', other))
+    # B2 (S112 SHAPE-TIMING): the report's words route to the family (q brief RE_ORDER -> draworder --words): FADEORDER's own words, its DIFF rows exactly
+    words = 'what a faded wrestler body blends over'.split()
+    fams = D.families_for(words)
+    diff_old = sorted(tuple(sorted((r['a'], r['b']))) for r in old['rows'] if r['order'] == 'DIFF' and (r['a'] in fams or r['b'] in fams))
+    diff_tip = [r for r in tip['rows'] if r['order'] == 'DIFF' and (r['a'] in fams or r['b'] in fams)]
+    check('B2 FADEORDER\'s words name bodies first', fams[:1] == ['bodies'], fams)
+    check(f'B2 through the words at {FADE_PARENT}: exactly the 3 DIFF rows bodies vs arena / props / ring', diff_old == [('arena', 'bodies'), ('bodies', 'props'), ('bodies', 'ring')], diff_old)
+    check('B2 through the words at the tip: DIFF 0', not diff_tip, [(r['a'], r['b']) for r in diff_tip])
 
 
 def main():
     part_a()
     part_a2()
     part_a3()
+    part_a4()
     part_b()
     print(f'draworder selftest: {len(FAILS)} failed, {len(CAUGHT)} planted twins not caught')
     return 1 if FAILS else (2 if CAUGHT else 0)

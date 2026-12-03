@@ -1,0 +1,16 @@
+# harness: flags --wwe2k14_launch=sixpack --wwe2k14_launch_skip_entrances=true --wwe2k14_launch_arena=4 --wwe2k14_launch_participants=343,324,342,107,364,335 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_mem_squeeze=8
+# intent: owner on
+# Session 113 HANGSQZ diagnosis (docs\research\s113\HANGSQZ.md): under --wwe2k14_mem_squeeze=8 the loader's request-queue lock (the
+# critical section at guest 0x4BDF3AD4, inside the queue object 0x4BDF3AB0 in the relocated CYMem heap block) reads type 0 at its first
+# wait (~frame 180) though the game set it up with type 1: something wipes it. Question: who writes the lock's header word (+0) and its
+# lock count (+0x10) after the game's setup? The watches arm on the first frame; every write is logged with its guest caller
+# (tools\watch\watch_report.py RUN). The run stalls by design (the bug): run_list kills it.
+watch 0x4BDF3AD4 4
+watch 0x4BDF3AE4 4
+log bench: start scene s113_watch_queue
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_state match_clock >0 30000
+log bench: done
+quit

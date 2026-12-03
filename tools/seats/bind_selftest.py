@@ -153,7 +153,7 @@ PLANTS = [
     ('listing_plan_not_applied', r'      if \(s\.arrive\.empty\(\)\) m\.erase\(s\.seat\);(\r?\n)      else m\[s\.seat\] = s\.arrive;', r'      ;\1'),
     ('pageof_resident_needs_page', r'if \(e\.seat >= 0\) return r\.seated = true, r\.seat = e\.seat, r;', ';'),
     ('pageof_guest_needs_page', r'      if \(g == key\) return r\.seated = true, r\.seat = seat, r;', '      ;'),
-    ('pageof_wrong_page', r'if \(library\[i\]\.key == key\) r\.page = int\(i / p\);', 'if (library[i].key == key) r.page = int(i / p) + 1;'),
+    ('pageof_wrong_page', r'if \(paged\[i\]\.key == key\) r\.page = int\(i / p\);', 'if (paged[i].key == key) r.page = int(i / p) + 1;'),
     ('pageof_unknown_found', r'    if \(!r\.found\) return r;(\r?\n)', r'    r.found = true;\1'),
     ('letter_first_of_wrong_bucket', r'if \(BucketOf\(e\.name\) == letter\) return &e;', 'if (BucketOf(e.name) >= letter) return &e;'),
     ('letter_lowercase_not_folded', r'  if \(letter >= \'a\' && letter <= \'z\'\) letter = char\(letter - \'a\' \+ \'A\'\);(\r?\n)', r'\1'),

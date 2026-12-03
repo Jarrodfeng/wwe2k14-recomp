@@ -13,11 +13,13 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILS = []
@@ -93,7 +95,7 @@ def main():
         stub = os.path.join(tmp, "compile_stub.py")
         w(stub, "import sys\nsys.exit(0)\n")
         notes = os.path.join(repo, "docs")
-        base_args = ["--compile-cmd", stub]
+        base_args = ["--compile-cmd", stub, "--wait-proof"]   # the proof's verdict cases need the old in-line proof (S112 lever 7 made detached the default)
 
         def snap():
             return git(repo, "rev-parse", "HEAD").strip(), git(repo, "status", "--porcelain"), open(os.path.join(repo, "src", "a.h")).read()
@@ -117,6 +119,23 @@ def main():
         check(git(repo, "log", "-1", "--format=%s", "s-good").strip() == "S110 LAND s-good: Good landing", "good note: commit subject")
         wtp = os.path.join(repo, "out", "wt", "land_s-good")
         check(os.path.isdir(wtp) and os.path.exists(wtp + ".owner") and "pid=" in open(wtp + ".owner").read(), "good note: worktree under out\\wt with its .owner pid file")
+
+        # --- 1b. S112 lever 7: by default the proof runs DETACHED after the commit; the tool returns at once with the log path, and the log
+        # gets the proof's verdict line
+        n1b = os.path.join(notes, "n1b.md")
+        w(n1b, note("Detached proof"))
+        rc, out = run_land(ln, repo, [n1b, "--branch", "s-det", "--compile-cmd", stub])
+        check(rc == 0 and "prove: running detached" in out, "detached proof: exit 0 and the detached line (got %d)" % rc)
+        m = re.search(r"its log: (\S+proof_\S+\.log)", out)
+        got = ""
+        for _ in range(60):                       # wait on the marker (the verdict line), never a fixed sleep: load-independent
+            if m and os.path.isfile(m.group(1)):
+                got = open(m.group(1), encoding="utf-8", errors="replace").read()
+                if re.search(r"prove: \d+ passed", got):   # the verdict line (its first line "prove: N command(s) ..." is not it)
+                    break
+            time.sleep(0.5)
+        check("prove: 1 passed, 0 failed" in got, "detached proof: its log ends with the verdict (%r)" % got[-200:])
+        check(git(repo, "rev-list", "--count", "main..s-det").strip() == "1", "detached proof: the commit was made before the tool returned")
 
         # --- 2. a bad anchor: exit 2, nothing committed
         n2 = os.path.join(notes, "n2.md")
@@ -363,6 +382,14 @@ def main():
         check(rc == 2 and "SEAM ROW STOPS" in out and "int keepme = 1;" in out and "mango" in out and "src/b.h" in out and "--amend" in out,
               "deleted anchor: stops (exit 2) naming topic, row, old anchor and site (rc %d)" % rc)
         check(git(repo, "rev-list", "--count", "main..s-rc-del").strip() == "0", "deleted anchor: nothing committed")
+        # S113 NOTEFILES review: a `delete file:` of the file a seam row points into stops the landing like a deleted anchor line
+        # (before: the row read as "stale before, left alone" and the landing committed a dead seam row)
+        n20b = os.path.join(notes, "n20b.md")
+        w(n20b, "# Seam file delete\n\nprose\n\n## Sites the build will touch\n\n### Site 1: src/b.h\ndelete file: src/b.h\n\n```proof\n%s\n```\n" % PASS_CMD)
+        rc, out = run_land(ln, repo, [n20b, "--branch", "s-rc-rmfile"] + base_args)
+        check(rc == 2 and "SEAM ROW STOPS" in out and "int keepme = 1;" in out and "mango" in out and "src/b.h" in out,
+              "deleted file: a seam row anchored in it stops the landing (exit 2, topic, anchor and file named) (rc %d)" % rc)
+        check(git(repo, "rev-list", "--count", "main..s-rc-rmfile").strip() == "0", "deleted file: nothing committed")
 
         # --- 13b. S111 LANDAMEND: a first landing that stops after its recite (quick compile fails) leaves re-cited seam files modified;
         #      --amend must reset them, redo the recite and commit them (before: the re-run recited nothing, FATAL "uncommitted", exit 6)

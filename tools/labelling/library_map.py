@@ -63,7 +63,9 @@ def main() -> None:
     import sys
     sys.path.insert(0, str(REPO / "tools" / "q"))
     import qpublish
-    con = sqlite3.connect(qpublish.newest(str(INDEX)))  # S110 QREBUILD review: a copy beside a held index.db is the one to read
+    con = qpublish.open_ro(str(INDEX))  # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+    if con is None:
+        raise sqlite3.OperationalError('unable to open database file: %s' % INDEX)
     funcs = sorted(r[0] for r in con.execute("SELECT addr FROM funcs WHERE has_body = 1"))
     votes: dict[int, collections.Counter] = collections.defaultdict(collections.Counter)
     kinds: dict[int, set] = collections.defaultdict(set)

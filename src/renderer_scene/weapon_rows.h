@@ -89,7 +89,7 @@ inline constexpr uint32_t kHolderGlobal = 0x837631C4, kHolderOffModel = 76, kHol
 // draw a weapon at the cage's poses; 0x10000 + PACH is no m2 id, so it loads nothing. (The record version stays: the row layout is unchanged.)
 inline constexpr int32_t kStageIdBase = 0x10000;
 inline constexpr int32_t StageId(int32_t pach) { return kStageIdBase + pach; }
-inline constexpr int32_t StagePachOfId(int32_t id) { return id - kStageIdBase; }   // negative / >= 16 = not a stage id
+inline constexpr int32_t StagePachOfId(int32_t id) { return id - kStageIdBase; }   // negative / >= kStagePachCap = not a stage id
 // Review fix 3: the guest caller of an OWN submit (the lr of the hook on sub_82C13C88 = who called the slot-13 dispatcher): 1 = the cage's category-26 node (sub_826FA0B8 .. before sub_826FA7C8 [L: the function range; the exact call site is
 // not read]), 3 = any other caller (the CWeapon pieces' sub_825DFA78, the chamber's category-3 node, the Inferno: a third family / a double draw shows as an own-other count next to an own-cage one), 0 = the caller was not captured.
 // S111 PODGLASS (docs\research\s111\PODGLASS.md; stage_node_state.h): 2 = kStageLrOwnNode, an own call made by a node that draws under ITS OWN state: the Elimination Chamber's category-35 / 36 draw sub_826F8F88
@@ -119,6 +119,10 @@ inline constexpr int32_t StagePachOfType(uint32_t type) { return type == 0 ? 0 :
 inline constexpr bool IsLadderPach(int32_t pach) { return pach == 4 || pach == 5 || (pach >= 11 && pach <= 61); }
 // S103 LDR2 (docs\research\s103\LDC.md section 4 [C]): the ladder rig's holder models 2 / 3 (k 2 = light pool, k 3 = light shaft over the briefcase; sub_825DC218 -> [C+68] / [C+72]) are drawn by sub_825DB7B8 with blend code 1 (SRC_ALPHA, ONE: additive) under light key set 500.
 inline constexpr bool IsLadderLightPiece(int32_t pach, uint32_t k) { return IsLadderPach(pach) && (k == 2 || k == 3); }
+// S112 LADDERBELT (docs\research\s112\LADDERBELT.md [C]): a CREATED title's ladder rig (/STGL/0086..0090 = PACH 57..61) hangs member k 1 = the created belt model, whose file holds no picture for its
+// names (BOBJ 2926's table); the game writes the composited plate into that model's texture keys (sub_82576B98 -> sub_83326A60: the CAB object with [obj+496] = 1 -> sub_833250A8 on the ladder model).
+// Its keys are read and bound like an event prop's (belt_plate.h): weapon_rows_core.h ReadsKeys, rf_props.cpp ApplyWeaponRows.
+inline constexpr bool IsCreatedLadderBelt(int32_t pach, uint32_t k) { return pach >= 57 && pach <= 61 && k == 1; }
 // The light key set of a ladder piece: the rope (k 0) and both lights (k 2 / 3) install set 500 (sub_825DB710, sub_825DB7B8 [C]); the belt / briefcase (k 1) is a CWeapon (sub_825DB328 -> sub_824D6C68, id 23) drawn by
 // the CWeapon node under its own set 50 [C, S111 WEAPONLIGHT: weapon_light_key.h; rf_props.cpp CWeaponLights takes that row first] -> -1 here.
 inline constexpr int32_t LadderLightKey(int32_t pach, uint32_t k) { return (IsLadderPach(pach) && (k == 0 || IsLadderLightPiece(pach, k))) ? 500 : -1; }
@@ -208,6 +212,10 @@ inline int32_t BloodIdOf(float colour) {
 inline constexpr int32_t kWeaponIdBelt = 14, kBeltIdBase = 0x300000, kBeltIdSpan = 0x10000;
 inline constexpr int32_t BeltId(uint32_t sub) { return kBeltIdBase + int32_t(sub & 0xFFFFu); }
 inline constexpr int32_t BeltSubOfId(int32_t id) { return id >= kBeltIdBase && id < kBeltIdBase + kBeltIdSpan ? id - kBeltIdBase : -1; }
+// S112 LADDERBELT review (docs\research\s112\LADDERBELT.md): a CREATED title's match-weapon belt, sub-key 86..90 (the title's +8; sub_822553E0's created rows). sub_8258DC70 builds the CAB object on that slot's
+// main model ([mgr+848+4i], the first slot with id 14) and sub_833250A8 writes the composited plate into its keys 0 and 2 (m2 p0/1000/14/86..90 entry 0 names k_plate specular k_belt; its directory holds
+// only k_color): its keys are read and bound like an event prop's (weapon_rows_core.h ReadsKeys, rf_props.cpp ApplyWeaponRows).
+inline constexpr bool IsCreatedBeltId(int32_t id) { return BeltSubOfId(id) >= 86 && BeltSubOfId(id) <= 90; }
 inline constexpr uint32_t kTitleMgrGlobal = 0x836F2D88, kTitleMgrOffKey = 189208, kSettingsGlobal = 0x8376AAF0, kSettingsOffTitleObj = 72428, kTitleObjOffKey = 8;   // [C] COV10 B2 (asm 0x82590094..0x825900D8)
 inline constexpr uint32_t kGmListGlobal = 0x8376A9A0, kGmCtlCount = 12, kGmTableOff = 2120, kGmTableLen = 512, kGmObjOffModel = 48, kGmObjOffKey = 44;   // [C] GMS.md (A) Draw / Lists
 // S111 GMBORROW [C sub_827C9190]: settings byte G+41 (G = 0x8376AAF4, sub_827D7578; 1 for match types 39 / 40, the Elimination Chamber) = byte 1 of this big-endian word; non-zero = the holder's set is handed

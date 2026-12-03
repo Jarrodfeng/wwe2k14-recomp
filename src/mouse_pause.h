@@ -34,6 +34,7 @@
 #include "mouse_pause_core.h"    // the state machine
 #include "mouse_pause_rules.h"   // the pause menu's widget, rows, boxes and walk
 #include "mouse_question.h"      // S111 MOUSECONFIRM: the questions the pause opens (their OnFill, called by the hook below)
+#include "touch_tap.h"           // S114 TOUCHMENU: the touch tap policy at this press sink
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus);
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus_log);
@@ -101,11 +102,13 @@ inline void OnFill(uint32_t w, uint32_t pad_object) {
   if (r.new_menu)
     REXLOG_INFO("[wwe2k14][mouse] pause menu {:08X} has the input (pad {}, {} rows)", r.menu, r.pad,
                 int32_t(Rd(r.menu + pr::kMenuRowCount)));
-  if (!r.bits) return;
+  // S114 TOUCHMENU: a touch tap's walk drops the accept after it (src\touch_tap.h: select, not enter)
+  const uint32_t bits = touch_tap::Filter(r.bits, touch_tap::kMoveBits, touch_tap::kAcceptBit);
+  if (!bits) return;
   uint8_t* word = REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(w + pr::kWidgetPress);
-  rex::memory::store_and_swap<uint32_t>(word, rex::memory::load_and_swap<uint32_t>(word) | r.bits);
+  rex::memory::store_and_swap<uint32_t>(word, rex::memory::load_and_swap<uint32_t>(word) | bits);
   if (REXCVAR_GET(wwe2k14_mouse_menus_log))
-    REXLOG_INFO("[wwe2k14][mouse] pause frame {}: press word {:X} (cursor {}, target {})", e.Frame(), r.bits,
+    REXLOG_INFO("[wwe2k14][mouse] pause frame {}: press word {:X} (cursor {}, target {})", e.Frame(), bits,
                 int32_t(Rd(w + pr::kWidgetCursor)), s.ask.Load().target);
 }
 
@@ -140,6 +143,13 @@ inline void Wheel(int detents) { core::Wheel(S(), detents); }
 
 }  // namespace wwe2k14::mouse_pause
 
+// S114 MOUSECORE2: the families' in-match press paths (src\mouse_creation.h OnInMatchFill). Declared here (the hook below calls it)
+// and defined by the include, whichever of the two headers a unit includes first (the form of src\mouse_press.h's OnFill).
+namespace wwe2k14::mouse_creation {
+inline void OnInMatchFill(uint32_t w, uint32_t pad_object);
+}
+#include "mouse_creation.h"
+
 REX_EXTERN(__imp__sub_824097A0);
 // The in-match list widgets' per-pad fill (r3 = the widget, r4 = the pad object): the mouse's press of the pause menu.
 REX_HOOK_RAW(sub_824097A0) {
@@ -147,4 +157,5 @@ REX_HOOK_RAW(sub_824097A0) {
   __imp__sub_824097A0(ctx, base);
   wwe2k14::mouse_pause::OnFill(w, pad_object);
   wwe2k14::mouse_question::OnFill(w, pad_object);  // S111 MOUSECONFIRM: a question's widget (the pause's is refused there)
+  wwe2k14::mouse_creation::OnInMatchFill(w, pad_object);  // S114 MOUSECORE2: the families' (the entrance editor's, once it lands)
 }

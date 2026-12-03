@@ -17,9 +17,14 @@
 //   seat <S> <KEY> [more words kept]        S 100..499 : the character whose rows the image holds at S
 //   pending <S> <S> ...                     seats whose deferred Universe purge has not run yet (omitted when none)
 //   held <day> <S> <S> ...                  S110 UNIAVAIL: seats the card builder's jobs see row-inactive on Universe day <day> (omitted when none)
+//   away <KEY | #id> <k> <KEY>              S112 STATEKEYS2: slot k (0..9) of that holder's record waits for the man KEY, not seated (state_keys_core.h Away)
 //   end
-// The state file (big-endian framing, as rows.bin): "SEATST01", u16 seat, u16 bank, u32 frame sig, then blocks tag(4) u32 length payload:
-//   "ROW " 204, "PRO " 1272, "E40 " 40, "E64 " 64, "M8  " 8, "CNT " 5 (optional: a seat with no compact index has none).
+// The state file (big-endian framing, as rows.bin): "SEATST03", u16 seat, u16 bank, u32 frame sig, then blocks tag(4) u32 length payload:
+//   "ROW " 204, "PRO " 1272, "E40 " 40, "E64 " 64, "M8  " 8, "CNT " 5 (optional: a seat with no compact index has none);
+//   "REFS" 90 (his allies / rivals as the men they named), "CAWS" 2925 x n (the created attires based on him: slot + the whole record, kept while he is
+//   away): state_keys_core.h.
+//   Still read: version 2 ("SEATST02": REFS and "BASE" 9 x n, attires parked at 512) and version 1 ("SEATST01", the first six blocks only; no REFS:
+//   state_keys::LayRefs then empties every slot naming a frame seat).
 #pragma once
 #include <array>
 #include <cstdint>
@@ -38,6 +43,7 @@
 #include "seats_core.h"
 #include "seat_bind_core.h"  // S110 SEAT3: the row / key helpers (RewriteKeys, PutBe16, the row offsets)
 #include "superstars_migrate.h"
+#include "state_keys_core.h"  // S112 STATEKEYS: the REFS / BASE blocks
 #include "universe_rebuild_core.h"  // S110 UNIAVAIL: the builder's hold, written into the entry
 
 namespace wwe2k14::slot_handover {
@@ -93,6 +99,7 @@ struct Entry {
   std::map<int, std::string> owner_words;                   // seat -> the words after the key on its line (kept for later flags), "" = none
   std::vector<int> pending;                                 // ascending, unique: seats whose deferred Universe purge has not run
   universe_rebuild::Held held;                              // S110 UNIAVAIL: the builder's hold of the Universe day (no seats = none)
+  state_keys::Away away;                                    // S112 STATEKEYS2: the slots of the image's records that wait for a man not seated
   std::vector<std::pair<std::string, std::string>> extra;   // unknown lines of the entry, kept in order
 };
 struct Record {
@@ -194,6 +201,9 @@ inline bool ParseRecord(const std::string& text, Record& out, std::string& err) 
       else cur.pending.insert(cur.pending.end(), s.begin(), s.end());
     } else if (k == "held") {
       if (!cur.held.seats.empty() || !universe_rebuild::ParseHeld(w, cur.held)) refuse("want 'held <day> <seat> ...' once (100..499): '" + line + "'");
+    } else if (k == "away") {  // (S112 STATEKEYS2)
+      std::string why;
+      if (!state_keys::ParseAwayLine(w, cur.away, why)) refuse(why + ": '" + line + "'");
     } else {
       cur.extra.emplace_back(k, rest);
     }
@@ -218,7 +228,7 @@ inline bool CheckRecord(const Record& r, std::string& err) {
   auto lines_ok = [](const std::vector<std::pair<std::string, std::string>>& x) {
     for (auto& kv : x)
       if (kv.first.empty() || kv.first.find_first_of(" \t\r\n") != std::string::npos || !sc::detail::OneLine(kv.second) || kv.first == "entry" || kv.first == "end" ||
-          kv.first == "seat" || kv.first == "pending" || kv.first == "held" || kv.first == kRecordMagic)
+          kv.first == "seat" || kv.first == "pending" || kv.first == "held" || kv.first == "away" || kv.first == kRecordMagic)
         return false;
     return true;
   };
@@ -234,6 +244,7 @@ inline bool CheckRecord(const Record& r, std::string& err) {
       if (!ValidSeat(p)) { err = "record: pending seat " + std::to_string(p) + " out of range"; return false; }
     for (int s : e.held.seats)
       if (!ValidSeat(s)) { err = "record: held seat " + std::to_string(s) + " out of range"; return false; }
+    if (!state_keys::CheckAway(e.away)) { err = "record: an away entry is out of range (holder, slot 0..9 or key)"; return false; }
     if (!lines_ok(e.extra)) { err = "record: an unknown line is not a key + one-line value"; return false; }
   }
   return true;
@@ -256,6 +267,7 @@ inline std::string RecordText(const Record& r) {
       t += "\n";
     }
     if (!e.held.seats.empty()) t += universe_rebuild::HeldLine(e.held) + "\n";
+    t += state_keys::AwayLines(e.away);  // (S112 STATEKEYS2)
     for (auto& kv : e.extra) t += kv.first + (kv.second.empty() ? "" : " " + kv.second) + "\n";
     t += "end\n";
   }
@@ -316,6 +328,7 @@ struct Plan {
   bool carry = false;               // imports off / an old pack: no hand-over; the save write carries the loaded entry forward
   std::vector<SeatKey> leaves;      // ascending seat: the key whose rows leave this seat (export, then purge)
   std::vector<SeatKey> arrivals;    // ascending seat: the key that is seated there now (rows from his card + his state, after the purge)
+  std::vector<SeatKey> restores;    // (S112 GUESTKEEP) ascending seat: the save's GUEST there, kept (not left, not purged, not made pending); src\seat_bind.h binds him back first
 };
 
 inline const std::string* OwnerOf(const Entry& e, int seat) {
@@ -328,6 +341,25 @@ inline std::string HeldKey(const st::Roster& r, int seat) {
   if (it == r.held.end() || it->second.size() < 8) return {};
   const std::string k = it->second.substr(0, 8);
   return sc::ValidKey(k) && (it->second.size() == 8 || it->second[8] == ':') ? k : std::string();
+}
+
+// (S112 GUESTKEEP, Jarrod 2026-12-03: "once the save has designated someone important, they should stay in their seat properly") The seat's owner line carries
+// the word `guest` (OnSaveWritten: a library character a page had bound there when the image was written).
+inline bool GuestWord(const Entry& e, int seat) {
+  const auto it = e.owner_words.find(seat);
+  if (it == e.owner_words.end()) return false;
+  for (const std::string& w : sc::detail::Words(it->second))
+    if (w == "guest") return true;
+  return false;
+}
+// A guest line is RESTORED (the image's rows and every reference to the seat are his: nothing is exported-and-purged) only while it can be done exactly: the key
+// is a library character (a `seat none` card), the seat is still a free seat of the frame (no resident, not held), and the key is restored once (`done`).
+inline bool RestoresGuest(const Entry& e, const st::Roster& r, int seat, const std::string& key, std::set<std::string>& done) {
+  if (!GuestWord(e, seat) || st::StateOf(r, uint32_t(seat)) != st::SeatState::kEmpty || !r.frame.Find(seat)) return false;
+  bool lib = false;
+  for (const st::Resident& x : r.lib) lib = lib || x.key == key;
+  if (!lib) return false;
+  return done.insert(key).second;
 }
 
 // THE RULES (SEAT2.md 3.1). `owner` = the loaded image's entry (nullptr = none). Whole-plan first:
@@ -343,6 +375,8 @@ inline std::string HeldKey(const st::Roster& r, int seat) {
 //   | HELD      | anything               | NOTHING EVER: a held seat (a card names it but was left out) is never handed   |
 //   |           |                        | over, whoever owns it; its rows and its owner line stay as they are            |
 //   | empty     | K                      | LEAVE K (no card names the seat any more; the seat stays hidden)               |
+//   | empty     | K with the word guest  | RESTORE K (S112 GUESTKEEP) when RestoresGuest: no export-and-purge, no pending;|
+//   |           |                        | the pager binds him back into the seat first (else the LEAVE row above)        |
 //   | empty     | none                   | nothing (a seat with no card and no owner has nothing to hand over)            |
 //   +-----------+------------------------+--------------------------------------------------------------------------------+
 inline Plan MakePlan(const Entry* owner, const st::Roster& r) {
@@ -359,9 +393,14 @@ inline Plan MakePlan(const Entry* owner, const st::Roster& r) {
   if (owner)  // (review: never dereferenced without the check above, kept null-safe so a planted fault fails a check instead of crashing the unit)
     for (const auto& kv : owner->owners) seats.insert(kv.first);
   for (const st::Resident& x : r.res) seats.insert(x.seat);
+  std::set<std::string> restored;  // (S112 GUESTKEEP) the keys restored so far (once each)
   for (int s : seats) {
     if (!ValidSeat(s)) continue;
     const std::string* k = owner ? OwnerOf(*owner, s) : nullptr;
+    if (k && owner && RestoresGuest(*owner, r, s, *k, restored)) {  // (S112 GUESTKEEP) the save's guest: kept, bound back by src\seat_bind.h
+      p.restores.push_back({s, *k});
+      continue;
+    }
     switch (st::StateOf(r, uint32_t(s))) {
       case st::SeatState::kHeld: break;
       case st::SeatState::kOccupied: {
@@ -456,6 +495,14 @@ inline std::vector<int> NextPending(const Entry* loaded, const Outcome& o) {
     if (a.proceed && !a.leave.empty()) s.insert(a.seat);
   return {s.begin(), s.end()};
 }
+// (S112 STATEKEYS2) The men whose rows stay in memory through a load's hand-over: the loaded image's owners without every seat a leaving man is purged
+// from (a seat kept after a failed export keeps its man). A purge remembers the slots it empties under them (src\slot_handover.h PurgeSeat).
+inline std::map<int, std::string> StayOwners(const std::map<int, std::string>& owners, const Outcome& o) {
+  std::map<int, std::string> m = owners;
+  for (const SeatAction& a : o.seats)
+    if (a.proceed && !a.leave.empty()) m.erase(a.seat);
+  return m;
+}
 // The Universe roster check's scope ended: a pending seat leaves the list ONLY when the game's own loop asked about it in that scope (it was answered
 // "gone" at least once, so the game ran its own purge there). A check that never reached the seat keeps it pending, and so does the record (review of H-B).
 inline std::set<int> PendingAfterCheck(const std::set<int>& pending, const std::set<int>& answered) {
@@ -464,12 +511,37 @@ inline std::set<int> PendingAfterCheck(const std::set<int>& pending, const std::
     if (!answered.count(s)) left.insert(s);
   return left;
 }
+// (S112 GUESTKEEP, Jarrod's call 2026-12-03 21:4x) The seats a load RESTORED whose guest the pager has not seated yet. Until his restore flip's Arrive
+// publishes him the seat has no occupant, so the Universe roster check's validity answer sub_82B62720(S, 1) would reach the hidden-seat answer (src\seats.h
+// HideFrameSeat, via sub_822BCFB8) and the game would run its deferred purge sub_82B72538 on him. It is his seat: inside the roster check (KeepHeldSeat's
+// scope) it answers VALID. Opened by the load's hand-over (src\slot_handover.h BeforeSeating), one seat closed by any bind of it (OnSessionBind: seated, left,
+// or emptied after a failed restore), the whole window replaced by the next load.
+struct RestoreWindow {
+  std::set<int> seats;
+  std::set<int> logged;  // (the game side logs each seat's first valid answer once)
+  void Open(const std::map<int, std::string>& restored) {
+    seats.clear();
+    logged.clear();
+    for (const auto& kv : restored) seats.insert(kv.first);
+  }
+  void Close(int seat) { seats.erase(seat); }
+  // true = the roster check (`check_depth` > 0) asks with r4 == 1 about a seat still waiting for its restored guest: the answer is "valid"
+  bool AnswersValid(int seat, int check_depth, uint32_t r4) const { return check_depth > 0 && r4 == 1 && seats.count(seat) != 0; }
+};
 
 // What a never-edited character holds in O6 (the game's new-save init of block B, sub_827F2DC8: +20 clears the block, +11C sub_827D8A38 sets the 400
 // bytes at B + 0x92C30 to 1): the two u16 counters 0, the u8 1. O3 and O5 are 0 (the clear). O4 is the game's own record (sub_827DB390, +D4): the game
 // side calls that function on the seat's entry, it is not rebuilt here.
 constexpr uint8_t kFreshCntByte = 1;
 inline std::array<uint8_t, 5> FreshCnt() { return {0, 0, 0, 0, kFreshCntByte}; }
+// Which O6 parts a compact index c (sub_822C0B18) has, by the game's own bounds: the two u16 usage counters for c < 236 (sub_827EF328 / sub_827EF660
+// refuse c >= 236), the u8 for c < 400 (sub_827D9F18 / sub_827D9F80 refuse c >= 400). The valid ids hold 0..234; a frame's gap seat answers 235..399
+// (S112 GAPSEATS, src\seat_gaps.h), so it has the byte and (235 only) the counters. A part the game has no entry for is not read, purged or laid.
+constexpr int kCntU16Count = 236, kCntU8Count = 400;
+struct CntParts {
+  bool u16 = false, u8 = false;
+};
+inline CntParts CntPartsOf(int c) { return {c >= 0 && c < kCntU16Count, c >= 0 && c < kCntU8Count}; }
 
 // game_status.txt line 1 (src\dlc.h writes "in N[, clause]"; src\importer\screen_text.h words it for the launchers): the clause a load adds when the save
 // image was never seen by the side record while it names other men in the newest entry. Always the LAST clause; `n` = 0 removes it. Only an "in" line
@@ -504,9 +576,12 @@ inline Entry MakeEntry(uint64_t stamp, const std::string& frame, const std::map<
 }
 
 // ================================================================ the state file
-constexpr char kStateMagic[9] = "SEATST01";
+constexpr char kStateMagic[9] = "SEATST03";    // (S112 STATEKEYS2) written: version 3 = REFS and CAWS (the created attires that move with him)
+constexpr char kStateMagicV2[9] = "SEATST02";  // (S112 STATEKEYS) still read: REFS and BASE (the attires that version parked at 512)
+constexpr char kStateMagicV1[9] = "SEATST01";  // still read: a player's older state files are never stranded
 constexpr size_t kRowBytes = 204, kProBytes = 1272, kE40Bytes = 40, kE64Bytes = 64, kM8Bytes = 8, kCntBytes = 5;
-constexpr size_t kMaxStateFile = 4096;  // sanity cap, not a game count (the file is 1669 bytes with every block)
+// sanity cap, not a game count: the fixed blocks (version 2 at most 2663 bytes with BASE at 100 entries) + CAWS at its kMaxCaws records
+constexpr size_t kMaxStateFile = 4096 + state_keys::kMaxCaws * state_keys::kCawEntry;
 
 struct State {
   uint16_t seat = 0, bank = 0;   // the seat and the entrance bank the state was exported at
@@ -518,13 +593,20 @@ struct State {
   std::array<uint8_t, kM8Bytes> m8{};     // O5
   bool has_cnt = false;                   // O6 exists only for a seat with a compact index
   std::array<uint8_t, kCntBytes> cnt{};   // O6 (u16, u16, u8)
+  bool has_refs = false;                  // (S112 STATEKEYS) REFS: a version-1 file has none
+  state_keys::Refs refs{};                // his allies / rivals as the men they named (state_keys::PackRefs, with his away entries: MergeAway)
+  std::vector<state_keys::CawMove> caws;  // (S112 STATEKEYS2) CAWS: the created attires that moved out with him (slot + record) and still wait
+  std::vector<state_keys::BaseLink> base; // BASE, read from a version-2 file only: the attires that version parked at 512 (never written)
 };
 inline bool operator==(const State& a, const State& b) {
   return a.seat == b.seat && a.bank == b.bank && a.frame_sig == b.frame_sig && a.row == b.row && a.pro == b.pro && a.e40 == b.e40 && a.e64 == b.e64 &&
-         a.m8 == b.m8 && a.has_cnt == b.has_cnt && (!a.has_cnt || a.cnt == b.cnt);
+         a.m8 == b.m8 && a.has_cnt == b.has_cnt && (!a.has_cnt || a.cnt == b.cnt) && a.has_refs == b.has_refs && (!a.has_refs || a.refs == b.refs) &&
+         a.caws == b.caws && a.base == b.base;
 }
 
 inline bool CheckState(const State& s, std::string& err) {
+  if (!s.base.empty()) { err = "state: BASE is read from a version-2 file only (version 3 writes CAWS)"; return false; }  // (S112 STATEKEYS2)
+  if (!state_keys::CheckCaws(s.caws, err)) return false;  // (S112 STATEKEYS2 review) a refused CAWS is never written: the export fails, he stays
   if (!ValidSeat(s.seat)) { err = "state: seat " + std::to_string(s.seat) + " is not 100..499"; return false; }
   return true;  // every block has a fixed size by its type: a wrong size cannot be built, only read (DecodeState)
 }
@@ -544,16 +626,31 @@ inline bool EncodeState(const State& s, std::string& out, std::string& err) {
   detail::Blk(b, "E64 ", s.e64.data(), s.e64.size());
   detail::Blk(b, "M8  ", s.m8.data(), s.m8.size());
   if (s.has_cnt) detail::Blk(b, "CNT ", s.cnt.data(), s.cnt.size());
+  if (s.has_refs) {  // (S112 STATEKEYS) version 2
+    const std::string r = state_keys::EncodeRefs(s.refs);
+    detail::Blk(b, "REFS", reinterpret_cast<const uint8_t*>(r.data()), r.size());
+  }
+  if (!s.caws.empty()) {  // (S112 STATEKEYS2) version 3
+    const std::string k = state_keys::EncodeCaws(s.caws);
+    detail::Blk(b, "CAWS", reinterpret_cast<const uint8_t*>(k.data()), k.size());
+  }
   out = std::move(b);
   return true;
 }
 
 // Refusals (each with its own words): too big; bad magic; another format version; truncated in the header / a block header / a block; a block of the
-// wrong size; a block twice; an UNKNOWN TAG (the format version is closed, as rows.bin); a missing required block; a seat outside 100..499.
+// wrong size; a block twice; an UNKNOWN TAG (each format version is closed, as rows.bin: version 1 at its six blocks, version 2 at eight (+ REFS, BASE),
+// version 3 at REFS and CAWS, no BASE); a missing required block; a seat outside 100..499; a REFS / BASE / CAWS block its own decoder refuses
+// (state_keys_core.h DecodeRefs / DecodeBase / DecodeCaws).
 inline bool DecodeState(const std::string& f, State& out, std::string& err) {
   if (f.size() > kMaxStateFile) { err = "state: file is " + std::to_string(f.size()) + " bytes, more than " + std::to_string(kMaxStateFile); return false; }
-  if (f.size() < 8 || std::memcmp(f.data(), "SEATST", 6) != 0) { err = "state: bad magic (not SEATST01)"; return false; }
-  if (std::memcmp(f.data(), kStateMagic, 8) != 0) { err = "state: another format version '" + f.substr(0, 8) + "', this build reads SEATST01"; return false; }
+  if (f.size() < 8 || std::memcmp(f.data(), "SEATST", 6) != 0) { err = "state: bad magic (not SEATST01 / SEATST02 / SEATST03)"; return false; }
+  const bool v1 = std::memcmp(f.data(), kStateMagicV1, 8) == 0;  // (S112 STATEKEYS) version 1 is still read
+  const bool v2 = std::memcmp(f.data(), kStateMagicV2, 8) == 0;  // (S112 STATEKEYS2) version 2 too
+  if (!v1 && !v2 && std::memcmp(f.data(), kStateMagic, 8) != 0) {
+    err = "state: another format version '" + f.substr(0, 8) + "', this build reads SEATST01, SEATST02 and SEATST03";
+    return false;
+  }
   if (f.size() < 16) { err = "state: truncated in the header"; return false; }
   const auto* b = reinterpret_cast<const unsigned char*>(f.data());
   State s;
@@ -561,7 +658,9 @@ inline bool DecodeState(const std::string& f, State& out, std::string& err) {
   s.bank = uint16_t(sc::detail::Get16(b + 10));
   s.frame_sig = sc::detail::Get32(b + 12);
   if (!ValidSeat(s.seat)) { err = "state: seat " + std::to_string(s.seat) + " is not 100..499"; return false; }
-  bool got[6] = {};
+  bool got[9] = {};
+  // each format version is closed (as rows.bin): version 1 at its six blocks, version 2 at eight (+ REFS, BASE), version 3 at REFS and CAWS (no BASE)
+  const auto known = [&](int i) { return v1 ? i < 6 : v2 ? i < 8 : i != 7; };
   size_t at = 16;
   while (at < f.size()) {
     if (f.size() - at < 8) { err = "state: truncated in a block header at byte " + std::to_string(at); return false; }
@@ -572,21 +671,31 @@ inline bool DecodeState(const std::string& f, State& out, std::string& err) {
     const unsigned char* p = b + at;
     at += len;
     struct Slot { const char* tag; size_t want; uint8_t* dst; };
-    const Slot slots[6] = {{"ROW ", kRowBytes, s.row.data()}, {"PRO ", kProBytes, s.pro.data()}, {"E40 ", kE40Bytes, s.e40.data()},
-                           {"E64 ", kE64Bytes, s.e64.data()}, {"M8  ", kM8Bytes, s.m8.data()}, {"CNT ", kCntBytes, s.cnt.data()}};
+    const Slot slots[9] = {{"ROW ", kRowBytes, s.row.data()}, {"PRO ", kProBytes, s.pro.data()}, {"E40 ", kE40Bytes, s.e40.data()},
+                           {"E64 ", kE64Bytes, s.e64.data()}, {"M8  ", kM8Bytes, s.m8.data()}, {"CNT ", kCntBytes, s.cnt.data()},
+                           {"REFS", state_keys::kRefsBytes, nullptr}, {"BASE", 0, nullptr}, {"CAWS", 0, nullptr}};
     int hit = -1;
-    for (int i = 0; i < 6; ++i)
-      if (tag == slots[i].tag) hit = i;
-    if (hit < 0) { err = "state: unknown tag '" + tag + "' (format version 1 is closed)"; return false; }
-    if (len != slots[hit].want) { err = "state: block " + tag + " is " + std::to_string(len) + " bytes, must be " + std::to_string(slots[hit].want); return false; }
+    for (int i = 0; i < 9; ++i)
+      if (known(i) && tag == slots[i].tag) hit = i;
+    if (hit < 0) { err = "state: unknown tag '" + tag + "' (format version " + (v1 ? "1" : v2 ? "2" : "3") + " is closed)"; return false; }
+    if (slots[hit].want != 0 && len != slots[hit].want) { err = "state: block " + tag + " is " + std::to_string(len) + " bytes, must be " + std::to_string(slots[hit].want); return false; }
     if (got[hit]) { err = "state: block " + tag + " twice"; return false; }
     got[hit] = true;
-    std::memcpy(slots[hit].dst, p, len);
+    if (hit == 6) {
+      if (!state_keys::DecodeRefs(p, len, s.refs, err)) return false;
+    } else if (hit == 7) {  // BASE: any whole number of entries (DecodeBase checks it)
+      if (!state_keys::DecodeBase(p, len, s.base, err)) return false;
+    } else if (hit == 8) {  // (S112 STATEKEYS2) CAWS: any whole number of entries (DecodeCaws checks it)
+      if (!state_keys::DecodeCaws(p, len, s.caws, err)) return false;
+    } else {
+      std::memcpy(slots[hit].dst, p, len);
+    }
   }
   static const char* const names[5] = {"ROW ", "PRO ", "E40 ", "E64 ", "M8  "};
   for (int i = 0; i < 5; ++i)
     if (!got[i]) { err = std::string("state: no ") + names[i] + "block"; return false; }
   s.has_cnt = got[5];
+  s.has_refs = got[6];
   out = s;
   return true;
 }

@@ -603,6 +603,74 @@ int main(int argc, char** argv) {
           "the production entry (RawHookEntry): a desk weapon row (slot-table id 7) reads its keys at the raw hook's call; a chair (id 4) reads none",
           "desk id " + std::to_string(desk_out.id) + (desk_read ? " read" : " NOT read") + ", chair id " + std::to_string(chair_out.id) + (chair_read ? " read" : " not read"));
   }
+  // S112 LADDERBELT: a created title's ladder rig (/STGL/0086 = PACH 57) hangs the CAB belt as the holder's member 1; the raw hook reads its keys as a stage row and the drawer binds the plate
+  // where the file has none. A stock title's rig (/STGL/0000 = PACH 11) reads nothing.
+  {
+    namespace W = rdr_scene::weapons;
+    constexpr uint32_t kHolder = 0x60000;
+    bool created_read = false, stock_read = true;
+    uint32_t created_white = 99, created_bound = 0;
+    weaponrows::CallResult created_out, stock_out;
+    for (const char* path : {"/STGL/0086", "/STGL/0000"}) {
+      Cab c;
+      ModelWords(c.wd, c.model);
+      c.wd.w[W::kHolderGlobal] = kHolder, c.wd.w[kHolder + W::kHolderOffLoaded] = 1, c.wd.w[kHolder + W::kHolderOffType] = W::kHolderTypeLadder, c.wd.w[kHolder + W::kHolderOffCount] = 2;
+      c.wd.w[kHolder + W::kHolderOffModel] = 0, c.wd.w[kHolder + W::kHolderOffModel + 4] = c.model;   // member 1 = the belt (sub_825771E8 +F0: [H+80])
+      beltplate::TheStore().Clear();
+      weaponrows::Tracker tr;
+      tr.NoteStagePath(path, uint32_t(std::strlen(path)));
+      const assets::Model file = Cab::File();
+      beltplate::TheStore().Want(c.model, beltplate::WantMask(file), beltplate::HoldMask(file));   // the drawer's ask (rf_props.cpp ApplyWeaponRows, stage_keys)
+      const weaponrows::CallResult out = Hook(c.wd, tr, c.model, 600);
+      const auto s = beltplate::TheStore().Get(c.model);
+      if (path[9] == '6') {
+        created_out = out;
+        created_read = s && s->Find(0) && s->Find(0)->blocks && *s->Find(0)->blocks == c.t0 && s->Find(3) && s->Find(3)->blocks && *s->Find(3)->blocks == c.t0;
+        assets::Model m = file;
+        const uint64_t miss0 = beltplate::TheStore().Counts().missing;
+        created_bound = beltplate::BindKeys(m, s, beltplate::TheStore());
+        created_white = uint32_t(beltplate::TheStore().Counts().missing - miss0);
+      } else {
+        stock_out = out, stock_read = s != nullptr;
+      }
+    }
+    beltplate::TheStore().Clear();
+    Check(W::IsCreatedLadderBelt(57, 1) && W::IsCreatedLadderBelt(61, 1) && !W::IsCreatedLadderBelt(56, 1) && !W::IsCreatedLadderBelt(62, 1) && !W::IsCreatedLadderBelt(57, 0) && !W::IsCreatedLadderBelt(57, 2),
+          "the created ladder belt is member k 1 of PACH 57..61 only (not a stock title's rig, not the rope or the lights)");
+    Check(created_out.stage && created_out.id == W::StageId(57) && created_out.k == 1 && created_read && created_bound > 0 && created_white == 0 && stock_out.stage && stock_out.id == W::StageId(11) && !stock_read,
+          "the production entry (RawHookEntry): a created title's hanging ladder belt (PACH 57 member 1) reads its CAB keys and binds every diffuse; a stock title's (PACH 11) reads none",
+          "created id " + std::to_string(created_out.id) + " k " + std::to_string(created_out.k) + (created_read ? " read" : " NOT read") + ", bound " + std::to_string(created_bound) + ", white " + std::to_string(created_white) +
+              "; stock id " + std::to_string(stock_out.id) + (stock_read ? " read" : " not read"));
+  }
+  // S112 LADDERBELT review: the created title's MATCH-WEAPON belt. sub_8258DC70 (the weapon set builder, once at match load) takes the first manager slot with id 14 and a main model; for a title whose
+  // +8 is 86..90 it builds the CAB object on that main model ([mgr+848+4i] = our kOffSlotMain) and sub_833250A8 writes the plate into its keys 0 and 2 (a 3-name model: k_plate specular k_belt, m2
+  // p0/1000/14/86..90, whose directory holds only k_color). Ours records that slot as BeltId(sub-key = the title's +8): the raw hook reads its keys; a stock title's belt (sub-key 0) reads none.
+  {
+    namespace W = rdr_scene::weapons;
+    constexpr uint32_t kMgr = 0x70000000, kTitleMgr = 0x71000000;
+    bool created_read = false, stock_read = true;
+    weaponrows::CallResult created_out, stock_out;
+    for (const uint32_t sub : {86u, 0u}) {
+      Belt b(10);
+      ModelWords(b.wd, b.model);
+      b.wd.w[W::kMgrGlobal] = kMgr, b.wd.w[kMgr + W::kOffSlotCount] = 1, b.wd.w[kMgr + W::kOffSlotId] = uint32_t(W::kWeaponIdBelt), b.wd.w[kMgr + W::kOffSlotMain] = b.model;   // one slot: the belt, this model
+      for (uint32_t k = 0; k < W::kMaxSecondary; ++k) b.wd.w[kMgr + W::kOffSlotSecondary + 4 * k] = 0;
+      b.wd.w[W::kTitleMgrGlobal] = kTitleMgr, b.wd.w[kTitleMgr + W::kTitleMgrOffKey] = sub;   // the belt's sub-key (weapon_mgr_reader.h BeltSubKey)
+      beltplate::TheStore().Clear();
+      weaponrows::Tracker tr;
+      beltplate::TheStore().Want(b.model, 2, 2);   // the drawer's ask (rf_props.cpp ApplyWeaponRows: a created belt's empty diffuse slots)
+      const weaponrows::CallResult out = Hook(b.wd, tr, b.model, 700);
+      const auto s = beltplate::TheStore().Get(b.model);
+      if (sub == 86) created_out = out, created_read = s && s->Find(1) && s->Find(1)->blocks && *s->Find(1)->blocks == b.src;
+      else stock_out = out, stock_read = s != nullptr;
+    }
+    beltplate::TheStore().Clear();
+    Check(created_out.weapon && !created_out.stage && created_out.id == W::BeltId(86) && created_read && stock_out.weapon && stock_out.id == W::BeltId(0) && !stock_read,
+          "the production entry (RawHookEntry): a created title's match-weapon belt (id 14, sub-key 86) reads its CAB keys; a stock title's belt (sub-key 0) reads none",
+          "created id " + std::to_string(created_out.id) + (created_read ? " read" : " NOT read") + "; stock id " + std::to_string(stock_out.id) + (stock_read ? " read" : " not read"));
+    Check(W::IsCreatedBeltId(W::BeltId(86)) && W::IsCreatedBeltId(W::BeltId(90)) && !W::IsCreatedBeltId(W::BeltId(85)) && !W::IsCreatedBeltId(W::BeltId(91)) && !W::IsCreatedBeltId(W::BeltId(0)) && !W::IsCreatedBeltId(86) && !W::IsCreatedBeltId(7),
+          "the created match-weapon belt is a belt id of sub-key 86..90 only (not a stock title's belt, not a bare weapon id)");
+  }
   std::printf("belt_plate_unit: %d failed%s%s\n", g_fail, plant.empty() ? "" : " (plant ", plant.empty() ? "" : (plant + ")").c_str());
   if (!plant.empty()) return g_fail ? 0 : 1;   // a planted twin: exit 0 only when the checks SEE the plant
   return g_fail ? 1 : 0;

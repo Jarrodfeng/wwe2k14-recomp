@@ -496,9 +496,9 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     if (st.posed.count(slot)) {   // S110 BARRICADE: the game draws this slot with its model's palette: bind each vertex to its palette node (ring_pose.h BindMesh) and build it skinned, as the ring's GPU pieces
       bool bound = g_ring_gpu_skin.load(std::memory_order_relaxed);
       for (assets::Mesh& me : sub.meshes) me.placement = -1, bound = BindMesh(me) && bound;
-      if (!bound || !GpuSkinnable(sub)) {   // not skinnable (switch off / unbound mesh / not an opaque yProp_* effect): the slot stays in the static arena at the loader's placement (the old look), its rows unused
+      if (!bound || !GpuSkinnable(sub, true)) {   // not skinnable (switch off / unbound mesh / not a yProp_* effect): the slot stays in the static arena at the loader's placement (the old look), its rows unused. S112 BARRLOGO: a blended (`s` / `a`) posed slot IS skinned (the game poses it whatever its blend; the WM corner logos floated)
         ctx.models.LogOnce("posed-static:" + std::to_string(view.arena_id) + ":" + std::to_string(slot), "[rdr] arena " + std::to_string(view.arena_id) + " slot " + std::to_string(slot) + ": the game poses it (palette rows) but it is drawn static: " +
-                           (!g_ring_gpu_skin.load(std::memory_order_relaxed) ? "wwe2k14_rdr_ring_gpu_skin is off" : !bound ? "a mesh could not be bound to its palette nodes" : "not an opaque yProp_* model"));   // S110 review: never silent
+                           (!g_ring_gpu_skin.load(std::memory_order_relaxed) ? "wwe2k14_rdr_ring_gpu_skin is off" : !bound ? "a mesh could not be bound to its palette nodes" : "not a yProp_* model"));   // S110 review: never silent
         continue;
       }
       for (assets::Mesh& me : sub.meshes) me.skinned = true;
@@ -724,7 +724,7 @@ StageShow EffectiveShow(const BuildCtx& ctx, const ArenaSet& as) {
   bool has_801_802 = false;   // the old loader erased 301 / 302 / 304 only when the arena has screen 801 or 802
   for (Part p : {Part::Screens, Part::ScreensEntrance})
     for (int sl : as.part[size_t(p)].mesh_slot) has_801_802 = has_801_802 || sl == 801 || sl == 802;
-  return LegacyShow(stage_look::Entrance(ctx.t), has_801_802);
+  return LegacyShow(stage_look::ScreensEntrance(ctx.t), has_801_802);   // S112 STAGEBLACK review: the screens' look (as ApplyScreens / ScreenCull), not the light remap set 500 keeps in the match
 }
 void ApplyShowMasks(BuildCtx& ctx, ArenaSet& as) {
   State& st = States()[as.arena];
@@ -749,7 +749,7 @@ void ApplyShowMasks(BuildCtx& ctx, ArenaSet& as) {
   for (Part p : {Part::Screens, Part::ScreensEntrance}) {
     const int model = as.part[size_t(p)].model;
     if (model < 0) continue;
-    ctx.models.front_end().SetStageCull(model, ScreenCull(use, p == Part::ScreensEntrance, look_entrance));
+    ctx.models.front_end().SetStageCull(model, ScreenCull(use, p == Part::ScreensEntrance, stage_look::ScreensEntrance(ctx.t)));   // S112 STAGEBLACK: the same look as ApplyScreens (which model draws 805)
   }
 }
 

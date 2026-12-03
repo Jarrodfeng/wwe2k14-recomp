@@ -134,7 +134,7 @@ inline Why ShapeOfFetch(const uint32_t f[6], Shape& s, bool allow_8888 = false) 
   const bool border = (f[3] >> 31) != 0;
   const uint32_t adj = border ? 3u : 1u;
   s.width = (f[2] & 0x1FFFu) + adj, s.height = ((f[2] >> 13) & 0x1FFFu) + adj;
-  if (!s.width || !s.height || s.width > 4096 || s.height > 4096 || ((s.width & 3) && s.bw == 4) || ((s.height & 3) && s.bh == 4)) return Why::Size;
+  if (!s.width || !s.height || ((s.width & 3) && s.bw == 4) || ((s.height & 3) && s.bh == 4)) return Why::Size;   // (S113 OURCAPS: the 13-bit fields bound the size; the 4096 test of ours is gone)
   s.base = f[1] & 0xFFFFF000u;
   s.endian = (f[1] >> 6) & 3u;
   if (!s.base) return Why::Memory;
@@ -198,20 +198,26 @@ inline void SwapBlock(uint8_t* p, uint32_t bytes, uint32_t endian) {
 
 // Mip 0 as linear, little-endian blocks, row-major (BlocksX x BlocksY x bpb bytes): what the renderer's BC image takes. `phys(addr, n, dst)` reads n bytes of pixel memory at the physical address.
 inline constexpr uint32_t kMaxRead = 1u << 20;   // review 4: nothing past 1 MB is read by DEFAULT (an oversize texture is Why::Size)
-inline constexpr uint32_t kMaxReadHard = 8u << 20;   // S103 PN2: a caller may ask for up to 8 MB (a 512 x 1024 A8R8G8B8 menu picture is 2 MB); nothing past this, whatever the caller asks
+// S113 OURCAPS: the largest mip 0 a fetch can name, not a budget of ours (was 8 MB): the 13-bit width / height fields + the border adjust (ShapeOfFetch), padded to whole 32-texel tiles, 4 bytes a texel
+// (k_8_8_8_8, the widest texel ShapeOfFetch takes). A caller's own max_bytes still bounds its pictures; nothing past this, whatever the caller asks.
+inline constexpr uint32_t kFetchMaxTexels = 0x1FFFu + 3u;
+inline constexpr uint32_t kMaxReadHard = ((kFetchMaxTexels + 31u) & ~31u) * ((kFetchMaxTexels + 31u) & ~31u) * 4u;
 template <class P>
 inline Why ReadMip0(const Shape& s, P&& phys, std::vector<uint8_t>& out, uint32_t max_bytes = kMaxRead) {
   const uint32_t bx = s.BlocksX(), by = s.BlocksY();
   const uint32_t lim = std::min(max_bytes, kMaxReadHard);
   if (uint64_t(bx) * by * s.bpb > lim) return Why::Size;   // checked BEFORE any read
-  out.assign(size_t(bx) * by * s.bpb, 0);
+  // S113 OURCAPS review: the source range is held to physical memory (PhysRangeOk, the test every phys reader applies) BEFORE either array is sized, and `out` only after the read: with
+  // the 8 MB cap gone a picture can name up to kMaxReadHard, so a fetch read from freed memory must cost no host allocation (tools\scene\crowd_snapshot_latch_part.h picture_phys_range_before_alloc)
   // S108 CAP2: mip 0 of a packed-tail texture starts at block (tail_x, tail_y) of the base (BlockOffset); the extents below run over the offset too (the tail is inside the base's first 32x32 tile)
   if (!s.tiled) {
     const uint32_t row_bytes = s.pitch_blocks * s.bpb, rows = s.tail_y + by;
     const uint64_t ext = uint64_t(row_bytes) * rows;
-    if (ext > (g_tex_plant == 8 ? lim : kMaxReadHard) || (g_tex_plant != 10 && ext > uint64_t(lim) + 32ull * s.bpb * rows)) return Why::Size;   // S103 CSF review A: padding is at most 32 blocks a row; a bad pitch is refused before the 8 MB allocation / read   // S103 CSF: the pitch-PADDED source extent (360 habit H-CS2: rows padded to 32 blocks) is bounded by the hard cap; the payload was bounded above by lim (same class as TX on the tiled branch)
+    if (ext > (g_tex_plant == 8 ? lim : kMaxReadHard) || (g_tex_plant != 10 && ext > uint64_t(lim) + 32ull * s.bpb * rows)) return Why::Size;   // S103 CSF review A: padding is at most 32 blocks a row; a bad pitch is refused before the allocation / read   // S103 CSF: the pitch-PADDED source extent (360 habit H-CS2: rows padded to 32 blocks) is bounded by the hard cap; the payload was bounded above by lim (same class as TX on the tiled branch)
+    if (!PhysRangeOk(s.base, uint32_t(ext))) return Why::Memory;
     std::vector<uint8_t> src(static_cast<size_t>(ext));
     if (!phys(s.base, uint32_t(src.size()), src.data())) return Why::Memory;
+    out.assign(size_t(bx) * by * s.bpb, 0);
     for (uint32_t y = 0; y < by; ++y)
       std::memcpy(out.data() + size_t(y) * bx * s.bpb, src.data() + size_t(s.tail_y + y) * (g_tex_plant == 9 ? bx * s.bpb : row_bytes) + size_t(s.tail_x) * s.bpb, size_t(bx) * s.bpb);   // (plant 9 = a wrong stride: the padding is not stepped over)
   } else {
@@ -221,8 +227,10 @@ inline Why ReadMip0(const Shape& s, P&& phys, std::vector<uint8_t>& out, uint32_
     const uint64_t rect = uint64_t((s.tail_x + bx + 31u) & ~31u) * ((s.tail_y + by + 31u) & ~31u) * s.bpb;   // S103 CSF review 5: the padded RECTANGLE (whole 32x32-block tiles) the picture can touch; a wider pitch than the picture needs puts the tile rows further apart and is refused before the allocation / read
     if (top > kMaxReadHard || (g_tex_plant != 10 && top > rect)) return Why::Size;
     // S103 TX: the padded TILE extent is bounded by the hard read cap; the caller's max_bytes bounds the PICTURE payload (checked above). PN2 (16699681f) had made `top > lim` too, so a 64x64 BC1 sign (2048 B payload, ~4 KB+ tiled extent) failed Why::Size under the crowd's 4096 cap
+    if (!PhysRangeOk(s.base, top)) return Why::Memory;
     std::vector<uint8_t> src(top);
     if (!phys(s.base, top, src.data())) return Why::Memory;
+    out.assign(size_t(bx) * by * s.bpb, 0);
     for (uint32_t y = 0; y < by; ++y)
       for (uint32_t x = 0; x < bx; ++x) std::memcpy(out.data() + (size_t(y) * bx + x) * s.bpb, src.data() + BlockOffset(s, x, y), s.bpb);
   }

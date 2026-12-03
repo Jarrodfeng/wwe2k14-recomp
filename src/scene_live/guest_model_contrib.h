@@ -39,7 +39,7 @@ struct GuestMemory {   // the reader's `M` over the game's memory
 };
 // Pixel memory by PHYSICAL address (the same reader as inputs_glue.h CrowdGuestMem::phys; the range check is ours, A8).
 inline bool PhysRead(uint32_t addr, uint32_t n, uint8_t* dst) {
-  if (!n || n > (8u << 20) || !rdr_scene::live::guest_tex::PhysRangeOk(addr, n)) return false;
+  if (!n || !rdr_scene::live::guest_tex::PhysRangeOk(addr, n)) return false;   // S113 OURCAPS: the physical span bounds the read (the 8 MB cap of ours is gone)
   const auto* host = wwe2k14::wrestlers::GuestMem()->TranslatePhysical<const uint8_t*>(addr);
   return host && wwe2k14::wrestlers::PhysRangeReadable(addr, n) && wwe2k14::wrestlers::SafeCopy(dst, host, n);
 }

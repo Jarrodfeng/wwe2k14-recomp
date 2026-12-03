@@ -111,11 +111,13 @@ def connect(path):
         # S110 QREBUILD: the newest COMPLETE index: a rebuild that found index.db held open by a reader left its file beside it (tools/q/qpublish.py)
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import qpublish
-        p = qpublish.newest(path)
-        path = p if os.path.exists(p) else path      # another reader put that copy in place a moment ago: it is index.db now
-    if not os.path.exists(path):
-        raise QError(f'no index at {path}: build it with  py tools\\q\\build_index.py')
-    con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        con = qpublish.open_ro(path)      # S112 NEWESTOPEN: the newest complete copy; a name another reader renamed or removed is answered by the next
+        if con is None:
+            raise QError(f'no index at {path}: build it with  py tools\\q\\build_index.py')
+    else:
+        if not os.path.exists(path):
+            raise QError(f'no index at {path}: build it with  py tools\\q\\build_index.py')
+        con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
     con.row_factory = sqlite3.Row
     return con
 
@@ -1408,4 +1410,5 @@ if __name__ == '__main__':
     qtimeout.mark_owner()
     qtimeout.start_watchdog(_secs)
     import qm   # S106 QM: every dispatch (ours / py / show / fact / map ...) ends quietly on a closed stdout pipe, also at the final flush
-    sys.exit(qm.guarded(main))
+    import qcalllog   # S112 QTIMELOG: one line per call in out\harness\q_calls.log (never fails a call)
+    sys.exit(qcalllog.run(lambda: qm.guarded(main), _av))

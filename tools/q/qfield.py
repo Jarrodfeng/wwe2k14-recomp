@@ -110,11 +110,10 @@ def rtti_names(index_db_dir):
     """vtable address -> RTTI class name from index.db (optional)."""
     out = {}
     import qpublish
-    p = qpublish.newest(os.path.join(index_db_dir, 'index.db'))      # S110 QREBUILD review: a copy beside a held index.db is the one to read
-    if not os.path.exists(p):
-        return out
     try:
-        c = sqlite3.connect(f'file:{p}?mode=ro', uri=True)
+        c = qpublish.open_ro(os.path.join(index_db_dir, 'index.db'))      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+        if c is None:
+            return out
         for vt, name in c.execute('select v.vt, c.name from rtti_vtable v join rtti_class c on c.td=v.td'):
             out[vt] = name
         c.close()

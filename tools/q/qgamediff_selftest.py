@@ -62,6 +62,48 @@ def ctx_of(**kw):
     return c
 
 
+def stale_twins():
+    """GDREAD: a query on a cache whose key moved answers from it with the stale line and never calls the build (load-independent: the build is counted, not timed)"""
+    import io
+    import json
+    import contextlib
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    cp = os.path.join(tmp, 'gamediff.s1.json')
+    row = {'verdict': 'DIFFERS', 'page': 'p', 'ours': 'ns::SkinThing', 'file': 'f', 'game': 1, 'what': 'w', 'rank': 1, 'n_lead': 0, 'game_val': 'g', 'ours_val': 'o'}
+    with open(cp, 'w') as f:
+        json.dump({'key': 'old|code=A', 'rows': [row], 'info': {'seconds': 99, 'problems': [], 'inputs': {}}}, f)
+    built = []
+
+    def boom(*_a):
+        built.append(1)
+        raise RuntimeError('built')
+    saved = (G.cache_path, G.input_stamp, G.store_paths, G.gather, G.write_outputs, G.qshaderdiff.refresh)
+    G.cache_path, G.input_stamp, G.store_paths = (lambda: cp), (lambda _p: 'new|code=B'), (lambda: [])
+    G.gather, G.write_outputs, G.qshaderdiff.refresh = boom, (lambda rows: ('t', 'l')), boom
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            G.main(['--where', '(?i)skin'], con=object())
+        out = buf.getvalue()
+        check('stale cache: a --where query prints the stale line and finds its row', 'stale against the code; q gamediff --rebuild refreshes it' in out and '1 rows' in out, out)
+        check('stale cache: the query never ran the build (build called = fail)', not built, str(built))
+        try:
+            G.compute(object(), rebuild=True)       # the twin: the old always-rebuild path
+        except RuntimeError:
+            pass
+        check('twin: the always-rebuild path trips the same build-called check', bool(built), str(built))
+        del built[:]
+        os.remove(cp)
+        try:
+            G.compute(object(), read_only=True)
+            check('read-only with no cache is an error', False)
+        except G.GamediffError:
+            check('read-only with no cache is an error, no build', not built)
+    finally:
+        G.cache_path, G.input_stamp, G.store_paths, G.gather, G.write_outputs, G.qshaderdiff.refresh = saved
+
+
 def closure_twins():
     """DIFFKEY: the cache key covers the import closure of qgamediff, not every q module (planted folder + the real one)"""
     import tempfile
@@ -211,6 +253,7 @@ def main():
     check('lead lines: STATUS format, one per DIFFERS group and MISSING unit', all(x.startswith('Lead (not probed): ') for x in ls) and len(ls) == sum(r['n_lead'] for r in rows)
           and any('MISSING game unit 1' in x for x in ls), str(ls))
     check('page_rank keeps the OURS100 order', G.page_rank('render100_crowd') == 2 and G.page_rank('ui_2d_0') == 8 and G.page_rank('misc_9') == 10)
+    stale_twins()
     check('cache key moves with the code stamp', G.code_stamp() == G.code_stamp() and G.code_stamp() != G.qcodestamp.stamp('no_such_file.py'))
     closure_twins()
     format_twins()

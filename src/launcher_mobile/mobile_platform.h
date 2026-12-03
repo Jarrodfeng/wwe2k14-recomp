@@ -39,6 +39,9 @@ struct Event {
     kTronZipPicked,    // Session 98 (IMPORT TRON PREVIEWS): a = the picked zip's address (content:// or a path), b = its name
     kSongsAdded,       // Lane 286 (MUSIC): a = what happened (shown), b = the theme stem ("" = new songs); ok = false: nothing / not all added
     kTextEntered,      // Lane 286: a = the text typed in PromptText, b = its tag; ok = false: cancelled
+    kUserFolder,       // S113 ANDSTORE: a change of the player's files folder ended: ok = it changed; a = what happened ("" = cancelled)
+    kLogosPicked,      // S113 ANDLOGO: pictures copied by PickLogos (ok = at least one); a = what happened (shown). = LauncherActivity.EV_LOGOS_PICKED
+    kVideoPicked,      // S114 TRONSPHONE: PickVideo's copy (ok = copied); a = its file name in PickVideo's folder, or why not; b = the purpose. = EV_VIDEO_PICKED
   } kind = kMessage;
   bool ok = true;
   std::string a, b;
@@ -54,6 +57,19 @@ struct TouchChoice {
 void Init(int argc, char** argv);
 // The app's own folder (Android/data/<package>/files on the phone).
 fs::path FilesDir();
+// S113 ANDSTORE (Jarrod 2026-12-02): where the player's own files are. UserFolder.java decides it (the one place); the game gets the same
+// folders from GameActivity. state: "unasked" (never chosen: the app's own folder), "app", "shared" (a folder the player can reach:
+// Download/WWE 2K14 or one they picked), "moving" (a move has not finished), "lost" (the shared folder or All files access is gone).
+// root holds mods/, dlc/ and game/; saves is the game's save folder (its --user_data_root); offered = the shared folder offered first.
+struct UserFolder {
+  std::string state = "app";
+  fs::path root, saves;
+  std::string offered;
+};
+UserFolder GetUserFolder();
+// how: "download" (the offered folder), "pick" (the system's folder picker), "app" (back into the app's own folder). Asks for All files
+// access when a shared folder needs it, moves the files, answers kUserFolder.
+void ChangeUserFolder(const std::string& how);
 // A name for the platform's log lines ("android" / "desktop").
 const char* Name();
 // Session 72 (Android drivers): the app's native library folder, where the bundled custom Vulkan drivers are
@@ -89,6 +105,12 @@ void ClosePickedZip();
 // theme). PromptText: a one-line text box (renaming a song), answers kTextEntered with the same tag.
 void PickAudio(const fs::path& dir, const std::string& stem);
 void PromptText(const std::string& title, const std::string& initial, const std::string& tag);
+// S113 ANDLOGO (MODS > LOGOS): the system picker for pictures (several). Each is copied into `dir` as pick<ms>_<kk>.orig.<ext> (its own bytes)
+// and pick<ms>_<kk>.png (the picture the game reads; the phone decodes it with Android's BitmapFactory); answers kLogosPicked.
+void PickLogos(const fs::path& dir);
+// S114 TRONSPHONE (MODS > TRONS): the system picker for one video (MP4 / MOV / MKV / BIK2), copied into `dir` under its own name; answers
+// kVideoPicked with `purpose` carried back unchanged (the TRONS page's tag, src\launcher\trons_page_core.h Purpose).
+void PickVideo(const fs::path& dir, const std::string& purpose);
 void CheckForUpdate(const std::string& version);
 // Session 81: the launcher installs its own updates. DownloadUpdate fetches the release's APK (GitHub release downloads only)
 // and checks its SHA-256 (kUpdateProgress ..., then kUpdateDownloaded); InstallUpdate hands the file to Android's installer

@@ -1,0 +1,50 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --wwe2k14_rdr_scene=2 --wwe2k14_s101_promotions=true --wwe2k14_replay_mode=true --wwe2k14_tex_dump=nameplate --wwe2k14_prop_census=true
+# intent: scene 2, flag --wwe2k14_tex_dump=nameplate, flag --wwe2k14_prop_census=true
+# S112 PLATEEVID (docs\research\s112\NAMEPLATE.md): s105_chk_belt.txt (Alberto Del Rio, 322, holds title 1 in the frozen save; his waist act is belt 5009 = evtobj PACH 459, the
+# nameplate quad = entry 4 mesh 0 / entry 0 mesh 5) with the TEXDUMP switch naming the plate's key texture and denser shots across his walk (he holds / raises the belt between
+# entrance steps 5 and 15). Fast-forwarded (replay mode, as s105): the shots after the step sync count frames.
+# Read: the run log's `[scene][prop_draw] first prop 5009 PACH 459 entry 4 mesh 0 ...` (and entry 0 mesh 5) lines: the key t / plate hash / image / slot0 kind / blend / alpha test /
+# depth / list / UV range / instances of the plate quad as drawn; `[wwe2k14][belt_plate] prop 5009 ... plate bound (...)`; the plate picture
+# <captures>\NNN_pPID\texdump\nameplate_evt5009_key.png (the live key, named in the census line's `dump`) and nameplate_ours.png (the bound copy handed to our renderer) with texdump.txt.
+on_fail quit
+log bench: start scene chk_plate
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+log bench: main menu idle, firing the builder
+cvar wwe2k14_match_dry false
+cvar wwe2k14_match_compare ""
+cvar wwe2k14_match type=0;p=322:-1,324:-1;arena=5;pace=1
+cvar wwe2k14_match_go 105
+mark 1 builder_fired
+wait_state seq 9 3600 2
+log scene=entrances
+wait_frames 400
+screenshot plate_ent1
+wait_state entrance_step_0 >=5 3600 2
+wait_frames 60
+screenshot plate_ent2
+wait_frames 120
+screenshot plate_hold1
+wait_frames 120
+screenshot plate_hold2
+wait_frames 120
+screenshot plate_hold3
+wait_frames 120
+screenshot plate_hold4
+wait_frames 120
+screenshot plate_hold5
+wait_frames 120
+screenshot plate_hold6
+wait_frames 120
+screenshot plate_hold7
+wait_frames 120
+screenshot plate_hold8
+wait_state entrance_step_0 >=15 3600 2
+screenshot plate_ent6
+wait_state match_clock >0 30000
+log scene=match
+wait_frames 300
+screenshot plate_match1
+log plate: PASS
+quit

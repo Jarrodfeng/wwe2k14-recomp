@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../stream_free_target.h"  // S105 A1b: kStreamFreeTarget
+#include "../launcher/logo_slots_setting.h"  // S113 LOGOSLOTS-F: the Create-a-Logo slot setting and its flag (std only)
 
 namespace mlauncher {
 
@@ -78,6 +79,7 @@ struct Settings {
   bool superstars = false;  // Session 98: USE MY SUPERSTARS (the Superstar Importer's pack in <files>/mods/superstars; the PC launcher's key)
   bool music = false;       // Lane 286: USE MY MUSIC (songs and themes in <files>/mods/music; the PC launcher's USE MY VIDEOS switch also carries music)
   bool permanent_blood = false;  // S111: PERMANENT BLOOD, a mod (the PC launcher's key and flag, launcher_core.h): the floor splats stay all scene
+  int logo_slots = launcher::kLogoSlotsMax;  // S113 LOGOSLOTS-F: the Create-a-Logo slot count every start takes (100, no choice shown; the PC's key and rule, launcher_core.h Settings)
   std::string dlc_off;     // switched-off pack ids, "3,5"
   // Session 85 (Jarrod: "same work let's get it into android"): as the PC launcher's SHADOWS, CROWD DENSITY and DEPTH OF
   // FIELD (gfx_settings.h): defaults = the normal look; the SDK cvars gpu_dynamic_shadows, gpu_scene_crowd_density (0-100,
@@ -112,6 +114,9 @@ struct Settings {
   int touch_size = 100;
   int touch_opacity = 70;
   bool touch_vibrate = false;
+  // S114 PADVIS (Jarrod 2026-12-02: "This will also be a default, like it is on PC with mouse controls already"): MENU TOUCH, touch on the
+  // menus with the touch controls hidden there (a corner icon brings them back); off = --wwe2k14_menu_touch=false (the controls show everywhere).
+  bool menu_touch = true;
   bool check_updates = true;
   // Session 73: dynamic resolution (src\dynamic_res.h): a step smaller while the phone cannot keep up.
   bool dynamic_res = true;
@@ -187,8 +192,10 @@ inline Settings LoadSettings(const fs::path& p) {
     Get(j, "superstars", s.superstars);  // Session 98
     Get(j, "music", s.music);  // Lane 286
     Get(j, "permanent_blood", s.permanent_blood);  // S111 (the PC launcher's key)
+    Get(j, "logo_slots", s.logo_slots);  // S113 LOGOSLOTS-F (a missing key = 100)
     Get(j, "touch_mode", s.touch_mode), Get(j, "touch_size", s.touch_size);
     Get(j, "touch_opacity", s.touch_opacity), Get(j, "touch_vibrate", s.touch_vibrate);
+    Get(j, "menu_touch", s.menu_touch);  // S114 PADVIS (a missing key = on)
     Get(j, "check_updates", s.check_updates);
     Get(j, "driver", s.driver);
     Get(j, "drivers_ok", s.drivers_ok), Get(j, "drivers_bad", s.drivers_bad);
@@ -214,6 +221,7 @@ inline Settings LoadSettings(const fs::path& p) {
   s.touch_size = std::clamp(s.touch_size, 60, 150);
   s.touch_opacity = std::clamp(s.touch_opacity, 20, 100);
   s.perf_overlay = std::clamp(s.perf_overlay, 0, 2);
+  s.logo_slots = launcher::LogoSlotsSetting(s.logo_slots);
   return s;
 }
 
@@ -237,8 +245,10 @@ inline bool SaveSettings(const fs::path& p, const Settings& s) {
                             {"superstars", s.superstars},
                             {"music", s.music},
                             {"permanent_blood", s.permanent_blood},
+                            {"logo_slots", s.logo_slots},
                             {"touch_mode", s.touch_mode},       {"touch_size", s.touch_size},
                             {"touch_opacity", s.touch_opacity}, {"touch_vibrate", s.touch_vibrate},
+                           {"menu_touch", s.menu_touch},
                             {"check_updates", s.check_updates}, {"driver", s.driver},
                             {"dynamic_res", s.dynamic_res},     {"sgsr", s.sgsr},
                             {"fast_shaders", s.fast_shaders},
@@ -414,6 +424,8 @@ inline std::vector<std::string> GameArgs(const Settings& saved, const LaunchCont
     if (c.music_themes) f.push_back("--wwe2k14_entrance_music=true");
   }
   if (s.permanent_blood) f.push_back("--wwe2k14_mods_permanent_blood=true");  // S111: a mod (off: not sent, the game's default is off), as launcher_core.h
+  if (!s.menu_touch) f.push_back("--wwe2k14_menu_touch=false");  // S114 PADVIS: MENU TOUCH off (on: not sent, the game's default is on)
+  f.push_back(launcher::LogoSlotsFlag(s.logo_slots));  // S113 LOGOSLOTS-F: always the explicit count (launcher_core.h DlcFlags)
   if (c.wm30 >= 0) {
     f.push_back("--wwe2k14_wm30=" + std::to_string(c.wm30));
     f.push_back("--wwe2k14_wm30_direct=true");  // Session 103 (Jarrod): the menu-free start is the launcher's route (src\wm30_boot.h)

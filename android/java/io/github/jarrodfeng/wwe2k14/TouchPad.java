@@ -18,6 +18,10 @@
 // face buttons move as one), with CANCEL / RESET / DONE in the middle. Each control keeps an offset from its default
 // place in units, so a layout made on one screen lands the same way on another; a control never leaves the screen.
 // Size still shrinks to what fits the default layout, and the offsets come on top. Saved as text (layoutText).
+//
+// S114 PADSIZE (players asked for individually resizeable controls): a tap on a control in the edit mode shows a size
+// slider above it (below near the top edge; TouchSizeSlider); each control keeps its own size k, which multiplies the
+// overall Size after the fit, so the touch area (hit) follows the drawn size. Saved as "SIZE NAME k" lines.
 package io.github.jarrodfeng.wwe2k14;
 
 public final class TouchPad {
@@ -47,6 +51,7 @@ public final class TouchPad {
         float cx, cy, r;   // centre; r = radius (round controls) or half height (pills)
         float hw;          // pills: half width (0 = round)
         float offX, offY;  // Session 74: moved this far from the default place (units)
+        float k = 1f;      // S114 PADSIZE: this control's own size (TouchSizeSlider), times the overall Size
         Control(int id, String label, int color) { this.id = id; this.label = label; this.color = color; }
         float halfWidth() { return hw > 0 ? hw : r; }
         String name() { return !label.isEmpty() ? label : id == LSTICK ? "LSTICK" : id == RSTICK ? "RSTICK" : "DPAD"; }
@@ -89,11 +94,13 @@ public final class TouchPad {
             placeDefaults();
             if (scale <= 0.6f || fits()) break;
         }
+        applySizes();  // S114 PADSIZE: after the fit (a control's own size never shrinks the others)
         applyOffsets();
     }
 
     private void place() {
         placeDefaults();
+        applySizes();
         applyOffsets();
     }
 
@@ -168,6 +175,16 @@ public final class TouchPad {
     // the finger started and the control's offset then.
     private final int[] pointerEdit = new int[16];
     private final float[] dragX0 = new float[16], dragY0 = new float[16], dragOffX0 = new float[16], dragOffY0 = new float[16];
+    // S114 PADSIZE: the control whose size slider shows (an index; the face buttons: A's), the fingers on the slider and
+    // the slider's box when the finger went down (held while it slides, so the mapping does not move as the control grows).
+    private int selected = -1;
+    private final boolean[] pointerSlider = new boolean[16];
+    private float[] sliderGrab;
+    // S114 PADSIZE review: the control the slider's finger sizes (its id, fixed while the finger is down: another finger may select
+    // another control meanwhile) and every control's offset when that finger went down (each step lays out from them, so a control
+    // held on the screen while it is big goes back to its place when it shrinks in the same slide).
+    private int sliderId = -1;
+    private float[] sliderOff;
 
     private static boolean face(int id) { return id == A || id == B || id == X || id == Y; }
 
@@ -198,33 +215,110 @@ public final class TouchPad {
         }
     }
 
+    // S114 PADSIZE: each control's own size k around its centre; the face buttons as one (A's k: the radii and the
+    // spacing, around the cluster's middle), as they move as one.
+    private void applySizes() {
+        Control lead = find(A);
+        float fk = lead != null ? lead.k : 1f, mx = 0, my = 0;
+        int n = 0;
+        for (Control c : controls) if (face(c.id)) { mx += c.cx; my += c.cy; n++; }
+        if (n > 0) { mx /= n; my /= n; }
+        for (Control c : controls) {
+            if (face(c.id)) {
+                c.cx = mx + (c.cx - mx) * fk; c.cy = my + (c.cy - my) * fk; c.r *= fk;
+            } else {
+                c.r *= c.k; c.hw *= c.k;
+            }
+        }
+    }
+    /** A control's own size (1 = the plain size; S114 PADSIZE); 0 for an unknown id. */
+    public float controlSize(int id) { Control c = find(id); return c == null ? 0 : c.k; }
+    /** Sets a control's own size (the face buttons as one, kept in TouchSizeSlider's range) and lays the controls out again. */
+    public void setControlSize(int id, float k) {
+        Control c = find(id);
+        if (c == null) return;
+        k = TouchSizeSlider.clamp(k);
+        for (Control o : controls) if (o == c || (face(c.id) && face(o.id))) o.k = k;
+        if (unit > 0) place();
+    }
+    /** The control whose size slider shows (its id; A for the face buttons), or -1. */
+    public int selectedControl() { return selected < 0 ? -1 : controls[selected].id; }
+    /** The selected control's size slider {l, t, r, b, above} (TouchSizeSlider.place), or null when none shows. */
+    public float[] slider() {
+        if (!editing || selected < 0 || unit <= 0) return null;
+        Control c = controls[selected];
+        float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = -Float.MAX_VALUE;
+        for (Control o : controls) {
+            if (o != c && !(face(c.id) && face(o.id))) continue;
+            float hx = o.halfWidth();
+            l = Math.min(l, o.cx - hx); r = Math.max(r, o.cx + hx); t = Math.min(t, o.cy - o.r); b = Math.max(b, o.cy + o.r);
+        }
+        // Above the control, below near the top edge (TouchSizeSlider.place); also below when above would cover DONE / RESET /
+        // CANCEL (the slider is drawn over them and takes the touch first; on a phone the sticks and the d-pad sit just under them).
+        float[] s = TouchSizeSlider.place(l, t, r, b, width, height, unit, false);
+        if (s[4] == 1f && coversEditButton(s)) {
+            float[] below = TouchSizeSlider.place(l, t, r, b, width, height, unit, true);
+            if (!coversEditButton(below)) s = below;
+        }
+        return s;
+    }
+    // The slider's touch reach (TouchSizeSlider.hit: half its height past every side) meets an edit button.
+    private boolean coversEditButton(float[] s) {
+        float m = (s[3] - s[1]) / 2;
+        for (int k = EDIT_DONE; k <= EDIT_CANCEL; k++) {
+            float[] o = editButton(k);
+            if (s[0] - m < o[2] && o[0] < s[2] + m && s[1] - m < o[3] && o[1] < s[3] + m) return true;
+        }
+        return false;
+    }
+    private int indexOf(int id) { for (int i = 0; i < controls.length; i++) if (controls[i].id == id) return i; return -1; }
+    // A "SIZE NAME k" line of the saved layout (a broken one is skipped).
+    private void readSize(String name, String value) {
+        for (Control c : controls) {
+            if (!c.name().equals(name)) continue;
+            try {
+                float v = Float.parseFloat(value);
+                if (Float.isFinite(v)) c.k = TouchSizeSlider.clamp(v);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+    }
+
     public boolean editing() { return editing; }
-    /** True when any control is away from its default place. */
+    /** True when any control is away from its default place or size. */
     public boolean moved() {
-        for (Control c : controls) if (c.offX != 0 || c.offY != 0) return true;
+        for (Control c : controls) if (c.offX != 0 || c.offY != 0 || c.k != 1f) return true;
         return false;
     }
     /** The edit mode: the pad lets go of everything (nothing reaches the game while editing). */
     public void startEdit() {
         cancel();
         editing = true;
-        editStart = new float[controls.length * 2];
-        for (int i = 0; i < controls.length; i++) { editStart[2 * i] = controls[i].offX; editStart[2 * i + 1] = controls[i].offY; }
+        editStart = new float[controls.length * 3];
+        for (int i = 0; i < controls.length; i++) {
+            editStart[3 * i] = controls[i].offX; editStart[3 * i + 1] = controls[i].offY; editStart[3 * i + 2] = controls[i].k;
+        }
         java.util.Arrays.fill(pointerEdit, EDIT_NONE);
+        java.util.Arrays.fill(pointerSlider, false);
+        selected = -1;
     }
     /** Leaves the edit mode: keep = the new places stay (DONE), else the ones from before editing (CANCEL). */
     public void endEdit(boolean keep) {
         if (!keep && editStart != null) {
-            for (int i = 0; i < controls.length; i++) { controls[i].offX = editStart[2 * i]; controls[i].offY = editStart[2 * i + 1]; }
+            for (int i = 0; i < controls.length; i++) {
+                controls[i].offX = editStart[3 * i]; controls[i].offY = editStart[3 * i + 1]; controls[i].k = editStart[3 * i + 2];
+            }
             place();
         }
         editing = false;
+        selected = -1;
         java.util.Arrays.fill(pointerControl, -1);
         java.util.Arrays.fill(pointerEdit, EDIT_NONE);
+        java.util.Arrays.fill(pointerSlider, false);
     }
-    /** Every control back to its default place. */
+    /** Every control back to its default place and size. */
     public void resetLayout() {
-        for (Control c : controls) { c.offX = 0; c.offY = 0; }
+        for (Control c : controls) { c.offX = 0; c.offY = 0; c.k = 1f; }
         place();
     }
 
@@ -248,6 +342,19 @@ public final class TouchPad {
     /** A finger went down in the edit mode (true = redraw). */
     public boolean editDown(int pointer, float x, float y) {
         if (!editing || pointer < 0 || pointer >= pointerControl.length) return false;
+        // S114 PADSIZE: the selected control's size slider first (it is drawn over everything): the size where the finger is.
+        float[] s = slider();
+        if (s != null && TouchSizeSlider.hit(s, x, y)) {
+            pointerSlider[pointer] = true;
+            pointerControl[pointer] = -1;
+            pointerEdit[pointer] = EDIT_NONE;
+            sliderGrab = s;
+            sliderId = controls[selected].id;
+            sliderOff = new float[controls.length * 2];
+            for (int i = 0; i < controls.length; i++) { sliderOff[2 * i] = controls[i].offX; sliderOff[2 * i + 1] = controls[i].offY; }
+            setControlSize(sliderId, TouchSizeSlider.kFromT(TouchSizeSlider.tAt(s, x)));
+            return true;
+        }
         // A control and a button both under the finger (a control dropped on a button): a tap is the button, a drag
         // moves the control (one dropped wholly under a button stays reachable). A button alone: the button; else a
         // control within a little more reach.
@@ -255,7 +362,13 @@ public final class TouchPad {
         int best = nearestControl(x, y, 1f);
         if (best < 0 && pointerEdit[pointer] == EDIT_NONE) best = nearestControl(x, y, 1.15f);
         pointerControl[pointer] = best;
-        if (best < 0) return pointerEdit[pointer] != EDIT_NONE;
+        if (best < 0) {
+            // S114 PADSIZE: a finger on nothing (no button either) puts the size slider away.
+            boolean hid = selected >= 0 && pointerEdit[pointer] == EDIT_NONE;
+            if (hid) selected = -1;
+            return pointerEdit[pointer] != EDIT_NONE || hid;
+        }
+        selected = face(controls[best].id) ? indexOf(A) : best;  // S114 PADSIZE: the touched control shows its size slider
         pointerControl[pointer] = best;
         dragX0[pointer] = x; dragY0[pointer] = y;
         dragOffX0[pointer] = controls[best].offX; dragOffY0[pointer] = controls[best].offY;
@@ -274,6 +387,16 @@ public final class TouchPad {
     }
     /** A finger moved in the edit mode (true = a control moved). */
     public boolean editMove(int pointer, float x, float y) {
+        if (editing && pointer >= 0 && pointer < pointerSlider.length && pointerSlider[pointer] && sliderId >= 0 && sliderGrab != null) {
+            // S114 PADSIZE: the grabbed control's group back at the offsets the slide started with, then the new size.
+            for (int i = 0; i < controls.length; i++) {
+                Control o = controls[i];
+                if (o.id != sliderId && !(face(sliderId) && face(o.id))) continue;
+                o.offX = sliderOff[2 * i]; o.offY = sliderOff[2 * i + 1];
+            }
+            setControlSize(sliderId, TouchSizeSlider.kFromT(TouchSizeSlider.tAt(sliderGrab, x)));
+            return true;
+        }
         if (!editing || pointer < 0 || pointer >= pointerControl.length || pointerControl[pointer] < 0 || unit <= 0) return false;
         Control dragged = controls[pointerControl[pointer]];
         if (pointerEdit[pointer] != EDIT_NONE) {  // a tap on a button until the finger has really moved
@@ -294,6 +417,7 @@ public final class TouchPad {
         int k = pointerEdit[pointer] != EDIT_NONE && editButtonAt(x, y) == pointerEdit[pointer] ? pointerEdit[pointer] : EDIT_NONE;
         pointerEdit[pointer] = EDIT_NONE;
         pointerControl[pointer] = -1;
+        pointerSlider[pointer] = false;
         if (k == EDIT_RESET) resetLayout();
         return k;
     }
@@ -305,15 +429,22 @@ public final class TouchPad {
             if (c.offX == 0 && c.offY == 0) continue;
             sb.append(c.name()).append(String.format(java.util.Locale.ROOT, " %.4f %.4f\n", c.offX, c.offY));
         }
+        // S114 PADSIZE: "SIZE NAME k" for each control not at its plain size. Three fields whose first is no control's
+        // name, so a build from before reads this file and skips these lines (keeping the places).
+        for (Control c : controls) {
+            if (c.k == 1f) continue;
+            sb.append("SIZE ").append(c.name()).append(String.format(java.util.Locale.ROOT, " %.4f\n", c.k));
+        }
         return sb.toString();
     }
     /** Places the controls from layoutText's text (unknown names and broken lines are skipped; null = defaults). */
     public void setLayoutText(String text) {
-        for (Control c : controls) { c.offX = 0; c.offY = 0; }
+        for (Control c : controls) { c.offX = 0; c.offY = 0; c.k = 1f; }
         if (text != null) {
             for (String line : text.split("\n")) {
                 String[] f = line.trim().split("\\s+");
                 if (f.length != 3) continue;
+                if (f[0].equals("SIZE")) { readSize(f[1], f[2]); continue; }  // S114 PADSIZE
                 for (Control c : controls) {
                     if (!c.name().equals(f[0])) continue;
                     try {
@@ -327,6 +458,8 @@ public final class TouchPad {
                 }
             }
         }
+        Control lead = find(A);  // S114 PADSIZE: the face buttons share A's size (sized as one)
+        if (lead != null) for (Control c : controls) if (face(c.id)) c.k = lead.k;
         if (unit > 0) place();
     }
 
@@ -494,12 +627,13 @@ public final class TouchPad {
                 if (pc < 0) continue;
                 if (pc == i || (face(c.id) && face(controls[pc].id))) dragged = true;
             }
-            int color = dragged ? 0xFFFFD54A : clash ? 0xFFFF4D4D : 0x99FFFFFF;
+            boolean picked = selected >= 0 && (i == selected || (face(c.id) && face(controls[selected].id)));  // S114 PADSIZE
+            int color = dragged ? 0xFFFFD54A : clash ? 0xFFFF4D4D : picked ? 0xFF4AC8FF : 0x99FFFFFF;
             float pad = 0.012f * unit, hx = c.halfWidth() + pad, hy = c.r + pad;
             if (c.hw > 0) p.roundRect(c.cx - hx, c.cy - hy, c.cx + hx, c.cy + hy, hy * 0.6f, color, false, stroke * 1.3f);
             else p.circle(c.cx, c.cy, c.r + pad, color, false, stroke * 1.3f);
         }
-        p.text("DRAG A CONTROL TO MOVE IT", width / 2, height / 2 - 0.12f * unit, 0.04f * unit, 0xFFFFFFFF);
+        p.text("DRAG A CONTROL TO MOVE IT, TAP IT TO RESIZE IT", width / 2, height / 2 - 0.12f * unit, 0.04f * unit, 0xFFFFFFFF);
         for (int k = EDIT_DONE; k <= EDIT_CANCEL; k++) {
             float[] r = editButton(k);
             boolean down = false;
@@ -510,6 +644,8 @@ public final class TouchPad {
             p.roundRect(r[0], r[1], r[2], r[3], rad, 0xE6FFFFFF, false, stroke);
             p.text(kEditLabels[k], (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 0.04f * unit, 0xFFFFFFFF);
         }
+        float[] s = slider();  // S114 PADSIZE: the selected control's size slider, on top
+        if (s != null) TouchSizeSlider.draw(p, s, controls[selected].k, stroke);
     }
 
     private void drawDpad(Painter p, Control c, int line, int pressedFill, float stroke) {

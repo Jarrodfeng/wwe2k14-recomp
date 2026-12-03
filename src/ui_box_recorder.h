@@ -3,7 +3,10 @@
 //
 // The leaf draws (each called only by the element draw sub_823C54C8, which skips an element whose +144 is set or whose group
 // byte +113 differs; r3 = the layout X, r4 = the element):
-//   kind 1 text sub_823C3400, kind 2 sprite sub_823C03C0, kinds 3 / 4 picture sub_823C0740.
+//   kind 1 text sub_823C3400, kind 2 sprite sub_823C03C0, kinds 3 / 4 picture sub_823C0740 (boxed by their setter calls, below),
+//   kinds 5 / 6 the layout animation sub_823C0FC0 and kinds 7 / 8 the nine-piece frame sub_823C1488 (boxed by their drawn
+//   quads: "Kinds 5..8" below). Kinds 9 / 10 (a group: nothing drawn of its own, its children are boxed under its record key),
+//   11 (nothing) and 12 (the layout scissor on / off) have no box.
 // Each places its drawn object with one of the six position setters (sub_82BC8ED8 / sub_82BC8FF0 / sub_82BC9108 / sub_82BC9220 /
 // sub_82BC9340 / sub_82BC9458; the text's slots reach the same ones through sub_82BCDE58 / sub_82BCDED8 / sub_82BCDF58). A setter
 // leaves the final box (anchor, context, measured size applied) in the object; its post-hook adds it to the leaf being drawn on
@@ -13,6 +16,14 @@
 // box also holds its shadow. A leaf that draws nothing (alpha 0, no sprite, no font, an empty string) never reaches a setter and
 // has no box. The picture's flips are read from its object after its draw (+80 / +84, written by sub_82BC9CD8 after the
 // setter); the sprite and the text are drawn with no flip. The z turn (element +28) is not in the box.
+// Kinds 5..8 (S114 RECORDER, docs\research\s114\RECORDER.md): a kind-5 / 6 element plays a layout animation (sub_823C0FC0 ->
+// sub_823E5A50: the frame is applied to each object, sub_82BB8AC0, which calls the centre setter and THEN replaces the object's
+// matrix +96 with the frame's own, scale and turn; the objects are drawn, sub_82BB8740), and the element itself may be 0 x 0 (the
+// Threads catalogue sign): a setter box would be wrong. Kinds 7 / 8 draw up to nine frame pieces (sub_823C1488). For these four the
+// box is what was DRAWN: each 2D object's draw maps its quad's corners through the shared slot +140 sub_82BCAB78 (its matrix, its
+// parent's, the global 2D transform: screen units), whose post-hook adds the points to the kinds-5..8 leaf being drawn (OnQuad).
+// An object the animation does not draw is never mapped. The one 2D class that maps on its own (0x82004E48, sub_82296E30) is
+// built only by sub_822970C8 (never seen run) and is not hooked.
 // A box is where the game PLACED the element, not what survived the layout's scissor: a kind-12 element turns a scissor on
 // (sub_823C54C8 -> sub_823BEFD0 -> sub_823C8B30) and off (sub_823C8CE8), and an element placed outside it (a list row
 // scrolled out of its window) is recorded with its whole box. Not applied here; a reader that hit-tests clipped lists clips.
@@ -21,7 +32,7 @@
 // The frame: g_guest_frame (VdSwap); a box recorded in a later frame closes the table (ui_box_recorder_core.h Record).
 // Gate: --wwe2k14_mouse_menus on and the mouse not held by a match (mouse_story_gate::MatchHoldsMouse: sequence 9 holds it except
 // while the Create-A-Story editor runs there; S111 FIXSTORY), read once per guest frame; off = the hooks only call
-// the game's function. Not recorded: kinds 5..8 (sub_823C0FC0, sub_823C1488), our own draw-time copies (src\letter_ui.h: an
+// the game's function. Not recorded: our own draw-time copies (src\letter_ui.h: an
 // element outside the layout's array). Read by the colour square (src\mouse_colour.h DrawnOrigin: the cursor element's box and the
 // runtime offset +120 / +124 each box keeps, Drawn::offx / offy) and the mixin pages' rows (src\mouse_mixin_page.h Env::ElementBox,
 // S111 FIXMIXIN; the message box's list rows, S111 FIXSTORY); the other mouse families keep their own arithmetic. The table is
@@ -48,6 +59,9 @@
 REX_EXTERN(__imp__sub_823C3400);
 REX_EXTERN(__imp__sub_823C03C0);
 REX_EXTERN(__imp__sub_823C0740);
+REX_EXTERN(__imp__sub_823C0FC0);
+REX_EXTERN(__imp__sub_823C1488);
+REX_EXTERN(__imp__sub_82BCAB78);
 REX_EXTERN(__imp__sub_823BEE70);
 REX_EXTERN(__imp__sub_82BC8ED8);
 REX_EXTERN(__imp__sub_82BC8FF0);
@@ -69,6 +83,8 @@ constexpr float kFlipTurn = 1.0f;  // a flip is a half turn (pi, 0x82118560); no
 // The global 2D transform (sub_823C8B30; sub_827EC000 sets it).
 constexpr uint32_t k2dTransformPtr = 0x8392DD80, kTrScale = 0, kTrOffset = 8, kTrScaleOn = 16, kTrOffsetOn = 24;
 constexpr int kMaxNodeDepth = 16;
+constexpr int kMaxQuadPoints = 16;     // points read from one mapping call (the draws map 4)
+constexpr uint32_t kQuadStride = 16;   // sub_82BCAB78: one point per 16 bytes, x / y at +0 / +4
 constexpr uint64_t kLogEveryFrames = 300;
 
 // The gate, read once per guest frame (the leaf hooks run hundreds of times a frame).
@@ -88,6 +104,8 @@ struct Leaf {
   uint32_t layout = 0, element = 0, obj = 0;
   float px = 0, py = 0;
   Box box;  // layout units, the union of its setter calls
+  bool quads = false;  // kinds 5..8 (DrawQuadLeaf): the box is `screen`, not `box`
+  Box screen;          // 1280 x 720 units, the union of the quads its objects' draws mapped (OnQuad)
 };
 inline thread_local Leaf* t_leaf = nullptr;
 inline thread_local uint32_t t_nodes[kMaxNodeDepth];
@@ -143,7 +161,7 @@ inline void Finish(const Leaf& l) {
   const int depth = t_depth < kMaxNodeDepth ? t_depth : kMaxNodeDepth;
   d.record = depth > 0 ? RecordKey(l.layout, t_nodes[0]) : -1;
   d.node = depth > 0 ? RecordKey(l.layout, t_nodes[depth - 1]) : -1;
-  d.box = ToScreen(b, ScreenTransform());
+  d.box = DrawnScreenBox(l.quads, b, l.screen, ScreenTransform());
   if (!d.box.set) return;
   const uint64_t frame = g_guest_frame.load(std::memory_order_acquire);
   if (Record(G(), frame, d)) LogClosed(frame);
@@ -173,12 +191,49 @@ inline void Setter(PPCContext& ctx, uint8_t* base) {
   if (t_leaf) OnSetter(obj);
 }
 
+// A kinds-5..8 draw: the game's function with this thread's leaf set around it, boxed by the quads its objects' draws map (OnQuad;
+// the setter calls inside it still fill `box`, which Finish does not use for it).
+template <void (*Original)(PPCContext&, uint8_t*)>
+inline void DrawQuadLeaf(PPCContext& ctx, uint8_t* base) {
+  if (!Active()) {
+    Original(ctx, base);
+    return;
+  }
+  Leaf leaf;
+  leaf.layout = ctx.r3.u32, leaf.element = ctx.r4.u32, leaf.quads = true;
+  Leaf* prev = t_leaf;
+  t_leaf = &leaf;
+  Original(ctx, base);
+  t_leaf = prev;
+  if (leaf.screen.set) Finish(leaf);
+}
+
+// The 2D objects' shared vertex mapping (slot +140, sub_82BCAB78: r3 the object, r4 the points kQuadStride apart, r5 their count,
+// mapped in place to the screen): the game's function, then the mapped points to the kinds-5..8 leaf being drawn (if any).
+template <void (*Original)(PPCContext&, uint8_t*)>
+inline void OnQuad(PPCContext& ctx, uint8_t* base) {
+  Leaf* l = t_leaf;
+  const uint32_t pts = ctx.r4.u32;
+  const int32_t n = int32_t(ctx.r5.u32);
+  Original(ctx, base);
+  if (!l || !l->quads || !pts || n <= 0) return;
+  const int k = n < kMaxQuadPoints ? int(n) : kMaxQuadPoints;
+  float xy[2 * kMaxQuadPoints];
+  for (int i = 0; i < k; ++i) {
+    const uint32_t p = pts + kQuadStride * uint32_t(i);
+    xy[2 * i] = mouse_hit::Float(p), xy[2 * i + 1] = mouse_hit::Float(p + 4);
+  }
+  l->screen.Add(PointsBox(xy, k));
+}
+
 // A record node's draw: the node on this thread's stack while its children draw (push and pop both follow one read of the gate).
+// The original is a template argument as for DrawLeaf / Setter, so the hook line names the call (tools\lint\hook_original_lint.py).
+template <void (*Original)(PPCContext&, uint8_t*)>
 inline void DrawNode(PPCContext& ctx, uint8_t* base) {
   const bool on = Active();
   if (on && t_depth < kMaxNodeDepth) t_nodes[t_depth] = ctx.r4.u32;
   if (on) ++t_depth;
-  __imp__sub_823BEE70(ctx, base);
+  Original(ctx, base);
   if (on) --t_depth;
 }
 
@@ -227,7 +282,10 @@ inline void LogClosed(uint64_t frame) {
 REX_HOOK_RAW(sub_823C3400) { wwe2k14::ui_box::DrawLeaf<__imp__sub_823C3400>(ctx, base); }  // kind 1 text
 REX_HOOK_RAW(sub_823C03C0) { wwe2k14::ui_box::DrawLeaf<__imp__sub_823C03C0>(ctx, base); }  // kind 2 sprite
 REX_HOOK_RAW(sub_823C0740) { wwe2k14::ui_box::DrawLeaf<__imp__sub_823C0740>(ctx, base); }  // kinds 3 / 4 picture
-REX_HOOK_RAW(sub_823BEE70) { wwe2k14::ui_box::DrawNode(ctx, base); }                         // a record node
+REX_HOOK_RAW(sub_823C0FC0) { wwe2k14::ui_box::DrawQuadLeaf<__imp__sub_823C0FC0>(ctx, base); }  // kinds 5 / 6 layout animation
+REX_HOOK_RAW(sub_823C1488) { wwe2k14::ui_box::DrawQuadLeaf<__imp__sub_823C1488>(ctx, base); }  // kinds 7 / 8 nine-piece frame
+REX_HOOK_RAW(sub_82BCAB78) { wwe2k14::ui_box::OnQuad<__imp__sub_82BCAB78>(ctx, base); }  // the 2D objects' vertex mapping (slot +140)
+REX_HOOK_RAW(sub_823BEE70) { wwe2k14::ui_box::DrawNode<__imp__sub_823BEE70>(ctx, base); }   // a record node
 REX_HOOK_RAW(sub_82BC8ED8) { wwe2k14::ui_box::Setter<__imp__sub_82BC8ED8>(ctx, base); }    // mode 0, centre (slot +20)
 REX_HOOK_RAW(sub_82BC8FF0) { wwe2k14::ui_box::Setter<__imp__sub_82BC8FF0>(ctx, base); }    // mode 1, top-left (slot +64)
 REX_HOOK_RAW(sub_82BC9108) { wwe2k14::ui_box::Setter<__imp__sub_82BC9108>(ctx, base); }    // mode 2, top-right (slot +72)

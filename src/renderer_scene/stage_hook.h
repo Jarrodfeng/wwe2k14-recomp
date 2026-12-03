@@ -20,6 +20,8 @@ enum class Stage : uint8_t {
   AfterBlended = 3,  // the see-through list drawn (far to near): particles, flashes, beams go here (lanes F, C)
   BeforePost = 4,    // the scene's colour + depth are final; the post pass follows
   AfterPost = 5,     // S110 CUTGREY: the post pass is recorded; `StageCtx::color` is its OUTPUT (the post output, or the scene colour of a no-post frame). The crowd flashes are drawn onto it just before this stage
+  BeforeRekeyed = 6,  // S112 CUTFRONT: inside the blended list, before its re-keyed rank (SeeRank kRankRekeyed: the bodies / DRTR / own nodes the game re-keys to 41..43); with no re-keyed item, right
+                      // after the whole list (before AfterBlended). The in-scene 2D rows (the game's category 36: lens flare, entrance flash) draw here. Numbered last: the value order is not the call order
 };
 
 // Where FrontEnd::Record draws. Images owned by the caller (live: the render thread's scene images; offline: the front-end's own).

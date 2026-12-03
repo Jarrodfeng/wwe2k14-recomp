@@ -19,6 +19,7 @@ PLANTS = {
     'show_unread': 'show.gate_follows_bits', 'art_erased': 'show.loader_keeps_art', 'idle_black': 'show.idle_draw',   # S103 SCF (SCM.md): the game's show bits; the planted twins = the pre-SCF rules
     'arena_ignored': 'bind.arena_table',   # S111 TRONKEY: the latch never hands the binding the arena (a created arena keeps the shipped key -> channel table)
     'tron_by_key': 'screens.tron_by_channel',   # S111 TRONLIVE: "a tron plays" from the shipped keys 804 / 807 instead of the tron's channel
+    'look_by_remap': 'screens.look_phase',   # S112 STAGEBLACK: the screens' look from the light remap (set 500 left by the entrance) instead of the match phase word
 }
 
 
@@ -62,14 +63,16 @@ def main():
         ('src/scene_live/screen_planes_glue.h', 'scr::g_arena = +[]() -> int { return int(rdr_scene::live::stagefx::StageFx().StageArena()); };', 'S111 TRONKEY: the glue hands the rows provider the stage arena id (without it ForArena never runs and a created arena keeps the shipped key -> channel table; the unit sets its own g_arena)'),
         ('src/scene_live/screen_planes_hook.h', 'Mode::Off) return', 'the flush entry returns at mode 0'),
         ('src/renderer_scene/live_assets.cpp', 'stage_media::Cfg().all_keys = true', 'the live arena load takes every screen key 800-809 (the game exe never sets wrestler: it used to load only the match set)'),
-        ('src/renderer_scene/rf_screens.cpp', 'stage_look::Entrance(ctx.t)', 'the applier picks the screen set on the front end own look signal'),
+        ('src/renderer_scene/rf_screens.cpp', 'stage_look::ScreensEntrance(ctx.t)', 'S112 STAGEBLACK: the applier picks the screen set on the match phase word (not the light remap the entrance leaves on set 500)'),
         ('src/renderer_scene/rf_c_core.cpp', 'Part::ScreensEntrance', 'the arena model has a screens family per look'),
         ('src/renderer_scene/rf_screens.cpp', 'SetIdleScreens(', 'S103 SCF (replaces E7 DropIdleScreens, which rebuilt the arena set when a movie came and went): an idle screen binds the live frame grab per frame, no rebuild'),
         ('src/renderer_scene/rf_c_core.cpp', 'ApplyShowMasks(ctx, *as)', 'S103 SCF: the game show bits (screen keys + art slots 301-304) are a per-frame model mask'),
         ('src/scene_live/stage_fx_contrib.h', 'ShowToRows(f->show', 'S103 SCF: the stage-fx writer publishes the show bits as kFxShow rows'),
         ('src/renderer_scene/rf_screens.cpp', 'kFxfScreenIdle', 'S103 E7: the applier skips an idle row'),
         ('src/scene_live/screen_planes_glue.h', 'SetScreenIdle(', 'S103 E7: the glue gives the stage-fx contributor the no-movie signal'),
-        ('src/scene_live/stage_fx_contrib.h', 'stage_look::Entrance(t)', 'the screens gate uses the same look signal as the applier'),
+        ('src/scene_live/stage_fx_contrib.h', 'stage_look::ScreensEntrance(t)', 'the screens gate uses the same look signal as the applier (S112 STAGEBLACK review)'),
+        ('src/renderer_scene/rf_c_core.cpp', 'ScreenCull(use, p == Part::ScreensEntrance, stage_look::ScreensEntrance(ctx.t))', 'S112 STAGEBLACK: the 805 model cull takes the same screens look as the applier'),
+        ('src/renderer_scene/rf_c_core.cpp', 'LegacyShow(stage_look::ScreensEntrance(ctx.t)', 'S112 STAGEBLACK review: the unread-bits fallback show set takes the same screens look as the applier'),
         ('src/renderer_scene/live_assets.cpp', 'all_keys = saved_all_keys', 'N2: the sticky all_keys flag is restored after the live arena load'),
         ('src/renderer_scene/live_scene_draw.cpp', 'InvalidateLiveScreen(', 'S103 SCX (was N3): the slot-800 live screen is dropped only on a scene change (stageless record) or another arena; a drawn-frame gap keeps it'),
         ('src/renderer_scene/rf_screens.cpp', 'holes += 1', "N1: a look whose screen set is missing while the other look's exists is a hole, never open"),

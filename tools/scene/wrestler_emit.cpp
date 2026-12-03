@@ -519,7 +519,7 @@ static int SelfTest() {
       g[kDesc + 28] = 12345;  // character 123, attire 4, kind 5? -> key 12345: (12345 % 100) / 10 = 4, kind 5, character 123
       g[kDesc + 4] = kBody, g[kDesc + 12] = kPieces;
       // desc+16 = 4 entries (sub_823EDE50 stores the count there): hair 10000, a NULL hole (the constructor zeroes models), pad 26, an id outside R1's list 777
-      g[kDesc + 16] = 4;
+      g[kDesc + 16] = 4, g[kPieces - 4] = 4;   // S113 OURCAPS: the piece block's own count word (sub_823EDE50 +0x9C) equals desc+16
       const uint32_t ids[4] = {10000, 0, 26, 777}, models[4] = {0x70000000, 0, 0x70000100, 0x70000200};
       for (int i = 0; i < 4; ++i) g[kPieces + 24 * i + 4] = models[i], g[kPieces + 24 * i + 8] = ids[i] << 16;
       g[kPieces + 96 + 4] = 0x70000999, g[kPieces + 96 + 8] = 10003u << 16;  // beyond the count: must NOT be read
@@ -565,11 +565,11 @@ static int SelfTest() {
       { WrestlerContributor w2; auto g2 = g; g2.erase(kReader + 96); auto r2 = [&](uint32_t a2, uint32_t& v) { auto it = g2.find(a2); if (it == g2.end()) return false; v = it->second; return true; };
         wwe2k14::wrestlers::ModelLinkRead(w2, kReader, r2);
         Check(w2.LinkUnreadable() == 1 && w2.LinkBodies() == 0, "an unreadable reader is counted, nothing linked"); }
-      { WrestlerContributor w2; auto g2 = g; g2[kDesc + 16] = 200;  // planted: a count that is not a piece array
+      { WrestlerContributor w2; auto g2 = g; g2[kDesc + 16] = 200;  // planted: desc+16 disagrees with the piece block's own count word (4): not this descriptor's piece array
         for (uint32_t i = 4; i < 200; ++i) g2[kPieces + 24 * i + 4] = 0x70001000 + i, g2[kPieces + 24 * i + 8] = 10002u << 16;
         auto r2 = [&](uint32_t a2, uint32_t& v) { auto it = g2.find(a2); if (it == g2.end()) return false; v = it->second; return true; };
         wwe2k14::wrestlers::ModelLinkRead(w2, kReader, r2);
-        Check(w2.ModelKeyFor(kBody).pieces.empty() && w2.LinkCountRefused() == 1 && w2.LinkBodies() == 1, "planted: n > kMaxPieces is refused and counted, the body is still linked"); }
+        Check(w2.ModelKeyFor(kBody).pieces.empty() && w2.LinkCountRefused() == 1 && w2.LinkBodies() == 1, "planted: desc+16 != [array-4] is refused and counted, the body is still linked"); }
       Check(info.pieces.size() == 3 && w.OwnerOfPiece(0x70000999) == 0, "the walk follows desc+16 (4 entries, one null hole skipped): the entry beyond the count is not read");
       {  // PZF2 A2: the body's own node count is read at the build ([model+300], vtable 0x8206AF90, [model+296] != 0) and seeds the link: an unseen link whose address is reused by another object is dropped
         auto g2 = g;

@@ -26,6 +26,7 @@
 //   idle_black         S103 SCF: a shown screen with no movie is painted black in the match look (the pre-SCF rule)                                           -> "show.idle_draw"
 //   arena_ignored      S111 TRONKEY: the latch never hands the binding the stage's arena (a created arena keeps the shipped key -> channel table)              -> "bind.arena_table"
 //   tron_by_key        S111 TRONLIVE: "a tron plays" = a row for 804 / 807 (the shipped keys; a created arena's panel / wall movies) instead of the tron's channel  -> "screens.tron_by_channel"
+//   look_by_remap      S112 STAGEBLACK: the screens' look is "a light set is remapped" (set 500 left by the entrance) instead of the match phase word            -> "screens.look_phase"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -988,6 +989,26 @@ int main(int argc, char** argv) {
       Check(g_off != 0 && g_edge != 0 && g_on == 0 && (Plant("show_unread") || (rows_off == 14 && census_ok)), "show.gate_follows_bits",
             "screens-off branch stamp " + std::to_string((unsigned long long)g_off) + " (want set), the record after the switch " + std::to_string((unsigned long long)g_edge) + " (want set: its period's OFF bits), screens-on branch with no 801 row " +
                 std::to_string((unsigned long long)g_on) + " (want 0), show rows " + std::to_string(rows_off) + ", census " + (census_ok ? "ok" : "MISSING: " + cen.substr(cen.find("[stage_show") == std::string::npos ? 0 : cen.find("[stage_show"))));
+      // S112 STAGEBLACK review: the gate takes the screens' look from the SAME test as the applier (stage_look::ScreensEntrance). Set 500 still remapped in the match (the game's entrance reset never clears it)
+      // with the phase word 1: the match look, so the front end's own 800 is not waited for (OFF branch: only 800 shown = complete). Phase 4 with the same remap: the entrance look, 800 required, no row = NOT complete.
+      set_bits(kOff, 0xF);
+      run(2207);
+      run(2208);                                                    // record 2208: latch 2207's OFF bits
+      {
+        LightObjectRow mg;
+        mg.kind = kLoManager, mg.aux0 = 1;
+        mg.words[kLmSetInfoBase] = 500u | (1u << 16);   // set 500 remapped into pool 0
+        t.light_objects.push_back(mg);
+        StageLookRow ph;
+        ph.kind = kSlPhase, ph.flags = 1;
+        t.stage_look.push_back(ph);
+      }
+      const uint64_t g_stale_match = run(2209);
+      t.stage_look.back().flags = 4;
+      const uint64_t g_stale_entrance = run(2210);
+      t.light_objects.clear(), t.stage_look.clear();
+      Check(Plant("show_unread") || (g_stale_match != 0 && g_stale_entrance == 0), "screens.gate_look_phase",
+            "set 500 remapped, phase 1: stamp " + std::to_string((unsigned long long)g_stale_match) + " (want set: the match look, 800 is the front end's own), phase 4: stamp " + std::to_string((unsigned long long)g_stale_entrance) + " (want 0: the entrance look waits for 800)");
     }
     Check(LegacyShow(false, false).art == 0xF && LegacyShow(false, true).art == 4 && !LegacyShow(false, true).known && LegacyShow(true, true).KeyShown(804) && !LegacyShow(true, true).KeyShown(800), "show.legacy_art",
           "an arena with no 801 / 802 draws every art slot; with them only 303 (the old loader's rule)");
@@ -999,6 +1020,23 @@ int main(int argc, char** argv) {
     const bool pb = Plant("idle_black");
     Check(rf::c::IdleDrawFor(false, true, pb) == rf::c::IdleDraw::FrameGrab && rf::c::IdleDrawFor(true, true, pb) == rf::c::IdleDraw::Black && rf::c::IdleDrawFor(false, false, pb) == rf::c::IdleDraw::Own,
           "show.idle_draw", std::string("match idle -> ") + (rf::c::IdleDrawFor(false, true, pb) == rf::c::IdleDraw::FrameGrab ? "frame grab" : "BLACK"));
+    // S112 STAGEBLACK: set 500 still remapped in the match (the game's reset never clears it) must not make the screens' look the entrance: the phase word 1 wins; phase 4 or no phase row = Entrance()
+    {
+      SceneTables lt;
+      LightObjectRow mg;
+      mg.kind = kLoManager, mg.aux0 = 1;
+      mg.words[kLmSetInfoBase] = 500u | (1u << 16);   // set 500 remapped into pool 0
+      lt.light_objects.push_back(mg);
+      const auto look = [](const SceneTables& t) { return Plant("look_by_remap") ? stage_look::Entrance(t) : stage_look::ScreensEntrance(t); };
+      const bool no_phase = look(lt) == stage_look::Entrance(lt) && stage_look::Entrance(lt);
+      StageLookRow ph;
+      ph.kind = kSlPhase, ph.flags = 1;
+      lt.stage_look.push_back(ph);
+      const bool match = !look(lt);
+      lt.stage_look.back().flags = 4;
+      const bool other = look(lt);
+      Check(no_phase && match && other, "screens.look_phase", std::string("no phase row ") + (no_phase ? "Entrance()" : "DIFFERS") + ", phase 1 with set 500 remapped " + (match ? "match look" : "ENTRANCE (screens black)") + ", phase 4 " + (other ? "entrance" : "MATCH"));
+    }
   }
 
   // ---------------------------------------------------------------- 20. S111 TRONKEY: the game's two key -> channel tables by the arena id (stage_channels_core.h; sub_824EC3C0 +1E0..+290, sub_822AA2F8 200..249),

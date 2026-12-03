@@ -29,6 +29,11 @@ class Swapchain {
   VkExtent2D panel_extent() const { return extent_; }  // the real image's size, whatever the cap
   // Offscreen only: the last image drawn, as RGBA8 (waits for the device). False when nothing was drawn or this is a window.
   bool ReadLast(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+  // S114 MALIDIAG (present_probe.inc RecordProbeTwin): a NEW pass (the caller destroys it) compatible with render_pass() as it is now (the same format and the same
+  // dependencies, so the present's pipelines are valid in it), with `load` and the final layout COLOR_ATTACHMENT_OPTIMAL (the caller moves its own image on).
+  VkRenderPass MakeProbePass(VkAttachmentLoadOp load) { return MakePass(load, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, (offscreen_ || capped_) ? 1 : 0); }
+  int last_acquire_result() const { return last_acquire_result_; }   // the last vkAcquireNextImageKHR's VkResult (1 = VK_NOT_READY: no acquire call: background, a surface being made)
+  int last_present_result() const { return last_present_result_; }   // the last vkQueuePresentKHR's VkResult
   void Destroy();
   // S102 G2b: wwe2k14_rdr_exclusive_fullscreen. Called once before Create(); Windows only (elsewhere the state is "off"). See exclusive_policy.h for the states.
   void ConfigureExclusive(bool wanted);
@@ -63,7 +68,8 @@ class Swapchain {
   VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
   VkRenderPass render_pass_ = VK_NULL_HANDLE;
   VkRenderPass render_pass_noclear_ = VK_NULL_HANDLE;  // S102 G1 (lazy)
-  VkRenderPass MakePass(VkAttachmentLoadOp load, VkImageLayout final_layout);
+  // transfer_dep: the second dependency (the pass's writes -> a transfer read): -1 = when final_layout is TRANSFER_SRC (every pass but the probe's), 0 / 1 = no / yes.
+  VkRenderPass MakePass(VkAttachmentLoadOp load, VkImageLayout final_layout, int transfer_dep = -1);
   VkRenderPass render_pass_xfer_ = VK_NULL_HANDLE, render_pass_xfer_noclear_ = VK_NULL_HANDLE;  // S102 G2
   VkFormat format_ = VK_FORMAT_UNDEFINED;
   VkColorSpaceKHR color_space_ = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -106,6 +112,7 @@ class Swapchain {
   bool capped_ = false;
   bool cap_wanted_ = false;                    // a cap was asked: swapchain images carry TRANSFER_DST
   bool dst_usage_ = false;                     // the current swapchain was made with TRANSFER_DST
+  int last_acquire_result_ = 0, last_present_result_ = 0;   // S114 MALIDIAG
   bool offscreen_ = false;
   bool blit_ok_ = false;                       // F8: the format can be blitted linearly (BLIT_SRC | BLIT_DST | SAMPLED_IMAGE_FILTER_LINEAR), cached in Build() / CreateOffscreen()
   uint32_t failed_cap_h_ = 0;                  // F7: a MakeCap that failed at this (cap, panel height) is not retried until either changes

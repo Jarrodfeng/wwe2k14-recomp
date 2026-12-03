@@ -1,5 +1,146 @@
 # Changelog
 
+## v0.5.0
+
+**v0.5.0: the whole menu system by mouse and by touch, the 512 MB memory limit gone, 100 logo slots, and imported superstars with several attires (267 at once).**
+
+The big update I said was coming after v0.4.8: mostly features you asked for, plus a round of your reports. Each entry says how I checked it, and where it says "not seen in game yet" I mean it. If something still looks wrong, please send it with Report a problem.
+
+### New
+
+- **The whole menu system takes the mouse.**
+  What you saw in v0.4.8: the mouse worked on the button bar, right click and a handful of creation screens. Now every menu the game has a
+  mouse path for follows the pointer: the options and match-rules lists, the sliders and gauges (click or drag on the track), the superstar
+  select screen (the controller slots, the second and CPU player, a click anywhere to move on once a superstar is picked, while his own
+  attire and finisher menu still takes its own clicks), the Universe pages, the 30 Years era strip and match list, The Streak, championships,
+  Create a Superstar, Threads, Create a Move-set, Create a Finisher, Create an Entrance, Create an Arena, Create a Championship, Create a
+  Story, the replay and gallery pages and the logo editor's menus and pickers. The pointer moves the game's own selection, so you can switch
+  to the controller at any time. Two rules you asked for: on a row with arrows, clicking the text only selects the row and only the arrows
+  change the value; and a click anywhere at PRESS START starts the game. The mouse wheel turns pages and tab strips where the game has
+  them. Painting on the logo canvas with the mouse is not part of this (that gets its own update). Checked in game: about two dozen test
+  runs on PC covering the options and match-rules lists, the select screen, PRESS START, the Universe hub and calendar, the 30 Years strip,
+  Create a Superstar's lists and part grid and Create a Story's calendar, moment list and match setup. Built from the game's menu code and
+  not run in game yet: the Create a Story health pop-up and the arrows inside Create a Superstar's attribute panels.
+- **The 512 MB memory limit is gone.**
+  The console's fixed memory layout is no longer a wall. The game's heaps grow on demand, the game's 189 MB model-data block now lives in
+  ordinary memory, the GPU pool is 480 MB instead of 260 MB, a model may have any number of meshes and pieces, and a mod file bigger
+  than the loader's old 11 MB buffer loads instead of hanging the game. What stays: 65,535 vertices per single mesh (the game's own format
+  limit, split your hair and outfits into several meshes) and about 480 MB of GPU data. This is the default; `--wwe2k14_mem_unbound=false`
+  brings back the console layout if you ever need it. Checked in game: the default and the console layout both load and play a six-man
+  match cleanly on PC, and a deliberately squeezed memory layout (every heap and the vertex windows overflowing) plays a six-man match,
+  Create a Superstar and an entrance to the end. Built from the game's code, not seen in game yet: a real mod file over 11 MB and entrances
+  with very large rows (no stock file is that big), and the phone.
+- **100 logo slots, and no limit on stretching logos.**
+  Create a Logo, Create a Superstar and the logo pickers now work with 100 logos instead of 20 (Create a Superstar's
+  list shows pages like 1/22 once you have more than 20). Logos can be stretched far past the game's old limit in every creation mode that
+  has logos, and an imported picture is fitted inside the square at its own shape instead of being squashed. The first time the game grows
+  your logo file it saves a backup of the 20-slot file first. Heads up: going back to an older version with a 100-slot logo file can crash
+  at start; restore the "before 100 logo slots" backup if you do. Checked in game: on PC the game boots with a 20-slot logo file, grows it
+  to 100, saves a logo into slot 21 and reopens it, and every slot's checksum matches afterwards; I saw Create a Superstar's list at 1/22 and
+  the stretching going well past the old limit with my own eyes. Not seen yet: the Championship and Arena logo pickers past slot 20.
+- **Imported superstars: up to 267 in the game at once.**
+  v0.4.8 seated 102 imported superstars. Now they also take the game's 165 unused character numbers, so 267 are in the game at the same
+  time. Past that, and for anyone who has more than fit, the select screen's DOWNLOADED SUPERSTARS pages (LB / RB) hold the rest in pages of
+  41 (a Royal Rumble's 40 picks plus one), where before the library past 102 never reached the game at all. A superstar the save marks as
+  important (a title holder, a team member, someone booked or in a rivalry in Universe) now keeps his seat when you load a save and when
+  you turn the page. His MY WWE allies and rivals, the attires you made from him in Create a Superstar and his crowd signs travel with him
+  in his own file, so the next superstar to sit in a seat never inherits them. Note: the pages exist on the exhibition select screen only;
+  every other picker lists the superstars seated at that moment. Built from the game's code, not seen in game yet: all of this (the
+  seats, the pages, keeping important superstars, the allies / attires / signs travelling). It changes how saves are handled, so please
+  tell me if a title, team or rivalry goes missing after you turn a page.
+- **Imported superstars carry up to 10 attires, each with its own entrance attire.**
+  In the Superstar Importer the RING / ENTRANCE switch is now one ATTIRES button. It opens a two-column list (ring attire | entrance attire),
+  one row per attire, with a row to add another and an upload for each row's entrance .pac; it scrolls on the phone. In the game the
+  attire select offers every attire and the entrance wears the row's entrance attire. Ten is the most the game's own model numbering allows
+  (one digit for the attire). Built from the game's code and checked in the importer's build only, not seen in game yet: the attire box
+  in the select screen and the entrances.
+- **Alphabetical order on every roster screen.**
+  The alphabetical order (with the letter strip and the LT / RT letter jump) now covers every tab of the superstar select screen (Divas,
+  Custom Superstars and managers included, which used to be in the game's own order), the full-screen superstar picker you reach from
+  Create a Move-set and the other list-style pickers, and the MY WWE EDIT SUPERSTARS list. The Universe superstar roster and ADD SUPERSTAR
+  were already alphabetical in the game; the Universe team list (CUSTOMIZE) is not sorted yet. Built from the game's code, not seen in
+  game yet.
+- **A new MODS page on the PC and phone launchers.**
+  MODS now opens on a home of tiles (GAMEPLAY, SUPERSTARS, MUSIC, LOGOS, TRONS) and a wide ARENA VIEWER button, drawn in the game's own
+  font on a background I made, in two columns on an upright phone and three on a wide screen. Each tile opens the page it used to be a
+  section of. PERMANENT BLOOD stays in SETTINGS as well as in MODS > GAMEPLAY on the PC launcher. Checked on my phone.
+
+### Fixed
+
+- **Title belts show the champion's name on the nameplate.**
+  What you saw: a title belt's nameplate was a blank metal plate (a black bar before v0.4.3), on belts worn round the waist and held in
+  entrances. Fix: the plate now uses the exact picture the game's own belt model points to, the one the game writes the champion's name
+  into. Checked in game: Dean Ambrose's and AJ Lee's worn titles on PC, and Randy Orton holding the World Heavyweight title on Android.
+- **Extreme Rules: the front-row fans and their weapons.**
+  What you saw: in an Extreme Rules match the fans in the front row were missing and the weapons they hold floated in the air. Cause: my
+  renderer skipped the sixteen ringside fans that the game seats for the concession weapons. Fix: they are drawn the way the game draws
+  them. Checked in game: a Lesnar vs Bryan Extreme Rules match on PC, and I judged the front rows and the weapons right by eye. Not
+  checked: that each weapon sits in its fan's hand.
+- **Stage screens go black in matches (SmackDown and other arenas).**
+  What you saw: in some arenas every screen on the stage except the titantron was solid black during a match. Cause: after an entrance the
+  game leaves an arena light setting switched on, and my renderer read that as "still in the entrance" and painted the idle screens black.
+  Fix: they follow the game's own match state, so they show the live picture the game shows. Fixed from the game's code, not seen in game
+  yet.
+- **Created championships in ladder matches were drawn plain white.**
+  What you saw: the belt hanging over a ladder match was white with no texture (it was fine in the post-match). Cause: my renderer only
+  read a created belt's own pictures for belts in entrances, not for the belt on the ladder's hook. Fix: the ladder belt reads them too.
+  Fixed from the game's code, not seen in game yet.
+- **WrestleMania barricades: the corner logo follows the barricade when it breaks.**
+  What you saw: at arenas like WrestleMania 28, 29 and 30, when the barricade broke, its logo stayed floating in the air. Cause: those
+  arenas mark the logo see-through and my renderer would only animate see-through pieces on the ring. Fix: the logo is animated with the
+  barricade. Fixed from the game's code, not seen in game yet.
+- **A logo no longer stays on a created superstar's skin.**
+  What you saw: place a logo on a piece of clothing in Create a Superstar, back out, and the logo stays on the skin, even after you remove
+  the clothing. Cause: my renderer drew the editor's logo layers all the time; the game only shows them while the logo page is active.
+  Fix: they are drawn only while the game's own switch is on. Fixed from the game's code, not seen in game yet.
+- **Camera cuts in entrances and cutscenes: no more one-frame glitch.**
+  What you saw: at camera cuts in entrances and 30 Years scenes there was a one-frame oddity (a stutter-like flicker), worst at 60 fps.
+  Cause: the game plays these scenes at 30 and stores a cut as a jump between two even frames; at 60 fps my renderer showed the
+  half-way frame between the two shots, which the game never shows. Fix: on such a frame the previous pose is held, as on the console. In
+  the 120 fps mode the in-between picture no longer mixes two shots at a cut either. Fixed from the game's code, not seen in game yet; the
+  jump size that counts as a cut (30 units of camera movement per frame) was fitted to the game's camera data, so please tell me about any cut that still looks off.
+  On my PC a 30 Years cutscene showed steady 60 fps with no frame-time hitches, so this one is a visual glitch, not slowness.
+- **The game's memory allocator could corrupt or hang on a full heap.**
+  What you saw: with a lot of mods the game could freeze or crash. Cause: a bug in the game's own memory allocator when a heap is packed
+  to its last cell (it treated an empty block there as fitting any size and overwrote the block below). Fix: always on, no toggle: I
+  keep that block out of the search. Checked in game: heavy memory-squeeze test runs that hit this edge several times now play through.
+
+### Looks closer to the game
+
+- **Entrances and cutscenes: the lens-flare star is drawn behind the wrestlers where the game draws it behind.** The game draws its
+  in-scene 2D effects before the wrestlers once it re-orders a scene; my renderer drew the star after all of them, so a wrestler in front
+  of it was painted over. In a normal mid-match cutscene the star keeps the game's own behaviour (the game itself draws it over a wrestler
+  when the wrestler is far enough away). Built from the game's code, not seen in game yet.
+- **Crowd camera flashes in cutscenes stay where a match would put them.** The game checks the screen edge and the wrestlers' positions
+  for every flash, but skips those checks in entrances and cutscenes, so flashes landed over wrestlers and at the edges. I treat that as
+  a bug in the game and apply the match rule there too, always on. Built from the game's code, not seen in game yet.
+
+### Android
+
+- **The menus take touch: first tap selects, second tap enters.** This is the phone version of the mouse work above and it is on by
+  default. Swipe turns the wheel and drags sliders and colour squares, the legend buttons (B and the rest) are tappable, and the phone's
+  keyboard opens when you tap the text on a name-entry screen. The virtual gamepad is hidden on menus, with a low-opacity icon in the
+  bottom-right corner to bring it back as a fallback; menu touch is off while the pad is on screen, and the pause menu leaves the controls where they are. A tap anywhere at
+  PRESS START starts the game. The Android back gesture still closes the game quickly. Each virtual control can now be resized on its
+  own with a small slider that appears over the selected control in the layout editor (the A / B / X / Y buttons grow together).
+  Checked on my phone.
+- **Your files in a folder you can reach.** Android 17 made the app's private folder hard to open, so the phone now keeps your saves, mods
+  and other user files in a WWE 2K14 folder in Downloads, or a folder you pick. Checked on my phone: my saves moved over on the update,
+  and importing a superstar afterwards works.
+- **Custom logos from the phone launcher.** MODS > LOGOS imports pictures straight into your Create a Logo save, with a three-column
+  thumbnail grid, a lightbox preview, DELETE LOGO (the other logos stay in their slots) and your original pictures kept as
+  `2K14_LOGO1`, `2K14_LOGO2` and so on. Checked on my phone: the import works and is almost instant. Not seen yet: DELETE LOGO on a phone.
+- **Custom titantrons on the phone.** MODS > TRONS has a preview card with PLAY and EDIT, a list of superstars with CUSTOM / DEFAULT
+  badges, search and a red DELETE, and a tab to add a new titantron into its own slot. Built, not seen on a phone yet.
+- **Smoother launcher.** Lists keep scrolling a little after you lift your finger, the launcher, the Arena Viewer and the Superstar
+  Importer ask for your screen's full refresh rate (120 Hz on my phone), and the launcher and viewer stop doing needless work (the viewer
+  only draws when something changes; no disk checks on every frame). Checked on my phone (the launcher).
+- **Mali black screen: still open.** A few players on Mali phones (two on Realme) get a black screen from boot. I could not find a cause
+  in my code, so this build adds a boot check that writes what it sees into the report zip, and a self-recovery that switches to the
+  conservative present when it sees my own picture come out black on that phone. Please send the report zip if it still happens. Not tested on a Mali phone.
+- **Everything above that is not Android-only is in the phone build too,** made from the same code. On my own phone I have checked the menus by touch,
+  the new launcher, the move of my saves, a superstar import, the logo import and the nameplate; the rest is not seen on a phone yet.
+
 ## v0.4.8
 
 **v0.4.8: the mouse in the creation suite, and PERMANENT BLOOD on the phone.**

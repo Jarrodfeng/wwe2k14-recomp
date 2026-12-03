@@ -942,11 +942,13 @@ inline uint8_t ShadowKindAt(ReadWordFn read_word, uint32_t slot) {
 }
 
 // S111 CAATABLE: the model calls whose live texture keys the key store reads (belt_plate.h Store::OnEventCall: only the indices the drawer asked for): an event prop's, and an announce-table
-// weapon row's (desk_keys.h KeysOverFile: the game repaints / rebinds those keys). Plant 14 (desk_not_read) restores the old gate, event props only.
+// weapon row's (desk_keys.h KeysOverFile: the game repaints / rebinds those keys). Plant 14 (desk_not_read) restores the old gate, event props only. S112 LADDERBELT: and the two models a created
+// title's CAB object writes its plate into besides an event prop's: the ladder rig's hanging belt (weapons::IsCreatedLadderBelt) and the match-weapon belt (weapons::IsCreatedBeltId).
 inline bool ReadsKeys(const CallResult& r) {
   if (r.event) return true;
   if (beltplate::g_plate_plant == 14) return false;
-  return r.weapon && !r.stage && !r.gm && !r.blood && beltplate::KeysOverFile(r.id);
+  if (r.stage) return w::IsCreatedLadderBelt(w::StagePachOfId(r.id), r.k);   // S112 LADDERBELT: a created title's hanging ladder belt (its keys hold the CAB plate)
+  return r.weapon && !r.stage && !r.gm && !r.blood && (beltplate::KeysOverFile(r.id) || w::IsCreatedBeltId(r.id));   // S112 LADDERBELT review: and a created title's match-weapon belt (its keys hold the CAB plate)
 }
 
 // The first lines of the raw hook on sub_82C04DF0 (draw_origin.h), kept pure so the offline unit runs the REAL order: the rows are taken BEFORE the scene_skip::Ours(Model) test (under OURS the original never runs,

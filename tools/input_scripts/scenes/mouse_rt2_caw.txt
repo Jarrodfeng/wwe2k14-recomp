@@ -1,0 +1,164 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 2: CAS: the TEMPLATES list (3 rows at x 120..480, y 118..142 + 24 k), then the editor behind it.
+# Coordinates (game 1280 x 720) read from the pass-1 screenshots (mouse_rt_*.txt). Each step logs "rt: ...".
+on_fail quit
+log bench: start scene mouse_rt2_caw
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press A
+wait_frames 150
+press_until_state A seq 76 5 120
+wait_frames 900
+log rt: caw template list up
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 template row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 template row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 template row y178
+log rt: click left 300 178 template SUPERSTAR
+mouse_click left 300 178
+wait_frames 400
+screenshot rt2_caw_after_pick
+mouse_move 300 100
+wait_frames 25
+log rt: hover 300 100 caw editor
+mouse_move 300 140
+wait_frames 25
+log rt: hover 300 140 caw editor
+mouse_move 300 180
+wait_frames 25
+log rt: hover 300 180 caw editor
+mouse_move 300 220
+wait_frames 25
+log rt: hover 300 220 caw editor
+mouse_move 300 260
+wait_frames 25
+log rt: hover 300 260 caw editor
+mouse_move 300 300
+wait_frames 25
+log rt: hover 300 300 caw editor
+mouse_move 300 340
+wait_frames 25
+log rt: hover 300 340 caw editor
+mouse_move 300 380
+wait_frames 25
+log rt: hover 300 380 caw editor
+mouse_move 300 420
+wait_frames 25
+log rt: hover 300 420 caw editor
+mouse_move 300 460
+wait_frames 25
+log rt: hover 300 460 caw editor
+mouse_move 300 500
+wait_frames 25
+log rt: hover 300 500 caw editor
+mouse_move 300 540
+wait_frames 25
+log rt: hover 300 540 caw editor
+mouse_move 300 580
+wait_frames 25
+log rt: hover 300 580 caw editor
+mouse_move 300 620
+wait_frames 25
+log rt: hover 300 620 caw editor
+mouse_move 640 100
+wait_frames 25
+log rt: hover 640 100 caw editor right
+mouse_move 640 160
+wait_frames 25
+log rt: hover 640 160 caw editor right
+mouse_move 640 220
+wait_frames 25
+log rt: hover 640 220 caw editor right
+mouse_move 640 280
+wait_frames 25
+log rt: hover 640 280 caw editor right
+mouse_move 640 340
+wait_frames 25
+log rt: hover 640 340 caw editor right
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 caw editor right
+mouse_move 640 460
+wait_frames 25
+log rt: hover 640 460 caw editor right
+mouse_move 640 520
+wait_frames 25
+log rt: hover 640 520 caw editor right
+mouse_move 640 580
+wait_frames 25
+log rt: hover 640 580 caw editor right
+mouse_move 640 640
+wait_frames 25
+log rt: hover 640 640 caw editor right
+log rt: click left 300 200 editor x300 y200
+mouse_click left 300 200
+wait_frames 100
+screenshot rt2_caw_c1
+log rt: click left 300 300 editor x300 y300
+mouse_click left 300 300
+wait_frames 100
+screenshot rt2_caw_c2
+press RB
+wait_frames 150
+screenshot rt2_caw_tab2
+mouse_move 300 100
+wait_frames 25
+log rt: hover 300 100 caw tab 2
+mouse_move 300 140
+wait_frames 25
+log rt: hover 300 140 caw tab 2
+mouse_move 300 180
+wait_frames 25
+log rt: hover 300 180 caw tab 2
+mouse_move 300 220
+wait_frames 25
+log rt: hover 300 220 caw tab 2
+mouse_move 300 260
+wait_frames 25
+log rt: hover 300 260 caw tab 2
+mouse_move 300 300
+wait_frames 25
+log rt: hover 300 300 caw tab 2
+mouse_move 300 340
+wait_frames 25
+log rt: hover 300 340 caw tab 2
+mouse_move 300 380
+wait_frames 25
+log rt: hover 300 380 caw tab 2
+mouse_move 300 420
+wait_frames 25
+log rt: hover 300 420 caw tab 2
+mouse_move 300 460
+wait_frames 25
+log rt: hover 300 460 caw tab 2
+mouse_move 300 500
+wait_frames 25
+log rt: hover 300 500 caw tab 2
+mouse_move 300 540
+wait_frames 25
+log rt: hover 300 540 caw tab 2
+mouse_move 300 580
+wait_frames 25
+log rt: hover 300 580 caw tab 2
+mouse_move 300 620
+wait_frames 25
+log rt: hover 300 620 caw tab 2
+log rt: click left 300 200 tab2 x300 y200
+mouse_click left 300 200
+wait_frames 100
+screenshot rt2_caw_t2_c1
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt2_caw_right
+log bench: done
+wait_frames 20
+quit

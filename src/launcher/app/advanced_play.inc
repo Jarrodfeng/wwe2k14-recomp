@@ -111,8 +111,9 @@
       }
     }
     ImGui::SeparatorText("Command");
-    SyncSuperstarsKey(true);  // Session 98 (importer review): the switch as the importer may have just set it
-    const Command cmd = BuildCommand(s, paths_);
+    // (S112 FRAMEIOCLEAR) made again when a setting changed or after ReadAgain (it lists the music folder and stats the exe; it was made, and
+    // the settings file read, every frame); the importer's switch arrives by OnFocusBack, and DoLaunch reads it again before the start
+    const Command& cmd = AdvancedCommand();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
     ImGui::BeginChild("cmd", ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 2.8f), ImGuiChildFlags_None);
     ImGui::PushTextWrapPos(0);
@@ -188,7 +189,6 @@
   std::map<int, fs::path> overrides_;
   // Session 75: the MUSIC tab (new songs in <mods>\music\new, wrestlers' replacement themes).
   std::vector<NewSong> songs_;
-  std::chrono::steady_clock::time_point songs_checked_{};
   int music_kind_ = 0, music_sel_ = -1;  // selection: 1 = songs_[music_sel_], 2 = chars_[music_sel_]
   std::string music_search_, song_name_edit_;
   std::vector<SeedRow> seeds_;
@@ -197,16 +197,14 @@
   std::mt19937 rng_{std::random_device{}()};  // Session 27: Quick Match "Random"
   std::chrono::steady_clock::time_point status_time_;
   bool only_overrides_ = false, scroll_to_selected_ = false;
-  int selected_ = -1, selected_tron_ = -1, want_tab_ = -1, orig_tron_ = -1;
+  int selected_ = -1, selected_tron_ = -1, want_tab_ = -1;
   int rec_mode_ = 0;
   int hovered_tron_ = -1;  // grid tile under the mouse (its preview plays)
   int force_hover_ = -1;   // automation: --hover TRON (screenshots of playback)
   Player player_;
   fs::path hover_video_;   // the video asked for this frame (the player stops when nothing is hovered)
-  std::chrono::steady_clock::time_point previews_checked_;
   int cached_previews_ = 0;
   bool table_sort_ready_ = false;  // the table's first sort specs are its defaults, not a click
-  VideoInfo orig_info_;
   std::unique_ptr<Thumb> thumb_;
   // Session 31: the look (background picture, logo, the game's menu face).
   ID3D11ShaderResourceView* bg_srv_ = nullptr;

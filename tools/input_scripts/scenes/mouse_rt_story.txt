@@ -1,0 +1,483 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK: CREATIONS > STORY: each page on the way to the moment's match setup (A by pad between), hover sweep and click per page. Question: which of the story pages are reached, do hover / click walk their rows (the Moment match setup rows, the participant grid).
+# Every step logs "rt: ..." so the game log's [wwe2k14][mouse] lines can be cut per step. Mouse points are in the game's 1280 x 720 screen.
+# Run: tools\bench\run_list.ps1 -Scripts <this> (frozen save mirrored per run; nothing saved). The route only drives the mouse: where a page needs the pad to get
+# there, it is a pad press with a state wait, so a mouse step that is not taken does not lose the later steps.
+on_fail quit
+log bench: start scene mouse_rt_story
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press_until_state DOWN cursor 5 12 30 5 if_needed
+press A
+wait_frames 150
+log rt: stage 1
+screenshot rt_story_1
+log_state seq
+log rt: sweep story stage1 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage1
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage1
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage1
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage1
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage1
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage1
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage1
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage1
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage1
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage1
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage1
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage1
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage1
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage1
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage1
+log rt: sweep story stage1 ends
+screenshot rt_story_1_hover
+log rt: click left 640 380 stage1 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_1_click
+press A
+wait_frames 400
+log rt: stage 2
+screenshot rt_story_2
+log_state seq
+log rt: sweep story stage2 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage2
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage2
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage2
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage2
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage2
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage2
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage2
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage2
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage2
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage2
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage2
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage2
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage2
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage2
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage2
+log rt: sweep story stage2 ends
+screenshot rt_story_2_hover
+log rt: click left 640 380 stage2 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_2_click
+press A
+wait_frames 400
+log rt: stage 3
+screenshot rt_story_3
+log_state seq
+log rt: sweep story stage3 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage3
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage3
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage3
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage3
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage3
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage3
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage3
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage3
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage3
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage3
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage3
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage3
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage3
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage3
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage3
+log rt: sweep story stage3 ends
+screenshot rt_story_3_hover
+log rt: click left 640 380 stage3 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_3_click
+press A
+wait_frames 400
+log rt: stage 4
+screenshot rt_story_4
+log_state seq
+log rt: sweep story stage4 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage4
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage4
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage4
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage4
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage4
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage4
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage4
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage4
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage4
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage4
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage4
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage4
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage4
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage4
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage4
+log rt: sweep story stage4 ends
+screenshot rt_story_4_hover
+log rt: click left 640 380 stage4 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_4_click
+press A
+wait_frames 400
+log rt: stage 5
+screenshot rt_story_5
+log_state seq
+log rt: sweep story stage5 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage5
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage5
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage5
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage5
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage5
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage5
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage5
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage5
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage5
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage5
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage5
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage5
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage5
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage5
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage5
+log rt: sweep story stage5 ends
+screenshot rt_story_5_hover
+log rt: click left 640 380 stage5 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_5_click
+press A
+wait_frames 400
+log rt: stage 6
+screenshot rt_story_6
+log_state seq
+log rt: sweep story stage6 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage6
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage6
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage6
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage6
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage6
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage6
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage6
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage6
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage6
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage6
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage6
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage6
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage6
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage6
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage6
+log rt: sweep story stage6 ends
+screenshot rt_story_6_hover
+log rt: click left 640 380 stage6 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_6_click
+press A
+wait_frames 400
+log rt: stage 7
+screenshot rt_story_7
+log_state seq
+log rt: sweep story stage7 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage7
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage7
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage7
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage7
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage7
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage7
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage7
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage7
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage7
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage7
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage7
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage7
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage7
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage7
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage7
+log rt: sweep story stage7 ends
+screenshot rt_story_7_hover
+log rt: click left 640 380 stage7 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_7_click
+press A
+wait_frames 400
+log rt: stage 8
+screenshot rt_story_8
+log_state seq
+log rt: sweep story stage8 begins
+mouse_move 320 200
+wait_frames 20
+log rt: hover 320 200 story stage8
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 story stage8
+mouse_move 960 200
+wait_frames 20
+log rt: hover 960 200 story stage8
+mouse_move 320 290
+wait_frames 20
+log rt: hover 320 290 story stage8
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 story stage8
+mouse_move 960 290
+wait_frames 20
+log rt: hover 960 290 story stage8
+mouse_move 320 380
+wait_frames 20
+log rt: hover 320 380 story stage8
+mouse_move 640 380
+wait_frames 20
+log rt: hover 640 380 story stage8
+mouse_move 960 380
+wait_frames 20
+log rt: hover 960 380 story stage8
+mouse_move 320 470
+wait_frames 20
+log rt: hover 320 470 story stage8
+mouse_move 640 470
+wait_frames 20
+log rt: hover 640 470 story stage8
+mouse_move 960 470
+wait_frames 20
+log rt: hover 960 470 story stage8
+mouse_move 320 560
+wait_frames 20
+log rt: hover 320 560 story stage8
+mouse_move 640 560
+wait_frames 20
+log rt: hover 640 560 story stage8
+mouse_move 960 560
+wait_frames 20
+log rt: hover 960 560 story stage8
+log rt: sweep story stage8 ends
+screenshot rt_story_8_hover
+log rt: click left 640 380 stage8 centre
+mouse_click left 640 380
+wait_frames 200
+screenshot rt_story_8_click
+press A
+wait_frames 400
+log rt: last: right clicks back
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 120
+screenshot rt_story_b1
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 120
+screenshot rt_story_b2
+log bench: done
+wait_frames 20
+quit

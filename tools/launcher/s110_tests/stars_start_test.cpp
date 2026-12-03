@@ -73,21 +73,11 @@ int main() {
   CHECK(!HasStarsFlag("\"g.exe\" --wwe2k14_dlc=true"), "no flag");
   CHECK(!HasStarsFlag("--wwe2k14_mods_superstars=false"), "the flag off");
 
-  // 5. PLAY WITHOUT THEM only for PLAY: a helper run without the pack meets the save's notice
-  CHECK(OffersWithout(Then::kPlay), "PLAY offers PLAY WITHOUT THEM");
-  CHECK(!OffersWithout(Then::kLogoImport), "the logo import does not");
-
-  // 6. PLAY's words are the Session 101 words, unchanged; each helper has its own
-  CHECK(!std::strcmp(WaitText(Then::kPlay), "Your superstars are being built into the game: the game starts when that is done"), "PLAY's wait line");
-  CHECK(!std::strcmp(BeforeText(Then::kPlay), "before it starts"), "PLAY's building sentence");
-  CHECK(!std::strcmp(FailText(Then::kPlay), "Open the Superstar Importer (MODS > SUPERSTARS) to fix it, or play without them this time."),
+  // 5. PLAY's words are the Session 101 words, unchanged (S113 LOGOWRITE: the logo import's game run and its own words are gone)
+  CHECK(!std::strcmp(kWaitText, "Your superstars are being built into the game: the game starts when that is done"), "PLAY's wait line");
+  CHECK(!std::strcmp(kBeforeText, "before it starts"), "PLAY's building sentence");
+  CHECK(!std::strcmp(kFailText, "Open the Superstar Importer (MODS > SUPERSTARS) to fix it, or play without them this time."),
         "PLAY's failure sentence");
-  for (Then t : {Then::kLogoImport}) {
-    CHECK(std::strcmp(WaitText(t), WaitText(Then::kPlay)) && std::strcmp(BeforeText(t), BeforeText(Then::kPlay)) &&
-              std::strcmp(FailText(t), FailText(Then::kPlay)),
-          "helper %d has its own words", int(t));
-    CHECK(!std::strstr(FailText(t), "play without them"), "helper %d never offers playing without them", int(t));
-  }
 
   std::printf("stars_start_test: %d of %d checks passed%s\n", checks - fails, checks, fails ? "" : " (all)");
   return fails ? 1 : 0;

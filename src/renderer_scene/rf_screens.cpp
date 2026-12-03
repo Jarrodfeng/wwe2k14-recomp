@@ -25,7 +25,7 @@ bool ApplyScreens(BuildCtx& ctx) {
   }
   // S103 SCF [C, docs\research\s103\SCM.md]: WHICH screens draw is the game's per-key show bit (stage_show.h), not a fixed set per look. The arena model holds both sets (stage_media::Cfg().all_keys): the match
   // set 800 801 805 806 808 (Part::Screens) and the entrance set 802 804 807 809 (Part::ScreensEntrance; its 805 is masked, 805 is drawn from Screens). Both are drawn every frame, each masked to the bits.
-  const bool entrance = stage_look::Entrance(ctx.t);
+  const bool entrance = stage_look::ScreensEntrance(ctx.t);   // S112 STAGEBLACK: the match phase wins over a light remap the entrance left behind (set 500)
   const StageShow show = EffectiveShow(ctx, *as);
   FamilyModel* const parts[2] = {&as->part[size_t(Part::Screens)], &as->part[size_t(Part::ScreensEntrance)]};
   if (parts[0]->model < 0 && parts[1]->model < 0) {

@@ -6,7 +6,7 @@
 //              game's PLAY menu as columns, or a saved match setup), and Advanced (presets Replay, Re-shoot, Seed,
 //              Director; the exact command line).
 //   Mods:      Trons (assign a .mp4 / .mov / .mkv / .bik2 per character, copied into the mods folder), Titles (the
-//              title reveals, transparent), Logos (PNGs as real Create-a-Logo logos through the game: logo_save.h).
+//              title reveals, transparent), Logos (PNGs as real Create-a-Logo logos, written into the save: logo_write.h).
 //   Settings:  game data (checked against the supported disc), resolution, frame rate, upscaling, reports, Advanced.
 //   About:     the project, links, credits, the licences file.
 //   Footer:    Report a problem (a .zip of the latest log, the performance report, settings, version, PC basics).
@@ -19,7 +19,7 @@
 //   --game-data DIR  --user-data DIR (this run only; implies --no-save)    --wizard | --no-wizard   --rtx (show DLSS)
 //   --fake-igpu (Session 37: the choices for integrated graphics: light renderer, 720p, no FSR)
 //   --fake-no-interlock (Session 54: a card without fragment shader interlock)
-//   --logo-add PNG  --logo-import (back up, run the game's menus, check)   --wait-game (until the game has closed)
+//   --logo-add PNG  --logo-import (back up, write into the save, read back and check)   --wait-game (until the game has closed)
 //   --backup  --restore N (0 = newest backup)  --report  --no-open (don't open folders)
 //   --settings FILE (another settings file: a fresh profile)   --play  --quick-match  --capture NAME
 //   --quick-type N (Quick Match: build match type N)   --page about|quick|advanced (Session 31)
@@ -80,6 +80,7 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG  // S112 MODSHOME: the MODS tiles' picture (assets\launcher\mods_tile_bg.jpg, RCDATA 104)
 #include "stb_image.h"
 
 #include "game_font.h"
@@ -89,6 +90,7 @@
 #include "markdown_imgui.h"
 #include "update_install.h"
 #include "launcher_theme.h"
+#include "mods_home.h"  // S112 MODSHOME: the MODS home's tiles (shared with the phone launcher; needs stb_image above)
 #include "logo_save.h"
 #include "dlc_names.h"  // Session 32: DLC wrestlers' names from the player's DLC files (needs stb_image above)
 #include "wm30_list.h"  // Session 34: the 30 Years of WrestleMania matches from the player's game files
@@ -99,6 +101,7 @@
 #include "report_findings.h"  // S105 C0b: findings.txt in the report zip (the C++ port of tools\report\triage.py; shared with the phone launcher)
 #include "../gfx_applied.h"  // S102 S0-1: SuggestIntegrated (shared with the Surface bench's profile generator)
 #include "../vk_devices.h"  // Session 37: integrated graphics? interlock? (the renderer and FSR choices)
+#include "../logo_fit.h"  // S113: ContainBox (the logo preview fitted inside the square, as it goes into the save)
 #include "../tron_zip.h"  // Session 98: EXPORT FOR PHONE (the tron previews as one zip for the phone launcher)
 #include "../audio_import/audio_import.h"  // lane 283: song import (decode, loudness-normalise, cover art)
 #include "../importer/importer_core.h"  // Session 98: the SUPERSTARS tab's table (LoadPack / SavePack)
@@ -224,6 +227,9 @@ KeyCapture g_key_capture;
 
 // Lane 283: set while the MUSIC converter works; the window's close button then asks first (WM_CLOSE below).
 std::atomic<bool> g_music_busy{false}, g_close_asked{false};
+// S112 FRAMEIOCLEAR: the window became the active one again (WM_ACTIVATEAPP): the next Frame reads again what other programs may have
+// written meanwhile (App::OnFocusBack, app\read_again.inc).
+std::atomic<bool> g_focus_back{false};
 
 LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   if (g_key_capture.active) {
@@ -244,6 +250,9 @@ LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_SYSCOMMAND:
       if ((wp & 0xfff0) == SC_KEYMENU) return 0;
+      break;
+    case WM_ACTIVATEAPP:
+      if (wp) g_focus_back = true;
       break;
     case WM_CLOSE:
       if (g_music_busy.load()) {  // a song is converting: the window asks (wait / cancel and close) instead of dropping it
@@ -281,6 +290,7 @@ class App {
   #include "app/perf_bench_check.inc"  // split: perf_bench_check
   #include "app/diag.inc"  // split: diag
   #include "app/mods_superstars.inc"  // split: mods_superstars
+  #include "app/mods_home.inc"  // S112 MODSHOME: the MODS home (category tiles, ARENA VIEWER)
   #include "app/music.inc"  // split: music
   #include "app/logos.inc"  // split: logos
   #include "app/settings_data_dlc.inc"  // split: settings_data_dlc
@@ -291,6 +301,7 @@ class App {
   #include "app/trons_ui.inc"  // split: trons_ui
   #include "app/titles.inc"  // split: titles
   #include "app/advanced_play.inc"  // split: advanced_play
+  #include "app/read_again.inc"  // S112 FRAMEIOCLEAR: what the pages read from disk, and the events that read it again
 };
 
 void ApplyStyle(float dpi) {
@@ -479,7 +490,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   int quiet = 0;  // frames drawn since the last message (input, resize, a background thread's wake-up)
   while (!done) {
     // Idle: nothing playing or loading, no automation, and the UI has settled after the last input -> wait for the
-    // next message (or 0.5 s, for the status line and the 2-second file checks) instead of drawing at 60 fps.
+    // next message (or 0.5 s, for the status line and the game's exit) instead of drawing at 60 fps. (S112 FRAMEIOCLEAR: no page reads
+    // the disk on a clock any more; WM_ACTIVATEAPP reads again what other programs changed.)
     if (quiet > 8 && !app.Animating() && app.steps.empty() && !app.exit_after_steps)
       MsgWaitForMultipleObjectsEx(0, nullptr, 500, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     MSG msg;

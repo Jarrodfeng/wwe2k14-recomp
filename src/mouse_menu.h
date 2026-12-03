@@ -63,10 +63,13 @@
 #include "mouse_creation.h"  // S111 WIRE: the creation suite's families (colour square, CAS tabs, editor pages, arena, story)
 #include "mouse_smart_core.h"  // S111 BUDGET: the SmartMenu lists' press step (pure, unit-tested)
 #include "mouse_grid_core.h"   // S111 MOUSENATIVE: the grids' press steps (pure, unit-tested)
+#include "mouse_slot_graph.h"  // S114 MS_MATCHSETUP: the player slots' moves from the game's seat table (pure, unit-tested)
 #include "mouse_ingame.h"  // S111 MOUSEPAUSE / MOUSECONFIRM: the in-match pause menu and its questions (rows, clicks, wheel, back)
+#include "mouse_ingame_legend.h"  // S114 TOUCHBACK: the bottom legend's A / B inside a match's menus (their own press word)
 #include "music_picker_ui.h"  // lane 292: PickerIsOpen
 #include "ui_list_rules.h"   // S111 MOUSEBOX review: a UI list's items the cursor cannot rest on
 #include "mouse_script_core.h"  // S111 MOUSEVERBS: the script's mouse verbs (parse, pointer, pixel <-> screen, the event-source gate)
+#include "touch_tap.h"          // S114 TOUCHMENU: the touch tap policy (the slots' press; a non-touch press disarms it)
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus);
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus_log);
@@ -414,20 +417,21 @@ inline bool CellSelectable(PPCContext& ctx, uint8_t* base, uint32_t w, int col, 
 
 // Session 76 (two players, the keyboard as player 2): each side choosing has a grid of its own, [W+232] = the side
 // (the participant: run 4815, 2P on the left = 0 and 1P on the right = 1, then swapped; the move sub_8282F550 gets the
-// same as r4). The mouse drives only the grid of the side its controller holds (PlayerSlot, below).
+// same as r4). The mouse drives the grid the game fills from the mouse's pad (S114 SELECT2 review: mouse_grid_core PadDrives,
+// the mixin's pad mask; it replaced the side test, which refused a COM's grid bound to every pad).
 constexpr uint32_t kGridSideOffset = 232;
-inline int MouseSide();
 
 // Game thread, once a frame while the grid has the input (sub_82856B40's hook: slot 37 of the panel mixin's dispatch, after its
-// fill): the grid the mouse's side drives. S111 MOUSENATIVE: the press is GridStep's, at the next fill of that mixin.
+// fill): the grid the mouse's pad drives. S111 MOUSENATIVE: the press is GridStep's, at the next fill of that mixin.
 inline void OnGridFrame(uint32_t w) {
   Grid& g = G();
   mouse_layout::NoteSelectScreen(Read32(w + kGridScreenOffset));  // S111 MOUSEGRID: [W + 220] = the select screen
-  const int side = MouseSide();
-  if (side >= 0 ? Read32(w + kGridSideOffset) != uint32_t(side) : g_mouse_user.load() != 0) return;
+  const uint32_t pad_mask = Read32(w + mouse_grid_core::kMixinPadMask);
+  if (!mouse_grid_core::PadDrives(pad_mask, g_mouse_user.load(std::memory_order_relaxed))) return;
   if (!GridUp())  // (it had not run for 150 ms: the grid got the input again)
-    REXLOG_INFO("[wwe2k14][mouse] superstar grid has the input (widget {:08X}, side {}, column {}, row {})", w,
-                int32_t(Read32(w + kGridSideOffset)), int(Read32(w + kGridColOffset)), int(Read32(w + kGridRowOffset)));
+    REXLOG_INFO("[wwe2k14][mouse] superstar grid has the input (widget {:08X}, side {}, column {}, row {}, pad mask {:08X})", w,
+                int32_t(Read32(w + kGridSideOffset)), int(Read32(w + kGridColOffset)), int(Read32(w + kGridRowOffset)),
+                pad_mask);
   g.widget = w;
   g.seen_ms = NowMs();
 }
@@ -527,15 +531,18 @@ inline int PlayerSlot(int count) {
   return -1;
 }
 
-// Session 76: the side the mouse's controller holds on the select screen seen last (its panels, all of them: the slot
-// handler's live set is not the participants while the grids have the input, run 4816), else -1.
-inline int MouseSide() {
-  const int count = mouse_layout::PanelCount(mouse_layout::SelectScreen());
-  return count > 0 ? PlayerSlot(count) : -1;
-}
+// The seat table's guest reads (src\mouse_slot_graph.h Env), page-checked.
+struct SlotGraphEnv {
+  uint8_t Byte(uint32_t a) const { return mouse_layout::Byte(a); }
+  uint32_t Word(uint32_t a) const { return mouse_layout::Word(a); }
+};
 
-// Game thread, once a frame while the slot choice has the input: the next press toward the target.
+// Game thread, once a frame while the slot choice has the input: the next press toward the target. S114 MS_MATCHSETUP: the
+// direction is the game's own (the per-pad step sub_8282EF50 moves the controller by the seat table, src\mouse_slot_graph.h),
+// from where the player is, seated or not (position 6: the controller in the middle, no box): the handicap / Elimination
+// Chamber / Rumble layouts, where a box-centre guess left the seat or the player started unseated, walk as the game moves.
 inline void OnSlotFrame() {
+  namespace sg = mouse_slot_graph;
   Slots& sl = SL();
   const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
   if (frame < sl.next_frame) return;
@@ -548,12 +555,15 @@ inline void OnSlotFrame() {
   const uint32_t screen = mouse_layout::SelectScreen(), live = sl.live.load();
   int count = 0;
   for (int p = 0; p < mouse_layout::kMaxPanels; ++p) count += mouse_layout::Live(live, p);
-  const int cur = PlayerSlot(mouse_layout::kMaxPanels);
-  const auto box = [&](int p) {
-    return mouse_layout::Live(live, p) ? mouse_layout::SlotBoxOf(screen, p) : mouse_layout::Rect{};
-  };
-  const mouse_layout::Rect a = box(cur), b = box(target);
-  if (cur < 0 || !a.set || !b.set || !SmartMenu() || GridUp() || InMatch()) {
+  const int seated = PlayerSlot(mouse_layout::kMaxPanels);
+  const int cur = seated >= 0 ? seated : sg::kUnseated;
+  const bool shown = target < sg::kSeats && mouse_layout::Live(live, target) && mouse_layout::PublishedSlotBox(target).set;
+  const uint32_t pad = uint32_t(g_mouse_user.load(std::memory_order_relaxed));
+  // The step moves no controller while +48428 is 1, and only pad +48448 while +56864 is 1 / 2 (sub_8282EF50 +64..+110).
+  const uint32_t one_pad = screen ? mouse_layout::Word(screen + sg::kScreenOnePad) : 0;
+  const bool moves = screen && mouse_layout::Word(screen + sg::kScreenNoMoves) != 1 &&
+                     !((one_pad == 1 || one_pad == 2) && mouse_layout::Word(screen + sg::kScreenPad) != pad);
+  if (!shown || !SmartMenu() || GridUp() || InMatch() || (cur != target && !moves)) {
     sl.ask.ClearIf(ask);
     return;
   }
@@ -561,15 +571,35 @@ inline void OnSlotFrame() {
   uint16_t press = 0;
   if (cur == target) {
     if (sl.ask.ClearIf(ask) && ask.select()) press = kPadA;  // spent only if still the ask read: the A goes with it
+  } else if (int32_t(mouse_layout::Word(screen + sg::kScreenFocus)) < int32_t(mouse_layout::Word(sg::kFocusGate))) {
+    return;  // a box or menu above the screen's focus level: the step reads no direction (sub_8282EF50 +D4..+E0); not a try
   } else if (++sl.tries > 8) {
     sl.ask.ClearIf(ask);
     return;
-  } else {  // by the slot boxes' centres (a 3-way's top slot, centred at x 600, steps as the left column, as before)
-    const float ax = a.Cx(), bx = b.Cx();
-    if ((ax < 640) != (bx < 640)) press = bx < ax ? kPadLeft : kPadRight;  // the other column
-    else if (std::fabs(b.Cy() - a.Cy()) > 4) press = b.Cy() < a.Cy() ? kPadUp : kPadDown;
-    else press = bx < ax ? kPadLeft : kPadRight;
+  } else {
+    const uint32_t mgr = mouse_layout::Word(kParticipantManagerPtr);
+    const uint32_t block = mgr ? mgr + mouse_layout::Word(mgr + kParticipantBlockOffset) * kParticipantBlockStride : 0;
+    const uint32_t layout = block ? mouse_layout::Word(block + sg::kBlockLayout) : 0;
+    SlotGraphEnv env;
+    const uint32_t entry = layout ? sg::EntryOf(env, mouse_layout::Word(layout + sg::kLayoutKey)) : 0;
+    uint32_t taken = 0;  // seats another controller holds, or whose lock word is set (sub_8282ABF0 +F0..+110)
+    for (int s = 0; block && s < sg::kSeats; ++s) {
+      const uint32_t c = mouse_layout::Word(block + uint32_t(s + 1) * kParticipantStride + kParticipantControllerOffset);
+      if ((c != 0xFFFFFFFFu && c != pad) || mouse_layout::Word(screen + sg::kScreenLock + 4 * uint32_t(s))) taken |= 1u << s;
+    }
+    const int d = sg::FirstDir(env, entry, int(pad), cur, target, taken);
+    if (d < 0) {  // no way there now (taken, locked, or no layout for this match): nothing pressed
+      if (REXCVAR_GET(wwe2k14_mouse_menus_log))
+        REXLOG_INFO("[wwe2k14][mouse] slots: no way from {} to {} (layout entry {:08X}, taken {:02X})", cur, target, entry,
+                    taken);
+      sl.ask.ClearIf(ask);
+      return;
+    }
+    constexpr uint16_t kDirPad[sg::kDirs] = {kPadUp, kPadDown, kPadLeft, kPadRight};  // sg::Dir order
+    press = kDirPad[d];
   }
+  // S114 TOUCHMENU: a touch tap's walk drops its A (src\touch_tap.h: select, not enter)
+  press = uint16_t(touch_tap::Filter(press, touch_tap::kPadMoveBits, touch_tap::kPadAccept));
   if (!press) return;
   if (REXCVAR_GET(wwe2k14_mouse_menus_log))
     REXLOG_INFO("[wwe2k14][mouse] slots frame {}: press {:04X} (player in slot {}, target {}, {} slots)", frame, press,
@@ -584,10 +614,13 @@ inline void OnSlotHandler(uint32_t panel) {
   Slots& sl = SL();
   const bool own = mouse_layout::IsPanel(panel);
   if (own) mouse_layout::NoteSelectScreen(mouse_layout::Word(panel + mouse_layout::kPanelScreen));
+  // S114 SLOTRACE: the panel's hide / un-hide pass is done (sub_82861D50 returns right after this handler): its box, for the UI
+  if (own) mouse_layout::PublishSlotBox(panel);
   const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
   if (frame != sl.count_frame) {  // the first panel of a new frame: the last frame's set is whole
     const bool fresh = !SlotsUp();
-    sl.live = fresh ? 0u : sl.building;
+    // S114 SEATCLICK: kept across a stall (frames, not wall time: mouse_layout.h NextLive); `fresh` only feeds the log below
+    sl.live = mouse_layout::NextLive(frame, sl.count_frame, sl.building);
     sl.building = 0;
     sl.count_frame = frame;
     if (fresh) REXLOG_INFO("[wwe2k14][mouse] player slots have the input");
@@ -605,10 +638,9 @@ inline void SlotPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
     state->gamepad.buttons = uint16_t(state->gamepad.buttons | add);
 }
 
-// UI thread: the slot (its participant) under the game-screen point, or -1 (S111 MOUSEGRID: the name bar's own box).
-inline int SlotAt(float ux, float uy) {
-  return mouse_layout::SlotAt(mouse_layout::SelectScreen(), SL().live.load(), ux, uy);
-}
+// UI thread: the slot (its participant) under the game-screen point, or -1: the boxes the game thread published after each
+// panel's slot handler (S114 SLOTRACE, mouse_layout.h PublishSlotBox), never the hide flags the game is rewriting.
+inline int SlotAt(float ux, float uy) { return mouse_layout::PublishedSlotAt(SL().live.load(), ux, uy); }
 
 // ---- Session 67, part 5: the UI system's list widget (the PLAY / MATCH RULES / SELECT ARENA bar after the superstar
 // select, the MATCH RULES rows; release run 4361: memory scan + write watch; coverage run 043: the list probe in
@@ -659,20 +691,33 @@ constexpr uint16_t kPadLtTrigger = 0x0400, kPadRtTrigger = 0x0800;
 constexpr float kLegendY0 = 645, kLegendY1 = 668, kLegendEntranceX0 = 348, kLegendEntranceX1 = 495,
                 kLegendLtX0 = 512, kLegendSplitX = 538, kLegendPaceX1 = 750;
 
+}  // namespace wwe2k14::mouse_menu
+#include "mouse_ui_gauge.h"  // S114 MS_UISLIDER: the options gauges' pure rules (the bar's fraction, the goal word, the seek)
+namespace wwe2k14::mouse_menu {
+static_assert(mouse_ui_gauge::kActGauge != kPadA && mouse_ui_gauge::kActGauge != kPadLeft &&
+              mouse_ui_gauge::kActGauge != kPadRight);
+
 struct UiList {
   uint32_t list = 0, nodes = 0, node = 0;  // node: the list's layout node (its elements: the labels, mouse_hit.h)
   bool legend = false;  // the match setup bar: its legend's ENTRANCE / MATCH PACE take clicks
   int layout = 0, count = 0, page = 0, pages = 0;  // pages > 1: the header below is set
-  std::array<Box, kMaxListItems> items{}, values{};  // values: a row's value text (vertical lists), for its arrows
+  std::array<Box, kMaxListItems> items{}, values{};  // values: a row's value text (vertical lists): a click on the row selects only
+  // S114 ARROWS review: a row's value arrows as the game drew them (mouse_ui_gauge.h kArrowLName / kArrowRName; the cursor row's)
+  std::array<Box, kMaxListItems> arrow_l{}, arrow_r{};
+  // S114 MS_UISLIDER: a gauge row's track box (option_gauge_1) and its track / fill (option_gauge_beta) elements
+  std::array<Box, kMaxListItems> tracks{};
+  std::array<uint32_t, kMaxListItems> track_e{}, fill_e{};
   Box lb{}, rb{};
   int64_t seen_ms = 0;
 };
 
-// What the pointer is on: an item (`after`: the press once there, A / LEFT / RIGHT), a page mark, or LB / RB.
+// What the pointer is on: an item (`after`: the press once there, A / LEFT / RIGHT; mouse_ui_gauge::kActGauge = the gauge's
+// seek, `gauge` its goal fraction), a page mark, or LB / RB.
 struct UiHit {
   uint32_t list = 0, nodes = 0;
   int item = -1, page = -1;
   uint16_t after = 0, direct = 0;
+  float gauge = -1;  // S114 MS_UISLIDER: a click on a gauge's bar: the fraction along it
 };
 
 struct UiLists {
@@ -694,6 +739,12 @@ struct UiLists {
   int active_target = -1, tries = 0, page_from = -1, page_tries = 0;
   uint32_t active_list = 0, logged_list = 0, logged_node = 0, refused_list = 0;
   uint64_t step_next = 0;  // game thread (ListPressStep): no new item press before this frame
+  // S114 MS_UISLIDER: a gauge's goal (mouse_ui_gauge::Goal, ONE word: the list, the row, the fraction; 0 = none); the gauge a
+  // held click started on (UI thread); the seek toward the goal, its row and learned step (game thread, GaugeStep).
+  std::atomic<uint64_t> gauge{0};
+  uint32_t drag_list = 0;
+  int drag_item = -1;
+  mouse_ui_gauge::Seek seek;
 };
 
 inline UiLists& UL() {
@@ -750,6 +801,53 @@ inline bool LabelBox(uint32_t e, TextBox& t) {
   if (!r.set || r.x1 - r.x0 >= 1280 || r.y1 - r.y0 >= 200) return false;
   t = {{r.x0, r.y0, r.x1, r.y1, true}, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2};
   return true;
+}
+
+// S114 MS_UISLIDER: the gauges of a list's node: each shown track option_gauge_1 directly followed by its fill
+// option_gauge_beta (the layout's gauge_setNN groups, MnUIHD.pac p6/0), with the track's drawn box.
+struct GaugeEl {
+  Box box;
+  uint32_t track = 0, fill = 0;
+};
+struct GaugeEls {
+  std::array<GaugeEl, kMaxListItems> els{};
+  int n = 0;
+};
+inline GaugeEls FindGauges(uint32_t node) {
+  GaugeEls g;
+  for (int32_t i = 0, n = mouse_hit::ElementCount(node); i + 1 < n && i < 512 && g.n < kMaxListItems; ++i) {
+    const uint32_t e = mouse_hit::ElementAt(node, i);
+    if (!mouse_hit::Shown(e) || mouse_hit::Word(e + mouse_hit::kElemKind) == mouse_hit::kKindText) continue;
+    if (mouse_hit::Name(e) != mouse_ui_gauge::kTrackName) continue;
+    const uint32_t f = mouse_hit::ElementAt(node, i + 1);
+    if (mouse_hit::Name(f) != mouse_ui_gauge::kFillName) continue;
+    const mouse_hit::Rect r = mouse_hit::Box(e);
+    if (r.set) g.els[size_t(g.n++)] = {{r.x0, r.y0, r.x1, r.y1, true}, e, f};
+  }
+  return g;
+}
+
+// S114 ARROWS review: the shown value arrows of a list's node (mouse_ui_gauge.h kArrowLName / kArrowRName, kind 5), drawn boxes.
+struct ArrowEl {
+  Box box;
+  bool right = false;
+};
+struct ArrowEls {
+  std::array<ArrowEl, 2 * kMaxListItems> els{};
+  int n = 0;
+};
+inline ArrowEls FindArrows(uint32_t node) {
+  ArrowEls a;
+  for (int32_t i = 0, n = mouse_hit::ElementCount(node); i < n && i < 512 && a.n < 2 * kMaxListItems; ++i) {
+    const uint32_t e = mouse_hit::ElementAt(node, i);
+    if (!mouse_hit::Shown(e) || mouse_hit::Word(e + mouse_hit::kElemKind) != mouse_ui_gauge::kArrowKind) continue;
+    const std::string name = mouse_hit::Name(e);
+    const bool right = name == mouse_ui_gauge::kArrowRName;
+    if (!right && name != mouse_ui_gauge::kArrowLName) continue;
+    const mouse_hit::Rect r = mouse_hit::Box(e);
+    if (r.set) a.els[size_t(a.n++)] = {{r.x0, r.y0, r.x1, r.y1, true}, right};
+  }
+  return a;
 }
 
 // Game thread, the list's input step (before it runs): publish the items' boxes (and the page header), read from the
@@ -833,6 +931,8 @@ inline void OnListStep(uint32_t list) {
   }
   if (!linked)  // (a linked list is already in item order)
     std::sort(items.begin(), items.end(), [&](const TextBox& a, const TextBox& b) { return along(a) < along(b); });
+  const GaugeEls gauges = layout == 0 ? FindGauges(node) : GaugeEls{};  // S114 MS_UISLIDER: the options gauges
+  const ArrowEls arrows = layout == 0 ? FindArrows(node) : ArrowEls{};  // S114 ARROWS review: the value arrows drawn now
   for (int i = 0; i < count; ++i) {  // each item's box reaches halfway to its neighbours; rows span their centred panel
     const TextBox& t = items[size_t(i)];
     Box b = t.box;
@@ -843,8 +943,19 @@ inline void OnListStep(uint32_t list) {
       if (i > 0) b.y0 = (items[size_t(i - 1)].cy + t.cy) / 2;
       if (i + 1 < count) b.y1 = (t.cy + items[size_t(i + 1)].cy) / 2;
       b.x1 = std::max(b.x1, kUiW - b.x0);
-      for (const TextBox& v : texts)  // the row's value (right of the label, same height): its arrows
+      for (const TextBox& v : texts)  // the row's value (right of the label, same height): a click on the row selects only
         if (std::fabs(v.cy - t.cy) < 3 && v.box.x0 >= t.box.x1 - 2) l.values[size_t(i)] = v.box;
+      for (int k = 0; k < gauges.n; ++k) {  // S114 MS_UISLIDER: the row's gauge (its track's centre in the row's band)
+        const GaugeEl& g = gauges.els[size_t(k)];
+        const float gy = (g.box.y0 + g.box.y1) / 2;
+        if (gy >= b.y0 && gy < b.y1)
+          l.tracks[size_t(i)] = g.box, l.track_e[size_t(i)] = g.track, l.fill_e[size_t(i)] = g.fill;
+      }
+      for (int k = 0; k < arrows.n; ++k) {  // S114 ARROWS review: the row's drawn arrows (their centre in the row's band)
+        const ArrowEl& a = arrows.els[size_t(k)];
+        const float ay = (a.box.y0 + a.box.y1) / 2;
+        if (ay >= b.y0 && ay < b.y1) (a.right ? l.arrow_r : l.arrow_l)[size_t(i)] = a.box;
+      }
     }
     l.items[size_t(i)] = b;
   }
@@ -908,6 +1019,59 @@ inline void OnListStep(uint32_t list) {
   }
 }
 
+// ---- S114 MS_UISLIDER: the OPTIONS gauges (sliders) of a UI list's rows (src\mouse_ui_gauge.h: the rules and the game's
+// facts). Game thread: the seek toward the bar's goal at the list's own mixin fill, one LEFT / RIGHT a press, until the game's
+// own fill is within half a step of it (nothing is written).
+// The fill's fraction of the track now (value 0: the setter hides the fill, sub_82B3BBD0), -1 = not readable.
+inline float GaugeFillNow(uint32_t list, int item) {
+  uint32_t track = 0, fill = 0;
+  {
+    UiLists& u = UL();
+    std::lock_guard lock(u.mutex);
+    for (const UiList& l : u.lists)
+      if (l.list == list && item >= 0 && item < kMaxListItems) track = l.track_e[size_t(item)], fill = l.fill_e[size_t(item)];
+  }
+  const mouse_hit::Rect t = mouse_hit::Box(track);
+  if (!t.set || !fill) return -1;
+  if (!mouse_hit::Shown(fill)) return 0;
+  const mouse_hit::Rect f = mouse_hit::Box(fill);
+  return mouse_ui_gauge::FillFraction(t.x1 - t.x0, f.set ? f.x1 - f.x0 : 0);
+}
+// A live goal belongs to this mixin's list.
+inline bool GaugeLive(uint32_t mixin) {
+  const mouse_ui_gauge::Goal g = mouse_ui_gauge::Unpack(UL().gauge.load());
+  return g.live && SafeRead32(g.list + kListMixinOffset) == mixin;
+}
+inline uint32_t GaugeStep(uint32_t mixin, bool& done) {
+  UiLists& u = UL();
+  const uint64_t word = u.gauge.load();
+  const mouse_ui_gauge::Goal g = mouse_ui_gauge::Unpack(word);
+  // The goal reached or dropped: the arm ends only if the mouse set no newer goal since the load (a drag's is sought next fill).
+  auto finish = [&]() -> uint32_t {
+    uint64_t seen = word;
+    if (u.gauge.compare_exchange_strong(seen, 0)) done = true, mouse_ui_gauge::End(u.seek);
+    return 0;
+  };
+  if (!g.live || SafeRead32(g.list + kListMixinOffset) != mixin || InMatch()) {
+    done = true;
+    return 0;
+  }
+  if (int(SafeRead32(g.list + kListIndexOffset)) != g.item) return finish();  // the row lost the cursor (the pad moved it)
+  mouse_ui_gauge::Follow(u.seek, g.list, g.item);  // (the same row: its learned step is kept)
+  const float now = GaugeFillNow(g.list, g.item);
+  if (now < 0) return finish();
+  const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
+  const mouse_ui_gauge::Act a = mouse_ui_gauge::Next(u.seek, g.fraction, now, frame >= u.step_next);
+  if (a == mouse_ui_gauge::Act::Done) return finish();
+  if (a == mouse_ui_gauge::Act::None) return 0;
+  u.step_next = frame + 3;
+  const bool left = a == mouse_ui_gauge::Act::Left;
+  if (REXCVAR_GET(wwe2k14_mouse_menus_log))
+    REXLOG_INFO("[wwe2k14][mouse] UI list frame {}: gauge row {} fill {:.3f}, goal {:.3f}: {} (list {:08X})", frame, g.item, now,
+                g.fraction, left ? "LEFT" : "RIGHT", g.list);
+  return left ? mouse_press::kLeft : mouse_press::kRight;
+}
+
 // S111 MOUSEBOX: the UI list's press step (mouse_press.h), on the game thread at the fill of the list's own mixin
 // ([list + 924]): the jump toward the target item (the step adds +-1 to [list + 88], so it starts next to the target and
 // one direction lets the game's set-selected land there: its sound and highlight), then the pick (accept) or the value
@@ -919,6 +1083,7 @@ inline uint32_t ListPressStep(uint32_t mixin, bool& done) {
   const mouse_ask::Keyed ask = u.item.Load();  // S111 ARMATOMIC: the list, the item, the press after and who armed them
   const uint32_t list = ask.key;
   const int target = ask.target;
+  if (target < 0 && GaugeLive(mixin)) return GaugeStep(mixin, done);  // S114 MS_UISLIDER: on the row: a gauge's bar
   if (!list || target < 0 || SafeRead32(list + kListMixinOffset) != mixin || StepHolds(ask.scripted()) || InMatch()) {
     done = true;  // (OnListStep drops a held word)
     return 0;
@@ -938,6 +1103,7 @@ inline uint32_t ListPressStep(uint32_t mixin, bool& done) {
   if (index == target) {
     if (!u.item.ClearIf(ask)) return 0;  // the mouse asked again since the load: the next fill walks that
     const uint16_t a = ask.act;          // the press goes with the ask it was clicked with
+    if (a == mouse_ui_gauge::kActGauge) return GaugeStep(mixin, done);  // S114 MS_UISLIDER: reached: the bar's seek starts
     press = a == kPadA ? mouse_press::kAccept : a == kPadLeft ? mouse_press::kLeft : a == kPadRight ? mouse_press::kRight : 0;
     done = true;
   } else if (++u.tries > 4) {  // never got there (a list we read wrong)
@@ -962,6 +1128,42 @@ inline uint32_t ListPressStep(uint32_t mixin, bool& done) {
 // UI thread: arm the press step on the list's own mixin.
 inline void ArmList(uint32_t list) {
   if (const uint32_t m = SafeRead32(list + kListMixinOffset)) mouse_press::Arm(m, &ListPressStep);
+}
+
+// UI thread (S114 MS_UISLIDER): a click on a gauge's bar sets its goal and starts a drag from it; any other click drops both.
+inline void GaugeClick(const UiHit& h) {
+  UiLists& u = UL();
+  const bool bar = h.after == mouse_ui_gauge::kActGauge && h.gauge >= 0;
+  u.drag_list = bar ? h.list : 0, u.drag_item = bar ? h.item : -1;
+  u.gauge.store(bar ? mouse_ui_gauge::Pack({h.list, h.item, h.gauge, true}) : 0);
+}
+inline void GaugeDragEnd() {
+  UiLists& u = UL();
+  u.drag_list = 0, u.drag_item = -1;
+}
+// A move with the left button held after a bar click: the goal follows the pointer along the bar (x only; past its ends = its
+// ends). False: no such drag.
+inline bool GaugeDrag(float ux) {
+  UiLists& u = UL();
+  if (!u.drag_list || u.drag_item < 0 || u.drag_item >= kMaxListItems) return false;
+  Box t{};
+  {
+    std::lock_guard lock(u.mutex);
+    const int64_t now = NowMs();
+    for (const UiList& l : u.lists)
+      if (l.list == u.drag_list && now - l.seen_ms <= 150) t = l.tracks[size_t(u.drag_item)];
+  }
+  if (!t.set) return false;
+  u.gauge.store(mouse_ui_gauge::Pack({u.drag_list, u.drag_item, mouse_ui_gauge::TrackFraction(t.x0, t.x1, ux), true}));
+  if (!mouse_press::Live(SafeRead32(u.drag_list + kListMixinOffset))) ArmList(u.drag_list);
+  return true;
+}
+// A seek runs (its goal live, its step armed, no item ask: the arm is the seek's, not a walk's): a hover does not move the row
+// meanwhile. (A goal left live by a walk that never reached its row does not hold the hover of a later walk.)
+inline bool GaugeBusy() {
+  UiLists& u = UL();
+  const mouse_ui_gauge::Goal g = mouse_ui_gauge::Unpack(u.gauge.load());
+  return g.live && u.item.Load().target < 0 && mouse_press::Live(SafeRead32(g.list + kListMixinOffset));
 }
 
 inline void ListPadFilter(rex::input::X_INPUT_STATE* state, uint64_t frame) {
@@ -999,16 +1201,32 @@ inline bool UiListHit(float ux, float uy, UiHit& h) {
         return true;
       }
     }
+    // S114 ARROWS review: the value arrows the game drew (the cursor row's: mouse_ui_gauge.h OnArrow), before the rows and the gauge
+    // bars: a click on one = the walk to its row, then one LEFT / RIGHT (Jarrod, 2026-12-03). S114 ARROWROW: only on the arrow's own
+    // row's band (halfway to the neighbour rows, open past the list's ends): elsewhere the click is the row's below (select only).
+    for (int i = 0; i < l.count; ++i) {
+      const Box &al = l.arrow_l[size_t(i)], &ar = l.arrow_r[size_t(i)];
+      const mouse_ui_gauge::ArrowBandY band =
+          mouse_ui_gauge::ArrowBand(i, l.count, l.items[size_t(i)].y0, l.items[size_t(i)].y1);
+      if (al.set && mouse_ui_gauge::OnArrow(al.x0, al.y0, al.x1, al.y1, band.y0, band.y1, ux, uy))
+        return h.item = i, h.after = kPadLeft, true;
+      if (ar.set && mouse_ui_gauge::OnArrow(ar.x0, ar.y0, ar.x1, ar.y1, band.y0, band.y1, ux, uy))
+        return h.item = i, h.after = kPadRight, true;
+    }
     for (int i = 0; i < l.count; ++i) {
       const Box& b = l.items[size_t(i)];
       if (!(uy >= b.y0 && uy < b.y1)) continue;
-      if (const Box& v = l.values[size_t(i)]; v.set) {  // the value's arrows (drawn on the highlighted row)
-        if (ux >= v.x0 - 28 && ux < v.x0 + 12) return h.item = i, h.after = kPadLeft, true;
-        if (ux >= v.x1 - 12 && ux < v.x1 + 28) return h.item = i, h.after = kPadRight, true;
+      // S114 MS_UISLIDER: a gauge row: its bar sets the value there (the seek), the rest of the row only selects it (A on an
+      // options row commits and leaves the page through its ChangeObserver page)
+      if (const Box& g = l.tracks[size_t(i)]; g.set) {
+        if (mouse_ui_gauge::OnTrack(g.x0, g.y0, g.x1, g.y1, ux, uy))
+          return h.item = i, h.after = mouse_ui_gauge::kActGauge, h.gauge = mouse_ui_gauge::TrackFraction(g.x0, g.x1, ux), true;
+        if (ux >= b.x0 && ux < b.x1) return h.item = i, h.after = 0, true;
       }
-      // A row with a value: a click on the row steps the value (RIGHT), not A: A on a MATCH RULES row closes the
-      // screen (Jarrod, run 4370: "clicking text trigger a right input ... avoids accidentally closing the screen").
-      if (ux >= b.x0 && ux < b.x1) return h.item = i, h.after = l.values[size_t(i)].set ? kPadRight : kPadA, true;
+      // A row with a value: a click on the row (its label, its value text) selects it only: never A (A on a MATCH RULES row closes
+      // the screen: Jarrod, run 4370) and never a step: only the drawn arrows above change the value (Jarrod, S114 ARROWS, 2026-12-03:
+      // "tapping the text ... should simply select it, and tapping the arrows is what changes things"). `after` 0 = the walk only.
+      if (ux >= b.x0 && ux < b.x1) return h.item = i, h.after = l.values[size_t(i)].set ? 0 : kPadA, true;
     }
   }
   return false;
@@ -1381,7 +1599,8 @@ class Listener final : public rex::ui::WindowInputListener {
     if (MouseTaken()) return;
     {  // S111 WIRE: the creation suite (colour square, editor pages, Create-an-Arena, story, mixin pages); each family is quick when not up
       float ux = 0, uy = 0;
-      if (ToUi(e.x(), e.y(), ux, uy) && mouse_creation::OnMove(ux, uy)) return;
+      // S114 MOUSECORE: with the left button held a move is a drag first (a value bar's, a family's); one nobody takes is a move
+      if (ToUi(e.x(), e.y(), ux, uy) && ((left_held_ && mouse_creation::OnDrag(ux, uy)) || mouse_creation::OnMove(ux, uy))) return;
     }
     if (mouse_cas::Up()) {  // S111 MOUSECAS: the Create a Superstar editor's list pages: hover moves the game's row cursor
       float ux = 0, uy = 0;  // (a point on no row goes on to the handlers below, as before)
@@ -1438,6 +1657,11 @@ class Listener final : public rex::ui::WindowInputListener {
     if (UiListsUp() && SmartMenu()) {  // a UI list (match setup bar, MATCH RULES rows): a move onto another item
       float ux = 0, uy = 0;
       UiHit h;
+      // S114 MS_UISLIDER: with the left button held after a click on a gauge's bar the value follows the pointer; a button-up
+      // move ends that drag; while a bar's seek runs a hover does not move the row
+      if (!left_held_) GaugeDragEnd();
+      else if (ToUi(e.x(), e.y(), ux, uy) && GaugeDrag(ux)) return;
+      if (GaugeBusy()) return;
       if (!ToUi(e.x(), e.y(), ux, uy) || !UiListHit(ux, uy, h)) h = {};
       UiLists& u = UL();
       if (h.item != u.hover || h.list != u.hover_list) {
@@ -1478,6 +1702,10 @@ class Listener final : public rex::ui::WindowInputListener {
     if (item >= 0) ArmSmart();
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
+    // S114 MOUSECORE: the OS left button is held from here to its release (OnMouseUp): a move meanwhile is a drag (a script's
+    // click has no release, so it holds nothing)
+    if (e.button() == rex::ui::MouseEvent::Button::kLeft) left_held_ = !mouse_script::Scripted();
+    touch_tap::OnPointerDown();  // S114 TOUCHMENU: a press that is not a touch's tap ends the tap policy (src\touch_tap.h)
     if (!REXCVAR_GET(wwe2k14_mouse_menus)) return;
     if (PauseHasMouse()) {  // S111 MOUSEPAUSE / MOUSECONFIRM: left = the row's accept, right = its back (mouse_ingame::Back)
       if (e.button() == rex::ui::MouseEvent::Button::kRight) {
@@ -1485,6 +1713,10 @@ class Listener final : public rex::ui::WindowInputListener {
       } else if (e.button() == rex::ui::MouseEvent::Button::kLeft) {
         float ux = -1, uy = -1;
         const bool inside = ToUi(e.x(), e.y(), ux, uy);
+        // S114 TOUCHBACK: the legend's B = the menu's back, its A = the accept on the cursor's row (a phone has no right button).
+        // S114 BACKBAND: each item's x is where the game drew it (mouse_ingame_legend ItemAt); the y band is LegendClick's.
+        static_assert(mouse_ingame_legend::kY0 == kLegendY0 && mouse_ingame_legend::kY1 == kLegendY1);
+        if (inside && mouse_ingame_legend::Press(ux, uy)) return;
         mouse_ingame::Click(inside, ux, uy);
       }
       return;
@@ -1524,12 +1756,15 @@ class Listener final : public rex::ui::WindowInputListener {
     }
     if (SlotsUp() && !GridUp() && SmartMenu()) {  // the player slots: step there and pick it (A)
       float ux = 0, uy = 0;
-      const int slot = ToUi(e.x(), e.y(), ux, uy) ? SlotAt(ux, uy) : -1;
+      const int at = ToUi(e.x(), e.y(), ux, uy) ? SlotAt(ux, uy) : -1;
+      // S114 SELECT2 (Jarrod's grace): a click on no slot is the A of the slot the mouse's controller sits in (when on screen)
+      const int slot = mouse_slot_graph::SlotClickTarget(at, PlayerSlot(mouse_layout::kMaxPanels), SL().live.load());
       if (slot < 0) return;
       Slots& sl = SL();
       sl.hover = slot;
       sl.ask.Click(slot, mouse_script::ArmedBy());
-      if (REXCVAR_GET(wwe2k14_mouse_menus_log)) REXLOG_INFO("[wwe2k14][mouse] slots click: slot {}", slot);
+      if (REXCVAR_GET(wwe2k14_mouse_menus_log))
+        REXLOG_INFO("[wwe2k14][mouse] slots click: slot {}{}", slot, at < 0 ? " (off the slots: the seated slot's A)" : "");
       return;
     }
     if (GridUp() && SmartMenu()) {  // the superstar grid: jump to the cell and pick it (A)
@@ -1563,16 +1798,21 @@ class Listener final : public rex::ui::WindowInputListener {
     if (UiListsUp() && SmartMenu()) {  // a UI list: the item (A, or a value arrow), a page mark, LB / RB
       float ux = 0, uy = 0;
       UiHit h;
-      if (!ToUi(e.x(), e.y(), ux, uy) || !UiListHit(ux, uy, h)) return;
+      if (!ToUi(e.x(), e.y(), ux, uy) || !UiListHit(ux, uy, h)) return GaugeClick(UiHit{});  // (S114 MS_UISLIDER: drops a drag)
       UiLists& u = UL();
       if (h.direct) {
+        GaugeClick(h);  // S114 MS_UISLIDER: any click but a gauge bar's drops the bar's goal and drag
         u.direct.Click({h.nodes, -1, h.direct}, mouse_script::ArmedBy());
       } else if (h.page >= 0) {
+        GaugeClick(h);
         u.page_tries = 0, u.page_from = -1, u.page_timeout = 0;
         u.page.Click({h.nodes, h.page, 0}, mouse_script::ArmedBy());
       } else {
         u.hover = h.item, u.hover_list = h.list;
         u.item.Click({h.list, h.item, h.after}, mouse_script::ArmedBy());  // the list, the item, the press and its source: one word
+        // S114 MS_UISLIDER: a bar click's goal and drag (any other item click drops both), AFTER the item word: a seek still
+        // running on another row then steps the new walk, never the new goal against the old row (which would end it)
+        GaugeClick(h);
         ArmList(h.list);
       }
       if (REXCVAR_GET(wwe2k14_mouse_menus_log))
@@ -1615,6 +1855,16 @@ class Listener final : public rex::ui::WindowInputListener {
       ArmSmart();
     }
   }
+  // S114 MOUSECORE: the left button's release ends a drag (a value bar's).
+  void OnMouseUp(rex::ui::MouseEvent& e) override {
+    if (e.button() != rex::ui::MouseEvent::Button::kLeft) return;
+    left_held_ = false;
+    mouse_creation::OnRelease();
+    GaugeDragEnd();  // S114 MS_UISLIDER: a gauge bar's drag too (else a later held click the UI list never saw re-aims it)
+  }
+
+ private:
+  bool left_held_ = false;  // UI thread: the OS left button is down (OnMouseDown .. OnMouseUp)
 };
 
 inline Listener& L() {

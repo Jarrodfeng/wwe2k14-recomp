@@ -226,6 +226,37 @@ void TestFling() {
   CHECK(in.scroll() > at_release + 2 * L.row_h);  // it kept going
   CHECK(!in.scrolling());                         // and stopped
   CHECK(more_rows >= 2);
+  // S112 SCROLLFEEL review: a press that catches a running fling stops it and is not a tap (Android's rule, the launcher's too); the
+  // next press, once the list is still, is.
+  {
+    PI c;
+    c.Frame(L, 0, Move(-1, -1), 1.0f / 60);
+    c.Frame(L, 0, d, 1.0f / 60);
+    for (int i = 1; i <= 6; ++i) c.Frame(L, 0, Move(x, y - 60.0f * float(i), true), 1.0f / 60);
+    c.Frame(L, 0, u, 1.0f / 60);
+    for (int i = 0; i < 4; ++i) c.Frame(L, 0, Move(-1, -1), 1.0f / 60);
+    c.Take();
+    CHECK(c.scrolling());  // the fling runs
+    const Rect row = L.RowRect(int(c.scroll() / L.row_h) + 1, c.scroll());  // (a row in view)
+    const float tx = row.x1 - 80, ty = (row.y0 + row.y1) / 2;
+    PointerSample p = Move(tx, ty, true);
+    p.pressed = true;
+    c.Frame(L, 0, p, 1.0f / 60);
+    const float caught_at = c.scroll();
+    PointerSample r = Move(tx, ty, false);
+    r.released = true;
+    c.Frame(L, 0, r, 1.0f / 60);
+    for (int i = 0; i < 10; ++i) c.Frame(L, 0, Move(-1, -1), 1.0f / 60);
+    bool tapped = false;
+    for (auto e : c.Take()) tapped = tapped || e.kind == InputKind::kTapRow || e.kind == InputKind::kTogglePlay;
+    CHECK(!tapped);                                     // the catching press is not a tap
+    CHECK(!c.scrolling() && c.scroll() == caught_at);  // and stopped the list where it was
+    c.Frame(L, 0, p, 1.0f / 60);
+    c.Frame(L, 0, r, 1.0f / 60);
+    tapped = false;
+    for (auto e : c.Take()) tapped = tapped || e.kind == InputKind::kTapRow;
+    CHECK(tapped);  // a press on the still list is a tap
+  }
   // A slow release does not fling.
   PI slow;
   slow.Frame(L, 0, Move(-1, -1), 1.0f / 60);

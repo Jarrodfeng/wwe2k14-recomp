@@ -17,7 +17,9 @@ For a probe (which runs in the MAIN checkout and must never edit it) or the main
   2b. S111 LANDCOPY: the game_copy lint (tools\handback\note_copy.py) runs over every current / new / file block and the whole note: copied game
      text refuses the landing (exit 8, the block named, nothing created). Text removed FROM the game's data goes in note_sites.py's ```delete form.
   3. the note is copied into the worktree (an uncommitted note in the main checkout is the normal case), then note_sites.py --check and
-     --apply with --root = the worktree. A site that is not OK: its lines are printed, the worktree stays, exit 2
+     --apply with --root = the worktree. A site that is not OK: its lines are printed, the worktree stays, exit 2.
+     S113 NOTEFILES: a `staged:` site's file is read from the staging folder of the checkout the note lives in (<that checkout>\out\notes\<NOTE>\files,
+     passed as --stage-dir) and copied in byte for byte; a `delete file:` site's file is removed and the removal is committed (git add -A per path)
   3b. S111: the note's ```claims rows are lodged as the note's own file db\claims\<sNNN>_<NOTE>.json in the worktree (tools\handback\lodge_note.py,
      rewritten whole; no other db file is touched; a note with no claims block lodges nothing and says so); the file is committed with the rest.
      A refused claim row: nothing lodged, the worktree stays, exit 2 (fix the row in the note, run again with --amend)
@@ -136,7 +138,7 @@ def stage_files(wt, files):
     """Stages exactly the named files (never `add -A`): the note's sites, the note, and every file the lodge reported as `changed:`
     (the claims json and each db/seams json seam_wire wrote). The planted twin of the selftest replaces this with a no-op."""
     for p in files:
-        git(wt, "add", "--", p)
+        git(wt, "add", "-A", "--", p)   # -A: a `delete file:` site's removal is staged too
 
 
 def uncommitted(wt):
@@ -294,6 +296,8 @@ def main(argv=None):
     ap.add_argument("--branch", required=True)
     ap.add_argument("--base", default=None)
     ap.add_argument("--proof", default=None)
+    ap.add_argument("--wait-proof", action="store_true", help="run the proof before returning (the pre-2026-12-03 behaviour); by default it "
+                    "runs detached after the commit and its log path is printed (S112 lever 7)")
     ap.add_argument("--keep-going", action="store_true")
     ap.add_argument("--amend", action="store_true")
     ap.add_argument("--repo", default=None, help=argparse.SUPPRESS)
@@ -352,19 +356,28 @@ def land(a, src_root, main_root, ctx):
         return 2
     touched = [s["path"].replace("\\", "/") for s in sites]
     n_edits = sum(len(s["edits"]) for s in sites)
-    n_files = sum(1 for s in sites if s["file"] is not None)
+    n_files = sum(1 for s in sites if s["file"] is not None or s.get("staged"))
+    n_removed = sum(1 for s in sites if s.get("remove"))
     for p in touched:
         if forbidden(p):
             say("land_note: REFUSED: the note touches %s (never committed from a note: game_data/, generated/ except generated/rexglue.cmake, out/). "
                 "Next: remove that site from the note and run again (nothing was created)." % p)
             return 4
+        why = ns.path_problem(p)   # S113 NOTEFILES review: `src/../game_data/x`, `C:x`, a trailing slash: refused before anything is created
+        if why:
+            say("land_note: REFUSED: the site path %s %s. Next: write the plain repo path in the site heading (and in its `staged:` / `delete file:` "
+                "line), then run again (nothing was created)." % (p, why))
+            return 4
     # where the note lives inside the repo
-    note_rel = None
+    note_rel, note_root = None, src_root
     for root in (src_root, main_root):
         rel = os.path.relpath(os.path.realpath(note_abs), os.path.realpath(root))
         if not rel.startswith(".."):
-            note_rel = rel.replace("\\", "/")
+            note_rel, note_root = rel.replace("\\", "/"), root
             break
+    # S113 NOTEFILES: staged new files live in the staging folder of the checkout the note lives in (out\notes\<NOTE>\files); read now so the copy lint sees them
+    stage_dir = ns.stage_dir_for(note_abs, note_root)
+    ns.load_staged(sites, stage_dir)
     if note_rel is None:
         note_rel = "docs/research/landed_notes/" + os.path.basename(note_abs)
     if forbidden(note_rel):
@@ -462,7 +475,7 @@ def land(a, src_root, main_root, ctx):
         f.write(data)
     ns_py = os.path.join(HERE, "note_sites.py")
     for mode in ("--check", "--apply"):
-        ncmd = [sys.executable, "-I", ns_py, mode, dst, "--root", wt]
+        ncmd = [sys.executable, "-I", ns_py, mode, dst, "--root", wt, "--stage-dir", stage_dir]
         ncmd += ["--resolver-table", os.path.abspath(a.lodge_resolver_table)] if a.lodge_resolver_table else []
         rc, lines = run(ncmd, wt, "note_sites " + mode)
         for ln in lines:
@@ -497,7 +510,7 @@ def land(a, src_root, main_root, ctx):
 
     # --- S111 LANDRECITE: the seam rows this note's own edits rewrote are re-anchored, the ones it deleted stop us
     lseam = load_module("land_seam")
-    stops, seam_files = lseam.reconcile(wt, lseam.edits_by_path(sites), note_rel, say, SEAM_PLANT)
+    stops, seam_files = lseam.reconcile(wt, lseam.edits_by_path(sites, wt, base), note_rel, say, SEAM_PLANT)
     if stops:
         for s in stops:
             say(s)
@@ -589,6 +602,16 @@ def land(a, src_root, main_root, ctx):
     proof_summary, failed_logs, proof_rc = None, [], 0
     if has_proof and not has_cmds:
         proof_summary = "prove: (the proof held only the compile line: the quick compile above is it)"
+    if proof_file and not a.wait_proof:
+        # S112 lever 7 (Jarrod 2026-12-03: "Let's go for all of them!"): the branch is committed and compiled; the probe hands back NOW and the
+        # proof finishes detached, its log read by the reviewer (who re-proves what it changes anyway). A failing proof is the reviewer's to fix.
+        plog = os.path.join(scratch, "proof_%s.log" % safe)
+        pcmd = [sys.executable, "-I", os.path.abspath(a.prove_cmd) if a.prove_cmd else os.path.join(HERE, "prove.py"), proof_file, "--root", wt]
+        flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)) if os.name == "nt" else 0
+        with open(plog, "w", encoding="utf-8") as lf:
+            subprocess.Popen(pcmd, cwd=wt, stdout=lf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+        proof_summary = "prove: running detached (lever 7: the hand-back does not wait); its log: %s (the verdict is its `prove: N passed, M failed` line)" % plog
+        proof_file = None
     if proof_file:
         pcmd = [sys.executable, "-I", os.path.abspath(a.prove_cmd) if a.prove_cmd else os.path.join(HERE, "prove.py"), proof_file, "--root", wt]
         prc, lines = run(pcmd, wt, "proof")
@@ -601,7 +624,7 @@ def land(a, src_root, main_root, ctx):
 
     say("")
     say("land_note: branch %s at %s, worktree %s" % (name, sha[:10], wt))
-    say("applied: %d sites (%d edits, %d new files)" % (len(sites), n_edits, n_files))
+    say("applied: %d sites (%d edits, %d new files%s)" % (len(sites), n_edits, n_files, ", %d removed files" % n_removed if n_removed else ""))
     say("lodged: %s" % (", ".join(lodged) if lodged else "no change (no claims block, or the claims file already holds these rows)"))
     say("quick compile: %s" % compiled)
     say("full compile: none (the quick compile, the off variant, is the compile)")

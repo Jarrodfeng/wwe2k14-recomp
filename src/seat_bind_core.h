@@ -673,6 +673,10 @@ struct Catalog {
   std::vector<int> frame_seats;
   std::set<int> residents, held;
   int cap = 0;  // > 0: at most this many bindable seats (the dev cvar wwe2k14_seat_pool_cap)
+  // (S112 GUESTKEEP) seat -> the guest who KEEPS it through every flip: one the save names as important (a title, a team, a Universe rivalry / story / plan /
+  // booking: src\guest_keep_core.h) or one the load restores (src\slot_handover_core.h MakePlan restores). His seat is not a page's (Bindable) and he is on no
+  // page (Paged); he stays in State::guests, so the listing, the ranks and PageOf see him seated. Set by the game side before each flip (src\seat_bind.h).
+  std::map<int, std::string> kept;
 
   // `entries` in any order; a key listed twice (or a resident seat twice) counts once, the first wins. `held` = seats a card left out names (hidden,
   // never bound). `frame_seats` in any order.
@@ -695,18 +699,32 @@ struct Catalog {
     return c;
   }
 
-  // Bindable seats: the frame's, minus residents, minus held (a card left out names it), ascending, at most `cap`. FIXED FOR THE SESSION (S110 SEAT3-R d1): it
-  // depends on the frame, the residents, the held seats and the cap ONLY, never on what the screen holds, so the page size and the slices of the library do not
-  // move while the cursor does (with a screen-held seat taken out of the count the page count changed under the cursor, and the first RB could rebind nothing).
+  // Bindable seats: the frame's, minus residents, minus held (a card left out names it), minus the kept guests' (S112 GUESTKEEP), ascending, at most `cap`.
+  // FIXED WHILE THE SCREEN MOVES (S110 SEAT3-R d1): it depends on the frame, the residents, the held seats, the kept guests and the cap ONLY, never on what the
+  // screen holds, so the page size and the slices of the library do not move while the cursor does (with a screen-held seat taken out of the count the page count
+  // changed under the cursor, and the first RB could rebind nothing). `kept` changes only at a flip (src\seat_bind.h KeepGuests), never with the cursor.
   std::vector<int> Bindable() const {
     std::vector<int> v;
     for (int s : frame_seats)
       if (!residents.count(s) && !held.count(s)) v.push_back(s);
+    v.erase(std::remove_if(v.begin(), v.end(), [&](int s) { return kept.count(s) != 0; }), v.end());  // (S112 GUESTKEEP) a kept guest's seat is his, not the pages'
     if (cap > 0 && int(v.size()) > cap) v.resize(size_t(cap));
     return v;
   }
+  // (S112 GUESTKEEP) the library the pages cut: every library character but the kept guests (they sit in their own seats whatever the page)
+  bool IsKept(const std::string& key) const {
+    for (const auto& kv : kept)
+      if (kv.second == key) return true;
+    return false;
+  }
+  std::vector<Entry> Paged() const {
+    std::vector<Entry> v;
+    for (const Entry& e : library)
+      if (!IsKept(e.key)) v.push_back(e);
+    return v;
+  }
   int PageCount() const {
-    const size_t p = Bindable().size(), l = library.size();
+    const size_t p = Bindable().size(), l = Paged().size();
     return p == 0 || l == 0 ? 0 : int((l + p - 1) / p);
   }
   // The page `k` steps from `from`, wrapping both ways (0 when there are no pages).
@@ -730,9 +748,10 @@ struct Catalog {
     if (pl.pages > 0) k = int(((long long)k % pl.pages + pl.pages) % pl.pages);
     else k = 0;
     pl.page = k;
-    std::vector<std::string> page;  // the page's men, in library order
+    std::vector<std::string> page;  // the page's men, in library order (S112 GUESTKEEP: the kept guests are on no page)
+    const std::vector<Entry> paged = Paged();
     if (pl.pages > 0)
-      for (size_t i = size_t(k) * seats.size(); i < library.size() && i < (size_t(k) + 1) * seats.size(); ++i) page.push_back(library[i].key);
+      for (size_t i = size_t(k) * seats.size(); i < paged.size() && i < (size_t(k) + 1) * seats.size(); ++i) page.push_back(paged[i].key);
     std::map<std::string, int> sits;  // the guests on a bindable seat now
     for (const auto& [seat, key] : st.guests)
       if (bindable.count(seat)) sits[key] = seat;
@@ -764,6 +783,7 @@ struct Catalog {
       if (!st.screen_held.count(seat) && !target.count(seat)) target[seat] = std::string();
     for (const auto& [seat, key] : st.guests)  // stale guests: not bindable now, not the screen's, not a resident's seat
       if (!bindable.count(seat) && !st.screen_held.count(seat) && !residents.count(seat)) target[seat] = std::string();
+    for (const auto& kv : kept) target.erase(kv.first);  // (S112 GUESTKEEP) a kept guest is never in a step: neither unbound nor replaced
     for (const auto& [seat, tk] : target) {
       const auto cur = st.guests.find(seat);
       const std::string now = cur == st.guests.end() ? std::string() : cur->second;
@@ -823,8 +843,9 @@ struct Catalog {
       if (g == key) return r.seated = true, r.seat = seat, r;
     const size_t p = Bindable().size();
     if (p == 0) return r;
-    for (size_t i = 0; i < library.size(); ++i)
-      if (library[i].key == key) r.page = int(i / p);
+    const std::vector<Entry> paged = Paged();  // (S112 GUESTKEEP) the kept guests are on no page
+    for (size_t i = 0; i < paged.size(); ++i)
+      if (paged[i].key == key) r.page = int(i / p);
     return r;
   }
 };

@@ -123,6 +123,30 @@ void Init(int, char**) {
 }
 
 fs::path FilesDir() { return g_files; }
+
+// S113 ANDSTORE: LauncherActivity.jUserFolder (state, root, saves, offered: UserFolder.java decides) and jChangeUserFolder.
+UserFolder GetUserFolder() {
+  UserFolder u;
+  u.root = g_files, u.saves = g_files / ".local" / "share" / "wwe2k14";  // (no answer: the app's own folder, as before)
+  Java j;
+  if (!j) return u;
+  jmethodID m = j.Method("jUserFolder", "()[Ljava/lang/String;");
+  if (!m) return u;
+  jobjectArray a = static_cast<jobjectArray>(j.env->CallObjectMethod(j.activity, m));
+  if (!a) return u;
+  std::string v[4];
+  if (j.env->GetArrayLength(a) == 4)
+    for (jsize i = 0; i < 4; ++i) {
+      jstring s = static_cast<jstring>(j.env->GetObjectArrayElement(a, i));
+      v[i] = j.Utf8(s);
+      if (s) j.env->DeleteLocalRef(s);
+    }
+  j.env->DeleteLocalRef(a);
+  if (!v[0].empty() && !v[1].empty() && !v[2].empty())
+    u.state = v[0], u.root = fs::u8path(v[1]), u.saves = fs::u8path(v[2]), u.offered = v[3];
+  return u;
+}
+void ChangeUserFolder(const std::string& how) { Java().CallStr("jChangeUserFolder", how); }
 const char* Name() { return "android"; }
 
 std::string DeviceKey() {
@@ -221,6 +245,19 @@ void PickAudio(const fs::path& dir, const std::string& stem) {
   j.env->CallVoidMethod(j.activity, m, d, s);
   j.env->DeleteLocalRef(d);
   j.env->DeleteLocalRef(s);
+}
+// S113 ANDLOGO: LauncherActivity.jPickLogos (answers EV_LOGOS_PICKED = kLogosPicked).
+void PickLogos(const fs::path& dir) { Java().CallStr("jPickLogos", U8(dir)); }
+// S114 TRONSPHONE: LauncherActivity.jPickVideo (answers EV_VIDEO_PICKED = kVideoPicked).
+void PickVideo(const fs::path& dir, const std::string& purpose) {
+  Java j;
+  if (!j) return;
+  jmethodID m = j.Method("jPickVideo", "(Ljava/lang/String;Ljava/lang/String;)V");
+  if (!m) return;
+  jstring d = j.Str(U8(dir)), p = j.Str(purpose);
+  j.env->CallVoidMethod(j.activity, m, d, p);
+  j.env->DeleteLocalRef(d);
+  j.env->DeleteLocalRef(p);
 }
 void PromptText(const std::string& title, const std::string& initial, const std::string& tag) {
   Java j;

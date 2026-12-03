@@ -44,6 +44,8 @@
 #include "../stream_free_target.h"  // S105 A1b: kStreamFreeTarget
 #include "../tron_sheet_core.h"  // S110 TRONSHEET: the tron sheet's sizes (the shim's, the store's)
 #include "../tron_slots_core.h"  // S110 TRONSLOT: kTronExts (the one tron extension list) and the custom tron slots
+#include "../tron_files_core.h"  // S114 TRONSPHONE: a tron replacement's files (AssignTron / RevertTron / AllOverrides: one rule with the phone)
+#include "logo_slots_setting.h"  // S113 LOGOSLOTS-F: the Create-a-Logo slot setting and its flag
 
 namespace launcher {
 
@@ -94,7 +96,6 @@ struct Settings {
   bool lighting = false;       // Session 98: USE MY LIGHTING -> --wwe2k14_mods_lighting=true (independent of mods)
   bool superstars = false;     // Session 98: USE MY SUPERSTARS (the Superstar Importer's pack, <mods>\superstars) -> --wwe2k14_mods_superstars=true
   bool skip_entrances = false;
-  bool logo_legacy_route = false;  // Session 27: the logo import's Session 25 counted presses (no memory checks)
   // Session 27 item 8: Quick Match built from our id tables (0 = build, 1 = a saved setup).
   int quick_mode = 0, quick_type = 0, quick_arena = -1;
   std::string quick_ids = "343,324";
@@ -190,11 +191,16 @@ struct Settings {
   // Session 53 (a playtester: "an option to change the size of the logo when importing. 256x256 or 128x128"): the
   // canvas the logo import picks in the game's SELECT CANVAS SIZE menu.
   int logo_size = 256;
+  // S113 LOGOSLOTS-F (Jarrod: "for now players should be happy with 5x the original games limit"): the Create-a-Logo slot count every
+  // game start takes (--wwe2k14_logo_slots, DlcFlags). 100 for every player (Jarrod 2026-12-02 20:3x: "making 100 simply the default. It's a
+  // proper improvement for the players"); no choice is shown: its only other value, 20, cannot open a grown file. A hand-edited 20 is read,
+  // and the run still takes at least the file's count (logo_slots_run.h PrepareLogoSlotsRun).
+  int logo_slots = kLogoSlotsMax;
 };
 
 inline void to_json(json& j, const Settings& s) {
   j = json{{"game_exe", s.game_exe}, {"mods_dir", s.mods_dir}, {"scenario", s.scenario}, {"preset", s.preset},
-           {"mods", s.mods}, {"lighting", s.lighting}, {"superstars", s.superstars}, {"skip_entrances", s.skip_entrances}, {"logo_legacy_route", s.logo_legacy_route}, {"quick_mode", s.quick_mode}, {"quick_type", s.quick_type}, {"quick_arena", s.quick_arena}, {"quick_ids", s.quick_ids}, {"quick_cpu_only", s.quick_cpu_only}, {"cinecam", s.cinecam}, {"look", s.look},
+           {"mods", s.mods}, {"lighting", s.lighting}, {"superstars", s.superstars}, {"skip_entrances", s.skip_entrances}, {"quick_mode", s.quick_mode}, {"quick_type", s.quick_type}, {"quick_arena", s.quick_arena}, {"quick_ids", s.quick_ids}, {"quick_cpu_only", s.quick_cpu_only}, {"cinecam", s.cinecam}, {"look", s.look},
            {"upscale", s.upscale}, {"texture_filter", s.texture_filter}, {"post_effects", s.post_effects},
            {"shadows", s.shadows}, {"depth_of_field", s.depth_of_field}, {"crowd_density", s.crowd_density}, {"film_grain", s.film_grain}, {"vsync", s.vsync}, {"quality_tier", s.quality_tier}, {"low_start_done", s.low_start_done},
            {"dlss_dir", s.dlss_dir},
@@ -216,7 +222,8 @@ inline void to_json(json& j, const Settings& s) {
            {"mods_tab", s.mods_tab}, {"runin", s.runin}, {"keyboard", s.keyboard},
            {"keyboard_own_player", s.keyboard_own_player},
            {"language", s.language}, {"gpu", s.gpu}, {"windowed", s.windowed}, {"titles_view", s.titles_view}, {"check_updates", s.check_updates},
-           {"dlc", s.dlc}, {"dlc_dir", s.dlc_dir}, {"dlc_off", s.dlc_off}, {"quick_start", s.quick_start}, {"logo_size", s.logo_size}};
+           {"dlc", s.dlc}, {"dlc_dir", s.dlc_dir}, {"dlc_off", s.dlc_off}, {"quick_start", s.quick_start}, {"logo_size", s.logo_size},
+           {"logo_slots", s.logo_slots}};
 }
 template <class T>
 inline void Get(const json& j, const char* k, T& v) {
@@ -225,7 +232,6 @@ inline void Get(const json& j, const char* k, T& v) {
 inline void from_json(const json& j, Settings& s) {
   Get(j, "game_exe", s.game_exe), Get(j, "mods_dir", s.mods_dir), Get(j, "scenario", s.scenario);
   Get(j, "preset", s.preset), Get(j, "mods", s.mods), Get(j, "lighting", s.lighting), Get(j, "superstars", s.superstars), Get(j, "skip_entrances", s.skip_entrances);
-  Get(j, "logo_legacy_route", s.logo_legacy_route);
   Get(j, "quick_mode", s.quick_mode), Get(j, "quick_type", s.quick_type), Get(j, "quick_arena", s.quick_arena);
   Get(j, "quick_ids", s.quick_ids), Get(j, "quick_cpu_only", s.quick_cpu_only);
   Get(j, "cinecam", s.cinecam), Get(j, "look", s.look), Get(j, "arena_override", s.arena_override);
@@ -273,10 +279,12 @@ inline void from_json(const json& j, Settings& s) {
   Get(j, "language", s.language), Get(j, "gpu", s.gpu), Get(j, "windowed", s.windowed), Get(j, "titles_view", s.titles_view), Get(j, "check_updates", s.check_updates);
   Get(j, "dlc", s.dlc), Get(j, "dlc_dir", s.dlc_dir), Get(j, "dlc_off", s.dlc_off);
   Get(j, "quick_start", s.quick_start), Get(j, "logo_size", s.logo_size);
+  Get(j, "logo_slots", s.logo_slots);  // S113 LOGOSLOTS-F (a missing key = 100)
   Get(j, "draw_height", s.draw_height);  // Session 54
   s.resolution = std::clamp(s.resolution, 0, 2);
   s.draw_height = wwe2k14::gfxs::ValidDrawHeight(s.resolution, s.draw_height);
   if (s.logo_size != 128) s.logo_size = 256;
+  s.logo_slots = LogoSlotsSetting(s.logo_slots);
   if (!j.contains("resolution") && j.contains("look")) {  // the Session 17-24 Play tab's "Look"
     if (s.look == 1) s.original_look = true;
     if (s.look == 2) s.resolution = 2;
@@ -740,23 +748,9 @@ inline fs::path OverrideFor(const Paths& p, int tron) {
   return {};
 }
 
-inline std::map<int, fs::path> AllOverrides(const Paths& p) {
-  std::map<int, fs::path> out;
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator(p.mods / "titantron", ec)) {
-    if (!e.is_regular_file()) continue;
-    const std::string name = PathStr(e.path().filename());
-    const std::string stem = name.substr(0, name.find('.')), ext = TronExt(e.path());
-    if (stem.empty() || !std::all_of(stem.begin(), stem.end(), ::isdigit)) continue;
-    if (std::find(std::begin(kTronExts), std::end(kTronExts), ext) == std::end(kTronExts)) continue;
-    const int id = std::stoi(stem);
-    // S110 TRON-B review: a custom tron slot is not a replacement of a stock tron (the CUSTOM TRONS section owns it): "Revert all..." (RevertAll)
-    // deleted every custom video, leaving its line without a file
-    if (wwe2k14::tron_slots_core::IsSlotId(id)) continue;
-    if (!out.count(id) || OverrideFor(p, id) == e.path()) out[id] = e.path();
-  }
-  return out;
-}
+// S114 TRONSPHONE: src\tron_files_core.h Overrides, the one rule (the phone's TRONS page reads the same). A custom tron slot is not a
+// replacement of a stock tron (S110 TRON-B review: "Revert all..." (RevertAll) deleted every custom video, leaving its line without a file).
+inline std::map<int, fs::path> AllOverrides(const Paths& p) { return wwe2k14::tron_files::Overrides(p.mods / "titantron"); }
 
 // Copies `src` to <mods>\titantron\NNN.<ext> and removes any other replacement for the same tron. Returns "" on
 // success, else the reason. The game's own files are never touched.
@@ -764,31 +758,12 @@ inline std::map<int, fs::path> AllOverrides(const Paths& p) {
 // ".alpha.".
 inline std::string AssignTron(const Paths& p, int tron, const fs::path& src, bool stacked_alpha = false) {
   std::error_code ec;
-  if (tron < 0) return "no tron number";
-  if (!fs::is_regular_file(src, ec)) return "file not found: " + PathStr(src);
-  std::string ext = Lower(PathStr(src.extension()));
-  if (ext != ".bik2" && (stacked_alpha || IsStackedAlpha(src))) ext = ".alpha" + ext;
-  if (std::find(std::begin(kTronExts), std::end(kTronExts), ext) == std::end(kTronExts))
-    return "use a .mp4, .mov, .mkv or .bik2 file";
-  const fs::path dir = p.mods / "titantron";
-  if (fs::weakly_canonical(src.parent_path(), ec) == fs::weakly_canonical(p.game_data / "movies" / "titantron", ec) &&
-      PathStr(src.stem()) == std::to_string(tron) && ext == ".bik2")
+  // (the PC's own refusal: the game's file itself, picked from its movies\titantron folder)
+  if (tron >= 0 && fs::is_regular_file(src, ec) && Lower(PathStr(src.extension())) == ".bik2" &&
+      fs::weakly_canonical(src.parent_path(), ec) == fs::weakly_canonical(p.game_data / "movies" / "titantron", ec) &&
+      PathStr(src.stem()) == std::to_string(tron))
     return "that is the original file already";
-  fs::create_directories(dir, ec);
-  const fs::path dst = dir / (std::to_string(tron) + ext);
-  const fs::path tmp = dir / (std::to_string(tron) + ext + ".part");
-  fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-  if (ec) return "copy failed: " + ec.message();
-  for (const char* e : kTronExts) {
-    if (ext == e) continue;
-    fs::remove(dir / (std::to_string(tron) + e), ec);
-  }
-  fs::rename(tmp, dst, ec);
-  if (ec) {
-    fs::remove(tmp, ec);
-    return "rename failed: " + ec.message();
-  }
-  return "";
+  return wwe2k14::tron_files::Assign(p.mods / "titantron", tron, src, stacked_alpha);  // S114 TRONSPHONE: the one rule (the phone's too)
 }
 
 // Session 33: custom entrance music, <mods>\music\ID.ext (ID = the wrestler's character id; src\entrance_music.h).
@@ -974,13 +949,9 @@ inline std::string RemoveNewSong(const Paths& p, const std::string& file) {
   return "";
 }
 
-inline int RevertTron(const Paths& p, int tron) {
-  int n = 0;
-  std::error_code ec;
-  for (const char* e : kTronExts) n += fs::remove(p.mods / "titantron" / (std::to_string(tron) + e), ec) ? 1 : 0;
-  RemoveBanner(p, tron);  // the banner choice belongs to the replacement
-  return n;
-}
+// S114 TRONSPHONE: src\tron_files_core.h Revert, the one rule: every video of the number and its banner choice (the banner belongs to the
+// replacement; the same four names as RemoveBanner).
+inline int RevertTron(const Paths& p, int tron) { return wwe2k14::tron_files::Revert(p.mods / "titantron", tron); }
 
 inline int RevertAll(const Paths& p) {
   int n = 0;
@@ -1154,6 +1125,9 @@ inline std::vector<std::string> DlcFlags(const Settings& s, const Paths& p, bool
     f.push_back("--wwe2k14_mods_superstars=true");
     if (!mods_dir_given && (!s.mods_dir.empty() || !p.repo_found)) f.push_back("--wwe2k14_mods_dir=" + Quote(PathStr(p.mods)));
   }
+  // S113 LOGOSLOTS-F: the Create-a-Logo slot count the player picked (Mods -> Logos), on every start that loads the save (the game's one
+  // switch, src\logo_slots.h, fixed per run). StartGame backs the save up once before the first run at more slots than its logo file holds.
+  f.push_back(LogoSlotsFlag(s.logo_slots));
   return f;
 }
 

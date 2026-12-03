@@ -282,6 +282,8 @@ int main(int argc, char** argv) {
   float wide_k = 1.f, tall_t = 1.f;   // S105 A2 (--wide K / --tall T): the screen-shape factors; the host widens the scene and F during play (every posted message is an in-game one, Msg::fill_now)
   float a1_scale = 1.f;   // S105 A1 review F3 (--scale S): the renderer's render_scale through the real SceneHost (the stream-free host's live path: LiveSceneDraw sets the scaled targets from it); --a1-plant unscaled = the scene targets left unscaled (the bug)
   static bool no_scissor = false;
+  long long caps_mask = -1, dyn_state = -1, bc_decode = -1;   // S114 MALIDIAG (MALIBLACK's Mali arm): RendererOptions format_caps_mask / dynamic_state / bc_decode; -1 = the rig's default
+  bool present_noclear = false;                              // --noclear: the present without the full-panel clear (RendererOptions::present_noclear, LOW's lever)
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -326,6 +328,10 @@ int main(int argc, char** argv) {
     else if (a == "--cut") cut_frame = std::atoll(next().c_str());
     else if (a == "--reintern") reintern = true;   // review F1: every object id of the measured pass is re-pointed at a NEW copy of its string, appended in reverse order (other blob offsets, same text)
     else if (a == "--f4") f4_check = true;         // review F4: no map-lookup range is in the own blend set of any vertex variant (no host, no GPU)
+    else if (a == "--caps-mask") caps_mask = std::strtoll(next().c_str(), nullptr, 0);   // S114 MALIDIAG: format_caps.h bits (0x46 = the Mali-G57's: no 32F blend, no 16-norm filter, no BC)
+    else if (a == "--dyn-state") dyn_state = std::strtoll(next().c_str(), nullptr, 0);   // S114 MALIDIAG: dyn_state.h group bits asked for (the device grants what it has)
+    else if (a == "--bc-decode") bc_decode = std::strtoll(next().c_str(), nullptr, 0);   // S114 MALIDIAG: 0 off, 1 auto, 2 force
+    else if (a == "--noclear") present_noclear = true;                                   // S114 MALIDIAG
   }
   if (tween_plant == "rawid") rdr_scene::g_own_blend_plant = 1;        // planted: the own key takes the raw Object::id (a blob offset)
   else if (tween_plant == "bakepair") rdr_scene::g_own_blend_plant = 2;  // planted: the card bake is tagged like a member
@@ -514,6 +520,10 @@ int main(int argc, char** argv) {
     ho.renderer.present_offscreen_w = a1_scale == 1.f ? shp.w : uint32_t(std::ceil(float(shp.w) * a1_scale)), ho.renderer.present_offscreen_h = a1_scale == 1.f ? shp.h : uint32_t(std::ceil(float(shp.h) * a1_scale));
   }
   ho.renderer.vsync = false;
+  if (caps_mask >= 0) ho.renderer.format_caps_mask = uint32_t(caps_mask);   // S114 MALIDIAG: the Mali arm (MALIBLACK)
+  if (dyn_state >= 0) ho.renderer.dynamic_state = uint32_t(dyn_state);
+  if (bc_decode >= 0) ho.renderer.bc_decode = uint32_t(bc_decode);
+  ho.renderer.present_noclear = present_noclear;
   ho.game_root = game;
   ho.tween_wanted = tween;
   host_rig_real::Real real_src;   // S103 PN4 (--real)

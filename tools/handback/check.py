@@ -263,6 +263,14 @@ def _real_lists(ch):
         t = ch.read(rel)
         if t is not None:
             out[rel] = t.replace('\\', '/')
+    # S112: the other CMake projects (the phone launcher / viewer: src\launcher_mobile\CMakeLists.txt names `${VIEW}/ui_attires.cpp`)
+    for top in ('src', 'android'):
+        for dp, _dn, fn in os.walk(os.path.join(ch.root, top)):
+            if 'CMakeLists.txt' in fn:
+                rel = os.path.relpath(os.path.join(dp, 'CMakeLists.txt'), ch.root).replace('\\', '/')
+                t = ch.read(rel)
+                if t is not None:
+                    out[rel] = t.replace('\\', '/')
     for dp, _dn, fn in os.walk(os.path.join(ch.root, 'tools')):
         for f in fn:
             if f.lower().startswith('build') and f.lower().endswith(('.ps1', '.bat')):
@@ -284,7 +292,13 @@ def check_new_src(ch):
     for p in new:
         if not p.endswith('.cpp') or not p.startswith('src/'):
             continue
-        named = sorted(rel for rel, t in lists.items() if p in t or (rel.startswith('tools/') and rel.endswith(('.ps1', '.bat')) and p[4:] in t))
+        base, stem = os.path.basename(p), os.path.basename(p)[:-4]
+        # named: the full path; a build script's src-relative path; a sub-project CMakeLists naming the file through a ${VAR}/ prefix; a build script's
+        # quoted unit stem list (tools\assets\build_viewer.ps1 lists 'ui_importer', 'ui_attires', ... and adds .cpp itself) (S112 ATTUI false alarm)
+        named = sorted(rel for rel, t in lists.items()
+                       if p in t
+                       or (rel.startswith('tools/') and rel.endswith(('.ps1', '.bat')) and (p[4:] in t or ("'%s'" % stem) in t))
+                       or (rel != 'CMakeLists.txt' and rel.endswith('CMakeLists.txt') and ('/' + base) in t))
         if not named:
             fails.append('%s: a new src unit named by no build list (CMakeLists.txt, the keep_stream source lists, a tools build*.ps1 / .bat): nothing compiles it' % p)
             continue

@@ -32,6 +32,8 @@ inline bool PlausibleGuestPtr(uint32_t p, uint32_t) { return p != 0 && p != g_pt
 #define REX_HOOK_RAW(name) static void name(Ctx& ctx, uint8_t* base)
 static void __imp__sub_82C54DE0(Ctx& ctx, uint8_t*) { ++g_origCalls; ctx.r3.u64 = g_origRet; }  // the game's copy / move: "returns 1" stand-in
 static void __imp__sub_82C54A00(Ctx& ctx, uint8_t*) { ++g_hitOrigCalls; ctx.r3.u64 = g_hitOrigRet; }  // the game's name lookup: "returns 1" = a hit
+static int g_moveCalls = 0;
+static void sub_82C54580(Ctx& ctx, uint8_t*) { ++g_moveCalls; ctx.r3.u64 = 0x50001000; }  // S113 LOADBIG: the game's move into a record
 #include "loader_cache_skip.h"
 using namespace wwe2k14::loader_cache;
 
@@ -60,6 +62,23 @@ static uint64_t Run(uint32_t f140, uint32_t f116, uint32_t cacheWord = 0x7000100
   c.r3.u64 = r3;
   c.r4.u64 = req;
   g_origCalls = 0;
+  sub_82C54DE0(c, nullptr);
+  return c.r3.u64;
+}
+
+// S113 LOADBIG: a loader-allocated read (+140 = 1, +116 = -2) whose buffer [req+96] carries block word `word` at buf-4; returns r3.
+static uint64_t RunBig(uint32_t word) {
+  const uint32_t req = 0x40002000, buf = 0x60010000;
+  g_mem.clear();
+  g_mem[0x839400AC] = 0x70001000;
+  g_mem[req + 140] = 1;
+  g_mem[req + 116] = 0xFFFFFFFEu;
+  g_mem[req + 96] = buf;
+  g_mem[buf - 4] = word;
+  Ctx c{};
+  c.r3.u64 = 0x70001000;
+  c.r4.u64 = req;
+  g_origCalls = 0, g_moveCalls = 0;
   sub_82C54DE0(c, nullptr);
   return c.r3.u64;
 }
@@ -105,7 +124,15 @@ int main(int argc, char** argv) {
   // F2: a move counts only when the original returned 1 (the size gate refused otherwise).
   g_origRet = 0;
   CHECK(Run(1, 0xFFFFFFFEu) == 0 && g_origCalls == 1 && g_moved.load() == 1);
+  // S113 LOADBIG: the gate refused (g_origRet = 0) a loader buffer from an overflow heap (block word's low byte 56..63, stamped or
+  // not): moved by the game's own move, r3 = 1, counted. In the loader heap itself (13) or in an elastic heap (22): left refused.
+  CHECK(RunBig(56) == 1 && g_origCalls == 1 && g_moveCalls == 1 && g_moved.load() == 2);
+  CHECK(RunBig((23u << 8) | 63u) == 1 && g_moveCalls == 1 && g_moved.load() == 3);
+  CHECK(RunBig(13) == 0 && g_origCalls == 1 && g_moveCalls == 0 && g_moved.load() == 3);
+  CHECK(RunBig(22) == 0 && g_moveCalls == 0 && g_moved.load() == 3);
+  CHECK(Run(1, 0xFFFFFFFEu) == 0 && g_moveCalls == 0);  // no buffer word readable: nothing moved
   g_origRet = 1;
+  CHECK(RunBig(56) == 1 && g_origCalls == 1 && g_moveCalls == 0 && g_moved.load() == 4);  // the gate passed: the game moved it itself
   // Any failed check = the game's own code.
   CHECK(Run(0, 0x2B, 0x70001000, 0x70009999) == 1 && g_origCalls == 1);  // r3 is not the cache object
   CHECK(Run(0, 0x2B, 0, 0x70001000) == 1 && g_origCalls == 1);                    // cache word differs

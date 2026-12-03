@@ -154,12 +154,7 @@ public class GameActivity extends SDLActivity {
         // (preferredDisplayModeId, Android's own request), the way an app that wants a high refresh says so.
         if (wantsHighRefresh()) {
             try {
-                android.view.Display display = getWindowManager().getDefaultDisplay();
-                android.view.Display.Mode now = display.getMode(), best = now;
-                for (android.view.Display.Mode m : display.getSupportedModes()) {
-                    if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()
-                            && m.getRefreshRate() > best.getRefreshRate() + 0.5f) best = m;
-                }
+                android.view.Display.Mode now = getWindowManager().getDefaultDisplay().getMode(), best = HighRefresh.fastest(this);
                 lp.preferredDisplayModeId = best.getModeId();
                 panelPeakHz = best.getRefreshRate();  // lane 168: the native pump rate decision (--wwe2k14_panel_peak_hz, see addDriverDirs)
                 Log.i(TAG, "120 mode: asked for display mode " + best.getModeId() + " (" + best.getRefreshRate() + " Hz; now "
@@ -178,6 +173,10 @@ public class GameActivity extends SDLActivity {
             overlay = new TouchOverlay(this, mode, touch[1], touch[2], touch[3] != 0);
             mLayout.addView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
+            // S114 PADVIS: the corner icon above the controls (a tap on it is its own; every other touch goes through).
+            if (overlay.toggle() != null)
+                mLayout.addView(overlay.toggle(), new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
         // (SDL calls getArguments() later, on its own thread: the precompile argument is read from the intent here.)
@@ -741,6 +740,7 @@ public class GameActivity extends SDLActivity {
         if (panelPeakHz > 0) list.add("--wwe2k14_panel_peak_hz=" + Math.round(panelPeakHz));
         list.add("--wwe2k14_android_lib_dir=" + getApplicationInfo().nativeLibraryDir + "/");
         list.add("--wwe2k14_android_tmp_dir=" + getCacheDir().getAbsolutePath() + "/");
+        UserFolder.addGameArgs(this, list);  // S113 ANDSTORE: the player's save folder, the caches (where they always were), photo mode's folder
     }
 
     // The picked game file, opened by this process (the launcher keeps lasting read access to it): /proc/self/fd/N.

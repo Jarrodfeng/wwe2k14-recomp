@@ -31,6 +31,10 @@
 #include "renderer_scene/game_load_follow.h"  // S110 ENTRBLACK round 5: the arena pac the game opens is asked for at once (pure header)
 #include "native_mem_probe.h"  // Session 100 strip-360 D2: the game's free-memory probes by binary search (--wwe2k14_native_mem_probe)
 #include "mem_plan.h"  // S110 REPLAN: one boot plan for the game's per-slot memory budgets (--wwe2k14_mem_plan)
+#include "cpu_heap_overflow.h"  // S113 CPUGROW: a full CYMem CPU heap is served from overflow heaps in guest virtual memory (--wwe2k14_mem_unbound)
+#include "cpu_heap_topedge.h"  // S113 TOPEDGE: the game's top-down CYMem search skips a heap's empty top cell (--wwe2k14_mem_unbound)
+#include "gpu_window_overflow.h"  // S113 GPUGROW: a full GPU window is served from the whole GPU pool (--wwe2k14_mem_unbound)
+#include "entrance_preread.h"  // S113 ENTPRE: an entrance model row of any size is pre-read, its buffer sized by the row (--wwe2k14_mem_unbound)
 #include "guest_peek.h"  // --wwe2k14_peek (Session 8 task 7 menu/UI, default off)
 #include "frame_hash.h"  // --wwe2k14_det_hash (Session 8 task 8b, default off)
 #include "flight_recorder.h"  // --wwe2k14_flight_recorder (Session 8 task 11, default off)
@@ -213,12 +217,16 @@ inline uint32_t MmAllocatePhysicalMemoryExOverride(uint32_t flags, uint32_t regi
   }
   if (!result) {
     uint32_t n = ++g_phys_alloc_failures;
-    ++g_phys_alloc_failure_streak;
+    // S113: a window's own try under --wwe2k14_mem_unbound is a first choice, not a failure of the request: it does not start a
+    // streak, so the pool's success right after it logs no "succeeded after" line (one per overflow, unthrottled, before).
+    if (!gpu_window_overflow::t_window_try) ++g_phys_alloc_failure_streak;
     // S110 CASCRASH (report 046): a failure outside the game's free-memory probe is a request the game needed. sub_8225F650 hands
     // the 0 on and callers such as the model vertex-buffer build (sub_82BD7790) use it untested: a guest null read a few
     // instructions later. The budget below was spent by probe failures in the first load, so that failure had no line. These have
     // their own count and are always logged (the first 64, then every 64th), with what occupies the range that was searched.
-    if (!native_mem_probe::t_in_probe) {
+    // S113 GPUGROW: a window's own try under --wwe2k14_mem_unbound is not one (gpu_window_overflow.h asks the whole GPU pool next and
+    // that ask, if it fails too, is logged here as the real failure).
+    if (!native_mem_probe::t_in_probe && !gpu_window_overflow::t_window_try) {
       const uint32_t r = ++g_phys_alloc_real_failures;
       if (r <= 64 || r % 64 == 0) {
         REXLOG_ERROR("[wwe2k14][mem] MmAllocatePhysicalMemoryEx REAL failure #{} (outside a free-memory probe; the game may use "
@@ -377,6 +385,7 @@ inline void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped
   step_rate::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0), g_guest_frame);  // --wwe2k14_step_hz
   discord::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0), g_guest_frame);  // no-op unless --wwe2k14_discord
   if (g_photo_frame_hook) g_photo_frame_hook(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0));  // --wwe2k14_photo_mode
+  if (g_touch_frame_hook) g_touch_frame_hook(g_guest_frame);  // S114 PADVIS (Android): menus / match / pause for the menu touch
   if (g_wm30_frame_hook) g_wm30_frame_hook(g_guest_frame);  // --wwe2k14_wm30 (Session 34)
   if (g_readback_frame_hook) g_readback_frame_hook(g_guest_frame);  // --wwe2k14_readback_sequences (Session 57)
   if (g_pipeline_wait_frame_hook) g_pipeline_wait_frame_hook(g_guest_frame);  // --wwe2k14_load_pipeline_wait (S57)
@@ -397,6 +406,7 @@ inline void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped
 }  // namespace wwe2k14
 
 #include "heap_alloc_log.h"  // S110 PAC176CRASH diagnostic: --wwe2k14_heap_alloc_log (DEV ONLY, default off); needs GuestCallerForLog above
+#include "heap_free_check.h"  // S113 diagnostic: --wwe2k14_heap_free_check (DEV ONLY, log only, default off): bad CYMem frees
 #include "table_act_log.h"   // S110 TABLEACTLOG diagnostic: --wwe2k14_table_act_log (DEV ONLY, default off); needs GuestCallerForLog above
 #include "table_break.h"     // S110 TABLEEVENT / TABLELATCH: the bus's `break what=table`, from the hooks of the latch writers sub_825DDEC0 / sub_825DDFA0
 #include "move_log_hook.h"   // S110 BUSMOVE: the bus's `move` line, from the hooks of the move log sub_825A14A8 and the offer loop sub_826BB6F0

@@ -1,0 +1,4 @@
+name = "mouse_rows_named"
+order = 386
+reads = '''src\mouse_mixin_page_rules.h and src\mouse_rules\*.h / *.inc (not *_sdk.h, *_hooks.inc): every Rule row and every Cells / Value / Strip / Adapter / Axis aggregate names its fields (designated initialisers; S114 ROWNAMES, planted twins; the rewriter is tools\menus\rows_by_name.py)'''
+script = 'tools/lint/mouse_rows_named_lint.py'

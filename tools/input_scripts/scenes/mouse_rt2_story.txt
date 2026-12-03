@@ -1,0 +1,118 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 2: Create a Story: pad to the moment-type page (SCENE / MATCH tiles at about (624, 450) and (976, 450)), then the mouse on the MATCH setup pages.
+# Coordinates (game 1280 x 720) read from the pass-1 screenshots (mouse_rt_*.txt). Each step logs "rt: ...".
+on_fail quit
+log bench: start scene mouse_rt2_story
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press_until_state DOWN cursor 5 12 30 5 if_needed
+press A
+wait_frames 200
+press A
+wait_frames 500
+press A
+wait_frames 400
+press A
+wait_frames 400
+log rt: calendar page?
+screenshot rt2_story_a
+press A
+wait_frames 400
+screenshot rt2_story_b
+log rt: moment type page: hover SCENE then MATCH, click MATCH
+mouse_move 624 450
+wait_frames 25
+log rt: hover 624 450 SCENE tile
+screenshot rt2_story_h_scene
+mouse_move 976 450
+wait_frames 25
+log rt: hover 976 450 MATCH tile
+screenshot rt2_story_h_match
+log rt: click left 976 450 MATCH tile
+mouse_click left 976 450
+wait_frames 400
+screenshot rt2_story_c_match
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 match page
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 match page
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 match page
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match page
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 match page
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 match page
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 match page
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 match page
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 match page
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 match page
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 match page
+log rt: click left 640 300 match page centre
+mouse_click left 640 300
+wait_frames 300
+screenshot rt2_story_m1
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 match page 2
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 match page 2
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 match page 2
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match page 2
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 match page 2
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 match page 2
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 match page 2
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 match page 2
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 match page 2
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 match page 2
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 match page 2
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt2_story_back1
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt2_story_back2
+log bench: done
+wait_frames 20
+quit

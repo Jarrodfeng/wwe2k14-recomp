@@ -111,7 +111,7 @@
     float by = o.y + avail.y - line * 2 - ImGui::GetFrameHeight() - 6 * d;
     by = std::max(by, y + line * 2);
     ImGui::SetCursorScreenPos(ImVec2(o.x, by));
-    RefreshDlc(30);  // Session 32: "DLC: N packs on"
+    RefreshDlc();  // Session 32: "DLC: N packs on"
     const int dlc_on = DlcPacksOn();
     const std::string dlc_text = dlc_on ? ", DLC: " + std::to_string(dlc_on) + (dlc_on == 1 ? " pack on" : " packs on") : "";
     ImGui::TextDisabled("%s%s%s%s.  F8 CineCam (when on in Settings), Alt+F4 quits.",
@@ -473,7 +473,7 @@
 
   void QuickMatch() {
     const float dpi = Dpi(), label_w = 170 * dpi;
-    RefreshDlc(30);  // Session 32: the DLC wrestlers for the pickers
+    RefreshDlc();  // Session 32: the DLC wrestlers for the pickers
     ImGui::RadioButton("Build a match", &s.quick_mode, 0);
     ImGui::SameLine();
     ImGui::RadioButton("My saved setups", &s.quick_mode, 1);

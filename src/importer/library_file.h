@@ -54,14 +54,16 @@ inline bool HaveRender(const Superstar& s, int k) {
 // ---------------------------------------------------------------- his file's model, and what a pac holds (header only)
 // The directory tags the importer makes (or made, in the old per-seat form). ModelOf takes them out of his file, so a source may hold none of them (MakeFile refuses one).
 inline const std::set<std::string>& OurTags() {
-  static const std::set<std::string> t = {"EVP ", "EVZ ", "GMEV", "PCE6", "MOVN", "SSFA", "SSFB", "SSFC", "SDFA", "SDFB", "SDFC"};
+  static const std::set<std::string> t = {"EVP ", "EVZ ", "GMEV", "PCE6", "MOVN", "SSFA", "SSFB", "SSFC", "SDFA", "SDFB", "SDFC", attc::kSaveTag};
   return t;
 }
 // The pac with the directories WE make taken out: the player's own model (and whatever else his source held). The result is a source the importer can build from.
+// (S112 ATTCORE review) What his attire rows replaced or added in his EMD is undone first (attire_save.h), so his model never keeps an old build's rows.
 inline Bytes ModelOf(const Bytes& file, std::string& why) {
   io::Pac p;
   std::string e;
   if (!io::ReadPac(file, p, e)) return why = "his file cannot be read (" + e + ")", Bytes();
+  if (!attc::RestoreSaved(p, e)) return why = "his file's attire rows cannot be undone (" + e + ")", Bytes();
   p.dirs.erase(std::remove_if(p.dirs.begin(), p.dirs.end(), [](const io::Dir& x) { return OurTags().count(x.tag) != 0; }), p.dirs.end());
   return io::WritePac(p);
 }
@@ -187,10 +189,12 @@ inline bool MakeFile(Ctx& c, Superstar& s, bool own, io::Pac& pac, std::vector<i
     std::string renamed;
     for (io::Entry& x : emd->ents)
       if (x.name.compare(0, 6, from) == 0) x.name.replace(0, 6, to), renamed += " " + x.name;
+    std::set<int> rows;  // S112 ATTCORE: his attire rows (2.., and each row's entrance pac) under their own digits; the base's attires below leave those alone
+    if (!AddAttireRows(b, s, pac, *emd, to, rows, err)) return false;
     const auto& first = m.att.begin()->second;
     std::string aliased;
     for (int a : c.base_attires[s.base_id]) {
-      if (m.att.count(a)) continue;
+      if (m.att.count(a) || rows.count(a)) continue;
       for (const auto& [kind, idx] : first) {
         io::Entry al;
         al.name = std::string(to) + char('0' + a) + char('0' + kind);
@@ -360,7 +364,7 @@ inline FilePlan PlanFile(Ctx& c, const fs::path& root, const sc::Card& card, con
     Bytes png;
     if (card.render[k] && ReadAll(RenderPng(root, card.key, k), png, 64 << 20)) r[k] = Fnv(std::string(png.begin(), png.end()));
   }
-  p.sig = p.model_sig ? FileSigOf(p.model_sig, s.base_id, e, p.src_bank, r) : 0;
+  p.sig = p.model_sig ? AttireSig(FileSigOf(p.model_sig, s.base_id, e, p.src_bank, r), s) : 0;  // S112 ATTCORE: his attire rows' pacs too
   std::error_code ec;
   const bool there = fs::is_regular_file(CharFile(root, card.key), ec);
   p.stale = !there || sc::FileForm(card) != sc::kFileForm || !p.sig || HexExtra(card, "file_sig") != p.sig;
@@ -442,6 +446,14 @@ inline bool SourceChanged(const fs::path& root, const sc::Card& c) {
   const std::string now = SourceStat(SourceOf(root, c));
   return !now.empty() && now != was;
 }
+// (S112 ATTCORE review) What his rows' pacs are now (path, size, time of each; "" = no rows): recorded as `attire_stat` when his file is made, so a row's
+// pac replaced under the same name makes him again (his main source is his own file then; SourceChanged no longer covers anything).
+inline std::string AttireStat(const Superstar& s) {
+  std::string t;
+  for (const std::string& p : RowFiles(s)) t += p + " " + SourceStat(U8Path(p)) + "\n";
+  return t.empty() ? t : sc::detail::Hex8(Fnv(t));
+}
+inline bool AttireRowsChanged(const sc::Card& c, const Superstar& s) { return Extra(c, "attire_stat") != AttireStat(s); }
 
 // A source pac that is gone, recovered from a pac already instantiated for him in the OLD per-seat form (the old pack's ch<slot>_dlcPP.pac, or his old library pac):
 // ModelOf takes our directories out and the rest is written into <root>\sources\ under a new name. (A card in the new form needs none: his own file is his source.)

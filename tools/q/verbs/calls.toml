@@ -1,0 +1,11 @@
+name = "calls"
+module = "qcalllog"
+errors = []
+
+[[usage]]
+order = 90
+text = '''  calls [--top N] [--since 'YYYY-MM-DD[ HH:MM]'] [--log PATH]   q's own call-time log (out\harness\q_calls.log, tools/q/qcalllog.py): per verb n / median / p95 / max, what was rebuilt inline (name, calls, seconds), the slowest calls with machine load'''
+
+[[route]]
+order = 90
+text = '''- why a q call was slow (which verb, what it rebuilt inline, whether the machine was busy): calls'''

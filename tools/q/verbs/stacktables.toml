@@ -1,0 +1,14 @@
+name = "stacktables"
+module = "qstacktables"
+needs = "con"
+errors = ["qstacktables.StackTablesError", "qstacktables.qdecomp.DecompError"]
+
+[[usage]]
+order = 65
+text = '''  stacktables FUNC [--split HEAD,SUB] [--base N --stride S] [--json]   the tables FUNC builds on its STACK (`li` / `stw N(r1)` runs) as rows:
+                                 base, stride, rows, the index register that picks a row and the key word a search loop compares; words loaded
+                                 from an argument read [in_r3+K] (tools/q/qstacktables.py; `q tables` reads tables in the image)'''
+
+[[route]]
+order = 150
+text = '''- a per-type table a function writes into its own stack frame (li / stw runs, then a row picked by index or key): stacktables FUNC'''

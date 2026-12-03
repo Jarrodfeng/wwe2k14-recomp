@@ -4,7 +4,9 @@
 // accept is bit 16, never the pad's A 0x1000), and a hover sweep moves the cursor every tick (the pad path pressed every third).
 //   mouse_grid_unit                 run every case (exit 0 = all pass)
 //   mouse_grid_unit --plant NAME    NAME = pad_accept (the accept as the pad's A button, S67's) | pad_pace (one press every
-//                                   three frames, S67's hold + gap): the checks must SEE the plant, so it exits 1 (expect-fail)
+//                                   three frames, S67's hold + gap) | side_test (S114 SELECT2 review: which grid the mouse
+//                                   drives by S76's side test, not the mixin's pad mask): the checks must SEE the plant, so it
+//                                   exits 1 (expect-fail; side_test: exactly its 4 "(side test wrong)" checks fail)
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -337,12 +339,39 @@ static void ArenaCases() {
   }
 }
 
+// S114 SELECT2 review: which superstar grid the mouse's pad drives (src\mouse_menu.h OnGridFrame). The game's rule is the grid
+// mixin's pad mask (gc::PadDrives); `side_test` = S76's rule it replaced: W + 232 == the first participant whose controller +60
+// is the mouse's pad, and with none seated any grid, for pad 0 only.
+static bool SideTest(int side, uint32_t w_side, int pad) { return side >= 0 ? w_side == uint32_t(side) : pad == 0; }
+static void DriveCases(bool side_test) {
+  const auto drives = [&](uint32_t mask, uint32_t w_side, int side, int pad) {
+    return side_test ? SideTest(side, w_side, pad) : gc::PadDrives(mask, pad);
+  };
+  // 1. The COM's pick through the handed-over grid: the COM's panel (participant 1) opened with its grid bound to every pad
+  //    (sub_8285F610 +48 with the COM's controller -1: mask -1) while the mouse's pad 0 still sits on player 1's participant 0.
+  CHECK(drives(0xFFFFFFFFu, 1, 0, 0), "COM grid bound to every pad, pad 0 on participant 0: the mouse drives it (side test wrong)");
+  // 2. The same pad on two participants (the first one found is 0): the grid of participant 1, bound to pad 0.
+  CHECK(drives(0x1u, 1, 0, 0), "participant 1's grid bound to pad 0, pad 0 also on participant 0: driven (side test wrong)");
+  // 3. The keyboard as player 2 (pad 1), seated nowhere, a grid bound to every pad.
+  CHECK(drives(0xFFFFFFFFu, 1, -1, 1), "pad 1 seated nowhere, a grid bound to every pad: driven (side test wrong)");
+  // 4. Pad 0 seated nowhere, a grid bound to pad 1 only: the game fills it from pad 1 alone.
+  CHECK(!drives(0x2u, 1, -1, 0), "pad 0 seated nowhere, a grid bound to pad 1: not driven (side test wrong)");
+  // 5. Two players: the mouse's pad 0 on participant 0, player 2's grid (participant 1, pad 1).
+  CHECK(!drives(0x2u, 1, 0, 0), "player 2's grid (pad 1), the mouse's pad 0 on participant 0: not driven (both right)");
+  // 6. Player 1's own grid.
+  CHECK(drives(0x1u, 0, 0, 0), "player 1's own grid (pad 0, participant 0): driven (both right)");
+  CHECK(!gc::PadDrives(0xFFFFFFFFu, -1) && !gc::PadDrives(0xFFFFFFFFu, 32), "no pad / out-of-range pad drives nothing");
+}
+
 int main(int argc, char** argv) {
   std::string plant;
   if (argc >= 3 && std::strcmp(argv[1], "--plant") == 0) plant = argv[2];
   if (plant.empty()) {
     GridCases<gc::Traits>();
     ArenaCases<gc::Traits>();
+    DriveCases(false);
+  } else if (plant == "side_test") {
+    DriveCases(true);
   } else if (plant == "pad_accept") {
     GridCases<PadAcceptTraits>();
     ArenaCases<PadAcceptTraits>();

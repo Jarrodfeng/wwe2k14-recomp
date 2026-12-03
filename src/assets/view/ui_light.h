@@ -22,6 +22,10 @@ inline std::string& LauncherSettingsFile() {
   return f;
 }
 
+// S112 FRAMEIOCLEAR: USE MY LIGHTING reads the launcher's settings file once; this reads it again at the next draw (Ui::ReadAgain: the window
+// has the keyboard again, the launcher may have changed it).
+void LightingReadAgain();
+
 // Called from the sidebar while it is built: draws the opener button and, when open, the window. `queued` = the UI's action queue
 // (run by Ui::Pump before the frame); `arena` = the shown arena (-1 none); `entrance` = the entrance look is on.
 void LightingPanel(const std::function<std::string(const std::string&)>& exec, std::vector<std::function<void()>>& queued, float dpi, int arena,

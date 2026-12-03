@@ -115,7 +115,7 @@ def plan(kind, folder, agent=None, gate_dir=None, out=print):
     agent = agent or ('code-reader' if (screen or is_code_first(folder, batches)) else 'sheet-labeller')
     if screen:
         out('batch_tool: screen-input sheets: answer in each sheet\'s Answer format, write the answers to %s, store with '
-            '`py tools\\q\\q.py screens --input --store %s --into %s` (the pilot copy, never db\\screens\\input.json, until audited)'
+            '`py tools\\q\\q.py screens --input --store %s --into %s` (the pilot copy, never db\\screens\\input_screens.json, until audited)'
             % (os.path.join(folder, 'answers_%s.txt' % kind), os.path.join(folder, 'answers_%s.txt' % kind), os.path.join(folder, 'input_%s.json' % kind)))
     n_units = sum(len(b[2]) for b in batches)
     out('batch_tool: %d batches, %d units (agent type %s)' % (len(batches), n_units, agent))

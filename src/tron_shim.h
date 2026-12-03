@@ -23,6 +23,8 @@
 // linear rows at the pitch the game registered). Timing follows the file's frame rate on the host clock (like Bink's
 // own millisecond timer); the video loops. Opaque only (no alpha plane); audio is ignored (trons are silent).
 // If Media Foundation cannot open the file, the original Bink file plays instead (logged).
+// S114 TRONSPHONE: on Android the frames come from the NDK's decoder instead (src\tron_video_ndk.h NdkVideo, the same interface; both are
+// TronVideo below). Before it every MP4 / MOV / MKV tron was Windows-only: TryOpen returned 0 on the phone.
 //
 // The tron sheet (Session 18 item 1; --wwe2k14_tron_sheet, default on inside the mods feature): when the original tron
 // is a 320x320 sheet (header of GAME:\movies\titantron\NNN.bik2), the texture keeps the sheet's layout instead of the
@@ -86,6 +88,7 @@
 #endif
 #endif
 
+#include "tron_video_ndk.h"  // S114 TRONSPHONE: NdkVideo, the tron decoder on Android (nothing elsewhere)
 #include "frame_stats.h"
 #include "game_files.h"
 #include "guest_read.h"
@@ -288,6 +291,17 @@ class MfVideo {
 };
 #endif
 
+// S114 TRONSPHONE: the platform's tron decoder behind one name (Windows: Media Foundation above; Android: the NDK's, src\tron_video_ndk.h).
+#if defined(_WIN32)
+using TronVideo = MfVideo;
+#define WWE2K14_TRON_VIDEO 1
+#elif defined(__ANDROID__)
+using TronVideo = NdkVideo;
+#define WWE2K14_TRON_VIDEO 1
+#else
+#define WWE2K14_TRON_VIDEO 0
+#endif
+
 // Bilinear scale of one 8-bit plane into a guest buffer (rows at `pitch`); the area right of / below (dw, dh) up to
 // (bw, bh) is filled with `pad`.
 // `sstride` = the source's row stride (0 = sw).
@@ -429,8 +443,8 @@ struct StripSource {
   // The original tron through the game's own Bink (private handle + our own plane buffers in guest memory).
   uint32_t bink = 0, fb = 0, frames = 1, done = 0;
   std::vector<uint32_t> allocs;
-#ifdef _WIN32
-  MfVideo video;  // a separate banner video
+#if WWE2K14_TRON_VIDEO
+  TronVideo video;  // a separate banner video
 #endif
   bool is_video = false;
   double fps = 30000.0 / 1001.0;
@@ -443,8 +457,8 @@ struct Movie {
   uint32_t handle = 0;  // guest address of our BINK block
   int tron = -1;
   std::filesystem::path file;
-#ifdef _WIN32
-  MfVideo video;
+#if WWE2K14_TRON_VIDEO
+  TronVideo video;
 #endif
   bool sheet = false;           // the original is a 320x320 sheet: keep its layout
   bool stacked = false;         // NNN.alpha.*: colour in the top half, alpha (grey) in the bottom half
@@ -460,6 +474,7 @@ struct Movie {
   uint32_t next_index = 0;  // 0-based index of the frame the decoder returns next
   std::chrono::steady_clock::time_point due;
   uint64_t decoded = 0, waits_early = 0;
+  uint64_t decode_fails = 0;  // DoFrame's failed decodes (its warning: the first, then every 300th)
 };
 
 inline std::mutex g_mu;
@@ -527,7 +542,7 @@ inline void CloseStrips(uint8_t* base, StripSource& s) {
 // One frame of the strip source into its host planes.
 inline bool DecodeStrips(uint8_t* base, StripSource& s) {
   if (s.is_video) {
-#ifdef _WIN32
+#if WWE2K14_TRON_VIDEO
     if (!s.video.Next()) return false;
     s.w = s.video.w, s.h = s.video.h;
     return true;
@@ -580,7 +595,7 @@ inline uint32_t TryOpen(uint8_t* base, uint32_t name_ptr, uint32_t flags) {
   if (id < 0) return 0;
   const auto file = mods::FindTron(id);
   if (file.empty() || file.extension() == ".bik2") return 0;
-#ifdef _WIN32
+#if WWE2K14_TRON_VIDEO
   auto m = std::make_unique<Movie>();
   m->tron = id, m->file = file;
   std::string err;
@@ -693,7 +708,7 @@ inline void FrameBuffersInfo(uint8_t* base, Movie* m, uint32_t fb) {
 }
 
 inline void DoFrame(uint8_t* base, Movie* m) {
-#ifdef _WIN32
+#if WWE2K14_TRON_VIDEO
   const uint32_t frame_num = Ld32(base, m->handle + 12);  // 1-based
   const uint32_t want = frame_num ? frame_num - 1 : 0;
   if (want != m->next_index) {
@@ -701,7 +716,9 @@ inline void DoFrame(uint8_t* base, Movie* m) {
     m->next_index = want;
   }
   if (!m->video.Next()) {
-    REXLOG_WARN("[wwe2k14][tron_shim] titantron {}: decode failed at frame {}", m->tron, want);
+    // S114 TRONSPHONE review: once, then every 300th (a decoder that stopped fails on every movie-thread pass, ~30 a second)
+    if (m->decode_fails++ % 300 == 0)
+      REXLOG_WARN("[wwe2k14][tron_shim] titantron {}: decode failed at frame {} ({} time(s))", m->tron, want, m->decode_fails);
     return;
   }
   m->next_index = want + 1;

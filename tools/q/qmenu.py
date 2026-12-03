@@ -114,7 +114,9 @@ def build(verbose=True):
     scr = json.load(open(_find(SCREENS), encoding='utf-8'))
     tab = _string_table()
     import qpublish
-    con = sqlite3.connect(qpublish.newest(_index_file('index.db')))      # S110 QREBUILD review: a copy beside a held index.db is the one to read
+    con = qpublish.open_ro(_index_file('index.db'))      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+    if con is None:
+        raise sqlite3.OperationalError('unable to open database file: %s' % _index_file('index.db'))
     by_norm = {}
     for k, v in tab.items():
         by_norm.setdefault(_norm(v), []).append(k)

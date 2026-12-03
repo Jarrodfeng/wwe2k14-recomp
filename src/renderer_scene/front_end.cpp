@@ -4,6 +4,7 @@
 #include "bone_tag_rows.h"   // S103 W2B: g_spring_census
 #include "splat_state.h"   // S108 BLD2: DepthWriteOf
 #include "tex_dump.h"   // S111 TEXDUMP (dev): --wwe2k14_tex_dump
+#include "prop_draw_census.h"   // S112 PLATEEVID: the [scene][prop_draw] line of each event-prop draw
 #include "card_gain.h"  // S103 B3c
 #include "liquid_join.h"   // S103 SWF
 #include "liquid_switch.h"   // S103 SWF: Plants (the rig's dev plants)
@@ -2466,6 +2467,14 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     const body_order::Turn turn = body_order::TurnOf(body_order::BodyObject(slot, char_effect), marked || cycled);
     return body_order::PlaceOf(turn, turn == body_order::Turn::Body ? slot : -1);
   });
+  // S112 CUTFRONT review: the see-through key, ONE copy: SortSeeThrough below ranks the blended list by it and FirstRekeyed (after the opaque list) splits off the re-keyed tail by the same rank,
+  // so the split cannot drift from the sort.
+  const auto see_key = [game_order = see_order == SeeOrder::Game](const Item& i) {
+    SeeKey k;
+    k.blend = i.blend, k.dist2 = i.dist2, k.cutout = i.cutout, k.order = i.order, k.place = i.place, k.place_block = i.place_block, k.late_node = i.late_node;
+    if (game_order) k.character = SeeCharacter(i.char_slot, g_plant_see_effect.load(std::memory_order_relaxed) && i.mesh->material >= 0 && IsCharEffect(i.model->materials[size_t(i.mesh->material)].shader));  // (only Game mode reads it: Distance = today) S111 SEECHAR: the object's class
+    return k;
+  };
   {  // S103 F: the see-through order (see_through_order.h): the frame's rule, or WWE_RDR_ORDER for the offline tools; Distance = the line this replaced
     const bool game_order = see_order == SeeOrder::Game;
     if (zw_on && game_order) {   // S105 SZW (ZW1 [C code + capture]): the game's `s` group (and `a` group) list = every slot ascending, drawn in runs by light set, the set seen first first (sub_825B9F10 + sub_825B9970); inside a slot the record order stays
@@ -2496,12 +2505,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
         return SeeRank(k);
       });
     }
-    SortSeeThrough(see_order, blended, [game_order](const Item& i) {
-      SeeKey k;
-      k.blend = i.blend, k.dist2 = i.dist2, k.cutout = i.cutout, k.order = i.order, k.place = i.place, k.place_block = i.place_block, k.late_node = i.late_node;
-      if (game_order) k.character = SeeCharacter(i.char_slot, g_plant_see_effect.load(std::memory_order_relaxed) && i.mesh->material >= 0 && IsCharEffect(i.model->materials[size_t(i.mesh->material)].shader));  // (only Game mode reads it: Distance = today) S111 SEECHAR: the object's class
-      return k;
-    });
+    SortSeeThrough(see_order, blended, see_key);
   }
   // S103 CAWB (release, once per 600 frames, set by rf_wrestlers): the body probe line = where the guest-model body is and how many additive items sit nearer the eye than it (CAWV Q1: the CAS_moya cards hide the body).
   if (frame.body_probe.valid) {
@@ -2713,6 +2717,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
   std::map<uint64_t, uint32_t> cloth_ring;   // S103 PVR: piece key -> its ring offset this frame
   std::set<uint64_t> cloth_done;  // the cloth pieces posed and uploaded this frame (a hair / translucent piece is drawn twice from one upload)
   uint32_t eng_obj = ~0u; int eng_mode = -1; const SceneFrame::ObjectEngine* eng_row = nullptr;   // S103 XLF: the CharModeOf / ObjectEngineRowOf scan once per object, not per mesh
+  uint32_t emit_seq = 0;   // S112 PLATEEVID: this Record's emit order (the [scene][prop_draw] line's `draw`)
   const auto emit = [&](const Item& it) {
     ModelData& m = *it.model;
     ApplyLmRow(m);   // S103 B3
@@ -3284,6 +3289,28 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
                     mat.ambient[0], mat.ambient[1], mat.ambient[2], mat.ambient[3], mat.diffuse_color[0], mat.diffuse_color[1], mat.diffuse_color[2], mat.diffuse_color[3]);
       texdump::NoteMat(mat.diffuse_name, tl);
     }
+    ++emit_seq;
+    if (uint32_t(m.group) == uint32_t(rdr::kGrpWeapon) && !in_seed_ && prop_census::Active()) {   // S112 PLATEEVID (prop_draw_census.h): an event prop's draw as it really is drawn: first draw of each (prop, entry, mesh, pass) and on change
+      prop_census::Draw pd;
+      pd.asset = int(oi.asset), pd.mesh = me.src, pd.src_record = me.src_record, pd.pass = it.pass, pd.inst = it.inst, pd.part = me.part;
+      pd.shader = me.material >= 0 ? mat.shader : std::string("(no material)"), pd.ps = b.debug ? "unbound / debug" : kVariants[b.choice.ps].name, pd.material = me.material;
+      if (me.material >= 0) {
+        pd.tex = mat.diffuse, pd.tex_name = mat.diffuse_name, pd.alpha_clear = mat.diffuse_alpha_clear;
+        if (mat.diffuse >= 0 && size_t(mat.diffuse) < m.images.size() && size_t(mat.diffuse) < m.img_info.size())
+          pd.image = uint32_t(m.images[size_t(mat.diffuse)]), pd.w = m.img_info[size_t(mat.diffuse)].w, pd.h = m.img_info[size_t(mat.diffuse)].h, pd.fmt = m.img_info[size_t(mat.diffuse)].fmt;
+      }
+      const uint32_t s0 = uint32_t(set.slots[0].image);
+      pd.slot0_image = s0, pd.slot0_kind = s0 == 0 ? "none" : s0 == uint32_t(white_) ? "white" : s0 == uint32_t(black_) ? "black" : s0 == uint32_t(grey_) ? "grey" : "map";
+      const rdr::DynamicState pdy = at_on ? alpha_dyn(pcls) : dynamic;
+      pd.blend = int(state.blend[0].enable), pd.src = int(state.blend[0].src_color), pd.dst = int(state.blend[0].dst_color);
+      pd.atest = at_on ? 1 : 0, pd.aref255 = at_on ? int(pdy.system[8] * 255.f + 0.5f) : 0, pd.afunc = at_on ? int(pdy.system[9]) : 7;
+      pd.depth_test = int(state.depth_test), pd.depth_write = int(state.depth_write), pd.depth_cmp = int(state.depth_compare), pd.cull = int(state.cull), pd.alpha = it.alpha;
+      const bool in_opaque = &it >= opaque.data() && &it < opaque.data() + opaque.size(), in_blended = &it >= blended.data() && &it < blended.data() + blended.size();
+      pd.list = in_opaque ? "opaque" : in_blended ? "blended" : "rekeyed";
+      pd.list_pos = in_opaque ? uint32_t(&it - opaque.data()) : in_blended ? uint32_t(&it - blended.data()) : 0u, pd.list_size = uint32_t(in_opaque ? opaque.size() : in_blended ? blended.size() : 0u);
+      pd.seq = emit_seq, pd.instances = op.instances;
+      if (std::string pl; prop_census::Line(pd, pl)) rdr::Log("%s", pl.c_str());
+    }
     if (mats_line_due) {   // S111 TOOLFIX3 (dev): the [mats] line, one per distinct material (the WWE_RDR_DUMP_MATS block above decides), from the FINAL draw state
       {
         const float* w = it.world.data();  // the sign of the 3x3 determinant: negative = a mirrored placement (the winding flips)
@@ -3303,7 +3330,18 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
   };
   for (const Item& it : opaque) emit(it);
   run_stage(Stage::AfterOpaque);
+  // S112 CUTFRONT (docs\research\s112\CUTFRONT.md): the game draws its in-scene 2D rows (the lens-flare star sub_827D5E98, the entrance flash: category 36) BEFORE the bodies, DRTR and own nodes the
+  // re-key sub_827FBFE0 moves to 41 / 42 / 43, so a re-keyed wrestler covers a star behind him whatever the star's fixed z. The blended list's re-keyed rank (its tail in Game order) is drawn
+  // after Stage::BeforeRekeyed, where the scene hook draws those rows; a frame with no re-keyed item (a match, Distance order) fires the stage after the whole list: the order before.
+  std::vector<Item> rekeyed;
+  {
+    const size_t at = FirstRekeyed(see_order, blended, see_key);   // the key SortSeeThrough ranked by (the same lambda)
+    rekeyed.assign(blended.begin() + std::ptrdiff_t(at), blended.end());
+    blended.erase(blended.begin() + std::ptrdiff_t(at), blended.end());
+  }
   for (const Item& it : blended) emit(it);
+  run_stage(Stage::BeforeRekeyed);
+  for (const Item& it : rekeyed) emit(it);
   run_stage(Stage::AfterBlended);
   if (!in_seed_ && (szw_.game || szw_.ours) && !(szw_ == szw_logged_) && szw_lines_ < 12) {   // S105 SZW: the census line (proof 1 of SZW_contract.md): on a change, at most 12 a run
     ++szw_lines_, szw_logged_ = szw_;

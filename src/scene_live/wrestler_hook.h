@@ -232,16 +232,27 @@ inline bool ReadWord(uint32_t guest, uint32_t& v WWE_FEED_LOC_PARAM) {
   return ReadWordNoNote(guest, v);
 }
 inline bool ReadMatrices(uint32_t guest, uint32_t count, std::vector<rdr_scene::Mat4>& out WWE_FEED_LOC_PARAM) {
-  out.resize(count);
+  // S113 OURCAPS: the count is the game's (a skeleton's node count, a palette's length): the guest range it names is checked BEFORE the host array is sized, so a count read from freed
+  // memory costs no allocation. This replaces the update hook's 1024-node cap (OnSkelIn) and the model-entry hook's copy of it (model_hooks.h ModelEntry).
+  // S113 OURCAPS review: ONE page check a call (every model-entry contributor calls this per model per frame). A range over one line takes ReadGuestDirect's own steps (the address rules,
+  // the translation, the page check) before the resize, then the copy alone; a range of one line or less (count <= 2, at most 128 bytes) is sized first and read as any small field.
+  const size_t n = size_t(count) * 64;
   WWE_FEED_NOTE(guest, count * 64u);
-  if (!ReadGuestNoNote(guest, out.data(), size_t(count) * 64)) return false;
+  if (n > wwe2k14::safe_pages::LineCopy<>::kLine) {
+    const uint8_t* host = GuestRangeBoundsOk(guest, n) ? GuestMem()->TranslateVirtual<const uint8_t*>(guest) : nullptr;
+    if (!host || !GuestRangeReadable(guest, n)) return false;
+    out.resize(count);
+    if (!SafeCopy(out.data(), host, n)) return false;
+  } else {
+    out.resize(count);
+    if (!ReadGuestNoNote(guest, out.data(), n)) return false;
+  }
   auto* w = reinterpret_cast<uint32_t*>(out.data());
   for (size_t i = 0; i < size_t(count) * 16; ++i) w[i] = __builtin_bswap32(w[i]);  // floats, byte-swapped as words
   return true;
 }
 
 constexpr uint32_t kSlotTable = 0x836F38D0;  // 9 character pointers (match_state.md, high)
-constexpr uint32_t kMaxNodes = 1024;
 
 // S103 SKY / S111 SLOTKEY: every slot body is named from the character's own model descriptor (slot_key.h SlotKeyOf); the participant row is census only.
 namespace sky_census {   // desc key vs the old row key, slots 0..5 (the first live sighting of a swap / remap / Rumble is differ / row_unusable)
@@ -267,7 +278,7 @@ inline void OnSkelIn(uint32_t self, uint32_t count_raw) {
   c.active = false;
   // Not registered = nobody calls Emit: collecting would fill memory for nothing (S101 lane 29 review 2).
   if (!rdr_scene::live::WrestlersRegistered() || !rdr_scene::live::Enabled()) return;
-  const uint32_t count = int32_t(count_raw) < 0 ? 0 : std::min<uint32_t>(count_raw, kMaxNodes);
+  const uint32_t count = int32_t(count_raw) < 0 ? 0 : count_raw;   // S113 OURCAPS: the game's count, no node cap of ours (was 1024): ReadMatrices checks the guest range it names first
   auto& w = rdr_scene::live::Wrestlers();
   // S101 lane 206: a skeleton under MinNodes() that the game's own model descriptor lists as a wrestler piece (hair 48 nodes, caps, glasses: 55 file entries) is kept: its rows are its own.
   if (const uint32_t wanted = w.WantedCount(self)) {   // lane 209: a wanted own-skeleton address reached the update hook (with which count?)

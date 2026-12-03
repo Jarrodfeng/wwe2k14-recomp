@@ -83,6 +83,18 @@ int main() {
     const bool ok = a.ok() && b.ok() && a.h != S && b.h != S;
     Check(ok, "not_slot.no_sheet", "107 / 844 without a sheet original -> " + Size(a) + " / " + Size(b) + (ok ? ": no sheet" : ": WRONG (a sheet)"));
   }
+  // 5. S114 TRONSPHONE review: the viewer's AssignTron goes through src\tron_files_core.h Assign (the launchers' rule): the new video in, the
+  //    number's other video out, the index read again; the mod's own file picked again is refused; a number the game cannot read is refused.
+  {
+    const fs::path pick = dir.parent_path() / "Pick.MOV";
+    std::ofstream(pick, std::ios::binary) << "a mov";
+    const std::string e1 = ml::AssignTron(107, pick);
+    const bool moved = e1.empty() && fs::exists(dir / "titantron" / "107.mov") && !fs::exists(dir / "titantron" / "107.mp4") &&
+                       fs::exists(pick) && ml::TronFile(107) == dir / "titantron" / "107.mov";
+    const std::string e2 = ml::AssignTron(107, dir / "titantron" / "107.mov"), e3 = ml::AssignTron(10000, pick);
+    const bool ok = moved && e2 == "that file is already the mod" && e3.rfind("tron numbers are", 0) == 0;
+    Check(ok, "assign.one_rule", "107 <- Pick.MOV: '" + e1 + "', again '" + e2 + "', 10000: '" + e3 + "'" + (ok ? "" : ": WRONG"));
+  }
   fs::remove_all(dir.parent_path(), ec);
   std::printf("RESULT %s\n", g_fail ? "FAIL" : "OK");
   return g_fail ? 1 : 0;

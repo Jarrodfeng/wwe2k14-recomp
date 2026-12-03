@@ -50,6 +50,7 @@ TEXTURE FILTERING (menu) | menu | anisotropic_override | live | | sampler_table.
 #
 GAME FOLDER (phone) | phone | game_data_root,wwe2k14_use_launcher_settings | live | | SDK kernel
 PERMANENT BLOOD (phone) | phone | wwe2k14_mods_permanent_blood | live | | start_settings.cpp -> renderer_scene/floor_blood_switch.h (MODS > GAMEPLAY MODS)
+MENU TOUCH (phone) | phone | wwe2k14_menu_touch | live | | touch_padvis.h Install -> touch_state.h Enabled (MenuTouchLive; the overlay's pad / corner icon via PadToggle.java)
 QUALITY (phone) | phone | wwe2k14_quality_note | live | | low_levers.h
 RESOLUTION (phone) | phone | resolution_scale,gpu_native_truth_draw_height | live | | host_start.cpp (the scene ignores it until row A1)
 SGSR UPSCALING (phone) | phone | present_effect | live | | host_start.cpp ro.present_sgsr

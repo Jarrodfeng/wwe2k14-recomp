@@ -1,0 +1,124 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 3: CAS: SUPERSTAR template -> parts list -> a part page with value rows (arrows).
+# Coordinates (game 1280 x 720) from the pass-1 / pass-2 screenshots. No screenshot sits between a hover and its click (a stall ages the live aim).
+on_fail quit
+log bench: start scene mouse_rt3_caw
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press A
+wait_frames 150
+press_until_state A seq 76 5 120
+wait_frames 900
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 template SUPERSTAR
+wait_frames 20
+log rt: click left 300 178 template SUPERSTAR
+mouse_click left 300 178
+wait_frames 400
+press RB
+wait_frames 150
+screenshot rt3_caw_body
+log rt: BODY list: click CHEST (300,130) then the page it opens
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 CHEST
+wait_frames 20
+log rt: click left 300 130 CHEST
+mouse_click left 300 130
+wait_frames 300
+screenshot rt3_caw_chest
+mouse_move 300 100
+wait_frames 25
+log rt: hover 300 100 part page
+mouse_move 300 140
+wait_frames 25
+log rt: hover 300 140 part page
+mouse_move 300 180
+wait_frames 25
+log rt: hover 300 180 part page
+mouse_move 300 220
+wait_frames 25
+log rt: hover 300 220 part page
+mouse_move 300 260
+wait_frames 25
+log rt: hover 300 260 part page
+mouse_move 300 300
+wait_frames 25
+log rt: hover 300 300 part page
+mouse_move 300 340
+wait_frames 25
+log rt: hover 300 340 part page
+mouse_move 300 380
+wait_frames 25
+log rt: hover 300 380 part page
+mouse_move 300 420
+wait_frames 25
+log rt: hover 300 420 part page
+mouse_move 300 460
+wait_frames 25
+log rt: hover 300 460 part page
+mouse_move 300 500
+wait_frames 25
+log rt: hover 300 500 part page
+mouse_move 300 540
+wait_frames 25
+log rt: hover 300 540 part page
+mouse_move 300 580
+wait_frames 25
+log rt: hover 300 580 part page
+mouse_move 300 620
+wait_frames 25
+log rt: hover 300 620 part page
+mouse_move 640 100
+wait_frames 25
+log rt: hover 640 100 part page mid
+mouse_move 640 160
+wait_frames 25
+log rt: hover 640 160 part page mid
+mouse_move 640 220
+wait_frames 25
+log rt: hover 640 220 part page mid
+mouse_move 640 280
+wait_frames 25
+log rt: hover 640 280 part page mid
+mouse_move 640 340
+wait_frames 25
+log rt: hover 640 340 part page mid
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 part page mid
+mouse_move 640 460
+wait_frames 25
+log rt: hover 640 460 part page mid
+mouse_move 640 520
+wait_frames 25
+log rt: hover 640 520 part page mid
+mouse_move 640 580
+wait_frames 25
+log rt: hover 640 580 part page mid
+mouse_move 640 640
+wait_frames 25
+log rt: hover 640 640 part page mid
+mouse_move 300 200
+wait_frames 25
+log rt: hover 300 200 part page x300 y200
+wait_frames 20
+log rt: click left 300 200 part page x300 y200
+mouse_click left 300 200
+wait_frames 100
+screenshot rt3_caw_p1
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 part page x640 y200
+wait_frames 20
+log rt: click left 640 200 part page x640 y200
+mouse_click left 640 200
+wait_frames 100
+screenshot rt3_caw_p2
+log bench: done
+wait_frames 20
+quit

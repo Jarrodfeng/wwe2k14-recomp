@@ -214,6 +214,27 @@ static void TestRecord(const fs::path& work) {
   Check(sh::ParseRecord(text, back, err) && back.notes.empty(), "record parses back: " + err);
   Check(sh::RecordText(back) == text, "record text round trip is byte exact");
   Check(text.rfind("seats 1\nentry 000000000000000B frame 1A2B3C4D\nseat 397 AAAA0001\nseat 398 BBBB0002\npending 398\nend\nentry 000000000000000A", 0) == 0, "the text form: seats 1 / entry / seat / pending / end, newest first");
+  // (S112 STATEKEYS2) the away table rides in its entry: written as 'away' lines, read back; a damaged line refuses the entry; 'away' is a reserved key
+  {
+    sh::Record ar;
+    sh::Entry ae = MakeE(0x77, {{397, A}});
+    ae.away = {{A, {{0, B}, {6, C}}}, {"#200", {{2, B}}}};
+    sh::Prepend(ar, ae);
+    const std::string at = sh::RecordText(ar);
+    Check(Has(at, "seat 397 AAAA0001\naway #200 2 BBBB0002\naway AAAA0001 0 BBBB0002\naway AAAA0001 6 CCCC0003\nend\n"), "away lines are written in the entry");
+    sh::Record ab;
+    Check(sh::ParseRecord(at, ab, err) && ab.notes.empty() && ab.entries.size() == 1 && ab.entries[0].away == ae.away && ab.entries[0].extra.empty(),
+          "away lines read back as the table: " + err);
+    sh::Record ad;
+    Check(sh::ParseRecord("seats 1\nentry 0000000000000078 frame -\nseat 397 AAAA0001\naway AAAA0001 12 BBBB0002\nend\n", ad, err) && ad.entries.empty(),
+          "a damaged away line refuses its entry");
+    sh::Record aw = ar;
+    aw.entries[0].away[A][11] = B;
+    Check(!sh::CheckRecord(aw, err), "a record with an away entry the reader would refuse is not written");
+    sh::Record ak;
+    ak.extra.push_back({"away", "x"});
+    Check(!sh::CheckRecord(ak, err), "'away' is a reserved key, never an unknown line");
+  }
   // unknown words kept: after a key, a line in an entry, a line outside
   const std::string unk =
       "seats 1\r\nfuture_top yes 1\r\nentry 00000000000000AA frame -\r\nseat 397 AAAA0001 guest resident\r\nflag x y\r\nseat 398 BBBB0002\r\nend\r\n";
@@ -298,7 +319,7 @@ static void TestState(const fs::path& work) {
     std::string bytes;
     Check(sh::EncodeState(s, bytes, err), "encode");
     Check(bytes.size() == (cnt ? 1657u : 1644u), "state file size " + std::to_string(bytes.size()));
-    Check(bytes.compare(0, 8, "SEATST01") == 0 && uint8_t(bytes[8]) == 0x01 && uint8_t(bytes[9]) == 0x8D && uint8_t(bytes[10]) == 0x08 && uint8_t(bytes[11]) == 0xFD &&
+    Check(bytes.compare(0, 8, "SEATST03") == 0 && uint8_t(bytes[8]) == 0x01 && uint8_t(bytes[9]) == 0x8D && uint8_t(bytes[10]) == 0x08 && uint8_t(bytes[11]) == 0xFD &&
               uint8_t(bytes[12]) == 0x1A && uint8_t(bytes[15]) == 0x4D && bytes.compare(16, 4, "ROW ") == 0 && uint8_t(bytes[22]) == 0 && uint8_t(bytes[23]) == 204,
           "framing: magic, u16 seat 397, u16 bank 2301, u32 sig, ROW block of 204 (big-endian)");
     sh::State back;
@@ -320,7 +341,7 @@ static void TestState(const fs::path& work) {
   bad.replace(0, 8, "SEATROW1");
   Check(!sh::DecodeState(bad, x, err) && Has(err, "bad magic"), "bad magic refused: " + err);
   bad = good;
-  bad.replace(0, 8, "SEATST02");
+  bad.replace(0, 8, "SEATST04");
   Check(!sh::DecodeState(bad, x, err) && Has(err, "another format version"), "another version refused: " + err);
   Check(!sh::DecodeState(good.substr(0, 12), x, err) && Has(err, "truncated in the header"), "truncated header refused: " + err);
   Check(!sh::DecodeState(good.substr(0, 4), x, err) && Has(err, "bad magic"), "a 4-byte file refused: " + err);
@@ -342,8 +363,56 @@ static void TestState(const fs::path& work) {
   bad = good;
   bad[8] = 0, bad[9] = 99;
   Check(!sh::DecodeState(bad, x, err) && Has(err, "100..499"), "a seat outside 100..499 is not read: " + err);
-  Check(!sh::DecodeState(good + std::string(5000, 'z'), x, err) && Has(err, "more than"), "an oversized file refused: " + err);
+  Check(!sh::DecodeState(good + std::string(sh::kMaxStateFile, 'z'), x, err) && Has(err, "more than"), "an oversized file refused: " + err);
   Check(sh::DecodeState(good, x, err) && x.has_cnt, "the good file still reads");
+  // (S112 STATEKEYS / STATEKEYS2) version 3: REFS and CAWS round trip; version 2 (REFS, BASE) and version 1 (the first six blocks) still read; each is closed
+  sh::State k = s;
+  k.has_refs = true;
+  k.refs[0] = {wwe2k14::state_keys::RefKind::kMan, A};
+  k.refs[3].kind = wwe2k14::state_keys::RefKind::kNobody;
+  wwe2k14::state_keys::CawMove mv;  // (S112 STATEKEYS2 review) a moved attire: the slot and the whole record
+  mv.slot = 7;
+  for (size_t i = 0; i < mv.rec.size(); ++i) mv.rec[i] = uint8_t(i * 5 + 1);
+  mv.rec[wwe2k14::state_keys::kCawUsed] = 0x54;
+  k.caws = {mv};
+  std::string kb;
+  Check(sh::EncodeState(k, kb, err) && kb.size() == good.size() + 8 + 90 + 8 + 2925, "v3 file size with REFS and one CAWS record " + std::to_string(kb.size()));
+  Check(kb.compare(0, 8, "SEATST03") == 0 && sh::DecodeState(kb, x, err) && x == k && x.has_refs && x.caws.size() == 1 && x.base.empty(),
+        "v3 round trip with REFS and CAWS: " + err);
+  sh::State kfull = k;
+  kfull.caws.assign(wwe2k14::state_keys::kMaxCaws, mv);
+  for (size_t i = 0; i < kfull.caws.size(); ++i) kfull.caws[i].slot = uint8_t(i % 100), kfull.caws[i].rec[2040] = uint8_t(i / 100);
+  Check(sh::EncodeState(kfull, kb, err) && kb.size() <= sh::kMaxStateFile && sh::DecodeState(kb, x, err) && x == kfull, "a state at kMaxCaws records is written and read: " + err);
+  sh::State kbadcaws = k;
+  kbadcaws.caws[0].rec[wwe2k14::state_keys::kCawUsed] = 0;
+  Check(!sh::EncodeState(kbadcaws, bad, err) && Has(err, "CAWS"), "a CAWS record that is not a used attire is never written: " + err);
+  sh::State kbase = k;
+  kbase.base = {{7, 0x1122334455667788ull}};
+  Check(!sh::EncodeState(kbase, bad, err) && Has(err, "BASE"), "a state holding BASE (read from version 2) is never written: " + err);
+  // a version-2 file: REFS and BASE (made here by hand: this build writes version 3 only)
+  const std::string refs2 = wwe2k14::state_keys::EncodeRefs(k.refs);
+  const std::string base2 = wwe2k14::state_keys::EncodeBase({{7, 0x1122334455667788ull}});
+  std::string v2 = good + Framed(s, {{"REFS", refs2}, {"BASE", base2}}).substr(16);
+  v2.replace(0, 8, "SEATST02");
+  Check(sh::DecodeState(v2, x, err) && x.has_refs && x.refs == k.refs && x.base.size() == 1 && x.base[0].print == 0x1122334455667788ull && x.caws.empty(),
+        "a version-2 state file still reads (REFS, BASE): " + err);
+  std::string v2caws = good + Framed(s, {{"CAWS", wwe2k14::state_keys::EncodeCaws(k.caws)}}).substr(16);
+  v2caws.replace(0, 8, "SEATST02");
+  Check(!sh::DecodeState(v2caws, x, err) && Has(err, "unknown tag 'CAWS'") && Has(err, "version 2"), "a version-2 file is closed at its eight blocks: " + err);
+  const std::string v3base = good + Framed(s, {{"BASE", base2}}).substr(16);
+  Check(!sh::DecodeState(v3base, x, err) && Has(err, "unknown tag 'BASE'") && Has(err, "version 3"), "a version-3 file takes no BASE: " + err);
+  std::string v1 = good;
+  v1.replace(0, 8, "SEATST01");
+  Check(sh::DecodeState(v1, x, err) && !x.has_refs && x.base.empty() && x.caws.empty() && x.row == s.row && x.has_cnt,
+        "a version-1 state file still reads (no REFS, no BASE, no CAWS): " + err);
+  std::string v1refs = kb;
+  v1refs.replace(0, 8, "SEATST01");
+  Check(!sh::DecodeState(v1refs, x, err) && Has(err, "unknown tag 'REFS'") && Has(err, "version 1"), "a version-1 file is closed at its six blocks: " + err);
+  std::string badbase = good + Framed(s, {{"REFS", refs2}, {"BASE", std::string(10, '\0')}}).substr(16);
+  badbase.replace(0, 8, "SEATST02");
+  Check(!sh::DecodeState(badbase, x, err) && Has(err, "BASE"), "a BASE block of a broken size is refused: " + err);
+  const std::string badcaws = good + Framed(s, {{"CAWS", std::string(2926, '\x01')}}).substr(16);
+  Check(!sh::DecodeState(badcaws, x, err) && Has(err, "CAWS"), "a CAWS block of a broken size is refused: " + err);
   // the export failure: a state file that cannot be written says so (and Settle then keeps the seat)
   const fs::path blocker = work / "blocker";
   Spit(blocker, "a plain file where a folder is wanted");
@@ -373,6 +442,8 @@ static void TestExportDecision(const fs::path& work) {
   const auto n = sh::NextOwners(&e, r, p, o);
   Check(n && n->count(397) && n->count(398) && n->at(397) == A && n->at(398) == D, "the record keeps A at 397 (his rows are still there) and records D at 398");
   Check(sh::NextPending(&e, o) == std::vector<int>{398}, "only the purged seat is pending");
+  // (S112 STATEKEYS2) the men whose rows stay through the load: the image's owners without every purged seat (a seat kept after a failed export keeps his)
+  Check(sh::StayOwners(e.owners, o) == std::map<int, std::string>({{397, A}}), "StayOwners: the purged seat's man goes, the kept seat's man stays");
 }
 
 // ================================================================ re-target
@@ -489,6 +560,12 @@ static void TestReviewHB() {
   // O6 of a never-edited character: the counters 0, the byte 1 (sub_827F2DC8 +11C, sub_827D8A38: 400 bytes of 1 at B + 0x92C30)
   const std::array<uint8_t, 5> f = sh::FreshCnt();
   Check(f[0] == 0 && f[1] == 0 && f[2] == 0 && f[3] == 0 && f[4] == 1, "fresh O6: u16 0, u16 0, u8 1 (the game's new-save values)");
+  // (S112 GAPSEATS review) which O6 parts a compact index has, by the game's own bounds: the u16 counters below 236, the u8 below 400. A frame's gap seat
+  // answers 235..399 (src\seat_gaps.h), so a page guest on a gap seat keeps his byte across a hand-over (and the seat's next man does not inherit it).
+  auto parts = [](int c) { const sh::CntParts p = sh::CntPartsOf(c); return int(p.u16) * 2 + int(p.u8); };
+  Check(parts(-1) == 0 && parts(400) == 0, "O6 parts: none for no compact index (-1) or 400");
+  Check(parts(0) == 3 && parts(234) == 3 && parts(235) == 3, "O6 parts: counters and byte for 0..235 (235 = the first gap seat, id 108)");
+  Check(parts(236) == 1 && parts(399) == 1, "O6 parts: the byte only for 236..399 (the other gap seats: the counters refuse them)");
   // the status clause on line 1 of game_status.txt
   const std::string cl = std::string(", 2 ") + sh::kUnseenClause;
   Check(sh::WithUnseenClause("in 12", 2) == "in 12" + cl, "status: the clause is appended to 'in N'");

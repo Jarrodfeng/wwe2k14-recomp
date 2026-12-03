@@ -22,10 +22,16 @@
 // and the item cap 76 (sub_8337DBC8 resets past it); rows past the built list keep kind 255 (sub_8337CD28) and are no target.
 // The decisions are pure (templates over a word reader and box callbacks: tools\input_scripts\mouse_caa_unit.cpp, which
 // defines MOUSE_CAA_PURE); the guest part at the end binds them to the game's memory and layout.
+// S114 ARMCORES: the armed target and its click are ONE mouse_ask word (they were separate atomics: a step could read a hover's new
+// target with the older click and accept the wrong item, and its own `click = false` could drop a click stored meanwhile); the step
+// spends only the word it read, and its walk memory is the game thread's own, started over when the word's serial changes.
 #pragma once
 
 #include <atomic>
 #include <cstdint>
+
+#include "mouse_ask.h"          // the target and the click with who armed them, one word with its serial
+#include "mouse_script_core.h"  // ArmedBy
 
 namespace wwe2k14::mouse_caa {
 
@@ -36,9 +42,12 @@ constexpr uint32_t kMixinInScreen = 140;  // S + 140 = the mixin
 constexpr uint32_t kMxInput = 216, kMxFocus = 212, kFocusLevelGlobal = 0x836F3AA4;
 // Offsets from the mixin (screen offset - 140).
 constexpr uint32_t kPressUp = 0x1, kPressDown = 0x2, kPressLeft = 0x4, kPressRight = 0x8, kPressAccept = 0x10;
-// Screen offsets.
-constexpr uint32_t kScLayout = 32, kScRow = 160, kScRows = 164, kScCol = 176, kScCols = 180, kScCategory = 360,
-                   kScItem = 2212, kScMode = 2216, kScScroll = 2236, kScKinds = 360, kKindStride = 24;
+// Screen offsets (S = mixin - 140). kSCategory and kSKinds are both +360, of two different screen classes: the stage picker's
+// category (sub_8338A568, r3 = S of the 0x821B8950 screen) and the part list's first kind word (sub_8337DBC8's walk, S of the
+// 0x821B8078 screen). The prefix is kS, never kSc: kSc names are the scene record's section ids (tools\scene\guest_model_unit.py
+// L3 keeps those unique across src; S114 CLEANUP).
+constexpr uint32_t kSLayout = 32, kSRow = 160, kSRows = 164, kSCol = 176, kSCols = 180, kSCategory = 360,
+                   kSItem = 2212, kSMode = 2216, kSScroll = 2236, kSKinds = 360, kKindStride = 24;
 constexpr int kListRows = 18, kMaxItem = 76, kTileRowsMax = 4, kTileColsMax = 5;
 constexpr int32_t kListRecord = 204, kListSystem = 1103, kListSet = 932, kListBoxL = 882, kListBoxM = 902,
                   kListFrameL = 667, kListFrameM = 767, kListFrameStride = 5;
@@ -56,32 +65,47 @@ struct Hit {
   int at = -1;            // the screen place: list row k, or tile row x 5 + column (a move inside it arms nothing)
 };
 
-// The one state: the live screen (game thread) and the armed target (UI thread sets it, the step reads it).
+// The one state.
 struct State {
+  // Game thread -> UI thread (NoteTickT, at the tick): the live screen.
   std::atomic<uint32_t> mixin{0};
   std::atomic<uint32_t> kind{0};
   std::atomic<uint64_t> seen{0};
-  std::atomic<int32_t> a{0}, b{0};  // target: item (list) / row, column (tiles)
-  std::atomic<bool> click{false};
-  std::atomic<uint64_t> click_frame{0};
-  // the step's own memory of the walk
-  std::atomic<int32_t> last_a{-1}, last_b{-1}, dir{0}, steps{0};
-  std::atomic<bool> pressed{false};
-  std::atomic<int32_t> hover{-1};  // the screen place the last move / click aimed (UI thread)
+  // UI thread -> game thread: the target (the item of a list, mouse_ask::RowCol(row, column) of the tiles) and act 1 = a click (the
+  // accept once there), with who armed it: ONE word, stored by one arm and read in one load.
+  mouse_ask::AskCell ask;
+  // Game thread: the step's memory of the walk of the ask whose serial is `walk` (a new ask starts it over).
+  uint16_t walk = 0;
+  int32_t last_a = -1, last_b = -1, dir = 0, steps = 0;
+  bool pressed = false;
+  // UI thread: the screen place the last move / click aimed, and the live screen it was read on (another screen forgets it).
+  int32_t hover = -1;
+  uint32_t hover_mixin = 0, hover_kind = 0;
 };
 inline State& G() {
   static State s;
   return s;
 }
 
-inline void ResetWalk(State& s) {
+// Game thread: the walk memory, for the ask `a` (kept while it is the same ask, started over for a new one).
+inline void WalkFor(State& s, const mouse_ask::Ask& a) {
+  if (a.serial == s.walk) return;
+  s.walk = a.serial;
   s.last_a = -1, s.last_b = -1, s.dir = 0, s.steps = 0, s.pressed = false;
 }
 
-// The wheel's notches still to press after a wheel of `detents` (src\mouse_caa_wheel.h): what an earlier wheel left counts only while
-// that wheel's step is still the armed action; once a hover / click replaced it (mouse_press holds one action) or it expired, the rest
-// is dropped, so a notch is one press of the wheel turned now, never a burst of an old wheel's leftovers.
-inline int32_t WheelAfter(int32_t left, bool wheel_armed, int detents) { return (wheel_armed ? left : 0) + int32_t(detents); }
+// The wheel's notches still to press (src\mouse_caa_wheel.h WheelNotches: ONE mouse_ask CountCell word, S114 ARMCORES review; it was a
+// static atomic the step zeroed whatever it held, so a wheel turned after the step's load was lost).
+// UI thread, a wheel of `detents`: what an earlier wheel left counts only while that wheel's step is still the armed action; once a
+// hover / click replaced it (mouse_press holds one action) or it expired, the rest is dropped, so a notch is one press of the wheel
+// turned now, never a burst of an old wheel's leftovers (nor another source's: CountCell::Add).
+inline void WheelTurn(mouse_ask::CountCell& c, bool wheel_armed, int detents, mouse_ask::Src src) {
+  if (wheel_armed) c.Add(detents, src, -mouse_ask::CountCell::kNoLimit, mouse_ask::CountCell::kNoLimit);
+  else c.Set(detents, src);
+}
+// Game thread, the wheel's step ends (another screen, the player's own press): the notches it read are dropped, only while they are
+// still the word (a wheel turned since stands: its own arm steps it).
+inline void WheelDrop(mouse_ask::CountCell& c, const mouse_ask::Count& seen) { c.ClearIf(seen); }
 
 // Game thread: the tick of `mixin` (frame = the guest frame). Keeps the live part-list / picker screen.
 template <class Rd>
@@ -90,17 +114,15 @@ inline void NoteTickT(uint32_t mixin, uint64_t frame, Rd rd) {
   const uint32_t vt = rd(mixin);
   Kind k = Kind::kNone;
   if (vt == kListVtable) k = Kind::kList;
-  else if (vt == kPickVtable) k = rd(mixin - kMixinInScreen + kScCategory) == 0 ? Kind::kTiles : Kind::kNone;
+  else if (vt == kPickVtable) k = rd(mixin - kMixinInScreen + kSCategory) == 0 ? Kind::kTiles : Kind::kNone;
   else return;
   // only while it has the input: the part list keeps ticking, gated (+216 = 0 after its accept), while the editor or a
   // screen opened from it has the input, and must not take the live screen from them
   if (rd(mixin + kMxInput) != 2 || int32_t(rd(mixin + kMxFocus)) < int32_t(rd(kFocusLevelGlobal))) return;
   State& s = G();
   if (s.mixin.load() != mixin || s.kind.load() != uint32_t(k)) {
+    s.ask.Clear();  // an ask made for the screen before (first: a UI arm that reads the new mixin below comes after this clear)
     s.mixin = mixin;
-    s.click = false;
-    s.hover = -1;
-    ResetWalk(s);
   }
   s.kind = uint32_t(k);
   s.seen = frame;
@@ -136,9 +158,9 @@ inline bool TileAt(float ux, float uy, int rows, int cols, BoxOf box, int& row, 
 // sub_8337D738). Anything else would walk round the list until the step cap.
 template <class Rd>
 inline bool Landable(uint32_t S, uint32_t mode, int item, Rd rd) {
-  const auto kind = [&](int i) { return rd(S + kScKinds + kKindStride * uint32_t(i)); };
+  const auto kind = [&](int i) { return rd(S + kSKinds + kKindStride * uint32_t(i)); };
   if (mode == 0) return kind(item) == 1;
-  const int cur = int(rd(S + kScItem));
+  const int cur = int(rd(S + kSItem));
   if (cur < 1 || cur > kMaxItem) return false;
   for (int i = cur < item ? cur : item, e = cur < item ? item : cur; i <= e; ++i)
     if (kind(i) != 2) return false;
@@ -152,53 +174,65 @@ inline Hit Resolve(uint32_t mixin, Rd rd, float ux, float uy, ListBox listBox, T
   const uint32_t S = mixin - kMixinInScreen;
   const Kind kind = Kind(G().kind.load());
   if (kind == Kind::kList) {
-    const uint32_t mode = rd(S + kScMode);
+    const uint32_t mode = rd(S + kSMode);
     if (mode > 1) return h;
     const int k = ListRowAt(ux, uy, listBox);
     if (k < 0) return h;
-    const int item = int(rd(S + kScScroll)) + k;
+    const int item = int(rd(S + kSScroll)) + k;
     if (item < 1 || item > kMaxItem || !Landable(S, mode, item, rd)) return h;
     h.kind = Kind::kList, h.item = item, h.at = k;
   } else if (kind == Kind::kTiles) {
     int r = 0, c = 0;
-    if (!TileAt(ux, uy, int(rd(S + kScRows)), int(rd(S + kScCols)), tileBox, r, c)) return h;
+    if (!TileAt(ux, uy, int(rd(S + kSRows)), int(rd(S + kSCols)), tileBox, r, c)) return h;
     h.kind = Kind::kTiles, h.row = r, h.col = c, h.at = r * kTileColsMax + c;
   }
   return h;
 }
 
-// Fix the target. A move (click false) over the target already fixed keeps a click that is waiting.
-// Returns false when the hit is not of the live screen.
-inline bool Aim(const Hit& h, bool click, uint64_t frame) {
+// UI thread: fix the target, one store. A move (click false) over the target of a click that is waiting keeps the click; a move to
+// another target, or over a click whose step can no longer spend it (`step_live` false: the press expired, kClickFrames), replaces
+// it with a hover. Returns false when the hit is not of the live screen.
+inline bool Aim(const Hit& h, bool click, bool step_live) {
   State& s = G();
   if (h.kind == Kind::kNone || uint32_t(h.kind) != s.kind.load()) return false;
-  const int32_t a = h.kind == Kind::kList ? h.item : h.row, b = h.kind == Kind::kList ? 0 : h.col;
-  const bool same = s.a.load() == a && s.b.load() == b;
-  const bool waiting = s.click.load() && frame <= s.click_frame.load() + kClickFrames;
-  s.a = a, s.b = b;
-  s.click = click || (same && waiting);
-  if (click) s.click_frame = frame;
-  ResetWalk(s);
+  const int target = h.kind == Kind::kList ? h.item : mouse_ask::RowCol(h.row, h.col);
+  if (click) {
+    s.ask.Click(mouse_ask::Ask{target, 1}, mouse_script::ArmedBy());
+  } else if (!s.ask.Aim(target, mouse_script::ArmedBy())) {  // a click is waiting (Aim refused, the word untouched)
+    if (!step_live || s.ask.Load().target != target) s.ask.Click(mouse_ask::Ask{target, 0}, mouse_script::ArmedBy());
+  }
   return true;
 }
 
-// ---- The press steps (mouse_press::Step shape, `rd` reads the guest word).
+// ---- The press steps (mouse_press::Step shape, `rd` reads the guest word). Each reads the ask once.
+// On the target: the ask read is spent, only while it is still that word (an ask stored since, an identical click too: the next
+// fill walks it, done stays false); a click's accept follows.
+inline uint32_t Reached(State& s, const mouse_ask::Ask& a, bool& done) {
+  if (!s.ask.ClearIf(a)) return 0;
+  done = true;
+  return a.select() ? kPressAccept : 0;
+}
+// The walk cannot reach it: the ask read ends with nothing pressed (one stored since stays on: walked at the next fill).
+inline uint32_t GiveUp(State& s, const mouse_ask::Ask& a, bool& done) {
+  done = s.ask.ClearIf(a);
+  return 0;
+}
+
 template <class Rd>
 inline uint32_t ListStepT(uint32_t mixin, bool& done, Rd rd) {
   State& s = G();
+  const mouse_ask::Ask a = s.ask.Load();  // the target, the click and who armed them, one load
+  WalkFor(s, a);
   const uint32_t S = mixin - kMixinInScreen;
-  const uint32_t mode = rd(S + kScMode);
-  if (mode > 1 || s.kind.load() != uint32_t(Kind::kList)) return done = true, 0;
-  const int32_t item = int32_t(rd(S + kScItem)), target = s.a.load();
-  if (item == target) {
-    done = true;
-    return s.click.exchange(false) ? kPressAccept : 0;
-  }
-  const int32_t d = target > item ? 1 : -1, last = s.last_a.load(), dir = s.dir.load();
-  const bool stuck = s.pressed.load() && item == last;                             // the press moved nothing
-  const bool wrapped = s.pressed.load() && dir != 0 && (item - last) * dir < 0;    // it sent the item the other way
-  const bool flipped = dir != 0 && d != dir;                                       // passed it (a skipped row)
-  if (stuck || wrapped || flipped || s.steps.fetch_add(1) >= kMaxSteps) return done = true, s.click = false, 0;
+  const uint32_t mode = rd(S + kSMode);
+  if (mode > 1 || s.kind.load() != uint32_t(Kind::kList) || a.target < 0) return done = true, 0;
+  const int32_t item = int32_t(rd(S + kSItem)), target = a.target;
+  if (item == target) return Reached(s, a, done);
+  const int32_t d = target > item ? 1 : -1, last = s.last_a, dir = s.dir;
+  const bool stuck = s.pressed && item == last;                             // the press moved nothing
+  const bool wrapped = s.pressed && dir != 0 && (item - last) * dir < 0;    // it sent the item the other way
+  const bool flipped = dir != 0 && d != dir;                                // passed it (a skipped row)
+  if (stuck || wrapped || flipped || s.steps++ >= kMaxSteps) return GiveUp(s, a, done);
   s.dir = d, s.last_a = item, s.pressed = true;
   return d > 0 ? kPressDown : kPressUp;
 }
@@ -206,33 +240,35 @@ inline uint32_t ListStepT(uint32_t mixin, bool& done, Rd rd) {
 template <class Rd>
 inline uint32_t TileStepT(uint32_t mixin, bool& done, Rd rd) {
   State& s = G();
-  if (s.kind.load() != uint32_t(Kind::kTiles)) return done = true, 0;
+  const mouse_ask::Ask a = s.ask.Load();  // the tile, the click and who armed them, one load
+  WalkFor(s, a);
+  if (s.kind.load() != uint32_t(Kind::kTiles) || a.target < 0) return done = true, 0;
   // the mixin's own row (+20 = S+160) and column (+36 = S+176)
-  const int32_t row = int32_t(rd(mixin + kScRow - kMixinInScreen)), col = int32_t(rd(mixin + kScCol - kMixinInScreen));
-  const int32_t tr = s.a.load(), tc = s.b.load();
-  if (row == tr && col == tc) {
-    done = true;
-    return s.click.exchange(false) ? kPressAccept : 0;
-  }
-  const bool stuck = s.pressed.load() && row == s.last_a.load() && col == s.last_b.load();
-  if (stuck || s.steps.fetch_add(1) >= kMaxSteps) return done = true, s.click = false, 0;
+  const int32_t row = int32_t(rd(mixin + kSRow - kMixinInScreen)), col = int32_t(rd(mixin + kSCol - kMixinInScreen));
+  const int32_t tr = mouse_ask::RowOf(a.target), tc = mouse_ask::ColOf(a.target);
+  if (row == tr && col == tc) return Reached(s, a, done);
+  const bool stuck = s.pressed && row == s.last_a && col == s.last_b;
+  if (stuck || s.steps++ >= kMaxSteps) return GiveUp(s, a, done);
   s.last_a = row, s.last_b = col, s.pressed = true;
   if (row != tr) return row < tr ? kPressDown : kPressUp;
   return col < tc ? kPressRight : kPressLeft;
 }
 
-// UI thread: a move (click false) or click with the hit `h`; arm(mixin, kind) arms the press step. A move inside the row /
-// tile the last move aimed arms nothing: the list scrolls under a still pointer, so re-reading that row's item at each
-// small move would chase it (the other mouse lists arm once per row as well, src\mouse_cas.h). A move onto another row /
-// tile, or a click, aims what is under the pointer now. True when the point is on a row / tile of the live screen.
+// UI thread: a move (click false) or click with the hit `h`; arm(mixin, kind) arms the press step; `step_live` = the armed step can
+// still spend a click (Aim). A move inside the row / tile the last move aimed on the same live screen arms nothing: the list scrolls
+// under a still pointer, so re-reading that row's item at each small move would chase it (the other mouse lists arm once per row as
+// well, src\mouse_cas.h). A move onto another row / tile, or a click, aims what is under the pointer now. True when the point is on a
+// row / tile of the live screen.
 template <class ArmFn>
-inline bool ArmT(const Hit& h, bool click, uint64_t frame, ArmFn arm) {
+inline bool ArmT(const Hit& h, bool click, bool step_live, ArmFn arm) {
   State& s = G();
   if (h.kind == Kind::kNone) return s.hover = -1, false;
-  if (!click && h.at == s.hover.load()) return true;
-  if (!Aim(h, click, frame)) return s.hover = -1, false;
+  const uint32_t mixin = s.mixin.load(), kind = s.kind.load();
+  if (s.hover_mixin != mixin || s.hover_kind != kind) s.hover = -1, s.hover_mixin = mixin, s.hover_kind = kind;  // another screen
+  if (!click && h.at == s.hover) return true;
+  if (!Aim(h, click, step_live)) return s.hover = -1, false;
   s.hover = h.at;
-  arm(s.mixin.load(), h.kind);
+  arm(mixin, h.kind);
   return true;
 }
 
@@ -253,11 +289,13 @@ using mouse_hit::Word;
 
 inline uint64_t Frame() { return g_guest_frame.load(std::memory_order_relaxed); }
 
-// The player's own pad press in this tick (the game's fill wrote the press word) wins: the mouse's walk and click end (S111 WIRE).
+// The player's own pad press in this tick (the game's fill wrote the press word) wins: the mouse's walk and click end (S111 WIRE),
+// the ask dropped only while it is the word read here (S114 ARMCORES: a click stored since stays).
 inline bool PadWins(uint32_t mixin, bool& done) {
   if (!Word(mixin + mouse_press::kPressWord)) return false;
   done = true;
-  G().click = false;
+  const mouse_ask::Ask a = G().ask.Load();
+  G().ask.ClearIf(a);
   return true;
 }
 inline uint32_t ListStep(uint32_t mixin, bool& done) { return PadWins(mixin, done) ? 0 : ListStepT(mixin, done, Word); }
@@ -286,7 +324,7 @@ inline void NoteTick(uint32_t mixin) { NoteTickT(mixin, Frame(), Word); }
 
 inline Hit HitAt(float ux, float uy) {
   if (!IsLive(Frame())) return Hit{};
-  const uint32_t mixin = G().mixin.load(), S = mixin - kMixinInScreen, X = Word(S + kScLayout);
+  const uint32_t mixin = G().mixin.load(), S = mixin - kMixinInScreen, X = Word(S + kSLayout);
   if (!X) return Hit{};
   return Resolve(
       mixin, Word, ux, uy, [X](int k) { return ListBoxOf(X, k); }, [X](int r, int c) { return TileBoxOf(X, r, c); });
@@ -294,7 +332,7 @@ inline Hit HitAt(float ux, float uy) {
 
 // UI thread. True when the point is on a row / tile of the live screen (the caller then skips its other branches).
 inline bool Arm(const Hit& h, bool click) {
-  return ArmT(h, click, Frame(),
+  return ArmT(h, click, mouse_press::Live(G().mixin.load()),
               [](uint32_t mixin, Kind k) { mouse_press::Arm(mixin, k == Kind::kList ? &ListStep : &TileStep); });
 }
 inline bool OnMove(float ux, float uy) { return Arm(HitAt(ux, uy), false); }

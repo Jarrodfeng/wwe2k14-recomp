@@ -283,9 +283,10 @@ inline bool LoadJboy(const Bytes& blob, const JboyOptions& o, Model& m, std::str
   const Reader r{blob.data() + 8, body_len};
   const uint32_t nmesh = r.u32(0x10), mesh_tab = r.u32(0x14), nnode = r.u32(0x18), ntex = r.u32(0x1C),
                  node_tab = r.u32(0x20), tex_tab = r.u32(0x24);
-  if (nmesh > 512 || !r.ok(mesh_tab, uint64_t(nmesh) * 0xB8)) return err = o.part + ": mesh table out of range", false;
-  if (nnode > 4096 || !r.ok(node_tab, uint64_t(nnode) * 80)) return err = o.part + ": node table out of range", false;
-  if (ntex > 256 || !r.ok(tex_tab, uint64_t(ntex) * 16)) return err = o.part + ": texture-name table out of range", false;
+  // S113 OURCAPS: each table is bounded by the entry body it lies in (r.ok), never by a count of ours (was 512 meshes / 4096 nodes / 256 names): a mod's model is as big as its file
+  if (!r.ok(mesh_tab, uint64_t(nmesh) * 0xB8)) return err = o.part + ": mesh table out of range", false;
+  if (!r.ok(node_tab, uint64_t(nnode) * 80)) return err = o.part + ": node table out of range", false;
+  if (!r.ok(tex_tab, uint64_t(ntex) * 16)) return err = o.part + ": texture-name table out of range", false;
 
   // Skeleton (wrestlers): merge by name into the model's bone list; node_map[piece node] = model bone index.
   std::vector<int> node_map(nnode, 0);
@@ -427,8 +428,8 @@ inline bool LoadJboy(const Bytes& blob, const JboyOptions& o, Model& m, std::str
           dc->params.push_back(std::move(p));
         }
     }
-    if (N == 0 || N > 400000) {
-      m.warnings.push_back("mesh with zero or absurd vertex count skipped");
+    if (N == 0) {   // S113 OURCAPS: no vertex cap of ours (was 400,000): the streams below must tile and lie inside the body (r.ok), which bounds N by the file itself
+      m.warnings.push_back("mesh with zero vertices skipped");
       continue;
     }
     const uint32_t npal = std::min<uint32_t>(r.u32(rec + 8), 20);
@@ -470,7 +471,7 @@ inline bool LoadJboy(const Bytes& blob, const JboyOptions& o, Model& m, std::str
     // its own offset (a single group: right after the head). The type word is 6 (triangle strip), stored either as
     // bytes 06 00 00 00 or 00 00 00 06 (both seen; unconfirmed why).
     const uint32_t first_ptr = r.u32(ib + 8);
-    if (first_ptr < ib + 12 || (first_ptr - ib) % 12 != 0 || (first_ptr - ib) / 12 > 64 || !r.ok(ib, first_ptr - ib)) {
+    if (first_ptr < ib + 12 || (first_ptr - ib) % 12 != 0 || !r.ok(ib, first_ptr - ib)) {   // (S113 OURCAPS review: the head is bounded by the body, no 64-group cap of ours)
       m.warnings.push_back("index block head not understood: mesh skipped");
       continue;
     }

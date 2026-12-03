@@ -71,6 +71,21 @@ def main():
     ok('A second run counted from its own start', claim_of(con, img, fs[3], base + 24, 1))
     twin('A wrong slot (slot 1 claimed = third function)', claim_slot(con, img, t, 1, 'sub_82100200'))
     twin('A wrong table in --of (slot 3)', claim_of(con, img, fs[2], t, 3))
+    # S114 LODGE: a table ends where the next vtable starts (a lis-pair immediate whose word is a function: vtcut.py's rule), not at the
+    # next non-function word: the planted next start is the third word of the first run
+    con.execute('CREATE TABLE imms(func INTEGER, value INTEGER, op TEXT)')
+    con.execute('INSERT INTO imms VALUES(?,?,?)', (fs[0], t + 8, 'lis+addi'))
+    cut = qvtable.slots_of(con, img, t, 64, None, False)
+    ok('A the table stops at the next vtable start (2 slots, said in the header)', cut['table_slots'] == 2 and '0x%08X' % (t + 8) in cut['ends'])
+    real_ns = qvtable.next_start
+    qvtable.next_start = (lambda *_a: None)       # planted twin: the old read, to the first non-function word
+    try:
+        old = qvtable.slots_of(con, img, t, 64, None, False)
+    finally:
+        qvtable.next_start = real_ns
+    twin('A planted twin: without the next-start cut the table is read on into the next one (4 slots)',
+         old['table_slots'] == 2 and '0x%08X' % (t + 8) in old['ends'])
+    con.execute('DROP TABLE imms')
 
     real = os.path.join(os.path.dirname(HERE), '..', 'out', 'harness', 'index')
     try:
@@ -89,6 +104,8 @@ def main():
         twin('C slot 3 of 0x8206AF90 = sub_82BD3AB8 (wrong-slot twin)', claim_slot(rc, rimg, 0x8206AF90, 3, 'sub_82BD3AB8'))
         twin('C slot 2 of 0x8206C7A0 = sub_827C17B8 (wrong table twin)', claim_slot(rc, rimg, 0x8206C7A0, 2, 'sub_827C17B8'))
         twin('C --of lists 0x8206AF90 slot 3 (wrong-slot twin)', claim_of(rc, rimg, 0x82BD3AB8, 0x8206AF90, 3))
+        mixin = qvtable.slots_of(rc, rimg, 0x82040728, 128, None, False)       # S114 LODGE: a mixin table runs into its object's (0x82040800)
+        ok('B 0x82040728 ends at the next vtable 0x82040800 (54 slots, not 83)', mixin['table_slots'] == 54 and '0x82040800' in mixin['ends'])
     if fails:
         print(f'{len(fails)} check(s) failed')
         return 1

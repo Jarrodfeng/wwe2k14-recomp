@@ -12,6 +12,7 @@
 //    pac directories, the name texts, row SLOT, the model names). Exit code = failures.
 #include <algorithm>
 #include <chrono>
+#include <thread>  // (S112 LAUNCHOPT review: screen_text_cases.h waits for a background seat count)
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -800,7 +801,7 @@ static void TronBandUnits(const std::string& game, const std::string& dlc) {
 int main(int argc, char** argv) {
   std::string game, dlc, mods, source, ref, name = "Mr. Kennedy", short_name = "KENNEDY", stfs_dir, migrate_dir;
   int slot = 397, base = 100, ent = -1, count = 1, tron_slot = 0, tron_from = 0, guests = 0, residents = 3;
-  bool self_only = false, render = false, fit = false, retire = false, library = false, bind = false;
+  bool self_only = false, render = false, fit = false, retire = false, library = false, bind = false, attire = false;
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -822,6 +823,7 @@ int main(int argc, char** argv) {
     else if (a == "--count") count = std::max(1, std::atoi(next().c_str()));
     else if (a == "--fit-cases") fit = true;  // Session 101 (lane 199), on the library + frame
     else if (a == "--library-cases") library = true;  // S110 SEAT-A: the library against the reference pack, the 500-card library, migration
+    else if (a == "--attire-cases") attire = true;  // S112 ATTCORE review: his attire rows built, then removed (no reference pack)
     else if (a == "--bind-cases") bind = true;  // S110 SEAT3 review: a card re-targeted by the bind core equals the importer's card for that seat
     else if (a == "--guests") guests = std::max(0, std::atoi(next().c_str()));  // S110 SEAT3-R: a library of --residents R + N library characters (guest_library.h)
     else if (a == "--residents") residents = std::max(0, std::atoi(next().c_str()));
@@ -858,6 +860,11 @@ int main(int argc, char** argv) {
   }
   if (bind) {
     BindCases(env);
+    std::printf("failures: %d\n", g_fail);
+    return g_fail;
+  }
+  if (attire) {
+    AttireCases(env);
     std::printf("failures: %d\n", g_fail);
     return g_fail;
   }

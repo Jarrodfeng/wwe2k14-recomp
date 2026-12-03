@@ -119,7 +119,7 @@ def bone_rows(rec):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('case')
+    ap.add_argument('case', nargs='?')  # S114: optional, so `--selftest` alone runs (the log_readers lint calls it that way)
     ap.add_argument('--frames', default='100:340:40')
     ap.add_argument('--calls-offset', type=int, default=0)
     ap.add_argument('--bones-offsets', default='-1,0,1')
@@ -127,6 +127,9 @@ def main():
     a = ap.parse_args()
     if a.selftest:
         selftest()
+        return
+    if not a.case:
+        ap.error('the following arguments are required: case')
     cap = L.Capture(os.path.join(a.case, 'capture') if os.path.isdir(os.path.join(a.case, 'capture')) else a.case)
     lo, hi, st = [int(x) for x in a.frames.split(':')]
     offs = [int(x) for x in a.bones_offsets.split(',')]

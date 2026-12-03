@@ -1,0 +1,25 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 3: the title: PRESS START by a click (PRESSSTART), then the main menu.
+# Coordinates (game 1280 x 720) from the pass-1 / pass-2 screenshots. No screenshot sits between a hover and its click (a stall ages the live aim).
+on_fail quit
+log bench: start scene mouse_rt3_pressstart
+include boot_boxes
+wait_file SaveData.Dat 7200
+wait_state boot_step 3 1800 2
+wait_frames 120
+log rt: title up
+mouse_move 640 600
+wait_frames 30
+log rt: click on the title
+mouse_click left 640 600
+wait_frames 60
+log_state boot_step
+wait_state boot_step 4 600 2
+log rt: click took PRESS START
+press_until_state A boot_step >=5 10 30
+wait_file MNUIHD.PAC 1800
+wait_state menu 1 1200 2 optional
+log bench: done
+wait_frames 20
+quit

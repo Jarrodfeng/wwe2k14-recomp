@@ -1,0 +1,261 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK: OPTIONS list, MATCH RULES (list, list, the rules page: arrows vs text) and GAMEPLAY > its pages. Question: on a value row, does the row text only select, do the arrow glyphs step, does the wheel / right click do their part.
+# Every step logs "rt: ..." so the game log's [wwe2k14][mouse] lines can be cut per step. Mouse points are in the game's 1280 x 720 screen.
+# Run: tools\bench\run_list.ps1 -Scripts <this> (frozen save mirrored per run; nothing saved). The route only drives the mouse: where a page needs the pad to get
+# there, it is a pad press with a state wait, so a mouse step that is not taken does not lose the later steps.
+on_fail quit
+log bench: start scene mouse_rt_options
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_options
+wait_frames 90
+log_state menu
+log_state cursor
+log rt: step 1: OPTIONS list (menu 4): hover seven rows, wheel, no click
+log rt: sweep options list begins
+mouse_move 640 250
+wait_frames 20
+log rt: hover 640 250 options list
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 options list
+mouse_move 640 350
+wait_frames 20
+log rt: hover 640 350 options list
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 options list
+mouse_move 640 450
+wait_frames 20
+log rt: hover 640 450 options list
+mouse_move 640 500
+wait_frames 20
+log rt: hover 640 500 options list
+mouse_move 640 550
+wait_frames 20
+log rt: hover 640 550 options list
+log rt: sweep options list ends
+screenshot rt_opt_list
+mouse_wheel 1
+wait_frames 30
+mouse_wheel -1
+wait_frames 30
+log rt: step 2: MATCH RULES list (menu 19), ONE ON ONE list (30), NORMAL rules page (1001)
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu 19 8 60 5
+wait_frames 90
+log rt: sweep rules type list begins
+mouse_move 640 250
+wait_frames 20
+log rt: hover 640 250 rules type list
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 rules type list
+mouse_move 640 350
+wait_frames 20
+log rt: hover 640 350 rules type list
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 rules type list
+log rt: sweep rules type list ends
+screenshot rt_rules_list19
+press_until_state A menu 30 8 60 5
+wait_frames 90
+log rt: sweep rules one on one list begins
+mouse_move 640 250
+wait_frames 20
+log rt: hover 640 250 rules one on one list
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 rules one on one list
+mouse_move 640 350
+wait_frames 20
+log rt: hover 640 350 rules one on one list
+log rt: sweep rules one on one list ends
+screenshot rt_rules_list30
+press_until_state A menu 1001 8 60 5
+wait_frames 150
+log_state menu
+log_state screen_mode
+log_state cursor
+log_text 12
+screenshot rt_rules_page0
+log rt: step 3: the rules page: hover label / value / arrows of rows 0..3 (rows y 246 + 24 n; value box x 902..1206)
+mouse_move 560 246
+wait_frames 20
+log rt: hover 560 246 row0 label
+mouse_move 1054 246
+wait_frames 20
+log rt: hover 1054 246 row0 value text
+mouse_move 915 246
+wait_frames 20
+log rt: hover 915 246 row0 left arrow guess
+mouse_move 1195 246
+wait_frames 20
+log rt: hover 1195 246 row0 right arrow guess
+mouse_move 560 270
+wait_frames 20
+log rt: hover 560 270 row1 label
+mouse_move 1054 270
+wait_frames 20
+log rt: hover 1054 270 row1 value text
+mouse_move 915 270
+wait_frames 20
+log rt: hover 915 270 row1 left arrow guess
+mouse_move 1195 270
+wait_frames 20
+log rt: hover 1195 270 row1 right arrow guess
+mouse_move 560 294
+wait_frames 20
+log rt: hover 560 294 row2 label
+mouse_move 1054 294
+wait_frames 20
+log rt: hover 1054 294 row2 value text
+mouse_move 915 294
+wait_frames 20
+log rt: hover 915 294 row2 left arrow guess
+mouse_move 1195 294
+wait_frames 20
+log rt: hover 1195 294 row2 right arrow guess
+mouse_move 560 318
+wait_frames 20
+log rt: hover 560 318 row3 label
+mouse_move 1054 318
+wait_frames 20
+log rt: hover 1054 318 row3 value text
+mouse_move 915 318
+wait_frames 20
+log rt: hover 915 318 row3 left arrow guess
+mouse_move 1195 318
+wait_frames 20
+log rt: hover 1195 318 row3 right arrow guess
+screenshot rt_rules_hover
+log rt: step 3b: click row 0 LABEL (expect: select only, no value change)
+log rt: click left 560 246 row0 label
+mouse_click left 560 246
+wait_frames 45
+screenshot rt_rules_c_label
+log rt: step 3c: click row 0 VALUE TEXT (expect: select only)
+log rt: click left 1054 246 row0 value text
+mouse_click left 1054 246
+wait_frames 45
+screenshot rt_rules_c_value
+log rt: step 3d: click row 0 RIGHT arrow glyph (expect: one RIGHT, value changes)
+log rt: click left 1195 246 row0 right arrow guess
+mouse_click left 1195 246
+wait_frames 45
+screenshot rt_rules_c_right
+log rt: step 3e: click row 0 LEFT arrow glyph (expect: one LEFT, back)
+log rt: click left 915 246 row0 left arrow guess
+mouse_click left 915 246
+wait_frames 45
+screenshot rt_rules_c_left
+log rt: step 3f: row 2: right arrow, then label
+log rt: click left 1195 294 row2 right arrow guess
+mouse_click left 1195 294
+wait_frames 45
+screenshot rt_rules_c_row2_right
+log rt: click left 560 294 row2 label
+mouse_click left 560 294
+wait_frames 45
+screenshot rt_rules_c_row2_label
+log rt: step 3g: wheel on the page
+mouse_wheel 1
+wait_frames 40
+screenshot rt_rules_wheel_down
+mouse_wheel -1
+wait_frames 40
+screenshot rt_rules_wheel_up
+log rt: step 3h: right click = B (expect: back to menu 30)
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 90
+screenshot rt_rules_right_click
+log_state menu
+log rt: step 4: back out to OPTIONS, then GAMEPLAY (menu 20) > its first page
+press_until_state B menu 4 8 60 5 if_needed
+wait_frames 60
+press_until_state DOWN cursor 2 8 30 5 if_needed
+press_until_state A menu 20 8 60 5
+wait_frames 90
+log rt: sweep gameplay list begins
+mouse_move 640 250
+wait_frames 20
+log rt: hover 640 250 gameplay list
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 gameplay list
+mouse_move 640 350
+wait_frames 20
+log rt: hover 640 350 gameplay list
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 gameplay list
+log rt: sweep gameplay list ends
+screenshot rt_gameplay_list
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu !=20 8 60 5
+wait_frames 150
+log_state menu
+log_state screen_mode
+log_state cursor
+log_text 12
+screenshot rt_gameplay_page
+log rt: step 5: the option page (MATCH OPTIONS): value rows
+mouse_move 560 246
+wait_frames 20
+log rt: hover 560 246 opt row0 label
+mouse_move 1054 246
+wait_frames 20
+log rt: hover 1054 246 opt row0 value
+mouse_move 560 270
+wait_frames 20
+log rt: hover 560 270 opt row1 label
+mouse_move 1054 270
+wait_frames 20
+log rt: hover 1054 270 opt row1 value
+mouse_move 560 294
+wait_frames 20
+log rt: hover 560 294 opt row2 label
+mouse_move 1054 294
+wait_frames 20
+log rt: hover 1054 294 opt row2 value
+mouse_move 560 318
+wait_frames 20
+log rt: hover 560 318 opt row3 label
+mouse_move 1054 318
+wait_frames 20
+log rt: hover 1054 318 opt row3 value
+mouse_move 560 342
+wait_frames 20
+log rt: hover 560 342 opt row4 label
+mouse_move 1054 342
+wait_frames 20
+log rt: hover 1054 342 opt row4 value
+screenshot rt_gameplay_hover
+log rt: click left 560 246 opt row0 label
+mouse_click left 560 246
+wait_frames 45
+screenshot rt_gameplay_c_label
+log rt: click left 1054 246 opt row0 value text
+mouse_click left 1054 246
+wait_frames 45
+screenshot rt_gameplay_c_value
+log rt: click left 1195 246 opt row0 right arrow guess
+mouse_click left 1195 246
+wait_frames 45
+screenshot rt_gameplay_c_right
+log rt: click left 915 246 opt row0 left arrow guess
+mouse_click left 915 246
+wait_frames 45
+screenshot rt_gameplay_c_left
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 90
+screenshot rt_gameplay_right_click
+log_state menu
+log bench: done
+wait_frames 20
+quit

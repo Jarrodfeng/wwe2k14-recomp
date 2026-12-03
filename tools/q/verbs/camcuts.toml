@@ -1,0 +1,13 @@
+name = "camcuts"
+module = "qcamcuts"
+errors = ["qcamcuts.CamError"]
+
+[[usage]]
+order = 101
+text = '''  camcuts --summary | --track NAME.. | --over N [--under M] [--turn-under D] | --rot-only [--rot DEG] [--view pair|shown] [--split N] [--group entrance|scene|mot] [--limit N] [--rebuild]   the CAMERA-CUT INDEX:
+                                 every camera motion of the game (entrance banks, Season / Winning scenes, mot pac camera tracks) as raw steps: the largest real eye / turn step, every cut (frame, eye jump,
+                                 turn, where the odd frame sits: mid / old / new / line / else), the gap between the largest real step and the smallest cut; the split is the query's (default 30, printed) (tools/q/qcamcuts.py)'''
+
+[[route]]
+order = 101
+text = '''- a camera cut / jump question (how big is a real camera step, which steps are cuts, is the in-between frame at the midpoint): camcuts --summary | --track NAME | --over N'''

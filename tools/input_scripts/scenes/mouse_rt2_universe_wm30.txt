@@ -1,0 +1,242 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 2: Universe hub tabs (x 346..370, y 352..480), CUSTOMIZE page; 30 Years era cards and X = OPTIONS by pad then mouse over its 12 rows.
+# Coordinates (game 1280 x 720) read from the pass-1 screenshots (mouse_rt_*.txt). Each step logs "rt: ...".
+on_fail quit
+log bench: start scene mouse_rt2_universe_wm30
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_universe
+wait_frames 200
+screenshot rt2_uni_0
+mouse_move 346 352
+wait_frames 25
+log rt: hover 346 352 hub tab y352
+mouse_move 370 384
+wait_frames 25
+log rt: hover 370 384 hub tab y384
+mouse_move 370 416
+wait_frames 25
+log rt: hover 370 416 hub tab y416
+mouse_move 370 448
+wait_frames 25
+log rt: hover 370 448 hub tab y448
+mouse_move 346 480
+wait_frames 25
+log rt: hover 346 480 hub tab y480
+log rt: click CUSTOMIZE UNIVERSE (tab 5)
+log rt: click left 346 480 CUSTOMIZE tab
+mouse_click left 346 480
+wait_frames 200
+screenshot rt2_uni_customize
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 customize page
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 customize page
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 customize page
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 customize page
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 customize page
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 customize page
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 customize page
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 customize page
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 customize page
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 customize page
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 customize page
+log rt: click left 640 300 customize centre
+mouse_click left 640 300
+wait_frames 200
+screenshot rt2_uni_cust_click
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 customize page 2
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 customize page 2
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 customize page 2
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 customize page 2
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 customize page 2
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 customize page 2
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 customize page 2
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 customize page 2
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 customize page 2
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 customize page 2
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 customize page 2
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt2_uni_back1
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt2_uni_back2
+press_until_state B menu 1 8 90 5 if_needed
+wait_frames 120
+include menu_to_wm30
+wait_frames 200
+screenshot rt2_wm_cards
+mouse_move 406 282
+wait_frames 25
+log rt: hover 406 282 card 0
+mouse_move 640 282
+wait_frames 25
+log rt: hover 640 282 card 1 (locked)
+mouse_move 940 282
+wait_frames 25
+log rt: hover 940 282 card 2 (locked)
+log rt: click left 640 282 locked card 1
+mouse_click left 640 282
+wait_frames 100
+screenshot rt2_wm_click_locked
+log rt: click left 406 282 card 0
+mouse_click left 406 282
+wait_frames 300
+screenshot rt2_wm_card0
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 wm30 after card 0
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 wm30 after card 0
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 wm30 after card 0
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 wm30 after card 0
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 wm30 after card 0
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 wm30 after card 0
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 wm30 after card 0
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 wm30 after card 0
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 wm30 after card 0
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 wm30 after card 0
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 wm30 after card 0
+press B
+wait_frames 200
+screenshot rt2_wm_back_cards
+press X
+wait_frames 250
+screenshot rt2_wm_options
+mouse_move 640 100
+wait_frames 25
+log rt: hover 640 100 wm30 options
+mouse_move 640 130
+wait_frames 25
+log rt: hover 640 130 wm30 options
+mouse_move 640 160
+wait_frames 25
+log rt: hover 640 160 wm30 options
+mouse_move 640 190
+wait_frames 25
+log rt: hover 640 190 wm30 options
+mouse_move 640 220
+wait_frames 25
+log rt: hover 640 220 wm30 options
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 wm30 options
+mouse_move 640 280
+wait_frames 25
+log rt: hover 640 280 wm30 options
+mouse_move 640 310
+wait_frames 25
+log rt: hover 640 310 wm30 options
+mouse_move 640 340
+wait_frames 25
+log rt: hover 640 340 wm30 options
+mouse_move 640 370
+wait_frames 25
+log rt: hover 640 370 wm30 options
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 wm30 options
+mouse_move 640 430
+wait_frames 25
+log rt: hover 640 430 wm30 options
+mouse_move 640 460
+wait_frames 25
+log rt: hover 640 460 wm30 options
+mouse_move 640 490
+wait_frames 25
+log rt: hover 640 490 wm30 options
+mouse_move 640 520
+wait_frames 25
+log rt: hover 640 520 wm30 options
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 wm30 options
+mouse_move 640 580
+wait_frames 25
+log rt: hover 640 580 wm30 options
+mouse_move 640 610
+wait_frames 25
+log rt: hover 640 610 wm30 options
+mouse_move 640 640
+wait_frames 25
+log rt: hover 640 640 wm30 options
+mouse_move 640 670
+wait_frames 25
+log rt: hover 640 670 wm30 options
+log rt: click left 640 300 options row
+mouse_click left 640 300
+wait_frames 60
+screenshot rt2_wm_opt_c1
+log rt: click left 641 300 options row again
+mouse_click left 641 300
+wait_frames 60
+screenshot rt2_wm_opt_c2
+log bench: done
+wait_frames 20
+quit

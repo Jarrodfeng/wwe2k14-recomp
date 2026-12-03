@@ -149,6 +149,7 @@ struct Act {
   bool commit = false;   // press the game's A (mode open -> commits). With setAxes in the same Act: the axes first.
   bool revert = false;   // press the game's B (mode open -> reverts to the backup)
   bool eat = false;      // the click was ours: do not pass it on
+  bool scripted = false;  // with commit: the click that asked it was a script's (its A is armed with that source, S114 SCRIPTSTAND)
   bool Any() const { return open || cancel || setAxes || commit || revert; }
 };
 
@@ -163,6 +164,7 @@ struct Picker {
   Field field = Field::kClosed;  // the page's mode as the last Sync read it
   int32_t wx = 0, wy = 0;        // the values under the pointer while the open is in flight
   bool lockWanted = false;       // a second click came while the open was in flight
+  bool lockScripted = false;     // ... and it was a script's (the commit Sync makes for it carries that source)
   bool armedSeen = false;        // the open's last frame known armed is valid
   uint64_t armedFrame = 0;
 
@@ -176,7 +178,8 @@ struct Picker {
     else if (state == State::kOpening) wx = vx, wy = vy;
     return a;
   }
-  Act OnLeftClick(bool in, int32_t vx, int32_t vy) {
+  // `scripted`: the click is a script's own event (mouse_script::Scripted), carried by the commit it asks.
+  Act OnLeftClick(bool in, int32_t vx, int32_t vy, bool scripted) {
     Act a;
     switch (state) {
       case State::kIdle:
@@ -194,11 +197,12 @@ struct Picker {
       case State::kOpening:
         a.eat = true;
         if (in) wx = vx, wy = vy;
-        lockWanted = true;
+        lockWanted = true, lockScripted = scripted;
         return a;
       case State::kPicking:
         if (in) a.setAxes = true, a.vx = vx, a.vy = vy;
         a.commit = a.eat = true;
+        a.scripted = scripted;
         state = State::kIdle;
         return a;
     }
@@ -227,7 +231,7 @@ struct Picker {
       case State::kOpening:
         if (f == Field::kOpen) {
           a.setAxes = true, a.vx = wx, a.vy = wy;
-          if (lockWanted) a.commit = true, state = State::kIdle;
+          if (lockWanted) a.commit = true, a.scripted = lockScripted, state = State::kIdle;
           else state = State::kPicking;
         } else if (openArmed || !armedSeen) {
           armedSeen = true, armedFrame = frame;

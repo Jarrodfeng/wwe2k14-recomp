@@ -37,6 +37,8 @@ class InputSink {
   virtual void OnWheel(int ticks) = 0;               // + = away from the user
   virtual void OnKey(unsigned vk, bool repeat) = 0;
   virtual void OnFocusLost() = 0;
+  // S112 FRAMEIOCLEAR: the window has the keyboard again (another program, the launcher, may have changed files the panels show).
+  virtual void OnFocusGained() {}
   virtual void OnCaptureLost() = 0;  // the mouse capture ended outside our control (Win32 WM_CAPTURECHANGED)
   // Session 98 phone port (stage C): touch gestures on the picture (platform_sdl.cpp; the mouse never sends these). Moves are in dp
   // (density-independent pixels: the screen's pixels / its UI scale), positions in pixels.
@@ -62,6 +64,10 @@ class Platform {
   virtual Surface MakeSurface() = 0;  // what the renderer draws into
   virtual void ClientSize(int& w, int& h) = 0;
   virtual void Pump(InputSink& sink) = 0;  // dispatch every pending event
+  // S114 VIEWEROPT (frame_pace.h): sleep until an event arrives or `ms` pass (the event stays for Pump); Wake, from any thread (the pipe
+  // thread's Mailbox), ends a sleep at once.
+  virtual void WaitEvents(int ms) = 0;
+  virtual void Wake() = 0;
   virtual bool Minimized() = 0;
   virtual bool Focused() = 0;               // the window has the keyboard
   virtual void SetTitle(const std::string& utf8) = 0;

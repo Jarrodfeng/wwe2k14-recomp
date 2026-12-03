@@ -1,0 +1,48 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 3: 30 Years: hover arms nothing; click era card 1 (locked), card 0, a match-list card.
+# Coordinates (game 1280 x 720) from the pass-1 / pass-2 screenshots. No screenshot sits between a hover and its click (a stall ages the live aim).
+on_fail quit
+log bench: start scene mouse_rt3_wm30
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_wm30
+wait_frames 200
+screenshot rt3_wm_cards
+mouse_move 406 282
+wait_frames 25
+log rt: hover 406 282 card 0 hover (expect nothing)
+mouse_move 640 282
+wait_frames 25
+log rt: hover 640 282 card 1 hover (expect nothing)
+log rt: click left 640 282 card 1 (locked: the game refuses)
+mouse_click left 640 282
+wait_frames 150
+screenshot rt3_wm_c1
+log rt: click left 940 282 card 2 (locked)
+mouse_click left 940 282
+wait_frames 150
+screenshot rt3_wm_c2
+log rt: click left 1150 282 card 3 (locked)
+mouse_click left 1150 282
+wait_frames 150
+screenshot rt3_wm_c3
+log rt: click left 406 282 card 0
+mouse_click left 406 282
+wait_frames 400
+screenshot rt3_wm_list
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match list hover (expect nothing)
+log rt: click left 640 300 match list card at centre
+mouse_click left 640 300
+wait_frames 300
+screenshot rt3_wm_list_click1
+log rt: click left 640 500 match list card lower
+mouse_click left 640 500
+wait_frames 300
+screenshot rt3_wm_list_click2
+log bench: done
+wait_frames 20
+quit

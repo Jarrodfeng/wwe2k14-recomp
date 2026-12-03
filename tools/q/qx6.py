@@ -744,11 +744,10 @@ def generated_decls(main, names):
 def func_range(main, addr):
     """-> (start, end, name) of the game function containing addr, from the q index; None when no index"""
     import qpublish
-    db = qpublish.newest(os.path.join(main, 'out', 'harness', 'index', 'index.db'))      # S110 QREBUILD review: a copy beside a held index.db is the one to read
-    if not os.path.exists(db):
-        return None
     try:
-        con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
+        con = qpublish.open_ro(os.path.join(main, 'out', 'harness', 'index', 'index.db'))      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+        if con is None:
+            return None
         r = con.execute('SELECT addr, size, name FROM funcs WHERE addr <= ? AND has_body = 1 ORDER BY addr DESC LIMIT 1', (addr,)).fetchone()
         con.close()
     except sqlite3.Error:

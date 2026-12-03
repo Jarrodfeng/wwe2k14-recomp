@@ -40,6 +40,7 @@
 #include "seat_occ.h"  // S110 SEAT3: who sits in each seat now (every reader below asks it)
 #include "seats_core.h"
 #include "superstars.h"
+#include "seat_attires.h"  // S112 ATTCORE: the attire select offers an import's attires (the COS finders' hooks)
 
 REX_EXTERN(sub_82C525A8);  // pac list: add a node (r3 = the manager, r4 = rows, r5 = rows length without the terminator, r6 = path)
 REX_EXTERN(sub_829C3578);  // the roster row's in-place swap (204 bytes)
@@ -375,6 +376,7 @@ inline bool OnTextFind(PPCContext& ctx, uint8_t* base) {
   std::string title;
   const std::string* nm = NameForOcc(id);
   if (!nm && id == 276 && g_page_total.load(std::memory_order_relaxed) > 1) title = PageTitle(), nm = &title;  // the DOWNLOADED list's title says the page (L: text 276)
+  if (!nm) nm = importer::attires::LabelOf(id);  // S112 ATTCORE: an import's attire labels (texts 66001..66009: "Attire 2" ..)
   if (!nm) return false;
   const uint32_t mgr = U32(base, kTextManagerPtr), owner = mgr ? U32(base, mgr + 76) : 0;
   if (!owner || ctx.r3.u32 != owner) return false;

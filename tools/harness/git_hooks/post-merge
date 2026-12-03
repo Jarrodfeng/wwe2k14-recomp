@@ -1,0 +1,10 @@
+#!/bin/sh
+# S112 (Jarrod 2026-12-03, "Do all three"): after every merge, rebuild the q stores the merge made stale (ours_fields / structs behind
+# `q look` and `q ours for`, the feed table, the fact library ...) in the background, so the next probe's lookups do not pay the
+# ~35-60 s rebuild inline (the NAMEPLATE audit: two `q look` calls of 55-60 s after the day's merges). qrefresh --start evaluates the
+# stores and spawns its own detached `--run` under its own lock; this hook returns at once and never fails the merge.
+# Installed by tools\harness\install_git_hooks.py (copies this file to .git\hooks\post-merge).
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+[ -f "$root/tools/q/qrefresh.py" ] || exit 0
+( cd "$root" && py -I tools/q/qrefresh.py --start --quiet >/dev/null 2>&1 & ) >/dev/null 2>&1
+exit 0

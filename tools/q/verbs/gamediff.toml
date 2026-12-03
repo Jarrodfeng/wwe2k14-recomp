@@ -5,7 +5,8 @@ errors = ["qgamediff.GamediffError", "qexprdiff.ExprError", "qcodediff.CodediffE
 
 [[usage]]
 order = 68
-text = '''  gamediff [--rebuild] [--page P] [--verdict SAME|DIFFERS|CANNOT-COMPARE|MISSING] [--top N] [--json]   the whole-game diff: every pair (function of ours, game function it mirrors) through
+text = '''  gamediff [--rebuild] [--where RE] [--page P] [--verdict SAME|DIFFERS|CANNOT-COMPARE|MISSING] [--top N] [--json]   the whole-game diff: every pair (function of ours, game function it mirrors) through
                                  codediff / exprdiff (constants, formulas, render-state fields) classed SAME / DIFFERS / CANNOT-COMPARE, plus MISSING game
                                  units that draw with no site of ours (gapsort E / U1 / U2); ranked by visibility, summary by RENDER100 page, out\harness\gamediff.tsv
-                                 + gamediff_leads.txt (STATUS lead lines); cached on the code stamp (tools/q/qgamediff.py)'''
+                                 + gamediff_leads.txt (STATUS lead lines); a query answers from the cache as it stands (one stale line when its key moved;
+                                 only --rebuild, or no cache at all, runs the minutes-long build)'''

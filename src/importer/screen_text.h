@@ -27,11 +27,18 @@ inline int SeatedCount(const std::vector<Superstar>& v) {
 // "5 imported, 5 of 102 seated"
 inline std::string CountLine(int imported, int seated, int seats) { return Num(imported) + " imported, " + Num(seated) + " of " + Num(seats) + " seated"; }
 inline std::string CountLine(const std::vector<Superstar>& v, int seats) { return CountLine(int(v.size()), SeatedCount(v), seats); }
+// S112 GAPSEATS review: the estimate (no game files read, no frame built: importer_core.h SeatCount) says the gap seats come with the game files:
+// "5 imported, 5 of 102 seated (up to 267 once the game files are read)"
+inline std::string CountLine(const std::vector<Superstar>& v, const slots::SeatTotal& t) {
+  return CountLine(v, t.seats) + (t.estimate ? " (up to " + Num(slots::kSeatsMost) + " once the game files are read)" : std::string());
+}
 
-// One plain line for a character who has no seat (never an error). `seated` = how many are seated now, `seats` = SeatCount.
-// (SEAT-C review: no pronoun: imports are women too; the line also stands for several at once)
-inline std::string NotSeatedWhy(int seated, int seats) {
-  if (seated >= seats) return "All " + Num(seats) + " seats are taken. Kept in your library, and can be seated when a seat is free.";
+// One plain line for a character who has no seat (never an error). `seated` = how many are seated now, `seats` = SeatCount, `imported` = the
+// list's size. (SEAT-C review: no pronoun: imports are women too; the line also stands for several at once)
+// S112 SEATCAP: with more characters than seats the build keeps slots::kGuestSeats seats for the game's library pages (slot_retire.h ResidentSeats).
+inline std::string NotSeatedWhy(int seated, int seats, int imported) {
+  if (imported > seats || seated >= seats)
+    return "In your library: in the game, DOWNLOADED SUPERSTARS shows the library a page at a time (LB / RB turn the page).";
   return "Not seated yet: BUILD INTO GAME gives a free seat.";
 }
 

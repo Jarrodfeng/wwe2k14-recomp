@@ -1,0 +1,13 @@
+name = "layout"
+module = "qlayslots"
+errors = ["qlayslots.LayoutError"]
+
+[[usage]]
+order = 63
+text = '''  layout [SLOT|+OFF|TAG] [--global 0x839294B4+OFF] [--el N [--children]] [--group G [--child C]] [--sd] [--json]   the menu system
+                                 manager's layout slots ([[0x839294B4] + 4(s+1)]): per slot the loader, pac path and leaf; per element
+                                 its record, text id, box, group / child index (sub_823BE9A0) and children (tools/q/qlayslots.py)'''
+
+[[route]]
+order = 149
+text = '''- which layout / element a screen reads at [[0x839294B4] + OFF] (element N, sub_823BE9A0 group / child): layout --global 0x839294B4+OFF --el N'''

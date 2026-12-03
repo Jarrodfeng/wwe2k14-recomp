@@ -86,8 +86,17 @@ def find(code, needle):
     return next(i for i, ln in enumerate(code) if needle in ln)
 
 
+TRICKY = ['int a = 1; // tail "q" comment', 'f("a\\"b//c", \'x\', \'\\\'\'); /* one', 'still in block */ g(); /* two */ h("/*");',
+          's = "unterminated \\', 'n = 1\'000; c = \'"\';', '/* a', '', '* b */ "x" // y', 'u8"lit" L\'c\' R"no(raw)no";']
+
+
 def main():
+    # S112 QLOOKFAST: the fast strip_code (one compiled pattern) gives byte-identical lines to the per-character loop (strip_code_slow) on
+    # the tricky cases (escapes, // and /* inside literals, block comments across lines, an end-of-line backslash, digit separators)
+    check('strip_code fast == slow (tricky lines)', qfeed.strip_code(TRICKY) == qfeed.strip_code_slow(TRICKY),
+          str(list(zip(qfeed.strip_code(TRICKY), qfeed.strip_code_slow(TRICKY)))))
     orig = SRC.splitlines()
+    check('strip_code fast == slow (the fixture source)', qfeed.strip_code(orig) == qfeed.strip_code_slow(orig))
     code = qfeed.strip_code(orig)
     consts = {'kG': 0x83930050, 'kH': 0x83930054, 'kBuilt': 0x83930058}
     ix = qfeedkey.Index(synthetic_db())

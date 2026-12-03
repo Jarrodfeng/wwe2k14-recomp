@@ -132,7 +132,35 @@ def scope_files():
     return sorted(files)
 
 
+# S112 QLOOKFAST (2026-12-03, Jarrod: "Fix the q look absolutely"): the per-character loop below took ~35 s a call over our sources (q ours for,
+# inside every q look: 53 s); one compiled pattern does the same scan. strip_code_slow stays as the reference the selftest compares against.
+# (a literal stops at its line's end, as the per-line loop does: an escape never takes the newline, a lone end-of-line backslash is consumed)
+_STRIP_RX = re.compile(r'//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\[^\n]?|[^"\\\n])*(?:"|(?=\n)|\Z)|\'(?:\\[^\n]?|[^\'\\\n])*(?:\'|(?=\n)|\Z)', re.S)
+
+
+def _strip_sub(m):
+    t = m.group(0)
+    c = t[0]
+    if c == '"':
+        return '""'
+    if c == "'":
+        return "' '"
+    return '\n' * t.count('\n')          # a comment: removed, its newlines kept (the line count is kept)
+
+
 def strip_code(lines):
+    """comments and string literal contents removed, line count kept (the fast form of strip_code_slow)"""
+    lines = list(lines)
+    if not lines:
+        return []
+    if any('\n' in ln for ln in lines):     # lines that still carry their newline: the per-line loop keeps it in the text, so use it
+        return strip_code_slow(lines)
+    text = _STRIP_RX.sub(_strip_sub, '\n'.join(lines))
+    out = text.split('\n')
+    return out if len(out) == len(lines) else strip_code_slow(lines)   # a guard that should never fire (the selftest proves equality)
+
+
+def strip_code_slow(lines):
     """comments and string literal contents removed, line count kept"""
     out, in_block = [], False
     for ln in lines:

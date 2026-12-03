@@ -74,8 +74,9 @@ def reach_report(sites, site_class, unnamed_pairs, pairs_tagged):
     import sqlite3
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'q'))
     import qpublish
-    db = qpublish.newest(os.path.join(MAIN, 'out', 'harness', 'index', 'index.db'))      # S110 QREBUILD review: a copy beside a held index.db
-    con = sqlite3.connect('file:%s?mode=ro' % db, uri=True)
+    con = qpublish.open_ro(os.path.join(MAIN, 'out', 'harness', 'index', 'index.db'))      # S112 NEWESTOPEN: the newest complete copy
+    if con is None:
+        raise sqlite3.OperationalError('unable to open database file: the code index')
     hooked = set(HOOKED)
 
     def containing(a):

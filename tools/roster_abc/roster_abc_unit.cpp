@@ -20,8 +20,8 @@ static void Check(bool ok, const std::string& what) {
   }
 }
 
-static ra::AbcItem D(const char* n) { return ra::AbcItem{n, true}; }   // a downloaded row (a DLC row or an import)
-static ra::AbcItem S(const char* n) { return ra::AbcItem{n, false}; }  // a stock row or a created superstar
+static ra::AbcItem D(const char* n) { return ra::AbcItem{n, true}; }   // an entry that moves (Moves(): a named character id)
+static ra::AbcItem S(const char* n) { return ra::AbcItem{n, false}; }  // an entry that keeps its place (a pool index, a word of 500 or more, no name)
 
 static bool IsPerm(const std::vector<int>& p, size_t n) {
   if (p.size() != n) return false;
@@ -115,7 +115,7 @@ static void Cases() {
     bool fixed = true, sorted = true;
     std::string prev;
     for (size_t i = 0; i < it.size(); ++i) {
-      if (!it[i].downloaded) {
+      if (!it[i].moves) {
         if (p[i] != int(i)) fixed = false;
       } else {
         const std::string cur = it[p[i]].name;
@@ -125,6 +125,20 @@ static void Cases() {
     }
     Check(fixed, "a longer mixed list: every non-downloaded entry in place");
     Check(sorted, "a longer mixed list: the downloaded entries ascend");
+  }
+  // S112 ABCTABS: which entries the game side marks as moving (Moves())
+  {
+    Check(ra::Moves(5, "MY CAW"), "a created superstar (id 0..99) moves");
+    Check(ra::Moves(120, "ABE LEE"), "a stock row moves");
+    Check(ra::Moves(395, "Zed Ray"), "a DLC row / an import moves");
+    Check(!ra::Moves(0x80000005u, "POOL"), "a pool index (bit 31) keeps its place");
+    Check(!ra::Moves(500, "NONE"), "a word of 500 or more keeps its place");
+    Check(!ra::Moves(130, ""), "an entry without a name keeps its place");
+  }
+  // S112 ABCTABS: every tab in one order: stock rows, DLC rows, imports and created superstars all moving
+  {
+    const Items it = {D("ABE LEE"), D("ZED RAY"), D("akira"), D("BEA BELL"), D("Mona"), D("my caw"), D("ALIX FOX")};
+    Check(Joined(it) == "ABE LEE|akira|ALIX FOX|BEA BELL|Mona|my caw|ZED RAY", "every tab: stock, DLC, imported and created rows in one order, case folded");
   }
 }
 

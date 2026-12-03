@@ -1,0 +1,24 @@
+# harness: flags --wwe2k14_wm30=11 --wwe2k14_wm30_auto=false --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_tex_dump=nameplate --wwe2k14_prop_census=true
+# intent: owner on, flag --wwe2k14_tex_dump=nameplate, flag --wwe2k14_prop_census=true
+# S112 HELDPLATE run 6: Jarrod's v0.4.4 shot = Yokozuna HOLDING the WHC in his WrestleMania X entrance, plate blank. 30 Years match 11 (Bret vs Yokozuna, WM X), menus
+# as s112_cutstutter_wm30_1090.txt (run 7440's direct start stalled on a stale state address), A only until the entrances start (seq 9), then a shot every 40 frames.
+# Question: on the tip, is the HELD belt's plate bound with letters (`belt_plate prop N`), drawn (`[scene][prop_draw] first prop N ... entry 4`), and does a shot show the
+# name? (Runs 7437 / 7439 proved WORN entry-4 plates show letters.)
+on_fail quit
+log bench: start scene chk_plate_yoko
+include boot_to_menu
+include menu_to_wm30
+wait_frames 180
+press_until_file A EVTDSC 6 300 4
+log bench: wm30 match picked
+press_until_state A seq 9 60 600 5
+log bench: intro movie (plays on the wall clock; no presses, A would skip the entrance after it)
+wait_state entrance_step_0 >=1 90000 2
+log scene=entrances
+screenshot_every 40 yoko
+wait_state match_clock >0 60000
+screenshot_every 0
+screenshot c_bell
+log bench: done
+wait_frames 30
+quit

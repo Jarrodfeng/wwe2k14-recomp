@@ -27,8 +27,10 @@ MIN_BYTES = 40
 
 
 def ro(path):
-    path = qnames.newest(path)      # S110 QREBUILD review: a copy waiting beside a held file is the one to read
-    return sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
+    con = qnames.open_ro(path)      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+    if con is None:
+        raise sqlite3.OperationalError('unable to open database file: %s' % path)
+    return con
 
 
 class Data:

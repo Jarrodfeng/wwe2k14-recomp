@@ -15,6 +15,7 @@ is a file the landing commits). plant (selftest twin): "no_reanchor" skips the r
 Returns (stops, changed). Stdlib only; 0 game runs."""
 import importlib.util
 import os
+import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -27,12 +28,19 @@ def load_qseam():
     return m
 
 
-def edits_by_path(sites):
-    """note_sites' sites -> {repo path: [(current text, new text)]} (edits only; ```file sites carry none)"""
+def edits_by_path(sites, wt=None, base=None):
+    """note_sites' sites -> {repo path: [(current text, new text)]} (edits only; ```file and staged sites carry none). S113 NOTEFILES review:
+    a `delete file:` site is an edit of the file's whole text at BASE (read in WT) to nothing, so a seam row anchored in the removed file
+    stops the landing like a deleted anchor line (a ```delete block's line ranges are still not seen: docs\\agents\\note_sites.md)."""
     out = {}
     for s in sites:
+        path = s["path"].replace("\\", "/")
         for cur, new in s["edits"]:
-            out.setdefault(s["path"].replace("\\", "/"), []).append((cur, new))
+            out.setdefault(path, []).append((cur, new))
+        if s.get("remove") and wt and base:
+            r = subprocess.run(["git", "show", "%s:%s" % (base, path)], cwd=wt, capture_output=True)
+            if r.returncode == 0:
+                out.setdefault(path, []).append((r.stdout.decode("utf-8", "replace").replace("\r\n", "\n"), ""))
     return out
 
 

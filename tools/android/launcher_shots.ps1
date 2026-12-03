@@ -2,9 +2,11 @@
 # out\launcher_mobile\shots\<orientation>_<page>.png. Its own files folder (out\launcher_mobile\test_files), never the
 # phone's; the game files: -Game (default game_data\iso\wwe2k14_test.iso, read only) or -NoGame.
 #   pwsh -File tools\android\launcher_shots.ps1 [-Pages 0,1,5] [-Orient portrait|landscape|both] [-NoGame]
+#   MODS (page 8) opens on its home of tiles; -ModsCat N shoots one category's page (0 GAMEPLAY, 1 SUPERSTARS, 2 MUSIC, 3 LOGOS, 4 TRONS:
+#   src\launcher\mods_home_core.h Cat).
 param([string]$Pages = '0,1,2,3,4,5,6,7',  # a comma list (pwsh -File passes arrays as one string)
       [ValidateSet('portrait', 'landscape', 'both')][string]$Orient = 'both',
-      [string]$Game = '', [switch]$NoGame, [float]$Scroll = 0, [int]$Select = -1, [string]$Tag = '', [switch]$Drawer)
+      [string]$Game = '', [switch]$NoGame, [float]$Scroll = 0, [int]$Select = -1, [string]$Tag = '', [switch]$Drawer, [int]$ModsCat = -1)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $exe = "$root\out\launcher_mobile\pc\wwe2k14_launcher_mobile.exe"
@@ -29,6 +31,7 @@ foreach ($o in $sizes.Keys) {
         if ($Scroll) { $a += @('--scroll', "$Scroll") }
         if ($Select -ge 0) { $a += @('--select', "$Select") }
         if ($Drawer) { $a += @('--drawer', '1') }
+        if ($ModsCat -ge 0) { $a += @('--mods-cat', "$ModsCat") }
         $proc = Start-Process $exe -ArgumentList $a -PassThru -WindowStyle Hidden
         if (-not $proc.WaitForExit(30000)) { $proc.Kill(); "page $p ($o): timed out" ; continue }
         if (Test-Path $out) { "$out" } else { "page $p ($o): no shot (exit $($proc.ExitCode))" }

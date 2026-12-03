@@ -99,6 +99,30 @@ struct Renderer::Impl {
   bool RecordOneReadback(VkCommandBuffer cmd, const rdr::ReadbackTracker::Request& req);
   void RecordReadbacksAfterCopy(VkCommandBuffer cmd, const CopyOp& c);
   void RecordReadbacks(VkCommandBuffer cmd);
+  // S114 MALIDIAG (present_probe.inc): the boot picture check. armed -> RecordProbeTwin (in RecordPresent) + RecordProbe (after the present pass) -> recorded -> CollectProbe (after this slot's next fence wait) -> ready -> TakePresentProbe.
+  struct Probe {
+    bool armed = false, recorded = false, ready = false;
+    uint32_t box_x = 0, box_y = 0, slot = 0;
+    uint64_t serial = 0;
+    bool f_bgra = false, pass_bgra = false, twin_drawn = false;
+    present_probe::Reading reading;
+  };
+  Probe probe;
+  VkBuffer probe_buffer = VK_NULL_HANDLE;   // 16 bytes, host-visible: F centre, F box, the present twin's centre (made at the first check)
+  Allocation probe_memory;
+  struct ProbeTwin {   // the present pass's twin target: the swapchain's draw size and format, ours (made per check, freed when its frame is collected)
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    VkRenderPass pass = VK_NULL_HANDLE;
+  };
+  ProbeTwin probe_twin;
+  bool EnsureProbeBuffer();
+  void ReleaseProbeTwin();
+  void RecordProbeTwin(VkCommandBuffer cmd, bool dont_care, const present_probe::DrawPicture& draw);
+  void RecordProbe(VkCommandBuffer cmd, const PresentOp& present, bool presented, uint32_t image_index, uint32_t slot_index);
+  void CollectProbe(bool lost);
   uint64_t serial = 0;
 
   VkBuffer ring = VK_NULL_HANDLE;

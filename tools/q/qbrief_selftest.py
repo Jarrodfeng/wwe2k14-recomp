@@ -73,6 +73,10 @@ def main():
     qbrief2_cases(check)
     screen_cases(check)
     settled_cases(check)
+    look_cases(check)
+    size_cases(check)
+    timing_cases(check)
+    levers_cases(check)
     print('qbrief selftest: %s' % ('FAIL %d' % len(fails) if fails else 'ok'))
     return 1 if fails else 0
 
@@ -82,6 +86,72 @@ SEQ = ('Open 1: are sequences 80 and 81 dead? q consumers --stores 48 --hit 80,8
        'and (q consumers --stores), and q consumers --field from the manager ctor (box 0x839294BC, vtable 0x82047548).')
 MISC = ('Open 23: slot 28 sub_8291FE68 has no caller. Text 1319 and text ids 1327 / 1311 / 1309 name the rows; the unlock sub_82B11980 and sub_82B1A8A0 '
         'read them. Not a text id: the frame 1349 or the value 5000.')
+
+
+def qbrief_where_pick():
+    import qbrief_where as QW
+    P = [('drop sites', ['x'])]
+    res = {0: (0, 'src/f.cpp:10  Fn  [counter:holes]\nsrc/f.cpp:30  Fn  [substitute:black]\nsrc/f.cpp:40  Fn  [counter:kept]\n')}
+    top = QW.top_ours(P, res)
+    return [s.replace('src/', '') for s in top[2]] if top else None
+
+
+def levers_cases(check):
+    """S112 levers 1 + 3: "where to look" ranks a place named by two sections above one named by one; an erroring section is not read; the top game
+    functions the text did not name get a q branches call, and nothing else does"""
+    DROP = ('src/scene_live/x.h:10  ReadThing  [report:Mark]\n'
+            '    game 0x82111110 (in 0x82111100) thing_draw unit 1 r: x\n'
+            '    game 0x82111114 (in 0x82111100) thing_draw unit 1 r: x\n'
+            'src/renderer_scene/y.cpp:20  Other  [counter:c]\n'
+            '    game 0x82222200 other_fn unit 2 r: y\n')
+    GATES = 'sub_82333300+28  -  [pred] G+56: sub_82999990() == 0\nsub_82111100+10  -  [pred] G+0\n'
+    ran = []
+
+    def fake(argv, timeout=None):
+        ran.append(argv)
+        if 'drops' in argv:
+            return 0, DROP
+        if 'gates' in argv:
+            return 0, GATES
+        if 'create' in argv:
+            return 1, 'no index yet: py -I tools\\q\\qx.py --build (every caller of sub_82777770)'
+        return 0, 'x'
+    text = 'In a ladder match the weapons are not drawn and too small; see sub_82333300'
+    pack, L, _, P = qbrief.build(text, runner=fake, budget=2000)
+    body = pack.splitlines()
+    w = [ln for ln in body[body.index(next(ln for ln in body if ln.startswith('## where to look'))) + 1:] if ln.strip()][:6]
+    check('levers: our site ranks first (lever 5: visual faults are ours)', w and 'src/scene_live/x.h ReadThing (line 10)' in w[0], w)
+    gw = [x for x in w if ' game ' in x]
+    check('levers: among the game\'s places, the one two sections name ranks first', gw and 'sub_82111100 thing_draw' in gw[0] and 'drop sites' in gw[0]
+          and 'settings gates' in gw[0], gw)
+    ch = [a for a in ran if len(a) > 2 and a[2].endswith('qbrief_ourschain.py')]
+    check('levers: our top site gets its decision chain, from its report row', len(ch) == 1 and ch[0][3:] == ['--fn', 'ReadThing', '--site', 'src/scene_live/x.h:10'], ch)
+    check('levers: and q ours covers of its file', any(a[3:6] == ['ours', 'covers', 'src/scene_live/x.h'] for a in ran if len(a) > 5), [a[3:6] for a in ran])
+    # a feature request (no symptom cue): the game's places first and no chain of ours
+    ran.clear()
+    pack, L, _, P = qbrief.build('add mouse support to the ladder match rules page; see sub_82333300', runner=fake, budget=2000)
+    body = pack.splitlines()
+    hd = next((k for k, ln in enumerate(body) if ln.startswith('## where to look')), None)
+    w2 = [ln for ln in body[hd + 1:] if ln.strip()][:3] if hd is not None else []
+    check('feature: no bug cue -> the game\'s places first', not qbrief.QW.is_bug(L) and (not w2 or ' game ' in w2[0]), w2)
+    check('feature: no chain of ours', not any(len(a) > 2 and a[2].endswith('qbrief_ourschain.py') for a in ran), [a[2:4] for a in ran])
+    sel = qbrief_where_pick()
+    check('levers: the chain starts at a substitute / report row before a counter row', sel == ['f.cpp:30', 'f.cpp:10'], sel)
+    check('levers: an erroring section names nothing', not any('sub_82777770' in x for x in w), w)
+    br = [a for a in ran if len(a) > 3 and a[3] == 'branches']
+    got = [a[4] for a in br]
+    check('levers: q branches for the top game functions, not the text\'s own sub_X', 'sub_82111100' in got and 'sub_82333300' not in got
+          and len(got) <= 3 and '## `py -I tools\\q\\q.py branches sub_82111100`' in pack, got)
+    check('levers: an error line\'s function gets no branches call', 'sub_82777770' not in got, got)
+    # S112 STAGEBLACK: the first timed fresh report said "show as completely black" and got no drop sites
+    for t in ('all of the screens on the stage show as completely black', 'the side screens are totally black'):
+        check('not drawn: %r' % t, bool(qbrief.RE_NOTDRAWN.search(t)))
+    cs2 = calls('the star draws in front of the wrestlers in cutscenes')[2]
+    check('order: a cutscene / entrance report also runs the entrance scene (CUTFRONT)', any('draworder --scene entrance' in c for c in cs2)
+          and any(c.startswith('draworder --flag') for c in cs2), cs2)
+    check('order twin: a match report runs the default scene only', not any('--scene entrance' in c for c in calls('the star draws in front of the wrestlers in matches')[2]))
+    check('size: a plural place word (CUTFLASHPOS "appearing in the wrong positions")', bool(qbrief.RE_SIZE.search('camera flashes are appearing in the wrong positions')))
+    check('not drawn twin: a black attire is not a substitute', not qbrief.RE_NOTDRAWN.search('his attire is completely blackened leather'))
 
 
 def where_cases(check, QL):
@@ -243,13 +313,60 @@ def settled_cases(check):
             return 0, 'x'
         pack, *_ = qbrief.build(text, runner=fake, budget=400)
         body = pack.splitlines()
-        i = next((k for k, ln in enumerate(body) if ln.startswith('## ')), -1)
+        i = next((k for k, ln in enumerate(body) if ln.startswith('## ') and not ln.startswith('## where to look')), -1)   # S112 lever 3 sits above it
         check('settled: the pack opens with the settled section', i >= 0 and 'qsettled.py' in body[i] and body[i + 1].startswith('ALREADY SETTLED'), body[i:i + 2])
         CV.set_rows([other])
         twin = qsettled.lines(CV.all_rows(), CV.lead_addrs(['sub_82801234']), set(), None, set())
         check('settled twin: no claim says none', len(twin) == 1 and 'no live [C] claim' in twin[0], twin)
     finally:
         CV.set_rows(None)
+
+
+def look_cases(check):
+    """S112 SHAPE-LOOK: a 'drawn with the wrong look' symptom plans q fact --kind diff over its words; a symptom with no look word does not (twin)"""
+    _L, _u, cs = calls('The ring mat looks too dark and the skin is too shiny in the entrance')
+    check('look: the cue plans q fact --kind diff over the words', any(c.startswith('fact --kind diff --limit 6 ') and ' ring ' in c + ' ' for c in cs), cs)
+    _L2, _u2, cs2 = calls('Why does the career menu freeze after the third match when the save is written')
+    check('look twin: no look word, no diff call', not any(c.startswith('fact --kind diff') for c in cs2), cs2)
+    check('look: the cue is not the not-drawn cue', qbrief.RE_LOOK.search('the belt is not drawn') is None and qbrief.RE_LOOK.search('the hair looks wrong'))
+
+
+def size_cases(check):
+    """S112 SHAPE-CREATE: a 'drawn the wrong size / place / pose' symptom plans q fact --kind create over its words; a symptom with no size word does not (twin)"""
+    _L, _u, cs = calls('The turnbuckle pads are drawn bigger than in the game')
+    check('size: the cue plans q fact --kind create over the words', any(c.startswith('fact --kind create --limit 6 ') and 'turnbuckle' in c for c in cs), cs)
+    _L2, _u2, cs2 = calls('Why does the career menu freeze after the third match when the save is written')
+    check('size twin: no size word, no create call', not any(c.startswith('fact --kind create') for c in cs2), cs2)
+    check('size: the cue is not the look cue', qbrief.RE_SIZE.search('the ring mat looks too dark') is None and qbrief.RE_SIZE.search('the belt is too big'))
+    # S112 review: the size / place symptoms fire; the other shapes' symptoms (qgates.py's G controls, look, timing / speed) stay quiet
+    for t in ('the mat blood splats are much smaller than in the original game', 'the belt is floating off his waist', 'the wrestler is too big',
+              'the turnbuckle pads are scaled wrong', 'the title belt sits in the wrong place', 'the crowd signs are stretched'):
+        check('size cue fires: %r' % t, qbrief.RE_SIZE.search(t) is not None)
+    for t in ('wrestler flicker during the in-match ghost effect', 'the crowd flickers in the match', 'the shadows are wrong in the arena',
+              'the controller rumble is too weak', 'the uniform tables are not uploaded', 'the main-menu crash after the stage push',
+              'Why does the career menu freeze after the third match when the save is written',
+              'the ring mat looks too dark', 'the skin is too shiny in the entrance', 'the hair looks wrong', 'the colours are washed out',
+              'the entrance music starts too late', 'the audio is offset by half a second', 'the replay runs 10x slower', 'a tenth of a second delay',
+              'a huge lag spike when the crowd loads', 'the pyro timing is too short', 'the tron video is out of sync', 'a floating point exception at boot'):
+        check('size cue quiet: %r' % t, qbrief.RE_SIZE.search(t) is None, qbrief.RE_SIZE.search(t))
+
+
+def timing_cases(check):
+    """S112 SHAPE-TIMING: the order cue plans q draworder --words, the timing cue q clocks + the seam facts; each stays quiet on the other shapes"""
+    _L, _u, cs = calls('What a faded wrestler body blends over in the match')
+    check('order: the cue plans q draworder --words over the words', any(c.startswith('draworder --flag DIFF UNSETTLED --words ') and 'wrestler' in c for c in cs), cs)
+    _L2, _u2, cs2 = calls('One shifted, half-unloaded frame at every camera cut')
+    check('timing: the cue plans q clocks and the seam facts', any(c.startswith('clocks --no-rebuild --limit 6 ') and 'camera' in c for c in cs2)
+          and any(c.startswith('fact --kind seam --limit 4 ') for c in cs2), cs2)
+    for t in ('the crowd flicker in 30 Years cutscenes', 'the crowd is one frame behind the camera', 'the screen shows a stale picture'):
+        check('timing cue fires: %r' % t, qbrief.RE_TIMING.search(t) is not None)
+    for t in ('a light drawn over a wrestler / ring post', "the order of the characters' translucent parts", 'the glass shows through the fence'):
+        check('order cue fires: %r' % t, qbrief.RE_ORDER.search(t) is not None)
+    for t in ('the skin looks too shiny and wet', 'the front-row fans are invisible', 'the title is drawn too small', 'the ring is a single colour'):
+        check('timing / order cues quiet: %r' % t, qbrief.RE_TIMING.search(t) is None and qbrief.RE_ORDER.search(t) is None)
+    import qdraworder
+    check('order route: a faded wrestler body names bodies first', qdraworder.families_for('what a faded wrestler body blends over'.split())[:1] == ['bodies'],
+          qdraworder.families_for('what a faded wrestler body blends over'.split()))
 
 
 if __name__ == '__main__':

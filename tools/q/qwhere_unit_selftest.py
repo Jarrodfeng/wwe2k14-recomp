@@ -51,6 +51,12 @@ def main():
     check('multi twin: a balanced plain word keeps the next option apart', qmulti.split_question('ours text X --where sub_8 --in src') == ['ours', 'text', 'X', '--where', 'sub_8', '--in', 'src'], '')
     check('multi twin: an escaped paren opens nothing', qmulti.split_question(r'ours text X --where \( --in src') == ['ours', 'text', 'X', '--where', r'\(', '--in', 'src'], '')
     check('multi twin: a quoted value with spaces is unchanged', qmulti.split_question("ours text X --where 'a b|(c d)' --in src") == ['ours', 'text', 'X', '--where', 'a b|(c d)', '--in', 'src'], '')
+    # S114 LODGE: unquoted words with spaces, `|` and `#` after --where are one regex up to the next option; a `#` is no comment
+    for q_, rx in (('decomp sub_X --where stw r3 +56 --context 2', 'stw r3 +56'), ('decomp sub_X --where a b|c #3 --context 2', 'a b|c #3'),
+                   ('show F:1-9 --where slot #3', 'slot #3'), ("decomp sub_X --where 'x # y'", 'x # y')):
+        w = qmulti.split_question(q_)
+        check('multi: unquoted --where %r is one word' % rx, rx in w and w[w.index('--where') + 1] == rx and (w[-1] == '2' or w[-1] == rx), w)
+    check('multi twin: the next option still ends the regex', qmulti.split_question('decomp sub_X --where a b --context 2')[-2:] == ['--context', '2'], '')
 
     dec = '\n'.join(['sub_X  0x1  size 8', 'calls:          sub_82808938, sub_82809999', '', '@100  [listing :1]', '  +10  call#10 sub_Q(r3=in_r3)',
                      'if (ret#10 != 0) {   // +14', '  @120  [listing :2]', '    +20  [in_r3+36] = ret#10  (u32)', '}', '@140  [listing :3]', '  +30  return'])

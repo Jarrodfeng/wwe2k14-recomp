@@ -5,10 +5,10 @@
 // core's (src\importer\importer_core.h: LoadPack / SavePack / BuildPack / FreeSlots / InspectSource(s) / ExtractSource).
 //
 //   header  SUPERSTAR IMPORTER, "MOD PACK: N OF UP TO 103 SLOTS USED"
-//   left    the 3D preview (drag to turn, wheel / pinch to zoom), CHOOSE .ZIP OR .PAC, RING / ENTRANCE attire, the roster portrait
+//   left    the 3D preview (drag to turn, wheel / pinch to zoom), CHOOSE .ZIP OR .PAC, ATTIRES (S112: opens ui_attires.h's panel), the roster portrait
 //           (RE-TAKE from the model, UPLOAD IMAGE with a crop step: SSFA 512 head-to-belt, SSFB 512 head-to-trunks, SSFC 256
 //           head-to-hips), IN THE MOD PACK (slot, name, base; NEW / EDIT / REMOVE, IMPORT MANY)
-//   right   NAME, SHORT NAME, BASED ON, ENTRANCE, RATINGS, SLOT; ADD TO PACK / SAVE CHANGES (or the crop step, or the bulk list)
+//   right   NAME, SHORT NAME, BASED ON, ENTRANCE, RATINGS, SLOT; ADD TO PACK / SAVE CHANGES (or the crop step, or the bulk list, or the ATTIRES panel)
 //   footer  SUPERSTARS ON / OFF (the launcher's own setting, mirrored through --settings-file) and BUILD INTO GAME with progress
 // Mods are additive (CLAUDE.md): everything is written under the mods folder by the core; game files are only read.
 #pragma once
@@ -66,7 +66,11 @@ class ImporterPanel {
   void SetHost(ImporterHost* h);
   bool Active() const;
   void Draw(const ImporterCtx& cx);  // the whole window (inside the ImGui frame)
-  void Pump(const ImporterCtx& cx);  // outside the frame: the first load, bulk steps, the build's end, texture frees
+  // Outside the frame: the first load, bulk steps, the build's end, texture frees. S114 VIEWEROPT: true = the panel changed or still works
+  // (the first load, a bulk run, the build, the pack read again, the launcher's switch, the seats, a new message): the viewer draws.
+  bool Pump(const ImporterCtx& cx);
+  bool Flinging() const;  // S114 VIEWEROPT: its columns' finger-scroll fling runs (Ui::Flinging)
+  void ReadAgain();       // S112 FRAMEIOCLEAR: the built pack and the custom trons are read again at the next draw (Ui::ReadAgain)
   // Test hooks ({"cmd":"importer",...}, viewer_main.cpp): drive the window the way a click would. Outside the frame.
   std::string Command(const jl::Value& cmd, const ImporterCtx& cx);
   std::string State() const;

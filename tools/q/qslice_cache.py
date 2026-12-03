@@ -32,7 +32,7 @@ import time
 _N = itertools.count()
 _LIST = {}              # normcased cache folder -> {'<ADDR>.': set(names)}: the one listing of this process (see the module docstring)
 
-NAME_RE = re.compile(r'^[0-9A-F]{8}\.[0-9a-f]{12}\.v\d+\.([0-9a-f]{10})\.(?:ins\.)?json$')     # <ADDR>.<sha12>.v<VERSION>.<code10>[.ins].json
+NAME_RE = re.compile(r'^[0-9A-F]{8}\.[0-9a-f]{12}\.v\d+\.([0-9a-f]{10})\.(?:(?:ins\.)?json|dec\.bin)$')     # <ADDR>.<sha12>.v<VERSION>.<code10>[.ins].json, and the decoded entry <...>.<code10>.dec.bin (qsrcfast, S112 QOBJFAST)
 MARK = '_prune.json'
 PRUNE_EVERY_S = 6 * 3600.0
 PRUNE_AGE_S = 2 * 86400.0

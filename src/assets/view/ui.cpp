@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "imgui_internal.h"  // Session 98 phone port: HitTest (the window list), TouchScroll (ClearActiveID)
+#include "../../kinetic_scroll_imgui.h"  // S112 SCROLLFEEL: the finger scroll and its fling (TouchScroll)
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -124,6 +125,10 @@ struct Ui::Impl {
   bool vid_play = true;
   double vid_t = 0;
   int vid_sel_seen = -2;
+  // S114 VIEWEROPT (Ui::FrameDueMs): an action ran / a panel changed since the last ask; the slideshow's next picture
+  bool pace_changed = false, slide_on = false;
+  double slide_ms = -1;  // set by AssetsTab while a slideshow plays (ms from this frame)
+  std::chrono::steady_clock::time_point slide_at{};
 
   struct TestPtr {  // Session 98 (phone fixes): the ui_touch test finger (Ui::TestPointer)
     bool active = false, down = false;
@@ -721,6 +726,7 @@ struct Ui::Impl {
         if (vid_play && n > 1) {
           vid_t += ImGui::GetIO().DeltaTime;
           if (vid_t > 0.9) vid_t = 0, vid_frame = (vid_frame + 1) % n;
+          slide_ms = (0.9 - vid_t) * 1000.0 + 1.0;  // S114 VIEWEROPT: the next picture's frame (Ui::FrameDueMs)
         }
         vid_frame = std::clamp(vid_frame, 0, n - 1);
         const PngTex t = Png(v.frames[vid_frame]);
@@ -767,13 +773,15 @@ struct Ui::Impl {
     ImGui::End();
   }
 
-  // Session 98 (custom characters): imported community characters (the MODS toggle on), refreshed about once a second.
+  // Session 98 (custom characters): imported community characters (the MODS toggle on). S112 FRAMEIOCLEAR: listed once; again when the
+  // MODS toggle changes, the MODS panel sees the mods folder change (Pump) or imports / removes a character (CharsGen), or the window gets
+  // the keyboard back (ReadAgain); it was every 1 s.
   std::vector<std::pair<int, std::string>> custom_list;
-  std::chrono::steady_clock::time_point custom_at{};
+  bool custom_read = false, custom_on = false;
+  int custom_gen = 0;
   void RefreshCustom() {
-    const auto now = std::chrono::steady_clock::now();
-    if (now - custom_at < std::chrono::seconds(1) && custom_at.time_since_epoch().count() != 0) return;
-    custom_at = now;
+    if (custom_read && custom_on == assets::mods_lookup::Cfg().on && custom_gen == mods.CharsGen()) return;
+    custom_read = true, custom_on = assets::mods_lookup::Cfg().on, custom_gen = mods.CharsGen();
     custom_list.clear();
     try {
       for (const auto& e : assets::char_mods::List()) custom_list.push_back({e.id, e.name});
@@ -982,20 +990,9 @@ struct Ui::Impl {
   // the mouse is unchanged.
   // (Session 98 phone fixes: several windows call this in one frame - the ASSETS grid and its preview - so the drag belongs to the
   // window it started in, by id; before, one drag scrolled every window that called this after it.)
-  ImGuiID touch_drag = 0;
-  void TouchScroll() {
-    ImGuiIO& io = ImGui::GetIO();
-    if (io.MouseSource != ImGuiMouseSource_TouchScreen || !ImGui::IsMouseDown(0)) { touch_drag = 0; return; }
-    const ImGuiID me = ImGui::GetCurrentWindow()->ID;
-    if (!touch_drag && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-      const ImVec2 dd = ImGui::GetMouseDragDelta(0, 0);
-      if (std::fabs(dd.y) > 10 * dpi && std::fabs(dd.y) > std::fabs(dd.x) * 1.2f) touch_drag = me;
-    }
-    if (touch_drag == me) {
-      ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
-      ImGui::ClearActiveID();
-    }
-  }
+  // S112 SCROLLFEEL: the rule above now lives in src\kinetic_scroll_imgui.h FingerScroll, with Android's fling after the finger lifts.
+  kinetic::WindowScroll finger_scroll;
+  void TouchScroll() { kinetic::FingerScroll(finger_scroll, dpi, true); }
 
   void Sidebar(float top, ImVec2 disp) {
     const float d = dpi, w = sidebar_open ? 300 * d : 30 * d;
@@ -1102,6 +1099,7 @@ struct Ui::Impl {
       io.AddMouseButtonEvent(0, test_ptr.down);
     }
     ImGui::NewFrame();
+    slide_ms = -1;  // (S114 VIEWEROPT: AssetsTab sets it while its slideshow plays)
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float head = 54 * dpi;
     const Ids ids = Scan();
@@ -1117,6 +1115,8 @@ struct Ui::Impl {
     }
     ImGui::Render();
     be->RenderDrawData();
+    slide_on = slide_ms >= 0;
+    if (slide_on) slide_at = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(slide_ms));
     if (shot.queued && !shot.done && ++shot.frames >= 4) {
       std::vector<uint8_t> px;
       int w = 0, h = 0;
@@ -1146,11 +1146,41 @@ bool Ui::Message(void* hwnd, unsigned msg, uintptr_t wp, intptr_t lp, bool dragg
 bool Ui::Pump() {
   if (!p_) return false;
   const auto t0 = std::chrono::steady_clock::now();
+  if (!p_->queued.empty()) p_->pace_changed = true;  // S114 VIEWEROPT: an action runs: draw what it changed (FrameDueMs)
   for (auto& a : std::exchange(p_->queued, {})) a();
   const bool long_wait = std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(500);
-  if (p_->importer.Active()) p_->importer.Pump(p_->ImpCtx());  // Session 98: bulk steps / the build's end (not a reason to skip a draw)
-  else p_->mods.Poll();  // Session 98: the MODS panel's ~1 s look at the mods folder
+  if (p_->importer.Active()) {  // Session 98: bulk steps / the build's end (not a reason to skip a draw)
+    if (p_->importer.Pump(p_->ImpCtx())) p_->pace_changed = true;
+  } else if (p_->mods.Poll()) p_->pace_changed = true, p_->custom_read = false;  // Session 98: the MODS panel's ~1 s look at the mods folder
   return long_wait;
+}
+double Ui::FrameDueMs() {
+  if (!p_ || !p_->ready) return -1;
+  Impl& m = *p_;
+  if (std::exchange(m.pace_changed, false) || (m.shot.queued && !m.shot.done)) return 0;
+  if (!m.slide_on) return -1;
+  const double ms = std::chrono::duration<double, std::milli>(m.slide_at - std::chrono::steady_clock::now()).count();
+  return ms > 0 ? ms : 0;
+}
+bool Ui::Flinging() const {
+  return p_ && p_->ready && (p_->finger_scroll.Moving() || (p_->importer.Active() && p_->importer.Flinging()));
+}
+void Ui::ReadAgain() {  // S112 FRAMEIOCLEAR (ui.h)
+  if (!p_) return;
+  p_->custom_read = false, p_->pace_changed = true;
+  LightingReadAgain();
+  p_->mods.ReadAgain();
+  p_->importer.ReadAgain();
+}
+bool Ui::NeedsFrame() const {
+  if (!p_ || !p_->ready) return false;
+  const ImGuiContext& g = *ImGui::GetCurrentContext();
+  if (g.InputEventsQueue.Size > 0) return true;  // (the phone launcher's App::Busy asks the same)
+  // Only windows drawn in the last frame (Active): one that stops being drawn keeps its counters; Appearing: a child clipped out of
+  // view is hidden again every frame (imgui.cpp Begin), only its first frame is a debt.
+  for (const ImGuiWindow* w : g.Windows)
+    if (w->Active && ((w->Appearing && w->HiddenFramesCannotSkipItems > 0) || w->ScrollTarget.x != FLT_MAX || w->ScrollTarget.y != FLT_MAX)) return true;
+  return false;
 }
 void Ui::SetImporter(ImporterHost* host) {
   if (p_) p_->importer.SetHost(host);

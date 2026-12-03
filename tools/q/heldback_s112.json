@@ -1,0 +1,3711 @@
+{
+ "frozen": "2026-11-29 21:34",
+ "rule": "(mechanical, decided before any note was read for the inventory):\n  1. a note = docs\\research\\s101 .. s111\\*.md (the dated probe-note folders); summaries / plans / briefs / mapping-programme notes are out\n     by name (EXCLUDE_RX) because they hold no single question;\n  2. it carries at least one [C] mark and at least MIN_ADDR game addresses (sub_XXXXXXXX or 0x82000000..0x83FFFFFF in its text, plus the\n     address / function of its db\\claims\\s<N>_<STEM>.json rows);\n  3. RENDERER when at least MIN_R of those addresses fall in a unit (units.s1.db) that read.s2.db's system_unit puts in a render100* system\n     and in no menu-side system (MENU_RX: menus, ui, screens, create_*, superstar_threads, mywwe_edit, creation; RENDER100's ui_2d units are\n     shared with the menus), they outnumber the addresses in menu-side units, and they are at least R_SHARE of the addresses that map to a unit.\nSplit: a renderer note is HELD BACK when the first byte of sha256(\"s112:\" + session + \"/\" + stem) is even, else BUILT. No note is moved by hand.",
+ "notes_sha256": "8eed0a93f1cfcf44e8f62bc1ef1a0c79c26fe938789511e4fdacee5e9c1d60f1",
+ "notes": [
+  {
+   "note": "docs/research/s101/A0-2b.md",
+   "stem": "A0-2b",
+   "sha256": "110e195711ede83d6e914ff9fdd5a4041664524a0630e6d873ca091690b87a3f",
+   "addrs": 100,
+   "render100_addrs": 51,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/A0-3.md",
+   "stem": "A0-3",
+   "sha256": "de2d5f1dd8e22aca28c2a1829cb526ebc74aa8bdd98120a79d86fd207556d3ec",
+   "addrs": 117,
+   "render100_addrs": 92,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/A0-3b_particles.md",
+   "stem": "A0-3b_particles",
+   "sha256": "5b578cae60d63fac3ef853dafdd5e1ece330abec53c9b5e2a4a8852fbb4c9cb7",
+   "addrs": 55,
+   "render100_addrs": 38,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/A0-4.md",
+   "stem": "A0-4",
+   "sha256": "e11f40a546cd9f0c4838ff9e84adaf866d9a09b26c0624b38cd6fd270cf05a4f",
+   "addrs": 35,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/A0-4b.md",
+   "stem": "A0-4b",
+   "sha256": "3e4cc013e326d9f6dc574a303d1958a1a05bdd7772e39e0847390a95fa28e0b3",
+   "addrs": 37,
+   "render100_addrs": 23,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/C2-1.md",
+   "stem": "C2-1",
+   "sha256": "8c73bbfcfc7cfac2ee7f0c2285ed5807e8d788ace59cc95e4b59d9484402db57",
+   "addrs": 59,
+   "render100_addrs": 42,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/C3-1.md",
+   "stem": "C3-1",
+   "sha256": "1498d33565608f8e450459a00b7608a8230550f60d0b5261c79b28048a6f7163",
+   "addrs": 27,
+   "render100_addrs": 22,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/C4-1.md",
+   "stem": "C4-1",
+   "sha256": "7f7810092296c2c7edaf9cad8daba5ec0be1ed97b66078fa26d5f671ff71b01e",
+   "addrs": 17,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/GOANY_MOMENTS.md",
+   "stem": "GOANY_MOMENTS",
+   "sha256": "70f53db4aad4912d18d327157e713376eea9661cf2c5f11edd1a71f64996bbc1",
+   "addrs": 6,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/N0-2.md",
+   "stem": "N0-2",
+   "sha256": "0fafc7a0b25b65521913cebb0b6e3ba3180c6f153d08715fb7ca0fc2abb754ec",
+   "addrs": 50,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/N0-6.md",
+   "stem": "N0-6",
+   "sha256": "aa5dc9acaabc039a557b4c8b36f3ad787b5af1108f5d965c97e39f23975f3986",
+   "addrs": 30,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/N3-1.md",
+   "stem": "N3-1",
+   "sha256": "3d91f0291cd531168fb7bcf63ccfd1e8fcc4ded02ee8357773bb0cdb453dd140",
+   "addrs": 19,
+   "render100_addrs": 12,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/N3-2.md",
+   "stem": "N3-2",
+   "sha256": "5829128345e0a7554b779e5b158264e7a3b98d2ef5267f18083014090223e878",
+   "addrs": 42,
+   "render100_addrs": 21,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/NORMSHORT2.md",
+   "stem": "NORMSHORT2",
+   "sha256": "306d9db22ef172fe30185729b4f7985275154f29260da33165556e029b089688",
+   "addrs": 8,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/S-2.md",
+   "stem": "S-2",
+   "sha256": "a8da70893bedd679f77bcc24796f5618b7acb536266f79296e9cfc28aa4abc31",
+   "addrs": 77,
+   "render100_addrs": 47,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s101/STAGE_CRASH.md",
+   "stem": "STAGE_CRASH",
+   "sha256": "949002910d6696dfa6fb4388395029233ecf8b9f4f6e3eaf9af045ed5bf34c96",
+   "addrs": 107,
+   "render100_addrs": 47,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s101/UI_DECLARED_KEY.md",
+   "stem": "UI_DECLARED_KEY",
+   "sha256": "47f419a5878119839109294c630b7cd134eab300c600007860412d466918dedf",
+   "addrs": 100,
+   "render100_addrs": 72,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/BCA.md",
+   "stem": "BCA",
+   "sha256": "552a83a774af9a314745e8c909467d1ac2b2bf8f6227854b852dceebe2e79fde",
+   "addrs": 66,
+   "render100_addrs": 43,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/BELT.md",
+   "stem": "BELT",
+   "sha256": "59427b5ffe77b73efcb6c3043e927c2cf85e511ab176357834d29a8d912b574b",
+   "addrs": 104,
+   "render100_addrs": 74,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/BH1_threads.md",
+   "stem": "BH1_threads",
+   "sha256": "e092448a8c85e6587b8f4706799f305c8a93756f4130096a7725ae99765445b3",
+   "addrs": 25,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/BH2_reuse.md",
+   "stem": "BH2_reuse",
+   "sha256": "61ba1006cdfc52a574e673c047347ee260a194adabf9f2c91ed4a438dbcf8876",
+   "addrs": 13,
+   "render100_addrs": 12,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/CAGE.md",
+   "stem": "CAGE",
+   "sha256": "f6f5f6f2f781df607c5816877b7abb52fe3931e43a26f7ae3eaff0413bcf2cee",
+   "addrs": 118,
+   "render100_addrs": 79,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/CAP.md",
+   "stem": "CAP",
+   "sha256": "657a7ac9b1341f9bc4d1bf08b483db9db52bc8ad2e4f6e03cbb907a6165c0b85",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/CCAM.md",
+   "stem": "CCAM",
+   "sha256": "a2dad8fdd36263a0309527b5fd9693d1df27a0276fd40a95a1e39a22b05062f8",
+   "addrs": 18,
+   "render100_addrs": 12,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/CC_caw_camera_descriptor.md",
+   "stem": "CC_caw_camera_descriptor",
+   "sha256": "c1ec47eaef042547b730f1e439925fc83d83f26bd0787b0a00b922bf233cf755",
+   "addrs": 36,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/CF_crowd_fade.md",
+   "stem": "CF_crowd_fade",
+   "sha256": "e00e1d3de1d04db30bd1093d0fe654c788d75e52ee95c95c3701fbb8f2fec144",
+   "addrs": 32,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV10_match_objects.md",
+   "stem": "COV10_match_objects",
+   "sha256": "b1da4dd3187305080d088bd0a9c46953fe2045e279051aad8123e819fd6a662e",
+   "addrs": 99,
+   "render100_addrs": 67,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV1_models.md",
+   "stem": "COV1_models",
+   "sha256": "888b0a2faecd6ba0f2e95cbe60ff32be18370933cffb4f2c595eddd8d14d4826",
+   "addrs": 128,
+   "render100_addrs": 81,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/COV2_wrestlers.md",
+   "stem": "COV2_wrestlers",
+   "sha256": "97da5a1833f257d37613790b873f7225ae732d0bd820624e6a03f8b36dde9a43",
+   "addrs": 16,
+   "render100_addrs": 11,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV3_props.md",
+   "stem": "COV3_props",
+   "sha256": "f3137ca005f1cdd949aa7c8ff7d841d5967f430dc48380451d45d6af73bbe3be",
+   "addrs": 13,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV4_effects.md",
+   "stem": "COV4_effects",
+   "sha256": "4922fc32fcd7e4e2f19a27de982dc3406bd81437dc5c5cc42c7ed0435afe13b6",
+   "addrs": 91,
+   "render100_addrs": 59,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV6_arenas.md",
+   "stem": "COV6_arenas",
+   "sha256": "adbb35c0733e43920d297578322ac2ac41ec4a8d40cedeadccdddb41325b4b61",
+   "addrs": 27,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV7_2d.md",
+   "stem": "COV7_2d",
+   "sha256": "ca293de1e47c5e1b349a5163c4b65eb03fcc63cc62a9da7c63ca7a26dae771af",
+   "addrs": 62,
+   "render100_addrs": 49,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/COV8_entrances.md",
+   "stem": "COV8_entrances",
+   "sha256": "7a9b3646683623e4c112c6a4f717d72b1652bb74ff2ba457a30091bc98aec151",
+   "addrs": 14,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/COV9_story.md",
+   "stem": "COV9_story",
+   "sha256": "002b95384be327becf62120172b6d447968c3de4feb3aac622aaafc0ae23b1b7",
+   "addrs": 84,
+   "render100_addrs": 38,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/CTEX.md",
+   "stem": "CTEX",
+   "sha256": "170993deece1cf457eb2ab31a6a474de291012616d4363b1fd8c6a11fc905855",
+   "addrs": 21,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/CV_stream_free_coverage.md",
+   "stem": "CV_stream_free_coverage",
+   "sha256": "78533db6111c580f388374c4d42d0a46a0d0dcdfae7086b448803150885db6da",
+   "addrs": 3,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/CW2_review.md",
+   "stem": "CW2_review",
+   "sha256": "d656fceccd9dc55b97ff9939f140db18337efbe37130a05bbf982754b0d95ddc",
+   "addrs": 24,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/DTP.md",
+   "stem": "DTP",
+   "sha256": "d88c549e893a8c3dccbdacce6494f700111b7893df88edff75583ba4ba4950bb",
+   "addrs": 11,
+   "render100_addrs": 4,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/EB_entrance_body.md",
+   "stem": "EB_entrance_body",
+   "sha256": "6bb1558f1f238503425d43aed26020e2e7046700bc9ef6f7528ab7ab7adc2da1",
+   "addrs": 38,
+   "render100_addrs": 21,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/EYES.md",
+   "stem": "EYES",
+   "sha256": "dddadcdee5754243901de0213a78e5f90f0647f6097b28d65d18810044bbd8ed",
+   "addrs": 22,
+   "render100_addrs": 17,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/FLK.md",
+   "stem": "FLK",
+   "sha256": "a277bfafcf48c1834d45ee7a79c1fed79e41a284ccd0321635184e1671f73dd4",
+   "addrs": 8,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/FRZ.md",
+   "stem": "FRZ",
+   "sha256": "fe27c4307a7b3e5004a1356ea3b8873ca9727b15622da9ab3c4af9cb431f947a",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/FT_fitted_values.md",
+   "stem": "FT_fitted_values",
+   "sha256": "12e1021b4e3b9c8a589e50e30486562dd3e7ccc2bf307596f9c6fbbea9292300",
+   "addrs": 31,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/FXP.md",
+   "stem": "FXP",
+   "sha256": "8eb6a6853f35b7a6232cde71ad416c3e7b8c7e32480d83fe79db9dd2028d5feb",
+   "addrs": 97,
+   "render100_addrs": 38,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/GMS.md",
+   "stem": "GMS",
+   "sha256": "0a2827a61dd6ba2a22f316048756ebfd083477f54c60eaad000311ce1965f17b",
+   "addrs": 84,
+   "render100_addrs": 55,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/HL_holes_no_stream.md",
+   "stem": "HL_holes_no_stream",
+   "sha256": "f5ebcd5d8938c860787639f131147e88fc8a4342e5d356b779be607b9c29ab50",
+   "addrs": 2,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/HRB.md",
+   "stem": "HRB",
+   "sha256": "2cc0afbefd6642d2150c38433e02d5fee7db4c3c47b902e82a492324838b6907",
+   "addrs": 31,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/INF.md",
+   "stem": "INF",
+   "sha256": "f7559e11be00f5c0216f30cfebbeceb7e4b0ebe10f894d896508eb297e22417a",
+   "addrs": 47,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/LDC.md",
+   "stem": "LDC",
+   "sha256": "203b60b03f9117ad1be66f9d71464f061da001842dd8d500502ab23a00e6a51b",
+   "addrs": 23,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/LDP.md",
+   "stem": "LDP",
+   "sha256": "9106ee73352db1a1c0ded030dd0007bc95878c95140dfbccab5c1c263d5637b0",
+   "addrs": 21,
+   "render100_addrs": 13,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/LVD_live_diagnosis.md",
+   "stem": "LVD_live_diagnosis",
+   "sha256": "089b033bdef7485ad1e93f0141b9d4d086f8ef5a484d79fc4c826488a56259b1",
+   "addrs": 9,
+   "render100_addrs": 7,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/MP_menu_particles.md",
+   "stem": "MP_menu_particles",
+   "sha256": "8b3a49fa7e58e15d798afc0867e22102a34a293893a13da335d903b7ba396390",
+   "addrs": 23,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/MVA.md",
+   "stem": "MVA",
+   "sha256": "49bdcec9ef6dad7c4dd47974d217b0e8bd5325ddfc88ed36b920ae678f64ef08",
+   "addrs": 28,
+   "render100_addrs": 15,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/MVL.md",
+   "stem": "MVL",
+   "sha256": "af79b969e37683dbaef01af930320c7acbb51e6f306f75573ec305775123e7c3",
+   "addrs": 29,
+   "render100_addrs": 10,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/NRB_pieces.md",
+   "stem": "NRB_pieces",
+   "sha256": "0d76b319b1a46eeb479bdf5976593741517dfe7611526740aebfa20c01c53ec0",
+   "addrs": 49,
+   "render100_addrs": 29,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/P2D.md",
+   "stem": "P2D",
+   "sha256": "9b4a879473d496527eff955cdca61956e67502086178b08a03640811ae767819",
+   "addrs": 110,
+   "render100_addrs": 60,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PAS.md",
+   "stem": "PAS",
+   "sha256": "7ab7320e76f802903604a318cce94b0edf5603e3bc4b588d6e43979bbcba15ca",
+   "addrs": 10,
+   "render100_addrs": 10,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PBL.md",
+   "stem": "PBL",
+   "sha256": "5b6d0388768653f2f98d18423ea5bb058a033106c91951de7ffe62ea4d8977e1",
+   "addrs": 64,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/PBS.md",
+   "stem": "PBS",
+   "sha256": "4a874ad4ed95f3ac16b105e23b6c2d0d2f9d12dbb943d9fed3ab5ccbe7ec00a7",
+   "addrs": 5,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PCW_adversary.md",
+   "stem": "PCW_adversary",
+   "sha256": "e3919822b8459ecc01f3fc1242f0098e8abdcba415323fd8e7123ecf51b2f7bb",
+   "addrs": 60,
+   "render100_addrs": 29,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/PEP.md",
+   "stem": "PEP",
+   "sha256": "c93a972c1411c811a863644c8e9c8bbb8711d526dff97b9612164766c3c12a17",
+   "addrs": 65,
+   "render100_addrs": 26,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/PHS.md",
+   "stem": "PHS",
+   "sha256": "a23cf35d9e905aeb9d3dd5e3fe8bbab8f0b5be644792077d294f480add6b121b",
+   "addrs": 108,
+   "render100_addrs": 62,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/PMC.md",
+   "stem": "PMC",
+   "sha256": "3e9a4c3cef70d4923eab31e7d5af17e761a6d93b094d4d05377a44647bd1b8f1",
+   "addrs": 117,
+   "render100_addrs": 56,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PM_post_match_menu.md",
+   "stem": "PM_post_match_menu",
+   "sha256": "b38723919ab6f15e4f669e759551b4f18d644e40a4ad2772d5bba88a37f14bb7",
+   "addrs": 28,
+   "render100_addrs": 15,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PNS.md",
+   "stem": "PNS",
+   "sha256": "379c9f5a46c95040398f4f024b6142b401ec6bdd6d5750d71403cab389eb6419",
+   "addrs": 54,
+   "render100_addrs": 37,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PW_adversary.md",
+   "stem": "PW_adversary",
+   "sha256": "757bff95f673c67db5c8f934daa5079e8f0c4740f7298a46d664f27958bdf15b",
+   "addrs": 84,
+   "render100_addrs": 67,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PW_weapons_props.md",
+   "stem": "PW_weapons_props",
+   "sha256": "6f320735fb077b9644960e927b7b924abe5d046eeb2f7bef893c7dc75806e922",
+   "addrs": 41,
+   "render100_addrs": 35,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/PZ_piece_holes.md",
+   "stem": "PZ_piece_holes",
+   "sha256": "6b2a142692572d4bbdc4372f3069ddd64bcd33fd1ae3e3d1752e357292f4022a",
+   "addrs": 48,
+   "render100_addrs": 36,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/RA_render_coverage.md",
+   "stem": "RA_render_coverage",
+   "sha256": "092537b27532bcf2639dc685fbf733bd6c3582e9641478c0712d8ad1e602afdd",
+   "addrs": 63,
+   "render100_addrs": 42,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/RBK.md",
+   "stem": "RBK",
+   "sha256": "3fa1696c971850fc5b062b3035fa8f476f958a632ab2a1f42567135c9bae7975",
+   "addrs": 103,
+   "render100_addrs": 62,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/RFF.md",
+   "stem": "RFF",
+   "sha256": "ea5125d174af2676325421746a55b8a7d6f0067f4e356f6005aa5cc4a7cd204a",
+   "addrs": 41,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/RGS.md",
+   "stem": "RGS",
+   "sha256": "7fbc0e7eaaf4e132dfc18d9ac622326d26cbc8c21a565f5367df45ed55843b80",
+   "addrs": 8,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/RLV.md",
+   "stem": "RLV",
+   "sha256": "e0b3e5a4f2419da214b75b599a715c129d37c9afbe835ad3b67e81e3a337d651",
+   "addrs": 63,
+   "render100_addrs": 41,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/RPL.md",
+   "stem": "RPL",
+   "sha256": "ceac642fce6e8437fc9e5412ef1d189e34de0c3f67e7cfc360f108c1e6250bad",
+   "addrs": 74,
+   "render100_addrs": 26,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/RPP.md",
+   "stem": "RPP",
+   "sha256": "6163b409a481b5e59d7a7fc9255236474740d8ebd5923155b03ea5f31abe3244",
+   "addrs": 32,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/SCG.md",
+   "stem": "SCG",
+   "sha256": "5f614414ca028949281150c74ef2215c3e6d19588b3116c3d8c5859cd74fcbb8",
+   "addrs": 7,
+   "render100_addrs": 4,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/SCM.md",
+   "stem": "SCM",
+   "sha256": "c5f54f398480a4f33a1847c4814e062959ee441b8028d241779ed0989bfcab9a",
+   "addrs": 58,
+   "render100_addrs": 37,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/SHD.md",
+   "stem": "SHD",
+   "sha256": "68fc49099262264c2cdd6d7481dd59387d76df80c8651d83082baff329e3ced6",
+   "addrs": 41,
+   "render100_addrs": 21,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/SKM.md",
+   "stem": "SKM",
+   "sha256": "d1243e008c945edd40c0434e4d9afe6509958244753ef9b5cd8dce1943f10340",
+   "addrs": 6,
+   "render100_addrs": 5,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/SKY.md",
+   "stem": "SKY",
+   "sha256": "6f0dbe0effbf8fdea049a40d6e386d8f304218b209581f720de545e4b16e6e81",
+   "addrs": 24,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/SN_singles.md",
+   "stem": "SN_singles",
+   "sha256": "b1d0fbda05fae3bd740be851ddf12e28cb4d334277b1a990eed28382e00c27a0",
+   "addrs": 28,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/SWB.md",
+   "stem": "SWB",
+   "sha256": "7cd189511893f59e96c8fe074fd1874eaa9e7fb3d9a2a5d5d17494c5f0385aad",
+   "addrs": 274,
+   "render100_addrs": 185,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/T1_samplers.md",
+   "stem": "T1_samplers",
+   "sha256": "320477b3f618cf38346ab3ea09974386a64b994d29d3996c4f27a23a347601a6",
+   "addrs": 53,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/T2_render_states.md",
+   "stem": "T2_render_states",
+   "sha256": "b303887ca39f2cfb194cbc4e2b2fb47ce1f1fbc7213b8fe62e02c96bbb3139cf",
+   "addrs": 52,
+   "render100_addrs": 31,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/T3_lightmap_param.md",
+   "stem": "T3_lightmap_param",
+   "sha256": "d67880ba05ad2d1c14cc28ba766562ac24271493b1b5fc5cd44d4aaab4beb094",
+   "addrs": 46,
+   "render100_addrs": 36,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/T3b_lightmap_writer.md",
+   "stem": "T3b_lightmap_writer",
+   "sha256": "309ee9894ef901cefd3412061993b844a8fab1751332bebce63a982884a5fe68",
+   "addrs": 68,
+   "render100_addrs": 34,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/TC_render_clocks.md",
+   "stem": "TC_render_clocks",
+   "sha256": "9637b0b4148836cdcdc096da4c651363e1e94f47fec94e7359cf1466d4799aeb",
+   "addrs": 8,
+   "render100_addrs": 8,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/TMR.md",
+   "stem": "TMR",
+   "sha256": "c8dec104e4b912adf462ab065998bf4fa3d9fe71e9513d434d1388b4f0653913",
+   "addrs": 48,
+   "render100_addrs": 33,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/TQF.md",
+   "stem": "TQF",
+   "sha256": "27101b67e4348ee27536fd3e644663be4f3bd76c9f08b8aaca2841a5d21adeb2",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/V1F_vtable68.md",
+   "stem": "V1F_vtable68",
+   "sha256": "dafb4fe5da5a015667e9464434b77324f148579cc8160e2045fdde09bb8a076b",
+   "addrs": 46,
+   "render100_addrs": 21,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/VTG.md",
+   "stem": "VTG",
+   "sha256": "0d1c40c17c225ba6cf5fdbd0b4123117c4cd80c098f09ab840ed8395be0e2319",
+   "addrs": 66,
+   "render100_addrs": 37,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/WMB.md",
+   "stem": "WMB",
+   "sha256": "231d74a824c4e3fded461094a0a1e287cda783e844de3cb2d3b99e6f379a75a0",
+   "addrs": 51,
+   "render100_addrs": 40,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/WNCC_adversary.md",
+   "stem": "WNCC_adversary",
+   "sha256": "e1e08435ff1c909423288eca2374b4185c62367fb97ee0b8aa6c03dee7394c7f",
+   "addrs": 36,
+   "render100_addrs": 23,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/WN_weapon_nodes.md",
+   "stem": "WN_weapon_nodes",
+   "sha256": "653958653774a20b995d417e587f8f1272ca75701a88fba2ac44472deac8f33e",
+   "addrs": 10,
+   "render100_addrs": 7,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/WRK.md",
+   "stem": "WRK",
+   "sha256": "28016666d1c6588b7f008ba87e1a2b2a3afc596a31e15ba86b02dfd2f628e652",
+   "addrs": 71,
+   "render100_addrs": 44,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s103/WRK_ADV.md",
+   "stem": "WRK_ADV",
+   "sha256": "be4a1b436a0fe9dca710a1d5d375b05d863721ef02b03164b44a7b4b8756363b",
+   "addrs": 138,
+   "render100_addrs": 92,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/XFO.md",
+   "stem": "XFO",
+   "sha256": "604be5c0e6c94a28cf619bc5878b560fa218fb0c44886dfa78ac40bca4869cd4",
+   "addrs": 31,
+   "render100_addrs": 13,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s103/YCH.md",
+   "stem": "YCH",
+   "sha256": "d641d88d3d7804acecba6fcf41cfddcc9c81e4ea0ac52b0af314f837f8c9f3ab",
+   "addrs": 23,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A10b.md",
+   "stem": "A10b",
+   "sha256": "7bc8280fb39ce38b1d9a31d77078e60cd4016142232b148fa425057952c2a50e",
+   "addrs": 24,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A12.md",
+   "stem": "A12",
+   "sha256": "af7d6f4837034ec544a1a197331e88ed26870f4fa6a522846a6b1606138112fc",
+   "addrs": 40,
+   "render100_addrs": 30,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A2.md",
+   "stem": "A2",
+   "sha256": "359cb4fdb2cbc19d7a466669adf5cded981068e50f5074ccdd3f1cdd2793f57f",
+   "addrs": 15,
+   "render100_addrs": 13,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A3.md",
+   "stem": "A3",
+   "sha256": "544331ee51235dfb2d37fe0d2871bfdeb66a71bb2b7baf6472599b83f1a6fc0d",
+   "addrs": 19,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/A3C.md",
+   "stem": "A3C",
+   "sha256": "f9b854ed032e52062e427bb7862897d414d114873eb4ed1d0db8a101cdad35c3",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A4.md",
+   "stem": "A4",
+   "sha256": "342c774fd9c5e7495fb025b6b45feca3d0845655a14d35f1f6a10dd102ef6d86",
+   "addrs": 52,
+   "render100_addrs": 25,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/A4B_ADV.md",
+   "stem": "A4B_ADV",
+   "sha256": "eab4c13f058982a3ec5cf3dd17c6a011b46830971183062a10d62c595b218137",
+   "addrs": 76,
+   "render100_addrs": 52,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A5a.md",
+   "stem": "A5a",
+   "sha256": "bc67acbae51d4a95dcdd3214a2ec64259943b91a04950e643e96a33a5f555be6",
+   "addrs": 9,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A5a_ADV.md",
+   "stem": "A5a_ADV",
+   "sha256": "d6c6302707c20bfb8cdc3c597fc41c2ab1849d34aba23970973d4311ca19b4ca",
+   "addrs": 46,
+   "render100_addrs": 33,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A5b.md",
+   "stem": "A5b",
+   "sha256": "37189c7e6f9cfa6779fe797f24e352e56a6a84e4065e51fa0b2641810d3bd988",
+   "addrs": 5,
+   "render100_addrs": 5,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/A5d.md",
+   "stem": "A5d",
+   "sha256": "0cf4edba50ee526198a98722d8551abe346cb5f343af4129e8e8d2355bf8e0c8",
+   "addrs": 18,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A6.md",
+   "stem": "A6",
+   "sha256": "efb71fd93d0f2ad32a572bd65c05891df356115969e89e2022f758a94be95ac3",
+   "addrs": 159,
+   "render100_addrs": 92,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A6S.md",
+   "stem": "A6S",
+   "sha256": "5773f17a6c4c516ad8a785b9d38bbbc58929dc84c88c59e7777689669422aa8c",
+   "addrs": 22,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A6S_ADV.md",
+   "stem": "A6S_ADV",
+   "sha256": "aff40bed5982001467089f74fbfbaa18b35df195e1f1106cc9cff4b44ce9e65a",
+   "addrs": 40,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/A6W_contract.md",
+   "stem": "A6W_contract",
+   "sha256": "43fae2453533db5abb82307ebb59103d81c3db7c4515bf99adcaf3c7e233ca02",
+   "addrs": 2,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/A8.md",
+   "stem": "A8",
+   "sha256": "b92f5f16508a5e2d7d3b61ce9f8d88eecc7ea440987bd86fd6fcd9db2111deba",
+   "addrs": 39,
+   "render100_addrs": 31,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/A8C.md",
+   "stem": "A8C",
+   "sha256": "8cd2a0d5bc301a5daf81effc6b1de880ecab1d69f65e0d4605ab1b1c5fd4c4ef",
+   "addrs": 38,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A8D.md",
+   "stem": "A8D",
+   "sha256": "4cb9452a7010feaec38a500e8411eb7f8cbdaa8897423e3aaefb521295eac103",
+   "addrs": 83,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/A8_build.md",
+   "stem": "A8_build",
+   "sha256": "fde7e2fbf06e8f3e3fe04fc4597c1e478f5c222d0da519ec36e7c974cb6e9482",
+   "addrs": 28,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/BLD.md",
+   "stem": "BLD",
+   "sha256": "74e8c15d275a18c7b01834a5a01913c93d150eb1ad80b6991069fa160e044a90",
+   "addrs": 10,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/C1_new.md",
+   "stem": "C1_new",
+   "sha256": "411f2f5dfbf113f2f0664fb38fcc4e69bb76079bbbbdc087646f2f987ac49117",
+   "addrs": 2,
+   "render100_addrs": 2,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/C2L.md",
+   "stem": "C2L",
+   "sha256": "ee606d489beebec992eecb1fc2e5110e89df1e23e961b48dcc16dda5c8eb2580",
+   "addrs": 33,
+   "render100_addrs": 26,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/C3.md",
+   "stem": "C3",
+   "sha256": "20cbe29bdac26425b90677fe1c1c75f1868740686b23f47435cc5ac35563bc8f",
+   "addrs": 37,
+   "render100_addrs": 33,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/C4.md",
+   "stem": "C4",
+   "sha256": "bd9e7ae88c372843fe6b99d6cb3659f65f14e7184a865bbf893d96256a987294",
+   "addrs": 16,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/CAWE.md",
+   "stem": "CAWE",
+   "sha256": "c82065276ef50d7b57848926bd533d476f4f23dc28e6f0b86e0a689cd085483b",
+   "addrs": 24,
+   "render100_addrs": 13,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/CAWP.md",
+   "stem": "CAWP",
+   "sha256": "81e828add37b45bac1550ba64abe7c88e7058a4c320bd948b93e7e52cea012e8",
+   "addrs": 13,
+   "render100_addrs": 5,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/CHAMP.md",
+   "stem": "CHAMP",
+   "sha256": "01827dc110511815cf84a1da3330a54174072d00a75f019536dfdfde529b7bf4",
+   "addrs": 62,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/N1.md",
+   "stem": "N1",
+   "sha256": "59d92707785275d686241d1db3ce8c1ffffd46a341ac85ca3f002528733d443c",
+   "addrs": 19,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/N2.md",
+   "stem": "N2",
+   "sha256": "bbe6ce02ddbff7b5bf824bdacff776a6163f6dd7debdd4b9f93d28451f8f9e65",
+   "addrs": 10,
+   "render100_addrs": 8,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/PLATE.md",
+   "stem": "PLATE",
+   "sha256": "3b1cccea765d9736296c9f461fcb9095aba52a2b2391e07f86c3fe9dd6780c4d",
+   "addrs": 62,
+   "render100_addrs": 26,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/SIGN.md",
+   "stem": "SIGN",
+   "sha256": "cd6fd8395a8f1bbf34d5c4af8b82787e65c39ade64b0c037a2dbe1ef909720a9",
+   "addrs": 35,
+   "render100_addrs": 24,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/SKB3.md",
+   "stem": "SKB3",
+   "sha256": "020b853ae34ea663f3270f07ed042093f4bda4b6321f34c7ef28de07f5e85dcf",
+   "addrs": 3,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/SLO.md",
+   "stem": "SLO",
+   "sha256": "b252160d483daafc39205617f08e3f0031511a331e2918cc253e1395128c0f09",
+   "addrs": 57,
+   "render100_addrs": 17,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/T1_blood.md",
+   "stem": "T1_blood",
+   "sha256": "fd3916971e8b75f8cf355a7dcdd51a5018edba75407c530c46535f9e1f6968eb",
+   "addrs": 118,
+   "render100_addrs": 40,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/T2_wm30_caption.md",
+   "stem": "T2_wm30_caption",
+   "sha256": "52d267495d0494d5191337c569723281b6a63272bdf20ec0918a4451b98f07c5",
+   "addrs": 33,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/review_A2_crowd.md",
+   "stem": "review_A2_crowd",
+   "sha256": "e2be18a08a008fa8634dc684b5889e8057c8b3f24176d7fd14c0a8b3e034d657",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/review_A5c.md",
+   "stem": "review_A5c",
+   "sha256": "1ba23633e27927953988d32719c22642ae2975ec625e3dc62a08e7c956c9f0e9",
+   "addrs": 22,
+   "render100_addrs": 12,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/review_A6S.md",
+   "stem": "review_A6S",
+   "sha256": "d5550c9a8a6533385501a7622fc77890115921139e6efae5e6209dd55f5b9cae",
+   "addrs": 16,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/review_C2LA.md",
+   "stem": "review_C2LA",
+   "sha256": "ffbc0712d98c637c04956858cc0d1b459418e495f14e9ed1dde6e75d10681d77",
+   "addrs": 5,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s105/review_CAWP.md",
+   "stem": "review_CAWP",
+   "sha256": "9be8c24922de6ccfba955bf339d38863083d719d7968e09e00a9bbcf1265a3b0",
+   "addrs": 28,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/review_PLATE.md",
+   "stem": "review_PLATE",
+   "sha256": "cd837a2466a83608cde699ba352aabc804bf75f6fc04a0d49cbeb66f1c92979d",
+   "addrs": 4,
+   "render100_addrs": 2,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/review_QG.md",
+   "stem": "review_QG",
+   "sha256": "45200171099cc1378b9fdaecc5f92a5f31dd6fa587a1783217fa96f545363242",
+   "addrs": 47,
+   "render100_addrs": 21,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s105/review_T1.md",
+   "stem": "review_T1",
+   "sha256": "e59dc54b8c8b965dd6b33f0925f2f617dc6f4c8485ddbdb125db4eee1a045715",
+   "addrs": 34,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s106/0F.md",
+   "stem": "0F",
+   "sha256": "6e115ed09b246b7c725c6e98695e508788a8d551280c968bf4cce8a02d806a2c",
+   "addrs": 7,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s106/C2.md",
+   "stem": "C2",
+   "sha256": "b4b65cc0ff66cb8f2441f468bb754f40ff1da8563b7ccd400b0d98180c4636bc",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s106/C3.md",
+   "stem": "C3",
+   "sha256": "becb71a8d8e53998dd11d6850f3449441e96ea1b51fb67e20b788165beec306b",
+   "addrs": 11,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s106/C4W.md",
+   "stem": "C4W",
+   "sha256": "762deb81c5cd0b02f69b49960ddb73cf1f94643bda8e3b41488cc789a0ddc294",
+   "addrs": 5,
+   "render100_addrs": 5,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s106/FCN.md",
+   "stem": "FCN",
+   "sha256": "602fe55a57232da41401684655ff75aa8f813902e28df3b2341554fef0084340",
+   "addrs": 5,
+   "render100_addrs": 5,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s106/TT.md",
+   "stem": "TT",
+   "sha256": "9b13016cdeb9e2275a4f04b184cb2da1161eb5afe98e237778a9c64210c015e6",
+   "addrs": 5,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s107/CAM_EXTRA.md",
+   "stem": "CAM_EXTRA",
+   "sha256": "d9070417798a090e4641637eb273a2b82d66697a0539bada6a6708953a13c09f",
+   "addrs": 26,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s107/CAM_EXTRA_ADV.md",
+   "stem": "CAM_EXTRA_ADV",
+   "sha256": "c22294d84f577d9e4b10a67bd502ff6d86519eb02b3f053763242c63a465d435",
+   "addrs": 48,
+   "render100_addrs": 36,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s108/ALM2_alarms_rest.md",
+   "stem": "ALM2_alarms_rest",
+   "sha256": "9e49ba43fef1eba472680441bca62afc1fd8a9dd6127149def241bcb0bc7872e",
+   "addrs": 25,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s108/ALM_alarms.md",
+   "stem": "ALM_alarms",
+   "sha256": "5374536ed434ff5a408aee3797c80b1f122f94900bd3e3a92daf415cb47e6155",
+   "addrs": 4,
+   "render100_addrs": 4,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s108/P4a_q_skipped.md",
+   "stem": "P4a_q_skipped",
+   "sha256": "23a41c8826855b1971e35dabebe9ba8045dfdc58968d92e8df15d4577ba43ed6",
+   "addrs": 6,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s108/P5_packs_briefs.md",
+   "stem": "P5_packs_briefs",
+   "sha256": "d2599ba80de767e49c95937ff57e70238d5a43fadfcd012c3633d0643dcfc225",
+   "addrs": 4,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s109/QTEXT_review.md",
+   "stem": "QTEXT_review",
+   "sha256": "9435c332f28c699c62136be18119da9dec817a39ff08265e98aa68792f3c5dae",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/ALIASMISS.md",
+   "stem": "ALIASMISS",
+   "sha256": "f12f81e13dd0daab6a5f7581045ee6cfb9c60e886269467795aa43d598145a53",
+   "addrs": 14,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/ARRIVEEYES.md",
+   "stem": "ARRIVEEYES",
+   "sha256": "c24a8e73877e91d1106eed3520ab10a6052f8294255b325b586a49bd898e5763",
+   "addrs": 5,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/BARRICADE.md",
+   "stem": "BARRICADE",
+   "sha256": "580833c08cc15df7da89ea3ceaae9b349d65415f0ba57521043288f02234b4bc",
+   "addrs": 48,
+   "render100_addrs": 29,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/BEAMS.md",
+   "stem": "BEAMS",
+   "sha256": "65c7a893e0bc373499ab74042dcb36c2a7e2cac2c2c03388d5c4a8d5020a8214",
+   "addrs": 37,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/BUSWAIT.md",
+   "stem": "BUSWAIT",
+   "sha256": "5100f782fb7806e0fd6953adde85950c22f3bc702beab07b0df26b3b6479aa30",
+   "addrs": 51,
+   "render100_addrs": 15,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/CAPDET.md",
+   "stem": "CAPDET",
+   "sha256": "ab2aaa821a705b6adeba93dc0e14503b8d93e210c273a88d8aad36530eb29ba2",
+   "addrs": 46,
+   "render100_addrs": 30,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/CAPFLICK.md",
+   "stem": "CAPFLICK",
+   "sha256": "5c9c8fed66a483b9e55aae5aa4bfda943260d309e560a0d48951d804667e0c82",
+   "addrs": 16,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/CASCRASH.md",
+   "stem": "CASCRASH",
+   "sha256": "73363c9f357b2038b615dd068dd8dbef1f65e45f34bc61eea59a08bcca54f9fe",
+   "addrs": 31,
+   "render100_addrs": 18,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/CLASSFLOW.md",
+   "stem": "CLASSFLOW",
+   "sha256": "37fa2872a22393928ff0d1bdc668ba256919882b9e1c4cd97f3436e10e6ef811",
+   "addrs": 19,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/COVER.md",
+   "stem": "COVER",
+   "sha256": "a381879208cd8bc03940adc87c6a7ba84101fa31af8c03b75ff5196b0e125fd4",
+   "addrs": 12,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/CROWDHYST.md",
+   "stem": "CROWDHYST",
+   "sha256": "871ee7ae4235ec85fa973780667dedf3f0d9da34d5ea692bf643741798c1b0e0",
+   "addrs": 71,
+   "render100_addrs": 66,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/CUTBLOCK.md",
+   "stem": "CUTBLOCK",
+   "sha256": "9c8de6a153892ff0794e916d35a9e05a7b9a2785f1818f1ba7dca411ae38781c",
+   "addrs": 17,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/CUTCROWD.md",
+   "stem": "CUTCROWD",
+   "sha256": "76cefa0428284d038a2c6a08c922153289d7f2094f2e0044e19107bf1db5072f",
+   "addrs": 59,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/CUTGREY_BUILD.md",
+   "stem": "CUTGREY_BUILD",
+   "sha256": "7252e40fa01d19a7a4e1907ef4f32c8d61793552e0421cd7ee521a814d75b1a0",
+   "addrs": 19,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/DESCKEY.md",
+   "stem": "DESCKEY",
+   "sha256": "f9a653a02e1d68f14bee0754d58e69d1363f7e65bec7908672290defb10a8f72",
+   "addrs": 26,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/DETBOOT.md",
+   "stem": "DETBOOT",
+   "sha256": "cdd0fe928397a54900ec5c17a1283bfed525eb01965e378bf069a777ea240d3a",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/ELIMFIN.md",
+   "stem": "ELIMFIN",
+   "sha256": "df48a3919ee5d5cb01e0c431bf5080a52d7cf63225ca93bd7a94377d2ecca9cf",
+   "addrs": 47,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/ENTFX2.md",
+   "stem": "ENTFX2",
+   "sha256": "359ff3803a9eae1b21196b7a6a986443c1c37c3f4511e1e9f24f7dae9112df45",
+   "addrs": 45,
+   "render100_addrs": 24,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/ENTRWAIT.md",
+   "stem": "ENTRWAIT",
+   "sha256": "9f4a4aeb7b0001d847d9ff3ece1c72de609542c5221e3a276969447725738f26",
+   "addrs": 49,
+   "render100_addrs": 36,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/ENTRWAIT2.md",
+   "stem": "ENTRWAIT2",
+   "sha256": "997f1feab3cad4c6895a1a7df29aa2bf56c05a57ea4c593fa8010daa30c12ce4",
+   "addrs": 72,
+   "render100_addrs": 36,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/FEED.md",
+   "stem": "FEED",
+   "sha256": "422c5dba5a22000d2fc054b38c9707e6fedb77525b1615733f399355e8044ff6",
+   "addrs": 3,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/FINPICK.md",
+   "stem": "FINPICK",
+   "sha256": "975c2061d59dc454526e580ac6e8002eff22a99d1c59f699bf0cbd60a4e8e56c",
+   "addrs": 25,
+   "render100_addrs": 7,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/FIVEHUNDRED.md",
+   "stem": "FIVEHUNDRED",
+   "sha256": "bcc0c7b748f956ea20b61d095a5a98d66fed0de524fb4505149f23271a10d425",
+   "addrs": 56,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/FLASH60.md",
+   "stem": "FLASH60",
+   "sha256": "ce8eb142c49cb5f8bb9f52d2e63a2dd73c96b631402598589ef7e8c354e48454",
+   "addrs": 45,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/FLASHDEPTH.md",
+   "stem": "FLASHDEPTH",
+   "sha256": "ac932029a0bc3e86c71dbabc442fca9bbb0e487adb5df75b95e31f19626a6942",
+   "addrs": 17,
+   "render100_addrs": 13,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/FLASHFRONT.md",
+   "stem": "FLASHFRONT",
+   "sha256": "de788b2356519f95d95579eb20416a41e856a716ac4c862f9fe863de52f7ccd8",
+   "addrs": 32,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/GRAINCAP.md",
+   "stem": "GRAINCAP",
+   "sha256": "98c4fbf7638b99062eeaf1537d8ef4b42033693e03a060aa0284444ed5063bcd",
+   "addrs": 18,
+   "render100_addrs": 12,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/GUESTRENDER.md",
+   "stem": "GUESTRENDER",
+   "sha256": "94204d604f7a67d72fec794aeeddafb9f96816c429632aa03ee413fd3066022e",
+   "addrs": 22,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/HAVE.md",
+   "stem": "HAVE",
+   "sha256": "01a40dbe032f15b9c0729815db6f5f029cfa61294f5253cb63242c26b41bcc43",
+   "addrs": 11,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/HEAP13.md",
+   "stem": "HEAP13",
+   "sha256": "6c0a145ceb1db13b9996f9cfdd5228dcffd837098e460f1f545d003680a70bfc",
+   "addrs": 27,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/IDXFACTS.md",
+   "stem": "IDXFACTS",
+   "sha256": "c2c6e43abf7219d5086990244a64169cf5e7c6fb80ed49f67a9360ef9dd49016",
+   "addrs": 42,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/IMPADV.md",
+   "stem": "IMPADV",
+   "sha256": "b07087dc89b2f085ac02c22b37950fa7190d5297e7bd1d9b8f80116afb3aed30",
+   "addrs": 45,
+   "render100_addrs": 18,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/INDIRECT.md",
+   "stem": "INDIRECT",
+   "sha256": "53ebaa0c55bef9f07b1598a70696aa91747a7adab20a2a640d0e7710164cae06",
+   "addrs": 31,
+   "render100_addrs": 11,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/LETTERUI.md",
+   "stem": "LETTERUI",
+   "sha256": "018dddb8987c0e884cc2afe17cd93e1664a13a119677c3975ea5fbf6aec563ef",
+   "addrs": 58,
+   "render100_addrs": 24,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/LIBSIZE.md",
+   "stem": "LIBSIZE",
+   "sha256": "09e002be51a519d53ac45e0ff2f300e0118b68e31a806c6bee903b5f5b716ada",
+   "addrs": 5,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/LOGOSAMP.md",
+   "stem": "LOGOSAMP",
+   "sha256": "2115cf9b84a77111510e2efb04d0590dcefee9d277c01641ddff0f7830734b0c",
+   "addrs": 30,
+   "render100_addrs": 19,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/MEMPLAN.md",
+   "stem": "MEMPLAN",
+   "sha256": "1aea1264392da052a8df9230c2efa3c2a5049b1347341b20fd4f0d04ac8d0ebc",
+   "addrs": 88,
+   "render100_addrs": 61,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/MGRFINGERS.md",
+   "stem": "MGRFINGERS",
+   "sha256": "579a8a5bf003da64020a18f43a02d757a2ea7c6383d4e26ea7a871132ba530c9",
+   "addrs": 46,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/MINITRON.md",
+   "stem": "MINITRON",
+   "sha256": "603add9801ba29214d23afa59904bbbff4e89f9f6af492acca2e6447a4ce14b5",
+   "addrs": 20,
+   "render100_addrs": 17,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/MODSFILE.md",
+   "stem": "MODSFILE",
+   "sha256": "287629ecfd8fc1e38d6712f6b6975a7a673098024632b4130e4bc17e1bdb991d",
+   "addrs": 23,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/OMGROUTE.md",
+   "stem": "OMGROUTE",
+   "sha256": "abdaacbecaa40c8b59709118eed9ed616031e84434a3cac9e9322976f1a9ec2e",
+   "addrs": 60,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/PAC176CRASH.md",
+   "stem": "PAC176CRASH",
+   "sha256": "bbd338356ba268eec63e58790e17bf9a89453263f670cb6bc44535d6b1e7f5c0",
+   "addrs": 47,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/PAC176CRASH_M.md",
+   "stem": "PAC176CRASH_M",
+   "sha256": "ce366ae4de5af84ba2cc239002c881581b4f29399e562ea91e705d1c81388692",
+   "addrs": 54,
+   "render100_addrs": 26,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/PATRULES.md",
+   "stem": "PATRULES",
+   "sha256": "22ce8ef0a9949bc895a8aa0585bbf66f2ccd6d28f7eacde28745ec8c5384bf30",
+   "addrs": 24,
+   "render100_addrs": 9,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/PLATENAME.md",
+   "stem": "PLATENAME",
+   "sha256": "9860220557afbeb198cb5b8bba6c9b335678cdff58326d0552b210b25e9e1c0e",
+   "addrs": 19,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/POOLWIN.md",
+   "stem": "POOLWIN",
+   "sha256": "1ec70c461ff592aa67f5615b0199f7a6e756aed184329a2a8b581d29068c3409",
+   "addrs": 36,
+   "render100_addrs": 25,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/REPLAN.md",
+   "stem": "REPLAN",
+   "sha256": "5517ba50b754f26a888fd9cb86cd6f55fa4d9152edfdf996a612940630e623b1",
+   "addrs": 68,
+   "render100_addrs": 34,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/ROWBOUNCE.md",
+   "stem": "ROWBOUNCE",
+   "sha256": "df3dca46af3410a765709a7b595f38e8a99923cd60d942994d1bec1d1a1ade25",
+   "addrs": 33,
+   "render100_addrs": 25,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/SCENEMODES.md",
+   "stem": "SCENEMODES",
+   "sha256": "efc40beb09244776539f4d30c907a35bd6b3cb7dd7ca8bc4dc64988d01621245",
+   "addrs": 3,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/SCENEMOMENTS.md",
+   "stem": "SCENEMOMENTS",
+   "sha256": "a7370e5c27b756530de6fddae51478fe3fa8090ff4f5840f1377c9ac155ca06e",
+   "addrs": 2,
+   "render100_addrs": 2,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/SCENETOOL.md",
+   "stem": "SCENETOOL",
+   "sha256": "8797daeed10300de84cc7c23d21f4c50aa9495f6dfd2904b3c89a808656765a0",
+   "addrs": 4,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/SEAT3.md",
+   "stem": "SEAT3",
+   "sha256": "759a0ca230dbbb90a4b1bf21b96dc4a91046d75a9fe71e8ccf87a09028b9c804",
+   "addrs": 71,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/SEATDRAW.md",
+   "stem": "SEATDRAW",
+   "sha256": "992d1cbd4b4aec85a55be99c8f990ce9e11dc806b4e48f967c3989ff5886db44",
+   "addrs": 3,
+   "render100_addrs": 3,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/SLOTID.md",
+   "stem": "SLOTID",
+   "sha256": "e80d7e802cab946700914d64e4b097cfd62d4f7abcfcbe741f04a21b88a2b7d2",
+   "addrs": 63,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/STARFRONT.md",
+   "stem": "STARFRONT",
+   "sha256": "3eaadc1258dd069da914ac9323e7576e0aecf2c3305d023bc6164d346357eae8",
+   "addrs": 23,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/TABLEEVENT.md",
+   "stem": "TABLEEVENT",
+   "sha256": "cf54ec4602271d13b1b29a804e3736bc244c0d082dbd36a7482ed657296768d8",
+   "addrs": 63,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/TABLEFIRE.md",
+   "stem": "TABLEFIRE",
+   "sha256": "34b67fc0aa43e4818e905f9abefd2ec040f98e6f7bf186774afd4e2533aced07",
+   "addrs": 65,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/TABLELATCH.md",
+   "stem": "TABLELATCH",
+   "sha256": "f25c4fda164707c8a9f4f6eeea801a57580acde06583c1d72caf30f3eeae363a",
+   "addrs": 61,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s110/TRONBLACK.md",
+   "stem": "TRONBLACK",
+   "sha256": "51f205551c02d73b3e2db6cb4a7336c2fcf6c4b184ee01a14ec947515230fcd9",
+   "addrs": 7,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/TRONSLOT.md",
+   "stem": "TRONSLOT",
+   "sha256": "a38f343477c5bb33552c65673327d1588f83b4669be2011d2d3cf6854e4eec57",
+   "addrs": 41,
+   "render100_addrs": 25,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/WALKRACE.md",
+   "stem": "WALKRACE",
+   "sha256": "9a296defe1b951cf5e647c01d0e2ad7e0d1340928c78eb194b66898fdb733312",
+   "addrs": 57,
+   "render100_addrs": 42,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s110/WM19CUT.md",
+   "stem": "WM19CUT",
+   "sha256": "7438e0e9b43c8e8b75cb38d95cf2b90bdf8971d36d3930b15048661cee7323eb",
+   "addrs": 18,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/ALPHAWREST.md",
+   "stem": "ALPHAWREST",
+   "sha256": "70e7c96ce66fc5fe80a525922a06ab3dcd2bb7360e472e2dbc4bad3658f840cf",
+   "addrs": 28,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/ARENAFIX.md",
+   "stem": "ARENAFIX",
+   "sha256": "1a5a066087f7360cdba518803e4f300a007518d2f5a0d20ebfc29d7206b78893",
+   "addrs": 48,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/ARENALEVELS.md",
+   "stem": "ARENALEVELS",
+   "sha256": "b56d3fed1615e485eb83150f26ba69136e3a7afad7988c2ea91ec1c7f604e22e",
+   "addrs": 63,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BASEPIECES.md",
+   "stem": "BASEPIECES",
+   "sha256": "5798a9ef057b60a602ad1f0f933e72578d1b34498720fb54dc166032aa930057",
+   "addrs": 41,
+   "render100_addrs": 26,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/BELTENTRY.md",
+   "stem": "BELTENTRY",
+   "sha256": "3009de6e9889f7dd7f710dbf25056e9312090b63071462bf9888b1121077eec4",
+   "addrs": 15,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/BELTMASKNAME.md",
+   "stem": "BELTMASKNAME",
+   "sha256": "2358a4858d9fb71a1172dc6674009ba4f89006ff1925e195eb1df2d95526c9b5",
+   "addrs": 29,
+   "render100_addrs": 25,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BLENDSPACE.md",
+   "stem": "BLENDSPACE",
+   "sha256": "5394e236b29169542e0e30b7cfecea7f2d87216687838224151f9ebf0d3760dc",
+   "addrs": 7,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/BLOODMOD.md",
+   "stem": "BLOODMOD",
+   "sha256": "d196d13fa4715acd7cff260f07ffe248f7df30c73b529b38296a041e3f8cff66",
+   "addrs": 24,
+   "render100_addrs": 12,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BLOODMOD2.md",
+   "stem": "BLOODMOD2",
+   "sha256": "d093ddf309a5451c03c2b86b91f9130556ec858efe2c4e0138fd39d5dd22ab9f",
+   "addrs": 45,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BLOODMOD3.md",
+   "stem": "BLOODMOD3",
+   "sha256": "e33419f1afedefd0be0dda6deae293ebfffb866a4534d5ee3efb5700eb49e2cb",
+   "addrs": 23,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BLOODTEX.md",
+   "stem": "BLOODTEX",
+   "sha256": "0e3d6ac501fa5841daf1d3496c62c1e69b9689f32461a917c1528cba33d87099",
+   "addrs": 13,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BODYSPEC.md",
+   "stem": "BODYSPEC",
+   "sha256": "8d0e7d1239166a15f22fe3711faf3cb23211c3afe335a60759a1b400df8fb5ff",
+   "addrs": 48,
+   "render100_addrs": 37,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/BYREG.md",
+   "stem": "BYREG",
+   "sha256": "4c2e1ff1ac019aca9434858d9acaf25ae75727bb0ef4e36877fdbeb0c3d95ff9",
+   "addrs": 51,
+   "render100_addrs": 28,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/C184AFTER.md",
+   "stem": "C184AFTER",
+   "sha256": "49dc33edc5762683521bc349c7dfd63679bdb125aea125075e3fafedda03e5b9",
+   "addrs": 40,
+   "render100_addrs": 28,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAALOGO.md",
+   "stem": "CAALOGO",
+   "sha256": "2dd7ff14094fbc45ef0f6495688fb8c215ddd49f41b5423ed929a081b7299ff9",
+   "addrs": 53,
+   "render100_addrs": 32,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAALOGO2.md",
+   "stem": "CAALOGO2",
+   "sha256": "cd31a7dd813d73c3f67a1172c1e78823f983eabec58b92d0588efa7fdcf9469b",
+   "addrs": 18,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAALOGO_ALL.md",
+   "stem": "CAALOGO_ALL",
+   "sha256": "12f3e08e4e4ebf9030d79cd900dddf82da136692450d5021b384cdb81a2b9fde",
+   "addrs": 58,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAALOGO_ROH.md",
+   "stem": "CAALOGO_ROH",
+   "sha256": "121ecd3f97eef6b300cff4bf8a3c87cf87bac453ee1647f65f23bac992c0b1d8",
+   "addrs": 16,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAAPOSTGRAD.md",
+   "stem": "CAAPOSTGRAD",
+   "sha256": "e5ea6767eb13d03712c882a6276d1a427d96871e178a6e1d2a631e8719e6f5e2",
+   "addrs": 48,
+   "render100_addrs": 23,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAAPOSTS2.md",
+   "stem": "CAAPOSTS2",
+   "sha256": "7458425a03c3005f3a89c85b304b40783ff7d2f78b9c90d95e365f3f942f9a90",
+   "addrs": 33,
+   "render100_addrs": 21,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAATABLE.md",
+   "stem": "CAATABLE",
+   "sha256": "0ed4e769cea5c0ee33710faf328ee3f8957ca41dbb13b1591c4060594c123691",
+   "addrs": 30,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAATRON.md",
+   "stem": "CAATRON",
+   "sha256": "3e8d5906d4bcfb19cc017bb4b467c25dd33d19a4a5d2a7fb6773dcc6a9ee06bc",
+   "addrs": 20,
+   "render100_addrs": 10,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAATRON_ROH.md",
+   "stem": "CAATRON_ROH",
+   "sha256": "47858ed7ef232144c0d6c346ce82ac36cfffe983a688483f579136109471fd7e",
+   "addrs": 16,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAATRUSSLOGO.md",
+   "stem": "CAATRUSSLOGO",
+   "sha256": "54ddc646d1811b4657ec0945828eca19a8f4098218a13ca5f899e110a207f19a",
+   "addrs": 34,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAATRUSSLOGO2.md",
+   "stem": "CAATRUSSLOGO2",
+   "sha256": "9d9899254176b843a81958128ecb65e254cb1a6157d6b1a2d03f4c5fad05e012",
+   "addrs": 15,
+   "render100_addrs": 12,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAATRUSSLOGO3.md",
+   "stem": "CAATRUSSLOGO3",
+   "sha256": "261b145e2b4cb916b16e7496b9a92e054a3c4eda9734faa8e780df6b7c937f6a",
+   "addrs": 4,
+   "render100_addrs": 4,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAATRUSSLOGO4.md",
+   "stem": "CAATRUSSLOGO4",
+   "sha256": "60748d573c6e5b417127dfb3e840922d40f8f5003ac100ec132b6a5c11b1b4df",
+   "addrs": 34,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAATRUSSLOGO5.md",
+   "stem": "CAATRUSSLOGO5",
+   "sha256": "85c50d9239e1bf805b75adc5ade9313c6c2900a761f7d5bb1026591090fd14de",
+   "addrs": 30,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAAVIS.md",
+   "stem": "CAAVIS",
+   "sha256": "dcf97a0ca289c8ebb85be42bf99b3958f630ee184104e297d4c9a790cbb540fa",
+   "addrs": 41,
+   "render100_addrs": 24,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CACBG.md",
+   "stem": "CACBG",
+   "sha256": "5628365d40d4556fe1eeefaa5a4369d95316df148f2c01ece093d01ee5b70b89",
+   "addrs": 39,
+   "render100_addrs": 19,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CACBUILD.md",
+   "stem": "CACBUILD",
+   "sha256": "4590d173486ffeeec722b7e8333664532b0d7ebefd0a9554b8778e69afa57305",
+   "addrs": 67,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CACEDIT.md",
+   "stem": "CACEDIT",
+   "sha256": "cfdef9eea6b904783483f159eda9e3ee015772bf6413512eb8452fd37c19a98e",
+   "addrs": 50,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CACMATCH.md",
+   "stem": "CACMATCH",
+   "sha256": "f0da4350c32d4bdc4af9848418456f67874b953763a8cf5c7053355c03e5e5c4",
+   "addrs": 65,
+   "render100_addrs": 41,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CACMATCHTEX.md",
+   "stem": "CACMATCHTEX",
+   "sha256": "c5ac5edf0e9af9e58be154565bedf6b5eb4599e2b039c0932578b2916a09c8d7",
+   "addrs": 35,
+   "render100_addrs": 26,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CACPLATE.md",
+   "stem": "CACPLATE",
+   "sha256": "00aa6ed7ad781e192fb859e8b105115fedb1d4313d724793576a1f36691102c8",
+   "addrs": 64,
+   "render100_addrs": 39,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CACSTRAP.md",
+   "stem": "CACSTRAP",
+   "sha256": "35fcaca9703a07d5736289fec5bdf59e24254d86ab821cea3b19fcffbf8b4129",
+   "addrs": 44,
+   "render100_addrs": 13,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CACTHUMB.md",
+   "stem": "CACTHUMB",
+   "sha256": "40272f898f8cf9fcdacef2e4ce7abaa90c8b44c61a9cc9a646b653164279409d",
+   "addrs": 52,
+   "render100_addrs": 28,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAESAVE.md",
+   "stem": "CAESAVE",
+   "sha256": "ea43c72a15358bb7267c620640be4ec7c1f433e3e059f03aa0f700039ad5e28c",
+   "addrs": 120,
+   "render100_addrs": 39,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAGESIDE.md",
+   "stem": "CAGESIDE",
+   "sha256": "20f3c01149991b97d460df269ae462e77f804d0a11bdecc693165ce00d106f28",
+   "addrs": 23,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAMDIRECTOR.md",
+   "stem": "CAMDIRECTOR",
+   "sha256": "f4a4458c0f105ed7a404b5e20a48717a2c3002406f64f6d5f347840fe7322bb0",
+   "addrs": 102,
+   "render100_addrs": 26,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CARDCULL.md",
+   "stem": "CARDCULL",
+   "sha256": "baf3af11b26fc573be5fb88e70107364832f131cb2a44df778848892330eb3ed",
+   "addrs": 37,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAT33.md",
+   "stem": "CAT33",
+   "sha256": "f19a2f88f24d448c3330d5a7ef607ff965d11f29130b1dd1e693532503d74aae",
+   "addrs": 29,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CATORDER.md",
+   "stem": "CATORDER",
+   "sha256": "40b41bee0d9c150e1e5e082cbb77908b4743e0a5e8ac52aadd4eeba584c10565",
+   "addrs": 20,
+   "render100_addrs": 17,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CATTABLE.md",
+   "stem": "CATTABLE",
+   "sha256": "02811b47fdcefac93e900e15b465bfa5074a75acc417ab0420ac4ef626537ee7",
+   "addrs": 66,
+   "render100_addrs": 31,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAWHAIR.md",
+   "stem": "CAWHAIR",
+   "sha256": "460071b13eedc1855b5065dcc6682885ceaa86dbbdc118d1a2b6ce0fa14d46eb",
+   "addrs": 6,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CAWPARTS.md",
+   "stem": "CAWPARTS",
+   "sha256": "4b8c7f8f26a9a93cd9b974ddc4c5748b034f5f42fafa8632201583315ab92969",
+   "addrs": 11,
+   "render100_addrs": 7,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAWPASS.md",
+   "stem": "CAWPASS",
+   "sha256": "b05037b0ada1103f8fe2a72643b38edb316e8ffab542dba1824a985e9135f6e4",
+   "addrs": 43,
+   "render100_addrs": 33,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CAWTSHADE.md",
+   "stem": "CAWTSHADE",
+   "sha256": "f6a5eede5344f89f2505d911ff1c107c765cd7fef551a2c25289ceaa0df814d2",
+   "addrs": 26,
+   "render100_addrs": 15,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CDSTATE.md",
+   "stem": "CDSTATE",
+   "sha256": "be79f6a0c1fd312ba10ffc906c4acc590473eeacf6515ba0ea3c70e7345ec59e",
+   "addrs": 99,
+   "render100_addrs": 49,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHALPHA.md",
+   "stem": "CHALPHA",
+   "sha256": "9f35820a62e4504ff9798c7011fb71a036976fe9d20d8ab8a7b9ec9114928d8a",
+   "addrs": 11,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CHAMBERFADE.md",
+   "stem": "CHAMBERFADE",
+   "sha256": "204e12f3ff93030b9afdfeb6e12179bb973f57798692937bb6796b189a0f6d81",
+   "addrs": 14,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHAMBERGLASS.md",
+   "stem": "CHAMBERGLASS",
+   "sha256": "04416ca65f551d55ae1730875078f7d027eaef20fc3a45daa9a5d5ba3528c8e5",
+   "addrs": 29,
+   "render100_addrs": 28,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHAMBERLIGHT.md",
+   "stem": "CHAMBERLIGHT",
+   "sha256": "f6ac58a01b0adc9f29b53443ccc8168a9017dde165f9ec6ec309c6c698d4fb02",
+   "addrs": 74,
+   "render100_addrs": 49,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHAMBERLIGHT2.md",
+   "stem": "CHAMBERLIGHT2",
+   "sha256": "343ab61f5fa63ad2d5f0c2f3361f7f565c5717f6ddb322a405671bedde535bed",
+   "addrs": 83,
+   "render100_addrs": 46,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHAMBERMAP.md",
+   "stem": "CHAMBERMAP",
+   "sha256": "3101e00b3c3e0789e05a0031dfe1ba8f41d16fa1ce399408b3a3ca8f2f25bb6a",
+   "addrs": 42,
+   "render100_addrs": 24,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHAMBERSHADOW.md",
+   "stem": "CHAMBERSHADOW",
+   "sha256": "5cf59a88e0f2edc3613b8b6cba0ba887be03147382f8ae7fb57184798be38043",
+   "addrs": 67,
+   "render100_addrs": 33,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CHARORDER.md",
+   "stem": "CHARORDER",
+   "sha256": "8271f6419834c5463fb7ba61b3d25fdb7fbf7b6e27decd58ef35a7e14baead1c",
+   "addrs": 45,
+   "render100_addrs": 24,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CIRCLES.md",
+   "stem": "CIRCLES",
+   "sha256": "5275a44ea52673c0dcaf1a107760294532c67d6b1d2982986565a1c904393f74",
+   "addrs": 24,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CLASH_MOVIEEND.md",
+   "stem": "CLASH_MOVIEEND",
+   "sha256": "c584b0063af23b14b2297a42e32d1f92a2335c2bd9ce9d7cfe4a422751783c7a",
+   "addrs": 23,
+   "render100_addrs": 15,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CLASSTEST.md",
+   "stem": "CLASSTEST",
+   "sha256": "47252b01a9e668ac1655e31f855d2cc171363b47ecfd3d15c27be243b320aa70",
+   "addrs": 83,
+   "render100_addrs": 44,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CODEDIFF.md",
+   "stem": "CODEDIFF",
+   "sha256": "6e83be7da063ea6b629c0427511c8a701465251295e139a36b23a5444a8636c9",
+   "addrs": 16,
+   "render100_addrs": 10,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/COLTABLE.md",
+   "stem": "COLTABLE",
+   "sha256": "ac2fa046302ac611f8b33803df8bc2ffc72640860bc8776009942598446e1035",
+   "addrs": 62,
+   "render100_addrs": 19,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CONSTDIFF.md",
+   "stem": "CONSTDIFF",
+   "sha256": "104b2094aca6f919664354f26454343128d9fd30d0434232a1637c6a1b9794d9",
+   "addrs": 93,
+   "render100_addrs": 68,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CONSTPASS.md",
+   "stem": "CONSTPASS",
+   "sha256": "45ce8db23a597e9cc6697baeb19bfec1e127e9419c8b0f1d06cc2850970f70c7",
+   "addrs": 51,
+   "render100_addrs": 43,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CREATESCALE.md",
+   "stem": "CREATESCALE",
+   "sha256": "6266b60a1e1957360db494ca1006613ff018f6b79cfdff5507a1344260fb007f",
+   "addrs": 37,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CROWDATEST.md",
+   "stem": "CROWDATEST",
+   "sha256": "c1876fc84dd59e0bdce1a9448954e2be93e557fa860bb247afc155562e0d597c",
+   "addrs": 25,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CROWDCULLSRC.md",
+   "stem": "CROWDCULLSRC",
+   "sha256": "d13d2a4a6810f47f8d41949f055105b6d65f78003b91405234937932c8718ea6",
+   "addrs": 26,
+   "render100_addrs": 21,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CROWDVAR.md",
+   "stem": "CROWDVAR",
+   "sha256": "7503bfbc3005690618b251b82216dd40a8d5a616a226f0227f0d9eb6c357a690",
+   "addrs": 31,
+   "render100_addrs": 17,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CUBEIN10.md",
+   "stem": "CUBEIN10",
+   "sha256": "89852030c12196235aa2e6737205e4c1331a7a972a8edf2f8061e05c964e39db",
+   "addrs": 13,
+   "render100_addrs": 13,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CUBELEVELS.md",
+   "stem": "CUBELEVELS",
+   "sha256": "a93a94604149cb26b18e27febaa5b6b773cb6b6251c8ef2f34819c881b7fbdf6",
+   "addrs": 22,
+   "render100_addrs": 17,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CUTCROWD2.md",
+   "stem": "CUTCROWD2",
+   "sha256": "0ea748b8cc60eb9d4beb14fa37766509210d2ca3533841ddfd0d2445a493bd6b",
+   "addrs": 13,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/CUTREACH.md",
+   "stem": "CUTREACH",
+   "sha256": "aeeb42a56d49e99913d05ee1ff440f4482751894660193f4a06fafeaddf5ea3a",
+   "addrs": 34,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CUTREACH2.md",
+   "stem": "CUTREACH2",
+   "sha256": "df71ed736905b85b77a8106a02088f10e1f4da512970fd8682dadfd141894598",
+   "addrs": 29,
+   "render100_addrs": 18,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CUTSTAR.md",
+   "stem": "CUTSTAR",
+   "sha256": "ab9124c89b9e2dfe6368115586f98276ac0c96f9040abb86ecc05a44cdf47d89",
+   "addrs": 32,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/CUTSTUTTER.md",
+   "stem": "CUTSTUTTER",
+   "sha256": "ad41599fb8189baac892f2a4cc1c79b4df8f70aefa940f018352826dd14905bd",
+   "addrs": 27,
+   "render100_addrs": 18,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/DARKDIP.md",
+   "stem": "DARKDIP",
+   "sha256": "25699414e4e002fed581cec54947fcf15a8830a0f047a0cbaa9f9295cc73487e",
+   "addrs": 13,
+   "render100_addrs": 9,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/DESKMODEL.md",
+   "stem": "DESKMODEL",
+   "sha256": "31c40cf5f0a938e31a3aa6efe0f450f369337413dfa45e881a06f1d68e416ceb",
+   "addrs": 26,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/DESKROAD.md",
+   "stem": "DESKROAD",
+   "sha256": "2c6f3fb9339062a7c413861955b1c404f105f80114d126e67b63a2db032a661e",
+   "addrs": 36,
+   "render100_addrs": 24,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/DESKSKIN.md",
+   "stem": "DESKSKIN",
+   "sha256": "cc681a674131cf73c3759eaa93df3783adec434c21029626ea48ef95d933dbb4",
+   "addrs": 11,
+   "render100_addrs": 11,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/DIRTYOWN.md",
+   "stem": "DIRTYOWN",
+   "sha256": "db181bcfce5f583c27f0a06fd47dcf97273488d8a0d0439c1a5d1bc90528f56c",
+   "addrs": 7,
+   "render100_addrs": 5,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/E1DEVICE.md",
+   "stem": "E1DEVICE",
+   "sha256": "5a4fa76812ac668d39ee252436c116e08d49eacd49d97ef801d819875226d1e2",
+   "addrs": 37,
+   "render100_addrs": 21,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/E1THREAD.md",
+   "stem": "E1THREAD",
+   "sha256": "60829222badd68ba52b56a4a399aa8fa002ec643968248f9219bdd1c93ed1e67",
+   "addrs": 69,
+   "render100_addrs": 37,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/E2SHARED.md",
+   "stem": "E2SHARED",
+   "sha256": "448e4e69c6640f0b0b3560fdcf8d182d2fc465c9e14840f49d5e2ba8a923d490",
+   "addrs": 52,
+   "render100_addrs": 26,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/ENTBLACK.md",
+   "stem": "ENTBLACK",
+   "sha256": "5f1b3558aaa6ecac68687ad93cd2d447703356d9b592ab4e32b29a271925efca",
+   "addrs": 8,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/ENTPREBUILD.md",
+   "stem": "ENTPREBUILD",
+   "sha256": "a8bb48c263541598656373082810f0f1510e7553943042732e650836f5e20830",
+   "addrs": 2,
+   "render100_addrs": 2,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/EQUIV0.md",
+   "stem": "EQUIV0",
+   "sha256": "5ad10557ef3b9fa8db99338fe2903f0b4a90052e5586a1eabe2134bb863e9e21",
+   "addrs": 37,
+   "render100_addrs": 24,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/FADECAW.md",
+   "stem": "FADECAW",
+   "sha256": "a6b4b112e0cd348f0d49769638c5294d39eddd6865043c61a75661328d2cec8d",
+   "addrs": 22,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/FADEORDER.md",
+   "stem": "FADEORDER",
+   "sha256": "c3c1f254d02664fb4dae18533483b7998765044e41b56d136dc661cd1b14bf54",
+   "addrs": 51,
+   "render100_addrs": 33,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FBFMT.md",
+   "stem": "FBFMT",
+   "sha256": "5b3cd92d79dbb59b172b71533334995904b265e79cdabbb058c43e0d3b7cc3f5",
+   "addrs": 30,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/FLASHCAM.md",
+   "stem": "FLASHCAM",
+   "sha256": "e21d24ebe9a27aa9f4b835df417a7b26b959e3fa115b3221fd265bb709c8eb9e",
+   "addrs": 37,
+   "render100_addrs": 26,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLASHCHAIN.md",
+   "stem": "FLASHCHAIN",
+   "sha256": "ccadafe345351879adceb257d268130a0af2473b92b7acc3fc53d309dfb5df57",
+   "addrs": 15,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/FLASHDEPTH.md",
+   "stem": "FLASHDEPTH",
+   "sha256": "767a8d6db403093da5e32fddcf0c29e32cd505672ac867303b5f0d6bb6cb2e9d",
+   "addrs": 37,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/FLASHGAME.md",
+   "stem": "FLASHGAME",
+   "sha256": "47a25a9b09d730786d2f49e04aa94a4646daf43111a956189b49ee0a60319a73",
+   "addrs": 4,
+   "render100_addrs": 3,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLASHHIDE.md",
+   "stem": "FLASHHIDE",
+   "sha256": "b08faef955f4f342dbb70c2226d6838703e6c59f82ad19c6d6ccdc0c32695c77",
+   "addrs": 8,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLASHHIDE2.md",
+   "stem": "FLASHHIDE2",
+   "sha256": "f418f903f8ce21225c52f9aec428d8a1ea066d5b337f72ea974b249ebd71651e",
+   "addrs": 18,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLASHKEEPCAM.md",
+   "stem": "FLASHKEEPCAM",
+   "sha256": "144cc69dbaf38255a0fcf1695f87bc733351d41da792f9ab7a416160873feb8b",
+   "addrs": 35,
+   "render100_addrs": 18,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLASHREGRESS.md",
+   "stem": "FLASHREGRESS",
+   "sha256": "e7edea1c2ca3db13e1eadf8ee0e6dad08f6a7459ca5bcd05806f81a5a4888e0f",
+   "addrs": 15,
+   "render100_addrs": 12,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/FLASHSPACE.md",
+   "stem": "FLASHSPACE",
+   "sha256": "2f1ff082a3051d96b443cba42048e14063eff5b433b8e9f20463520f0a9cc9ab",
+   "addrs": 30,
+   "render100_addrs": 22,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLASHSPAWN.md",
+   "stem": "FLASHSPAWN",
+   "sha256": "ab66f8c170ce6c099ca038209e840a31273967436f182b447f0f04b13bb14589",
+   "addrs": 62,
+   "render100_addrs": 35,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLEADS_A.md",
+   "stem": "FLEADS_A",
+   "sha256": "eb1e1277eab029a4f4bd26c5e0cb335d3e3ab85005450da9b77a52671b38a9db",
+   "addrs": 34,
+   "render100_addrs": 17,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FLEADS_B.md",
+   "stem": "FLEADS_B",
+   "sha256": "092e803bbb349467ce064eb7d50b080053182263e014138a9a7309a95e074e5b",
+   "addrs": 25,
+   "render100_addrs": 8,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FOLLOWUPS3.md",
+   "stem": "FOLLOWUPS3",
+   "sha256": "140c3af9d3faa54c096a62e3694c6334e9b47ca6433f08f35c212192f16856d5",
+   "addrs": 31,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/FREEHOOK.md",
+   "stem": "FREEHOOK",
+   "sha256": "317752d104949f0c27fe8ea97ea43cf7481d47d6a9f61502885cf3805e542957",
+   "addrs": 26,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/GEARLIQUID.md",
+   "stem": "GEARLIQUID",
+   "sha256": "7997c41819e5373eaa24767a9f2a6848d7c5ebc9997e1201334ec9108b092930",
+   "addrs": 57,
+   "render100_addrs": 46,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/GEARSLOTS.md",
+   "stem": "GEARSLOTS",
+   "sha256": "0db0b3bf43f750d68a620b7ea2be65aa5b4738a605bcf2ddcb2eef709e30ce86",
+   "addrs": 11,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/GINHERIT.md",
+   "stem": "GINHERIT",
+   "sha256": "ef77b8487bc4f61d2eac6e9a4cda08e13f525494d2ebe45ae3a4ab245a825de3",
+   "addrs": 45,
+   "render100_addrs": 25,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/GLOBCLASS.md",
+   "stem": "GLOBCLASS",
+   "sha256": "72fcfce204dcca5a03d1a2315bb047f1ae56d0f15f97a80f17faa9afc3d4b848",
+   "addrs": 52,
+   "render100_addrs": 33,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/GMBORROW.md",
+   "stem": "GMBORROW",
+   "sha256": "2b8b9c00fbb852b36f9a07a0ed0db249fb2fdc67e12d793a5ef29f74898f15e8",
+   "addrs": 43,
+   "render100_addrs": 24,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/GUESTFORK.md",
+   "stem": "GUESTFORK",
+   "sha256": "bbb498f40f9451255f1fb8dd59cd2239beda3aa45f1c40eeb3860c1fca80d562",
+   "addrs": 21,
+   "render100_addrs": 12,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/GUESTHAIR.md",
+   "stem": "GUESTHAIR",
+   "sha256": "6ef8fdc83b6cc1e39c24dcd20103107817b88e3321016ce8847d3db7727a0bc5",
+   "addrs": 30,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/GUESTKEY.md",
+   "stem": "GUESTKEY",
+   "sha256": "970fbcde0e0e1a0e5d02e38498205a7764fc9f5e790a601c4f0e057efbab4f6a",
+   "addrs": 13,
+   "render100_addrs": 12,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/GUESTTRANS.md",
+   "stem": "GUESTTRANS",
+   "sha256": "c44c5c0733948ef65cbb4506cd1bb0a87b6916c2e5f5fe5dc3d1a1024c89862a",
+   "addrs": 17,
+   "render100_addrs": 11,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/GUESTVTX.md",
+   "stem": "GUESTVTX",
+   "sha256": "25cab29558874c3cbf67a750c6344315c8df36c1d9042bf1b744ea05a8bc7084",
+   "addrs": 6,
+   "render100_addrs": 4,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/HAIRMAPS.md",
+   "stem": "HAIRMAPS",
+   "sha256": "33206dcacb8ad7744d407764d22df00ec5352b559f201f6b346465654b7f9db5",
+   "addrs": 20,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/HEADGUARD.md",
+   "stem": "HEADGUARD",
+   "sha256": "f111f757c510ab0429aa803df3964b8d105551f9506a059a9eb26fa3db925cef",
+   "addrs": 10,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/HIACGATE.md",
+   "stem": "HIACGATE",
+   "sha256": "3989b07625a95e32c56bb436a75f61972c7fa1ef9e478f2747880645ef64d4e5",
+   "addrs": 92,
+   "render100_addrs": 25,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/HOVERUNI.md",
+   "stem": "HOVERUNI",
+   "sha256": "fd6984b6545e39e1b9e2fca2878aaa4e8c2c312c41912904303953db6806bd81",
+   "addrs": 58,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/HOVERWM30.md",
+   "stem": "HOVERWM30",
+   "sha256": "13592c0fb71d8695466ab58ca0ff023181c668634e37dd36b2fed0a6d7b981ff",
+   "addrs": 50,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/JBOYBLEND.md",
+   "stem": "JBOYBLEND",
+   "sha256": "2f57f8e701290431d53f73903a9d819f3882cff64a68cde136dee194baff8859",
+   "addrs": 13,
+   "render100_addrs": 13,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/KEPTPIECES.md",
+   "stem": "KEPTPIECES",
+   "sha256": "dff2036f34b560f55945fd59bbc2a3be6a2c765f56ff613bbdc1ec9616da9912",
+   "addrs": 39,
+   "render100_addrs": 22,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/KEYFRESH.md",
+   "stem": "KEYFRESH",
+   "sha256": "f5ac79f388ba26f66e7aad24195a413be3180d6829029b0cff190946f13cbcb5",
+   "addrs": 11,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/KEYREAD.md",
+   "stem": "KEYREAD",
+   "sha256": "9ebacf29d34795b37a2bcecff33890e668915a13a71c775694ac850fb22c67a7",
+   "addrs": 32,
+   "render100_addrs": 21,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/LADDERGATE.md",
+   "stem": "LADDERGATE",
+   "sha256": "598182e527443a717970731b950d1685f98d38607ed84b7bd6ddadf2ecf7b99a",
+   "addrs": 173,
+   "render100_addrs": 49,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/LAYER2D.md",
+   "stem": "LAYER2D",
+   "sha256": "130f687031c26070d84ba6f3ec4f0c177e295beb2149af5cc0b08dc07b49e6ca",
+   "addrs": 116,
+   "render100_addrs": 53,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/LAYERS.md",
+   "stem": "LAYERS",
+   "sha256": "9285802e6803dcf2ebf2acdaff665caaf403c0072ca4d5b2479592468b57ae6c",
+   "addrs": 45,
+   "render100_addrs": 29,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/LAYOUTANCHOR.md",
+   "stem": "LAYOUTANCHOR",
+   "sha256": "914aeb474ad7e7035d95356844181551327ba67be49c07e5ef70420941f98856",
+   "addrs": 79,
+   "render100_addrs": 47,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/LEAKORDER.md",
+   "stem": "LEAKORDER",
+   "sha256": "8513c1b0d51a1efb4755fd20d13e8d30e47fc0a216b29dffb9700b1a8fa9cd39",
+   "addrs": 88,
+   "render100_addrs": 35,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/LIGHTS.md",
+   "stem": "LIGHTS",
+   "sha256": "4e6df4f073c2d3bdf9ffc43e02615eaa8b45a715a19527ba230e488a8fcad614",
+   "addrs": 117,
+   "render100_addrs": 67,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/LIQUID4BIT.md",
+   "stem": "LIQUID4BIT",
+   "sha256": "c9f8c999e629f89ced3f91fa2fc907cbb13714a7f1050043e36fa14f5c1206db",
+   "addrs": 18,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/LMBIAS.md",
+   "stem": "LMBIAS",
+   "sha256": "1e5f05f4aca6994eca31784a28ff80b599836c5ba1097a0f1786202896a1abe3",
+   "addrs": 62,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/LMPREV.md",
+   "stem": "LMPREV",
+   "sha256": "281aa3267eb184b6ba7368a95e89c7b4af7162d23dce336b2803267523d5a521",
+   "addrs": 27,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MAT1.md",
+   "stem": "MAT1",
+   "sha256": "bc0920f443a0737f14e0b2bc80cd81892e6c69a5579c23b701ee5d40fe2a5424",
+   "addrs": 151,
+   "render100_addrs": 103,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MAT2.md",
+   "stem": "MAT2",
+   "sha256": "9e81aa349a33cf987091644968864147d3664d5d50fce121ba0ed9f9a4a7c421",
+   "addrs": 108,
+   "render100_addrs": 80,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATALPHA.md",
+   "stem": "MATALPHA",
+   "sha256": "87f2aba7d8e99ceb887fd3bfffec76996a398a1cddbb2350952438dcee8b0839",
+   "addrs": 13,
+   "render100_addrs": 9,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATBLOOD.md",
+   "stem": "MATBLOOD",
+   "sha256": "def0d855291b0f47b55c852c1d13005c6824eb855ee835b57a8a9c8d37f2035e",
+   "addrs": 18,
+   "render100_addrs": 15,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MATCHFREE.md",
+   "stem": "MATCHFREE",
+   "sha256": "2ab47a77552ed08cad183118f37fc9385123a60379d87e3cc3fdb6ecd85d859e",
+   "addrs": 40,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MATCHLIST.md",
+   "stem": "MATCHLIST",
+   "sha256": "17e434b2f64076b54dacec9d73f16a3907c06a3898b1aac8da115f3ad74bc9c2",
+   "addrs": 310,
+   "render100_addrs": 92,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATCULL.md",
+   "stem": "MATCULL",
+   "sha256": "964dbfc4543cf45a50fafa06cdb7b3d990fc0a0a04cdda158e488bac93ca6a10",
+   "addrs": 12,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MATDRAW.md",
+   "stem": "MATDRAW",
+   "sha256": "49d01ba6722cc9d9e3d404434ce27bc82f2fdd83f3ff25c00a456b4382cfdeea",
+   "addrs": 6,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATDRAW2.md",
+   "stem": "MATDRAW2",
+   "sha256": "a6a0592131afcd8e570bb04d80de9d615ed255bdda94418edc32baea2a1b757c",
+   "addrs": 9,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATFEED.md",
+   "stem": "MATFEED",
+   "sha256": "ef9f827491e0bb6d57e2cf756a53f3fef8cbb0df254997ceaba9773c21f670c8",
+   "addrs": 66,
+   "render100_addrs": 52,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATLIVE.md",
+   "stem": "MATLIVE",
+   "sha256": "ac4074a7f2472cf43924283890d16112395bf4c92b3bc02da18eeaf153bfa8da",
+   "addrs": 16,
+   "render100_addrs": 9,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATSIZE.md",
+   "stem": "MATSIZE",
+   "sha256": "253ffc967a6b1a4adafb1547e5f057a2882e9414629435cc30160e1870f5e9b7",
+   "addrs": 23,
+   "render100_addrs": 21,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MATSPLATVIS.md",
+   "stem": "MATSPLATVIS",
+   "sha256": "ea27006e30fa17fb57236379bfe2387859ac1a2c1d1991d14b0ad7e52e133b1d",
+   "addrs": 11,
+   "render100_addrs": 10,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MATUV.md",
+   "stem": "MATUV",
+   "sha256": "04381d307f1bd80f1dd34e0c917a136e49e0410298ad0f5c504fa747d5190c31",
+   "addrs": 6,
+   "render100_addrs": 5,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MC_LEFT.md",
+   "stem": "MC_LEFT",
+   "sha256": "8be385440adf998a2dfd4b0ef5eddb0db2385c666df50ae411408a985679b10d",
+   "addrs": 42,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MENULOAD.md",
+   "stem": "MENULOAD",
+   "sha256": "10e4a35591a77f26a8adf7f0c4b74debedfcf2774da7ca5a8c08f11337b7818d",
+   "addrs": 28,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MIPLEVELS.md",
+   "stem": "MIPLEVELS",
+   "sha256": "9577b2c793a98208b29dddec37f2c0130a674b9af04859e149610e335f37074c",
+   "addrs": 35,
+   "render100_addrs": 17,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MODBELT.md",
+   "stem": "MODBELT",
+   "sha256": "24915b03278b1e8b199f4ec46fdd0e0cee2880cf75308d1631be3de46bfe7aad",
+   "addrs": 26,
+   "render100_addrs": 14,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MOTIONSEAM.md",
+   "stem": "MOTIONSEAM",
+   "sha256": "931a213696e8828969c5742f6c4a5d392a496d4c1337389a0f8e714b1200d9f9",
+   "addrs": 137,
+   "render100_addrs": 59,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/MOUSEGRID.md",
+   "stem": "MOUSEGRID",
+   "sha256": "f263473a804ecbbd9aaa0f4c1266140868ae5a28104608006fedf90ac479cc5e",
+   "addrs": 61,
+   "render100_addrs": 28,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MOUSENATIVE.md",
+   "stem": "MOUSENATIVE",
+   "sha256": "4fea68ec350193561b0daba85f493ddf2552727b0df7c667ff8e7cc659e7ddc9",
+   "addrs": 42,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MOUSEPAUSE.md",
+   "stem": "MOUSEPAUSE",
+   "sha256": "070710153f00db813ea08e54ee3d68822fb714ad1d232ff2676c21608ce25a18",
+   "addrs": 54,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/MUSCLEMAP.md",
+   "stem": "MUSCLEMAP",
+   "sha256": "249e2f683f38426e8dbe9ecc440368eee9a339c095b33622fff9ad57e13682dc",
+   "addrs": 16,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/NODENAMES.md",
+   "stem": "NODENAMES",
+   "sha256": "2c90c2f92eca968784209e5711aee31ef8c148743e60eb97d2037fec0277a65c",
+   "addrs": 23,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/OLDCHAIN.md",
+   "stem": "OLDCHAIN",
+   "sha256": "3304dfda219af723108150b3ad40b3bea0ae02cf45f6c46d6197a7935910556d",
+   "addrs": 10,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/ORDER.md",
+   "stem": "ORDER",
+   "sha256": "3775b566d103bef5ff07fe57bac9ae0d0c7392c966641f0ee02903f20971aeea",
+   "addrs": 80,
+   "render100_addrs": 37,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/OVERNIGHT_FINDINGS.md",
+   "stem": "OVERNIGHT_FINDINGS",
+   "sha256": "190e24637e76a4ff39ff9132d52643231822f1d906a925d1f30a13165de3843b",
+   "addrs": 49,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/OWNERLESS.md",
+   "stem": "OWNERLESS",
+   "sha256": "1f42215c176e9df52f20f9b79205f5855425bd59fbe1a066a80eb5b5e44fa869",
+   "addrs": 54,
+   "render100_addrs": 22,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/OWNNODEZ.md",
+   "stem": "OWNNODEZ",
+   "sha256": "d383e20c3d31e5936833c541b99fbf06ef3ba90f7745500daf6483bbc19e055f",
+   "addrs": 23,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PACANSWER.md",
+   "stem": "PACANSWER",
+   "sha256": "81bd3a64db254a3d808b16bda4cc89246d49e8200a5f461c2634161b689dc7c9",
+   "addrs": 37,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PAGEPOOLS.md",
+   "stem": "PAGEPOOLS",
+   "sha256": "6ab7a23ac6507f495fb80d293f37c7dd4d83dd713d2ecf042b41cf12f7c6bb33",
+   "addrs": 14,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PARSEFX.md",
+   "stem": "PARSEFX",
+   "sha256": "0f48d64db518eed6609438bded3ee1d66e5e95f0ee1f8a947cc59dd9b00e7a8a",
+   "addrs": 31,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PARTZ.md",
+   "stem": "PARTZ",
+   "sha256": "502debc9448ea2757e49d9a5a1a483c88d0c8acb0e7c7714687f9e80b970218a",
+   "addrs": 40,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PARTZ2.md",
+   "stem": "PARTZ2",
+   "sha256": "1d254d586373a459809828c44f7d4ade137b76252b94a825f5597c5dcd6ecfbe",
+   "addrs": 10,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PERIODALL.md",
+   "stem": "PERIODALL",
+   "sha256": "0c4907bbe9f6345ac79adabcb76c6f72bded363f33b6927b47b06c41307118a3",
+   "addrs": 9,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PIECECARRY.md",
+   "stem": "PIECECARRY",
+   "sha256": "7e261ba0732995d879202a9cbf6e197c62b966211dcf29f12f5afb40e52488b1",
+   "addrs": 20,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PIECEHOLES.md",
+   "stem": "PIECEHOLES",
+   "sha256": "04a390c7eb08d34fbf0d436b415e98d75acdac1a47ea3d1c26dcabc821060c29",
+   "addrs": 10,
+   "render100_addrs": 7,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PIECELINK.md",
+   "stem": "PIECELINK",
+   "sha256": "9edf9f94a7e8eee3af667196096cc736701473596cf7a1c57452436dabe2f620",
+   "addrs": 12,
+   "render100_addrs": 8,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PIECEROUTE.md",
+   "stem": "PIECEROUTE",
+   "sha256": "d7390d2a9707266808695da5a288f30c6cb7a84209c2d1fe892e91a683507b40",
+   "addrs": 33,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PILOT.md",
+   "stem": "PILOT",
+   "sha256": "6441fe8223829c9db43264794459ef858a94589a3abff703072acf4cd08f8235",
+   "addrs": 108,
+   "render100_addrs": 66,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PLACECOUNT0.md",
+   "stem": "PLACECOUNT0",
+   "sha256": "4e675bf9cd075ce1a10ca99654c021a290bffcd460dc9a488e46bb2b117e85d2",
+   "addrs": 11,
+   "render100_addrs": 11,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PLACESIGNED.md",
+   "stem": "PLACESIGNED",
+   "sha256": "961200e28a22ee669e6a1126bc4d164ce4994eb2fd6248a57e82f2264f52c682",
+   "addrs": 31,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PODDOOR.md",
+   "stem": "PODDOOR",
+   "sha256": "e9d1cfacd320edba42704331b75e06a14201cd9cf05e9507b5d14bd6854e45df",
+   "addrs": 35,
+   "render100_addrs": 24,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PODGLASS.md",
+   "stem": "PODGLASS",
+   "sha256": "3f0997e2926b529b1c14960d19b0f3f2f410f5e0d14613cf5dab06fca7f9ebe5",
+   "addrs": 35,
+   "render100_addrs": 25,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PORTRAITHAIR.md",
+   "stem": "PORTRAITHAIR",
+   "sha256": "61b30bf2421dec53da0ff088ae9a6981ae7d911266b7adfc3ce8a41a0ad4fa89",
+   "addrs": 13,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/POSTATEST.md",
+   "stem": "POSTATEST",
+   "sha256": "817d1d0533e534d77a2e88092e8b3bffde13187996e2109863bf716f25238324",
+   "addrs": 27,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PRELOADGATE.md",
+   "stem": "PRELOADGATE",
+   "sha256": "ae5ff4a379d4c6426280ab5f6814d85e64abe555aa225ba73cca2c967b31e9ed",
+   "addrs": 45,
+   "render100_addrs": 20,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PROPLEVELS.md",
+   "stem": "PROPLEVELS",
+   "sha256": "9b7e1254f63a18808bd10873d586f582e1cf1b95d3c911804e5c78c047ba2172",
+   "addrs": 36,
+   "render100_addrs": 24,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PROPORDER.md",
+   "stem": "PROPORDER",
+   "sha256": "0f8607926fe508f3db71e9cf56951042295acb402169ab29960efc39191f12bc",
+   "addrs": 33,
+   "render100_addrs": 22,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PROPPICK.md",
+   "stem": "PROPPICK",
+   "sha256": "2165cdfd33b4df7c3ed9cee9fe0bd764b63eb7e300a21fdd421425d3943fd8a4",
+   "addrs": 15,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/PROPREKEY.md",
+   "stem": "PROPREKEY",
+   "sha256": "46efe5f120345ba68a87fe91c0c80c16241b6352893a523ef6f99bb7f6a57ff2",
+   "addrs": 42,
+   "render100_addrs": 23,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/PROPSPEC.md",
+   "stem": "PROPSPEC",
+   "sha256": "3ada92b6160b12f1cd98bd37d64fbb1040947f680b86cdeb7fdbb4bcf9e29dc0",
+   "addrs": 43,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/READANSWER.md",
+   "stem": "READANSWER",
+   "sha256": "9e547b5ca5d5d2470338578d17c732d0064aae4b690c0a8bfd39de35a3bcc2d8",
+   "addrs": 40,
+   "render100_addrs": 23,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/READBACKS.md",
+   "stem": "READBACKS",
+   "sha256": "899ad11ea99c3361b26bfe6f7bca68b5ad62d770c435c7ce932a987fb99d63ff",
+   "addrs": 58,
+   "render100_addrs": 40,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/REFLW.md",
+   "stem": "REFLW",
+   "sha256": "dc7b4387175b0bbac59e16cc84161c8f1c4838796d9d876e6b83d566d39fbbad",
+   "addrs": 34,
+   "render100_addrs": 29,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/REKEYORDER.md",
+   "stem": "REKEYORDER",
+   "sha256": "bd5da7f02b3f7818588b15e428a5e264ab12a2a6fcd3930c757343b96027e27d",
+   "addrs": 26,
+   "render100_addrs": 19,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/REKEYORDER2.md",
+   "stem": "REKEYORDER2",
+   "sha256": "e696878aeb23ceb6e17a23f95895ed891086a355e2b9de59094a8ad198a6eaf0",
+   "addrs": 30,
+   "render100_addrs": 26,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/RELEASEREC.md",
+   "stem": "RELEASEREC",
+   "sha256": "5fda9515c56878464d6da69526fd3fc6dd6e18fe8454977cbc51b9d3f80e7c9f",
+   "addrs": 22,
+   "render100_addrs": 10,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/RIMGAME.md",
+   "stem": "RIMGAME",
+   "sha256": "edae79b5c9d169fc50f9587e87e7744d3953440d493629c49fba70e9725d4cb5",
+   "addrs": 46,
+   "render100_addrs": 24,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/RSTCOVER_B.md",
+   "stem": "RSTCOVER_B",
+   "sha256": "95252dbf17538ee70e02f46b545757159b74d1ed00a3e8e5b1af59d0c6d2174c",
+   "addrs": 71,
+   "render100_addrs": 37,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/RSTDIFF.md",
+   "stem": "RSTDIFF",
+   "sha256": "11b327ecc9c73245abe346e6afdedcdc66f5e66ccfdfa34d6d57a5fe6c38fe59",
+   "addrs": 47,
+   "render100_addrs": 30,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SEECHAR.md",
+   "stem": "SEECHAR",
+   "sha256": "0acd0d96cdbb4abd37398d4920400befa512f64688b791e12e9c4f0fed7aeb92",
+   "addrs": 6,
+   "render100_addrs": 5,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SEETHRUBLEND.md",
+   "stem": "SEETHRUBLEND",
+   "sha256": "288bacfe916716e4c9b98037c974c044f97a0a71cb582331e87eb4ff229bb128",
+   "addrs": 9,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SETTLEU.md",
+   "stem": "SETTLEU",
+   "sha256": "69e0809b18892abd8cfef1eea0034d0a171becab512cce175fba86778964ba2d",
+   "addrs": 116,
+   "render100_addrs": 75,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SHADOWKEY.md",
+   "stem": "SHADOWKEY",
+   "sha256": "793dff1ec41f81eb0452579d70e8612c385b34650189d295b7f69c4adfcf511d",
+   "addrs": 50,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SHADOWNAME.md",
+   "stem": "SHADOWNAME",
+   "sha256": "021ba2a34cab6b49d983ba3beb61a51e6f9748159cb4c7d4230cc96f046e0528",
+   "addrs": 24,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SHINEFETCH.md",
+   "stem": "SHINEFETCH",
+   "sha256": "985ebe3f3a2db7aaad953838d215d779d1d9cfdad9977fad1e65a8b804aad608",
+   "addrs": 33,
+   "render100_addrs": 25,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SHINEREGRESS.md",
+   "stem": "SHINEREGRESS",
+   "sha256": "0275d75315593a190dd80c6fb7e6914da8f19671b60eb0fc4aafb028e3539658",
+   "addrs": 34,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SKYGROUND.md",
+   "stem": "SKYGROUND",
+   "sha256": "f9a49494ad19f77dc988c51304d1b312ab88cdc8c4cfa6cac93b503976a15301",
+   "addrs": 32,
+   "render100_addrs": 30,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SLOTKEY.md",
+   "stem": "SLOTKEY",
+   "sha256": "64b2115429b2c29993bed540d03a66d3fd101f572fd752b76596c01076bbc952",
+   "addrs": 34,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SOCKSHADOW.md",
+   "stem": "SOCKSHADOW",
+   "sha256": "d9856e0bad9bb0000ac0a891d1f38d5e9c5e67fa66ba2ac3dae2a3a30ddb4d1c",
+   "addrs": 10,
+   "render100_addrs": 9,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SPECCOL.md",
+   "stem": "SPECCOL",
+   "sha256": "281476509817328ebe5f0ea9c3ca95862db4e475251bd451560e26623b8ebd69",
+   "addrs": 12,
+   "render100_addrs": 11,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SPHEREOCC.md",
+   "stem": "SPHEREOCC",
+   "sha256": "1a807c70e7e92baed2a634437f6edd183d9ea4222ad59699386c985e4ab86bc2",
+   "addrs": 22,
+   "render100_addrs": 17,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/STAGELESS2.md",
+   "stem": "STAGELESS2",
+   "sha256": "3ca6df9deec98a54eba5c4a2d2afd9ddba0a1d450bc85deef68fe61376a098aa",
+   "addrs": 91,
+   "render100_addrs": 61,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/STAGELEVELS.md",
+   "stem": "STAGELEVELS",
+   "sha256": "2e3eae54aa7e92436281f7b2af9541db74e77c1160abac7f005df24723856b83",
+   "addrs": 38,
+   "render100_addrs": 33,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/STAGEMEDIA.md",
+   "stem": "STAGEMEDIA",
+   "sha256": "caeecf653b4cbbe65a3914617092b42ea4cb4b16f8ce313ad57147b9a32b53ff",
+   "addrs": 7,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/STOCKBELT.md",
+   "stem": "STOCKBELT",
+   "sha256": "d326c36564d5e87f9b3da7976335f5ee6f312efde28330a253f2a21f17379f64",
+   "addrs": 40,
+   "render100_addrs": 29,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SWEEP_SORT_AB.md",
+   "stem": "SWEEP_SORT_AB",
+   "sha256": "49386836d2a1a8d030b6fefc010663ed877f6df9d5a2f0ef752286b230c77be7",
+   "addrs": 29,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SWEEP_SORT_C.md",
+   "stem": "SWEEP_SORT_C",
+   "sha256": "8b3e72a90e44c100a9d45027949d2052f514778ead288a5d06626e113a4d3bd7",
+   "addrs": 74,
+   "render100_addrs": 42,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SWEEP_SORT_D.md",
+   "stem": "SWEEP_SORT_D",
+   "sha256": "87243b2756f1e877d749b544c46bf56dd84f2b93620a28c050882d78e1320b90",
+   "addrs": 13,
+   "render100_addrs": 6,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/SWEEP_SORT_E1.md",
+   "stem": "SWEEP_SORT_E1",
+   "sha256": "d651284a8199a6fc4f17956416432ec55cbdc399035dd91af0e1cb652ed5f4c1",
+   "addrs": 12,
+   "render100_addrs": 7,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/SWEEP_SORT_E1_RECLASS.md",
+   "stem": "SWEEP_SORT_E1_RECLASS",
+   "sha256": "dcbf02fe1bb2969b0ba4c8e6278f82b910de63157a4f032eb81899b849d53b4d",
+   "addrs": 4,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/TECHPASS.md",
+   "stem": "TECHPASS",
+   "sha256": "b1615b9b03f069e32848a5b26e0ae4cade53d01d6a4d587294096905e461f3ff",
+   "addrs": 42,
+   "render100_addrs": 34,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/TEXDIFF.md",
+   "stem": "TEXDIFF",
+   "sha256": "afb3abed2ad03a038b190c33a2817e2a4917473834575d8345f5fc4b01a53541",
+   "addrs": 44,
+   "render100_addrs": 32,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/TEXDIRORDER.md",
+   "stem": "TEXDIRORDER",
+   "sha256": "9e797b8b35a3f5e68347d7afdc3f60e528d11d04ef427c87d2ea0eb8e54e6cfb",
+   "addrs": 20,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/TIMINGHABIT.md",
+   "stem": "TIMINGHABIT",
+   "sha256": "5b686bdbf84cda8d381cf7adaa52e9fe25bedfb6ac931cfbb37c68b7edf90322",
+   "addrs": 34,
+   "render100_addrs": 16,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/TITLESMOKE.md",
+   "stem": "TITLESMOKE",
+   "sha256": "551d3dad893ba4e6637428e32f8a8b7851aad41a8728e133a69e85bfdba4e142",
+   "addrs": 18,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/TRONLIST.md",
+   "stem": "TRONLIST",
+   "sha256": "f323cf85d47dbc38dd862b869bbc81fb752c8009f90dab18cc9eb28753e46534",
+   "addrs": 90,
+   "render100_addrs": 58,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/TRONPICK.md",
+   "stem": "TRONPICK",
+   "sha256": "f03adf0e3c38076924d4952c251f78e22fa9bdd3c23972ca78c93164f3375dc6",
+   "addrs": 89,
+   "render100_addrs": 53,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/TRONSYNC.md",
+   "stem": "TRONSYNC",
+   "sha256": "2042b82f1083126979c475329a7f416e5ea93ff3dc5c54a53158ee3cd1e5195e",
+   "addrs": 86,
+   "render100_addrs": 52,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/TRONTOOL.md",
+   "stem": "TRONTOOL",
+   "sha256": "8298eed3e708347a656b06068e855799426667c3f4d8df3c301bee8f0c1f9b23",
+   "addrs": 37,
+   "render100_addrs": 17,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/TRONUV.md",
+   "stem": "TRONUV",
+   "sha256": "f8da9d21b65c8486a4b6d08f13e3c83da6c61587f15cbb60b94b649b26d6c514",
+   "addrs": 13,
+   "render100_addrs": 7,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/TUOVERLAY.md",
+   "stem": "TUOVERLAY",
+   "sha256": "d65cacab006ebcd9847f3e2df03acb1cbd578fdc0e7e42de9be7cce257e7943c",
+   "addrs": 10,
+   "render100_addrs": 4,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/UI2D_C1.md",
+   "stem": "UI2D_C1",
+   "sha256": "68ce1808d9dd1c447871d2b8aaec6816d19019fac6955375f1977a0cac5834c8",
+   "addrs": 41,
+   "render100_addrs": 27,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UIBOXREC.md",
+   "stem": "UIBOXREC",
+   "sha256": "63daf2645ec930d2ef546f2fca23491679bc339c799e020f9981a607598fbd02",
+   "addrs": 70,
+   "render100_addrs": 44,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UNIFY2.md",
+   "stem": "UNIFY2",
+   "sha256": "f0c3a29653f5ff37cf3a1c5ba8480aefb35638978cb78cda0b04fe14e7381764",
+   "addrs": 21,
+   "render100_addrs": 18,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UNIFY3.md",
+   "stem": "UNIFY3",
+   "sha256": "3a67c8424bee1915406d781af69b0173c5b487a18e50816e2264f6d97b1ca937",
+   "addrs": 17,
+   "render100_addrs": 14,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UNIFY5.md",
+   "stem": "UNIFY5",
+   "sha256": "d0bc3e38fdf2cf3717515e63ebe39d38d1c90981ef6b3fefb539193c9f61038d",
+   "addrs": 27,
+   "render100_addrs": 25,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UNIFYMAT.md",
+   "stem": "UNIFYMAT",
+   "sha256": "0cb6f49b501220d970535880a9a370d39999743b9b8ed8b087aad205d7b5fae8",
+   "addrs": 4,
+   "render100_addrs": 4,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UNIVHUB.md",
+   "stem": "UNIVHUB",
+   "sha256": "7af57c87aecb04d7acea9ccb76d54a7a4802034290e659fd846e3a77096fb6ef",
+   "addrs": 221,
+   "render100_addrs": 58,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/UNREADNAMES.md",
+   "stem": "UNREADNAMES",
+   "sha256": "8416da4f9e25b772705a1f69c43d6838578c4435794154b770bcec5ef7ca8870",
+   "addrs": 40,
+   "render100_addrs": 33,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/VARIANTDIFF.md",
+   "stem": "VARIANTDIFF",
+   "sha256": "79e000f2a9c0ef720a86535f9cb96346cd8ecd928869cc5b97045e92627ac2b3",
+   "addrs": 18,
+   "render100_addrs": 15,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/VERTEXSEAM.md",
+   "stem": "VERTEXSEAM",
+   "sha256": "bab8e6991eec57f739dcdc8d1537cdc3059cba477fe4355f1ddc0ccea4437a5a",
+   "addrs": 37,
+   "render100_addrs": 23,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/VIEWCLASS.md",
+   "stem": "VIEWCLASS",
+   "sha256": "85759b149dbe956bc2fee9cc992fd12aad6eb20949a6ac71947782266edc7cf7",
+   "addrs": 9,
+   "render100_addrs": 8,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/VIEWERREF.md",
+   "stem": "VIEWERREF",
+   "sha256": "8c1a4f5da6709e0f7482f6821427403aa49ae47408f818afe84f9cbd8c3b49a3",
+   "addrs": 5,
+   "render100_addrs": 5,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/VIEWROWS.md",
+   "stem": "VIEWROWS",
+   "sha256": "5304790b71401d43b4d258836fffb005f44dea2af71ac39050aaa304609fcbe9",
+   "addrs": 25,
+   "render100_addrs": 19,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/VISLATCH.md",
+   "stem": "VISLATCH",
+   "sha256": "4d12801925570f998ed1a5765add83cdca3dbc8de4933ed5731068e548f399c2",
+   "addrs": 36,
+   "render100_addrs": 20,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/WATRSHADOW.md",
+   "stem": "WATRSHADOW",
+   "sha256": "d8bd911cf59abd5229e3d495c237b80abab3a740a3f84d889503d4bcc53384ce",
+   "addrs": 30,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/WEAPON4.md",
+   "stem": "WEAPON4",
+   "sha256": "27be33126fdb8123948de9e8dbdf0f542be1bdc0467e0725155a404aa126fc93",
+   "addrs": 7,
+   "render100_addrs": 6,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/WEAPONLIGHT.md",
+   "stem": "WEAPONLIGHT",
+   "sha256": "87303dde1244145fc2e58d4e8e14a71bc4967ef48d467298e737aa6220df16e0",
+   "addrs": 53,
+   "render100_addrs": 35,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/WEAPONUNIT.md",
+   "stem": "WEAPONUNIT",
+   "sha256": "e57c18a5b5ab6f7c2d9e1acb6bf0cd7cc097d7c6299721c979a219bf799016cb",
+   "addrs": 10,
+   "render100_addrs": 9,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/WETLOOK.md",
+   "stem": "WETLOOK",
+   "sha256": "a0c5c81eded3cced76d449013b107832ec789d39724e7ad2a2398e432707274a",
+   "addrs": 10,
+   "render100_addrs": 10,
+   "set": "held"
+  },
+  {
+   "note": "docs/research/s111/YXMLDEC.md",
+   "stem": "YXMLDEC",
+   "sha256": "a10fa3eaf316add195acb2085a7148c1510e7a0a96304500cb26923b381ebfe1",
+   "addrs": 43,
+   "render100_addrs": 16,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/ZFINAL.md",
+   "stem": "ZFINAL",
+   "sha256": "47aba9d5411827c452723e23d63868d498540b5937e21b1b9f574ea5248775e0",
+   "addrs": 26,
+   "render100_addrs": 18,
+   "set": "built"
+  },
+  {
+   "note": "docs/research/s111/ZFINAL2.md",
+   "stem": "ZFINAL2",
+   "sha256": "dbc90b075f1126e7cb76c1b566d4702898b663f4704b4e064c744e543c4dfecb",
+   "addrs": 56,
+   "render100_addrs": 42,
+   "set": "held"
+  }
+ ]
+}

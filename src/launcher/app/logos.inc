@@ -1,20 +1,39 @@
 
   // ---------------- Logos (Session 25 item 1)
+  int logo_del_ = -1;  // S113 LOGODEL: the logo whose DELETE LOGO window is open (a click on a used tile opens it)
+  // S113 LOGOSLOTS-F (docs\research\s113\LOGOSLOTS_F.md): just before every start of the game exe that carries the logo slot flag (StartGame,
+  // the precompile run, Build previews): the run's count (logo_slots_run.h PrepareLogoSlotsRun: at least the logo file's own; the one-time
+  // backup first; the file's own 20 when that backup fails) put on the command line as its one --wwe2k14_logo_slots. A command without the
+  // flag (the determinism check, a save of its own) and a harness command (the frozen save mirror) stay as they are. "" or a line for Status.
+  std::string LogoSlotsForRun(Command& c) {
+    if (c.exe != paths_.game_exe.wstring()) return "";
+    const std::string args = Narrow(c.args);
+    const int asked = LogoSlotsHighestInArgs(args);
+    if (!asked) return "";
+    const LogoSlotsRun r = PrepareLogoSlotsRun(BackupRoot(), paths_.user_data, asked);
+    if (r.backed_up) Log("logo slots: the save backed up before its first run at " + std::to_string(r.slots) + " logo slots"), logo_loaded_ = false;
+    if (LogoSlotsInArgs(args) < asked) Log("logo slots: a lower --wwe2k14_logo_slots in the Extra flags is dropped");
+    if (!r.note.empty()) Log("logo slots: " + r.note);
+    c.args = Widen(SetLogoSlotsInArgs(args, r.slots)), c.display = SetLogoSlotsInArgs(c.display, r.slots);
+    return r.note;
+  }
+  // (S112 FRAMEIOCLEAR) read once; again after ReadAgain (a page opens, the window comes back, the game closed), the wizard's save step,
+  // our own writes and Look again (`force`); it was every 2 s while a page drew
   void RefreshLogos(bool force) {
-    const auto now = std::chrono::steady_clock::now();
-    if (!force && now - logo_checked_ < std::chrono::seconds(2)) return;
-    logo_checked_ = now;
+    if (!force && logo_read_) return;
+    logo_read_ = true;
     std::error_code ec;
     const fs::path title = FindTitleDir(paths_.user_data);
     const fs::path file = title.empty() ? fs::path() : title / "00000001" / "00PaintTool.pt" / "SaveData.Dat";
     const auto stamp = file.empty() ? fs::file_time_type{} : fs::last_write_time(file, ec);
     if (!force && logo_loaded_ && title == logo_.title_dir && stamp == logo_stamp_) return;
-    logo_ = ReadLogoSave(paths_.user_data);
+    logo_ = WithLogoSlots(ReadLogoSave(paths_.user_data), s.logo_slots);  // (S113 LOGOSLOTS-F: the save as a game at the setting sees it)
     logo_stamp_ = stamp, logo_loaded_ = true;
     for (auto*& t : logo_tex_) ReleaseLater(t), t = nullptr;
-    for (int i = 0; i < kLogoSlots; ++i) {
-      const auto& sl = logo_.slots[size_t(i)];
-      if (sl.used && !sl.rgba.empty()) logo_tex_[size_t(i)] = MakeTexture(sl.rgba, sl.w, sl.h);
+    logo_tex_.assign(logo_.slots.size(), nullptr);
+    for (size_t i = 0; i < logo_.slots.size(); ++i) {
+      const auto& sl = logo_.slots[i];
+      if (sl.used && !sl.rgba.empty()) logo_tex_[i] = MakeTexture(sl.rgba, sl.w, sl.h);
     }
     backups_ = ListBackups(logo_.title_dir);
   }
@@ -61,25 +80,29 @@
       if (ImGui::Button("Look again")) RefreshLogos(true);
       return;
     }
-    Note("Your own pictures as real Create-a-Logo logos: the game saves them like logos you paint yourself, so you "
-         "can use them on attires, signs and the rest.");
-    // Left: the 20 slots as the game shows them (2 pages of 2 x 5).
+    Note("Your own pictures as real Create-a-Logo logos, written into your save the way the game saves logos you paint "
+         "yourself, so you can use them on attires, signs and the rest. Your save holds up to 100 logos (the game's own 20, five times over).");
+    // Left: the slots as the game shows them (pages of 2 x 5: 2 pages at the game's 20, 10 at 100; S113 LOGOSLOTS-F).
     ImGui::BeginChild("slots", ImVec2(-right_w - 8, -ImGui::GetFrameHeightWithSpacing() * 1.2f), ImGuiChildFlags_Borders);
     if (!logo_.error.empty()) ImGui::TextColored(kBad, "%s", logo_.error.c_str());
     const float avail = ImGui::GetContentRegionAvail().x, gap = 8 * dpi;
     const float tile = std::min(120 * dpi, (avail - gap * 4) / 5);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    for (int page = 0; page < 2; ++page) {
+    const int slot_count = int(logo_.slots.size()), pages = (slot_count + 9) / 10;
+    for (int page = 0; page < pages; ++page) {
       ImGui::TextDisabled("Page %d", page + 1);
-      for (int k = 0; k < 10; ++k) {
+      for (int k = 0; k < 10 && page * 10 + k < slot_count; ++k) {
         const int i = page * 10 + k;
         if (k % 5) ImGui::SameLine(0, gap);
         const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + tile, a.y + tile);
-        ImGui::Dummy(ImVec2(tile, tile + ImGui::GetTextLineHeight()));
+        ImGui::PushID(i);
+        const bool clicked = ImGui::InvisibleButton("##slot", ImVec2(tile, tile + ImGui::GetTextLineHeight()));
+        ImGui::PopID();
+        if (clicked && logo_.slots[size_t(i)].used) logo_del_ = i, ImGui::OpenPopup("logodel");
         const auto& sl = logo_.slots[size_t(i)];
         if (sl.used) {
           DrawPicture(dl, logo_tex_[size_t(i)], sl.w, sl.h, a, b);
-          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Slot %d: %dx%d, saved %s UTC", i + 1, sl.w, sl.h, sl.date.c_str());
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Slot %d: %dx%d, saved %s UTC. Click to see it larger or delete it.", i + 1, sl.w, sl.h, sl.date.c_str());
         } else {
           dl->AddRectFilled(a, b, IM_COL32(24, 26, 32, 255), 4 * dpi);
           const char* t = "free";
@@ -93,18 +116,33 @@
       }
       ImGui::Spacing();
     }
+    // S113 LOGODEL: the clicked logo larger, with DELETE LOGO (the window is the confirm: a click on the tile, then DELETE LOGO).
+    if (ImGui::BeginPopupModal("logodel", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+      if (logo_del_ >= 0 && logo_del_ < int(logo_.slots.size()) && logo_.slots[size_t(logo_del_)].used) {
+        const auto& sl = logo_.slots[size_t(logo_del_)];
+        const float side = 256 * dpi;
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(side, side));
+        DrawPicture(ImGui::GetWindowDrawList(), logo_tex_[size_t(logo_del_)], sl.w, sl.h, a, ImVec2(a.x + side, a.y + side));
+        ImGui::Text("Logo %d  %dx%d  saved %s UTC", logo_del_ + 1, sl.w, sl.h, sl.date.c_str());
+        ImGui::TextDisabled("DELETE LOGO frees this slot only: the other logos keep their places.\n"
+                            "It is deleted for good; your save is backed up first (Backups, right).");
+        if (game_proc_ != nullptr) ImGui::TextColored(kWarn, "Close the game first: the logo is deleted from its save.");
+        ImGui::BeginDisabled(game_proc_ != nullptr);
+        if (ImGui::Button("DELETE LOGO")) StartLogoDelete(logo_del_), ImGui::CloseCurrentPopup();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+      }
+      if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
     ImGui::EndChild();
     ImGui::SameLine();
 
     // Right: import and backups.
     ImGui::BeginChild("logoside", ImVec2(right_w, -ImGui::GetFrameHeightWithSpacing() * 1.2f), ImGuiChildFlags_Borders);
     ImGui::SeparatorText("Import pictures");
-    if (importing_) {
-      ImGui::TextColored(kWarn, "Importing %zu logo(s)...", logo_jobs_.size());
-      ImGui::TextWrapped("The game is going through the menus for you. Please don't touch the controller or the "
-                         "game window; it closes itself when it's done (about %d seconds).",
-                         20 + 12 * int(logo_jobs_.size()));
-    } else {
+    {
       if (ImGui::Button("Add PNG pictures...", ImVec2(-1, 0)))
         for (auto& f : PickPngs(hwnd_)) AddLogoPick(f);
       // Session 53 (a playtester's request): the logo's size, the game's own SELECT CANVAS SIZE choice.
@@ -117,9 +155,9 @@
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("A smaller logo: the game's 128x128 canvas (the size its own editor offers first).");
       if (logo_picks_.empty()) {
-        Note("Any PNG works; it is scaled to the logo size. Square pictures look best.");
+        Note("Any PNG works; it goes inside the square logo at its own shape, see-through around it.");
       } else {
-        // The selected picture, as the game will get it (stretched to the square canvas).
+        // The selected picture, as it goes into the save (fitted inside the square at its own shape: logo_fit.h ContainBox).
         if (logo_pick_sel_ >= int(logo_picks_.size())) logo_pick_sel_ = 0;
         const fs::path& cur = logo_picks_[size_t(logo_pick_sel_)];
         int w = 0, h = 0;
@@ -127,13 +165,17 @@
         const float side = std::min(256 * dpi, ImGui::GetContentRegionAvail().x);
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::Dummy(ImVec2(side, side));
-        // The game's canvas is square: the picture is stretched to it (as src\logo_import.h scales it).
+        // The logo is square: the picture goes inside it at its own shape (logo_write.h LoadLogoPicture, logo_fit.h ContainBox).
         Checker(ImGui::GetWindowDrawList(), a, ImVec2(a.x + side, a.y + side), 8 * dpi);
-        if (srv)
-          ImGui::GetWindowDrawList()->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(srv)), a,
-                                               ImVec2(a.x + side, a.y + side));
-        if (srv && w != h) ImGui::TextColored(kWarn, "%dx%d: not square, it will be stretched", w, h);
-        else if (!srv) ImGui::TextColored(kBad, "Can't read this PNG");
+        if (srv) {
+          const int n = s.logo_size == 128 ? 128 : 256;
+          const wwe2k14::logo_fit::Box b = wwe2k14::logo_fit::ContainBox(w, h, n, n);
+          const float k = side / float(n);
+          ImGui::GetWindowDrawList()->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(srv)), ImVec2(a.x + b.x * k, a.y + b.y * k),
+                                               ImVec2(a.x + (b.x + b.w) * k, a.y + (b.y + b.h) * k));
+        } else {
+          ImGui::TextColored(kBad, "Can't read this PNG");
+        }
         for (size_t i = 0; i < logo_picks_.size(); ++i) {
           ImGui::PushID(int(i));
           if (ImGui::SmallButton("x")) {
@@ -148,14 +190,15 @@
       }
       const int free = logo_.Free();
       ImGui::Text("%d free slot(s).", free);
-      ImGui::BeginDisabled(logo_picks_.empty() || int(logo_picks_.size()) > free || !gd_.ok || game_proc_ != nullptr);
+      ImGui::BeginDisabled(logo_picks_.empty() || int(logo_picks_.size()) > free || !logo_.logos_file || game_proc_ != nullptr);
       char lab[64];
       std::snprintf(lab, sizeof(lab), "Import %zu logo(s)", logo_picks_.size());
       if (BigButton(lab, ImVec2(-1, 40 * dpi))) StartLogoImport();
       ImGui::EndDisabled();
-      if (!gd_.ok) ImGui::TextColored(kBad, "Set up your game files first (Settings).");
-      Note("Your save is backed up first. The game starts, makes each logo in a free slot and saves it, then "
-           "closes. Transparency is kept as on / off (the game stores hard edges). The game allows at most 2 "
+      if (!logo_.logos_file) ImGui::TextColored(kWarn, "%s", kNoLogoFileText);
+      else if (game_proc_ != nullptr) ImGui::TextColored(kWarn, "Close the game first: the logos go into its save.");
+      Note("Your save is backed up first, then each logo is written straight into a free slot of your save, as the game "
+           "saves its own (no game run; the game must be closed). Transparency is kept. The game allows at most 2 "
            "different 256x256 logos on one custom superstar.");
     }
     if (!logo_result_.empty()) {
@@ -164,7 +207,10 @@
     }
 
     ImGui::SeparatorText("Backups");
-    Note("Before every import the launcher copies your whole save (logos and custom superstars). The last 10 are kept.");
+    Note("Before every import or DELETE LOGO, and before the first game at 100 logo slots, the launcher copies your whole save (logos "
+         "and custom superstars). The last 10 are kept.");
+    Note("An older version of the recomp or a 360 cannot open a 100-slot logo file (it can crash at start): to go back, restore the "
+         "\"before 100 logo slots\" backup.");
     if (backups_.empty()) ImGui::TextDisabled("No backups yet.");
     ImGui::BeginChild("bk", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5.5f), ImGuiChildFlags_Borders);
     for (size_t i = 0; i < backups_.size(); ++i)
@@ -222,104 +268,74 @@
     RefreshLogos(true);
   }
 
+  // S113 LOGOWRITE: the picked pictures written straight into free slots of the save (logo_write.h WriteLogosSafely: the save checked as
+  // the game checks it, backed up, written, read back and checked again, the backup put back on a failure). No game run; the game must be
+  // closed (it holds the logo file while it runs and its next save would rewrite it).
   void StartLogoImport() {
-    if (GameRunning()) {
-      logo_result_ = "Close the game first: the import runs it by itself.";
+    if (GameRunning() || game_proc_ != nullptr) {
+      logo_result_ = "Close the game first: the logos are written into its save, which it holds while it runs.";
       return;
     }
     RefreshLogos(true);
     if (!logo_.save_exists) return;
+    if (!logo_.logos_file) {
+      logo_result_ = kNoLogoFileText;
+      return;
+    }
     if (!logo_.error.empty()) {
       logo_result_ = "Can't read your logo save (" + logo_.error + "); nothing was changed.";
       return;
     }
     std::string err;
-    logo_jobs_ = PlanLogoJobs(logo_, logo_picks_, err, s.logo_size);
-    if (!logo_forced_.empty() && !logo_jobs_.empty()) {  // automation: the slots given with --logo-add PNG@SLOT
-      for (auto& j : logo_jobs_)
+    std::vector<LogoJob> jobs = PlanLogoJobs(logo_, logo_picks_, err, s.logo_size);
+    if (!logo_forced_.empty() && !jobs.empty()) {  // automation: the slots given with --logo-add PNG@SLOT
+      for (auto& j : jobs)
         if (auto it = logo_forced_.find(j.png); it != logo_forced_.end()) j.slot = it->second;
-      std::sort(logo_jobs_.begin(), logo_jobs_.end(), [](const LogoJob& a, const LogoJob& b) {
-        return SlotX(a.slot) != SlotX(b.slot) ? SlotX(a.slot) < SlotX(b.slot) : SlotRow(a.slot) < SlotRow(b.slot);
-      });
-      std::error_code ec2;
-      for (const auto& j : logo_jobs_)
-        if (j.slot < 0 || j.slot >= kLogoSlots || logo_.slots[size_t(j.slot)].used ||
-            (j.slot == 0 && !fs::exists(logo_.file, ec2)))  // Session 27: a new logo save puts the default logo there
-          logo_jobs_.clear(), err = "a forced slot is not free";
-      if (logo_jobs_.empty()) {
-        logo_result_ = err;
-        return;
-      }
+      bool taken = false;
+      for (const auto& j : jobs) taken = taken || j.slot < 0 || j.slot >= int(logo_.slots.size()) || logo_.slots[size_t(j.slot)].used;
+      if (taken) jobs.clear(), err = "a forced slot is not free";
     }
-    if (logo_jobs_.empty()) {
+    if (jobs.empty()) {
       logo_result_ = err.empty() ? "Nothing to import." : err;
       return;
     }
-    // Review fix (Session 27): the old counted route can't answer the "create the Custom Logo save" prompt.
-    if (std::error_code lec; s.logo_legacy_route && !fs::exists(logo_.file, lec)) {
-      logo_result_ = "The old logo route (Settings -> Advanced) can't create your first logo save: turn it off, or "
-                     "open CREATIONS -> LOGO in the game once.";
+    std::vector<LogoPicture> pics;
+    std::string bad;
+    for (const LogoJob& j : jobs) {
+      LogoPicture p;
+      p.slot = j.slot, p.size = j.size, p.from = j.png;
+      std::string e;
+      if (LoadLogoPicture(j.png, j.size, p.rgba, e)) pics.push_back(std::move(p));
+      else bad += PathStr(j.png.filename()) + ": " + e + "\n";
+    }
+    if (!bad.empty()) {
+      logo_result_ = "Not imported (nothing was changed):\n" + bad;
       return;
     }
-    // S110 HELPERSTART: the command first (it names the script and the result file, written below), then the imported superstars' pack
-    // brought up to date for it as PLAY does (StarsBeforeStart: a build runs first and this import is asked again when it is done). Nothing
-    // is backed up or written before that.
-    const fs::path script = LocalDataDir() / "logo_import_script.txt";
-    // Session 27: the script writes where it ended (ok / failed + the stage) here; read in FinishLogoImport.
-    logo_result_file_ = LocalDataDir() / "logo_import_result.txt";
-    Command c;
-    c.exe = paths_.game_exe.wstring(), c.workdir = paths_.launcher_dir.wstring();
-    std::string a = HelperPathFlags();
-    a += "--wwe2k14_input_script=" + Quote(PathStr(script)) + " --vsync=false";  // fast-forwarded menus
-    a += " --wwe2k14_use_launcher_settings=false";  // a helper run keeps the default look, whatever the Play settings are
-    a += " --wwe2k14_input_result=" + Quote(PathStr(logo_result_file_));
-    c.args = Widen(a), c.display = Quote(PathStr(paths_.game_exe)) + " " + a;
-    if (StarsBeforeStart(c, std::string(), stars_start::Then::kLogoImport)) return;
-    if (std::string e = MakeBackup(logo_.title_dir, "before logo import"); !e.empty()) {
-      logo_result_ = "Not imported: the backup failed (" + e + ").";
-      return;
-    }
-    logo_before_ = logo_;
-    std::error_code ec;
-    fs::create_directories(LocalDataDir(), ec);
-    std::ofstream(script, std::ios::trunc) << LogoImportScript(logo_jobs_, s.logo_legacy_route, fs::exists(logo_.file, ec));
-    fs::remove(logo_result_file_, ec);
-    HANDLE h = nullptr;
-    if (std::string e = StartProcess(c, &h); !e.empty()) {
-      logo_result_ = "Could not start the game: " + e;
-      return;
-    }
-    game_proc_ = h, last_cmd_ = c, importing_ = true, stars_ok_for_.clear();  // (the memo is for one start, as StartGame clears it)
-    logo_result_.clear();
-    Log("logo import: " + std::to_string(logo_jobs_.size()) + " job(s), " + c.display);
+    const LogoWriteResult r = WriteLogosSafely(BackupRoot(), logo_, pics, std::time(nullptr), 0, s.logo_slots);  // (a full file grows to the setting)
+    logo_result_ = r.ok ? std::to_string(r.written) + " logo(s) imported into your save.\n" + r.detail : r.detail;
+    Log("logo import: " + logo_result_);
+    if (r.ok) logo_picks_.clear(), logo_pick_sel_ = 0;
+    RefreshLogos(true);
     backups_ = ListBackups(logo_.title_dir);
+    Status(r.ok ? "Logos imported into your save" : "Logo import: see the Logos page");
   }
 
-  void FinishLogoImport(DWORD code) {
-    importing_ = false;
-    RefreshLogos(true);
-    const LogoResult r = CheckLogoJobs(logo_jobs_, logo_before_, logo_);
-    logo_result_ = std::to_string(r.ok) + " of " + std::to_string(logo_jobs_.size()) + " logo(s) imported.\n" + r.detail;
-    // Session 27: the route stops (and the game closes without saving) when a screen is not the expected one.
-    std::string line;
-    if (std::ifstream rf(logo_result_file_); rf && std::getline(rf, line) && line.rfind("failed", 0) == 0) {
-      const size_t t = line.rfind('\t');
-      std::string stage = t == std::string::npos ? line : line.substr(t + 1);
-      if (stage.rfind("logo_import: ", 0) == 0) stage = stage.substr(13);
-      logo_result_ += "The import stopped at an unexpected screen (" + stage +
-                      "); the game closed without saving there. Nothing else was changed.\n";
-      // Session 57 (tester bug 2): before the main menu, the likely screen is the game's notice that the save needs
-      // DLC packs it does not see (a pack switched off, or the DLC folder moved). S110 LOGOIMPORT review: the imported
-      // superstars' pack is one of them (USE MY SUPERSTARS); S110 HELPERSTART: the import brings it up to date itself.
-      if (stage == "start" || stage == "waiting for the main menu")
-        logo_result_ += "If the game said your save needs downloadable content: turn on in Settings -> GAME everything the "
-                        "save was made with (USE MY DLC and its packs, USE MY SUPERSTARS), then import again.\n";
-    } else if (line.empty() && r.failed) {
-      logo_result_ += "The game closed before the import finished.\n";
+  // S113 LOGODEL (docs\research\s113\LOGODEL.md): DELETE LOGO. The slot is freed in place as the game's own delete frees it (logo_write.h
+  // DeleteLogosSafely: the save checked, backed up, written, read back and checked, the backup put back on a failure); every other logo keeps
+  // its slot. The game must be closed.
+  void StartLogoDelete(int slot) {
+    if (GameRunning() || game_proc_ != nullptr) {
+      logo_result_ = "Close the game first: the logo is deleted from its save, which it holds while it runs.";
+      return;
     }
-    if (r.failed) logo_result_ += "Your backup from just before the import is in the list below.";
-    if (code != 0) logo_result_ += "\nThe game stopped with " + ExitCodeText(code) + ".";
-    if (r.failed == 0) logo_picks_.clear();
-    Log("logo import result: " + logo_result_);
-    Status(r.failed ? "Logo import: some logos were not saved" : "Logo import done");
+    RefreshLogos(true);
+    if (slot < 0 || slot >= int(logo_.slots.size()) || !logo_.slots[size_t(slot)].used) return;
+    const LogoWriteResult r = DeleteLogosSafely(BackupRoot(), logo_, {slot}, std::time(nullptr));
+    logo_result_ = r.detail;
+    Log("logo delete: " + logo_result_);
+    RefreshLogos(true);
+    backups_ = ListBackups(logo_.title_dir);
+    Status(r.ok ? "Logo " + std::to_string(slot + 1) + " deleted; the other logos keep their places" : std::string("Logo delete: see the Logos page"));
   }
+

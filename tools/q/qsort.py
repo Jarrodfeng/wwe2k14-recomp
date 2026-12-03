@@ -230,10 +230,9 @@ def build(path=None, verbose=False):
 
 def open_sort(path=None):
     path = path or SORT_DB
-    p = qnames.newest(path)
     ok = False
-    if os.path.exists(p):
-        c = sqlite3.connect('file:%s?mode=ro' % p.replace('\\', '/'), uri=True)
+    c = qnames.open_ro(path)      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+    if c is not None:
         try:
             ok = dict(c.execute('select key,value from meta')).get('fingerprint') == fingerprint()
         except sqlite3.Error:
@@ -242,8 +241,10 @@ def open_sort(path=None):
             c.close()
     if not ok:
         build(path, True)
-        p = qnames.newest(path)
-    return sqlite3.connect('file:%s?mode=ro' % p.replace('\\', '/'), uri=True)
+    con = qnames.open_ro(path)
+    if con is None:
+        raise sqlite3.OperationalError('unable to open database file: %s' % path)
+    return con
 
 
 def parse_func(s):

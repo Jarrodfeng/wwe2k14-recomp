@@ -24,15 +24,16 @@
 //     (sub_82828D30's ranges -> sub_8282C320's elements); drawn under record 125 (DrawFacePanel: sub_82831618), in its
 //     child group whose node holds them.
 //   - Slots: each frame the panel's draw sub_828620B8 writes the panel's place (its dummy element [panel + 296]'s x / y,
-//     plus the panel floats when its participant is paired) into +80 / +84 of the name-bar record [0x82038480 + 8 x
-//     participant] (sub_823BF9E8) and draws it: the slot's box = the picture pieces of the bar group shown in it (child
-//     [panel + 37020]; sub_82861BE0 un-hides it).
+//     plus the panel floats when its participant is paired) into +80 / +84 of the panel's record [0x82038480 + 8 x
+//     participant] (sub_823BF9E8) and draws it: the slot's box = the shown picture pieces of every shown child of that
+//     record's group (S114 SELECT2: the slot step shows the plate and the controller icon; the name bar only once done).
 // Reads only (each word page-checked); the one state is the select screen seen last (set on the game thread).
 #pragma once
 
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -188,6 +189,82 @@ inline bool LeafOrigin(const Place& c, uint32_t e, float& ox, float& oy) {
   return std::isfinite(ox) && std::isfinite(oy);
 }
 
+// S114 WM30LIST review: the layout scissor. A drawn kind-12 element (sub_823C54C8's kind table, +E0..+128) whose item id [item + 0] is
+// 12001 turns the scissor off (sub_823C8CE8); any other turns it on at the element's own rect (sub_823BEFD0: the place + runtime
+// offset + local position x the context scale; the size +20 / +24 (a 0 takes the lender's, one <= 0 is 1) x +12 x +132 / +16 x +136
+// x the scale; it never reads the context's size). It is one state of the 2D draw ([0x836F3AAC]), so it holds for every element
+// drawn after it until the next kind-12 element. Only the anchors sub_823BEFD0's anchor switch skips are modelled (0 and 6..255: the
+// place is the top-left corner); a scissor of anchor 1..5 clips nothing here (the box as before).
+constexpr uint32_t kKindScissor = 12, kScissorOffId = 12001;
+struct Clip {
+  bool on = false;
+  Rect r;  // not set while `on`: a scissor not modelled, no clip
+};
+inline Rect ScissorRect(const Place& c, uint32_t el) {
+  Rect r;
+  const uint8_t anchor = Byte(el + kElAnchor);
+  if (anchor >= 1 && anchor <= 5) return r;
+  float w0 = Float(el + kElW), h0 = Float(el + kElH);
+  if (c.size_from && w0 == 0) w0 = Float(c.size_from + kElW);
+  if (c.size_from && h0 == 0) h0 = Float(c.size_from + kElH);
+  if (!(w0 > 0)) w0 = 1;
+  if (!(h0 > 0)) h0 = 1;
+  const float w = w0 * Float(el + kElSx) * Float(el + kElRunSx) * c.sx, h = h0 * Float(el + kElSy) * Float(el + kElRunSy) * c.sy;
+  const float x0 = c.x + Float(el + kElOffX) + Float(el + kElX) * c.sx, y0 = c.y + Float(el + kElOffY) + Float(el + kElY) * c.sy;
+  if (!(w > 0 && h > 0 && std::isfinite(w) && std::isfinite(h) && std::isfinite(x0) && std::isfinite(y0))) return r;
+  r.x0 = x0 * kLayoutToScreen, r.y0 = y0 * kLayoutToScreen;
+  r.x1 = (x0 + w) * kLayoutToScreen, r.y1 = (y0 + h) * kLayoutToScreen;
+  r.set = true;
+  return r;
+}
+
+// S114 PLACEBOX: the place element e is drawn from below the entered node `node` (c = the place after entering it): one of its
+// children, or below a child GROUP (item kind 9 / 10: the element draw's group case, sub_823C54C8's kind table) entered as the draw
+// enters it (EnterGroup), at most kPlaceDepth groups down. A group with +144 set is not drawn (sub_823C54C8 +14..+24), so nothing
+// below it has a place; e's own +144 is not read (the place the layout gives e, drawn or not). An item node shared by several group
+// elements gives the first in child order. Not ok when e is nowhere below. S114 WM30LIST review: the children are walked in draw
+// order, so `clip` ends as the scissor the draw has on when it reaches e (every drawn kind-12 element before it, nested ones too).
+constexpr int kPlaceDepth = 4;
+constexpr uint32_t kKindGroup = 9;  // kinds 9 / 10 take the group path of sub_823C54C8 (jump table 0x823C5534)
+inline Place PlaceBelow(const Place& c, uint32_t node, uint32_t e, Clip& clip, int depth = 0) {
+  const uint32_t kids = node ? Word(node + kNodeChildren) : 0;
+  const int32_t n = node ? int32_t(Word(node + kNodeChildCount)) : 0;
+  if (!c.ok || !kids || !e || n <= 0 || n > kMaxChildren) return Place{};
+  for (int32_t j = 0; j < n; ++j) {
+    const uint32_t g = kids + kElemStride * uint32_t(j);
+    if (g == e) return c;
+    if (Word(g + kElHidden)) continue;  // not drawn: no scissor change, nothing below it drawn
+    const uint32_t item = Word(g + kElItem), kind = item ? Word(item + kItemKind) : 0;
+    if (kind == kKindScissor) {
+      clip = Word(item) == kScissorOffId ? Clip{} : Clip{true, ScissorRect(c, g)};
+      continue;
+    }
+    if ((kind != kKindGroup && kind != kKindGroupSized) || depth >= kPlaceDepth) continue;
+    const Place p = PlaceBelow(EnterGroup(c, g), item, e, clip, depth + 1);
+    if (p.ok) return p;
+  }
+  return Place{};
+}
+inline Place PlaceBelow(const Place& c, uint32_t node, uint32_t e, int depth = 0) {
+  Clip clip;
+  return PlaceBelow(c, node, e, clip, depth);
+}
+// S114 PLACEBOX: the 1280 x 720 box the layout X places element INDEX i in under record node `key` (the record a page's draw
+// enters: the CAS pages' sub_833B3E60 -> sub_823C6668 with [page + 448]), as mouse_cas_core::RowBox places the CAS list bars. Not
+// set when the record is skipped, i is not below it or its size is 0 (a text element). S114 WM30LIST review: cut to the scissor the
+// draw has on at e (the scissor taken as off when the record is entered); a box wholly outside it is not set (nothing is seen there:
+// the 30 Years era cards past the strip's window, #506 ScissorSet|_icon).
+inline Rect PlacedBox(uint32_t X, int32_t key, int32_t i) {
+  const uint32_t rec = Record(X, key), e = Element(X, i);
+  if (!rec || !e) return Rect{};
+  Clip clip;
+  Rect b = LeafBox(PlaceBelow(EnterNode(Root(), rec), rec, e, clip), e);
+  if (!b.set || !clip.on || !clip.r.set) return b;
+  b.x0 = std::max(b.x0, clip.r.x0), b.y0 = std::max(b.y0, clip.r.y0);
+  b.x1 = std::min(b.x1, clip.r.x1), b.y1 = std::min(b.y1, clip.r.y1);
+  return b.x1 > b.x0 && b.y1 > b.y0 ? b : Rect{};
+}
+
 // ---- The select screen.
 inline std::atomic<uint32_t> g_select_screen{0};
 inline void NoteSelectScreen(uint32_t screen) {
@@ -264,10 +341,13 @@ inline bool SelectCellAt(float ux, float uy, int& column, int& row) {
 }
 
 // ---- The player slots.
-// The panel's slot box: the shown picture pieces of its shown name bar, placed where the panel's draw put the bar's
-// record. The record's children ARE the bar's group (the layout init sub_823C4D60 +180..+1BC sets record +100 / +76 to
-// group [record + 8]'s first element / count; records 119 + k own groups 33 + k), so child [panel + 37020] is the element
-// sub_82861BE0 un-hides through the group table.
+// The panel's slot box: the shown picture pieces of every shown child of the panel's group, placed where the panel's draw put
+// the group's record. The record's children ARE the panel's group (the layout init sub_823C4D60 +180..+1BC sets record +100 /
+// +76 to group [record + 8]'s first element / count; records 119 + k own groups 33 + k, CharSet_00L .. CharSet_13R).
+// S114 SELECT2: every frame the panel's state step sub_82861D50 hides all the group's children (+68..+74) and un-hides its
+// state's own: the plate SS_status (child [panel + 37012], +F0..+FC), in the slot step (state 0) the controller icon (child
+// [panel + 37016], sub_82856E58 +44..+54), and the name bar (child [panel + 37020], sub_82861BE0) only in the done states
+// 22..24. S111 MOUSEGRID took the name bar alone, hidden for the whole slot step: no slot box, so no slot click or hover.
 inline Rect SlotBox(uint32_t panel) {
   Rect box;
   const uint32_t X = panel ? Word(panel + kPanelLayout) : 0;
@@ -276,32 +356,70 @@ inline Rect SlotBox(uint32_t panel) {
   const uint32_t rec = Record(X, int32_t(Word(kBarRecordTable + 8 * uint32_t(p))));
   const Place c = EnterNode(Root(), rec);
   const uint32_t kids = rec ? Word(rec + kNodeChildren) : 0;
-  const int32_t n = rec ? int32_t(Word(rec + kNodeChildCount)) : 0, k = int32_t(Word(panel + kPanelBarSlot));
-  if (!c.ok || !kids || k < 0 || k >= n) return box;
-  const uint32_t bar = kids + kElemStride * uint32_t(k);
-  if (Word(bar + kElHidden)) return box;  // (not drawn)
-  const Place b = EnterGroup(c, bar);
-  const uint32_t node = Word(bar + kElItem), parts = node ? Word(node + kNodeChildren) : 0;
-  const int32_t m = node ? int32_t(Word(node + kNodeChildCount)) : 0;
-  for (int32_t j = 0; b.ok && parts && j < m && j < kMaxChildren; ++j) {
-    const uint32_t e = parts + kElemStride * uint32_t(j), kind = Word(Word(e + kElItem) + kItemKind);
-    if ((kind == kKindPicture || kind == kKindPicture2) && !Word(e + kElHidden)) box.Add(LeafBox(b, e));
+  const int32_t n = rec ? int32_t(Word(rec + kNodeChildCount)) : 0;
+  for (int32_t k = 0; c.ok && kids && k < n && k < kMaxChildren; ++k) {
+    const uint32_t child = kids + kElemStride * uint32_t(k);
+    if (Word(child + kElHidden)) continue;  // (not drawn in the panel's state)
+    const Place b = EnterGroup(c, child);
+    const uint32_t node = Word(child + kElItem), parts = node ? Word(node + kNodeChildren) : 0;
+    const int32_t m = node ? int32_t(Word(node + kNodeChildCount)) : 0;
+    for (int32_t j = 0; b.ok && parts && j < m && j < kMaxChildren; ++j) {
+      const uint32_t e = parts + kElemStride * uint32_t(j), kind = Word(Word(e + kElItem) + kItemKind);
+      if ((kind == kKindPicture || kind == kKindPicture2) && !Word(e + kElHidden)) box.Add(LeafBox(b, e));
+    }
   }
   return box;
 }
-inline Rect SlotBoxOf(uint32_t screen, int participant) {
-  const uint32_t panel = PanelOf(screen, participant);
-  return panel ? SlotBox(panel) : Rect{};
-}
 // Participant p is in `live` (bit p: the panels whose slot handler ran in the last frame).
 inline bool Live(uint32_t live, int p) { return p >= 0 && p < kMaxPanels && ((live >> p) & 1u); }
-// UI thread: the live participant whose slot is under the 1280 x 720 point, or -1.
-inline int SlotAt(uint32_t screen, uint32_t live, float ux, float uy) {
-  for (int i = 0; i < kMaxPanels; ++i) {
-    const uint32_t panel = Panel(screen, i);
-    const int p = panel ? int(Word(panel + kPanelParticipant)) : -1;
-    if (Live(live, p) && SlotBox(panel).Contains(ux, uy)) return p;
-  }
+// S114 SEATCLICK: the live set a new frame starts from (src\mouse_menu.h OnSlotHandler, at the frame's first panel):
+// `last_set` = the panels whose slot handler ran in frame `last_frame` (the handler's previous frame). It is kept when that
+// frame is at most kLiveKeepFrames back, whatever the wall time between them: a stall of the game thread (run 008: a 475 ms
+// hitch) is not a new screen. The SLOTRACE rule zeroed the set after 150 ms without a handler call, which left one frame in
+// which every plate missed, and a click on a plate then was dropped. The set is dropped (0) when the handler has not run for
+// longer (another visit of the screen, whose panels may differ) or never ran.
+constexpr uint64_t kLiveKeepFrames = 8;
+inline uint32_t NextLive(uint64_t frame, uint64_t last_frame, uint32_t last_set) {
+  return last_frame != 0 && frame > last_frame && frame - last_frame <= kLiveKeepFrames ? last_set : 0u;
+}
+
+// S114 SLOTRACE: the slot boxes the UI thread hit-tests are the GAME thread's copy, never the live hide flags. Every frame the
+// panel's state step sub_82861D50 hides ALL its group's children (+68..+74) before it un-hides its state's own (the plate +F0..+FC,
+// the controller icon in the slot handler sub_82856E58 +44..+54): a UI-thread SlotBox read inside that window found no box, and
+// with the SELECT2 grace (mouse_slot_graph SlotClickTarget) a click on ANOTHER slot became the seated slot's A. The game thread
+// publishes each panel's box right after its slot handler returns (src\mouse_menu.h OnSlotHandler: sub_82861D50's pass for that
+// panel is done, case 0 returns straight after the handler), one 64-bit word per participant (whole pixels: x0 / y0 floored,
+// x1 / y1 ceiled, int16 each; 0 = no box), so a reader never sees half a box.
+inline std::atomic<uint64_t> g_slot_boxes[kMaxPanels] = {};
+inline uint64_t PackSlotBox(const Rect& r) {
+  if (!r.set || !std::isfinite(r.x0) || !std::isfinite(r.y0) || !std::isfinite(r.x1) || !std::isfinite(r.y1)) return 0;
+  const auto px = [](float v) { return int32_t(std::clamp(v, -32768.0f, 32767.0f)); };
+  const int32_t x0 = px(std::floor(r.x0)), y0 = px(std::floor(r.y0)), x1 = px(std::ceil(r.x1)), y1 = px(std::ceil(r.y1));
+  if (x1 <= x0 || y1 <= y0) return 0;
+  return uint64_t(uint16_t(x0)) | uint64_t(uint16_t(y0)) << 16 | uint64_t(uint16_t(x1)) << 32 | uint64_t(uint16_t(y1)) << 48;
+}
+inline Rect UnpackSlotBox(uint64_t v) {
+  Rect r;
+  if (!v) return r;
+  r.x0 = float(int16_t(uint16_t(v))), r.y0 = float(int16_t(uint16_t(v >> 16)));
+  r.x1 = float(int16_t(uint16_t(v >> 32))), r.y1 = float(int16_t(uint16_t(v >> 48)));
+  r.set = r.x1 > r.x0 && r.y1 > r.y0;
+  return r;
+}
+// Game thread, after the panel's slot handler: publish its box (the participant [panel + 276]).
+inline void PublishSlotBox(uint32_t panel) {
+  const int32_t p = panel ? int32_t(Word(panel + kPanelParticipant)) : -1;
+  if (p >= 0 && p < kMaxPanels) g_slot_boxes[p].store(PackSlotBox(SlotBox(panel)), std::memory_order_release);
+}
+// Participant p's published box (any thread).
+inline Rect PublishedSlotBox(int p) {
+  return p >= 0 && p < kMaxPanels ? UnpackSlotBox(g_slot_boxes[p].load(std::memory_order_acquire)) : Rect{};
+}
+// UI thread: the live participant whose published slot box holds the 1280 x 720 point, or -1 (a panel that is not live keeps
+// its last box: `live` filters it).
+inline int PublishedSlotAt(uint32_t live, float ux, float uy) {
+  for (int p = 0; p < kMaxPanels; ++p)
+    if (Live(live, p) && PublishedSlotBox(p).Contains(ux, uy)) return p;
   return -1;
 }
 

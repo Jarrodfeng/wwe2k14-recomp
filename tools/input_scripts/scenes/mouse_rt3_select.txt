@@ -1,0 +1,36 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 3: the plate click after the slot walk (SEATCLICK): hover COM plate, wait, click it; then the P1 plate.
+# Coordinates (game 1280 x 720) from the pass-1 / pass-2 screenshots. No screenshot sits between a hover and its click (a stall ages the live aim).
+on_fail quit
+log bench: start scene mouse_rt3_select
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_play
+press_until_state A menu 7 40 30 5
+press_until_state A menu 2000 40 30 5
+wait_frames 400
+log rt: select screen up
+mouse_move 900 326
+wait_frames 25
+log rt: hover 900 326 COM plate
+wait_frames 60
+log rt: click left 900 326 COM plate (seated after the walk): expect slots click -> A -> the COM grid
+mouse_click left 900 326
+wait_frames 150
+screenshot rt3_sel_c_com
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 90
+mouse_move 360 326
+wait_frames 25
+log rt: hover 360 326 P1 plate
+wait_frames 60
+log rt: click left 360 326 P1 plate
+mouse_click left 360 326
+wait_frames 150
+screenshot rt3_sel_c_p1
+log bench: done
+wait_frames 20
+quit

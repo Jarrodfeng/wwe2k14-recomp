@@ -58,6 +58,7 @@ bool SceneHost::Start(const HostOptions& options, std::string& error) {
   if (core_.Running()) return true;
   opts_ = options;
   if (opts_.log) rdr::SetLogSink(opts_.log);
+  boot_probe_.Configure(opts_.present_safe_path, opts_.present_safe_active);   // S114 MALIDIAG
   renderer_ = rdr::Renderer::Create(opts_.renderer, error);
   if (!renderer_) return false;
   {   // S105 B3: the shader catalog (the stream build's Binder did this; the stream-free host never did: every stored pipeline stayed "unresolved" and the first match frames built them cold)
@@ -85,7 +86,7 @@ bool SceneHost::Start(const HostOptions& options, std::string& error) {
     if (seam_.scissor) ctx.scissor = seam_.scissor;
     ctx.plane = [this](const rdr_scene::Quad2D& row, int slot) { return PlaneOf(row, slot, scene2d_j_); };   // S111 ZFINAL2: a movie row the game draws inside its scene pass takes its planes as on F (the same per-row cache; the record DrawLive draws)
     const q::Report rep = q::Append(fb, q2d_programs_, ctx, rows, n);
-    // S105 A4B: with pre-3D rows the hook draws twice (BeforeOpaque = kPhaseEarly, then AfterBlended = kPhaseLate): the frame's report is the sum, the first refused row an index into the early + late rows together
+    // S105 A4B: with pre-3D rows the hook draws twice (BeforeOpaque = kPhaseEarly, then BeforeRekeyed = kPhaseLate, S112 CUTFRONT): the frame's report is the sum, the first refused row an index into the early + late rows together
     // (early rows come first in seq: category order), so scene_idx still maps. A kPhaseOnly / kPhaseEarly call starts a new report as before.
     if (phase == rdr_scene::LiveScene2D::kPhaseLate && scene2d_frame_ == guest_frame) {
       const int64_t early_n = int64_t(scene2d_rows_);
@@ -1241,6 +1242,7 @@ void SceneHost::Handle(Msg& m) {
     rdr_scene::StageTimer render_timer(rdr_scene::StageCensusRef().render_ns, rdr_scene::StageCensusRef().render_n);
     // S105 B3: no pipeline-store slice while a 3D scene is the frame's source (a cold build is 25-117 ms on Intel: the freeze at the first match frames); the precompile boot builds them all.
     renderer_->SetPipelinePrebuildAllowed(store_progress::PrebuildAllowed(opts_.precompile_mode, m.record != nullptr, plan.source == Source::Black));
+    boot_probe_.Before(*renderer_, out_w_, out_h_, game_w_, game_h_);   // S114 MALIDIAG: arms a check when one is due (the next RenderFrame's present copies the pixels)
     if (!opts_.tween_wanted) {
       shot_before();
       renderer_->RenderFrame(built);
@@ -1297,6 +1299,7 @@ void SceneHost::Handle(Msg& m) {
     ++c.presented, ++c.by_source[uint8_t(plan.source)];   // PBS: presents by Source
     shown_frame_ = j;   // S111 SHOTORDER review: the guest frame of the picture now shown (the label of a drain answer: ServeShotSync)
     if (opts_.on_present) opts_.on_present();
+    boot_probe_.After(*renderer_, [this](const std::string& line) { Log(line); });   // S114 MALIDIAG: a finished check's line, and the band-aid
     if (PollDue()) PollShot();   // (the copy this frame carried may already have landed)
   } else if (f.ours && built_this_frame) {
     renderer_->NoteFrameDropped();   // S103 CB1: an OURS frame was built (the crowd's hook may have kept a card tile as baked) and is not handed to the renderer

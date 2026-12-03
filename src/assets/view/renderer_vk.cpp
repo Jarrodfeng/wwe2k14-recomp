@@ -1606,6 +1606,7 @@ void RendererVk::SetSwapchainHook(std::function<void(uint32_t)> f) { p_->on_swap
 
 void RendererVk::DrawFrame(const Camera& cam) {
   Impl& m = *p_;
+  shown_ = false;  // (S114 VIEWEROPT review: Renderer::Shown)
   if (!m.windowed || lost_) return;
   if (!m.surface) {  // Session 98 stage C review: in front with no surface (a failed SurfaceBack / NewSurface): try again now and then
     if (m.surface_away || ++m.surface_retry % 30 != 0) return;
@@ -1650,6 +1651,7 @@ void RendererVk::DrawFrame(const Camera& cam) {
   VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
   pi.waitSemaphoreCount = 1, pi.pWaitSemaphores = &m.sem_render[idx], pi.swapchainCount = 1, pi.pSwapchains = &m.swap, pi.pImageIndices = &idx;
   res = vkQueuePresentKHR(m.queue, &pi);
+  shown_ = res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR;
   if (res == VK_ERROR_OUT_OF_DATE_KHR || (res == VK_SUBOPTIMAL_KHR && m.SurfaceSizeChanged())) m.RecreateSwap(w_, h_);
   else if (res == VK_ERROR_SURFACE_LOST_KHR) m.NewSurface();
   else if (res != VK_SUBOPTIMAL_KHR) m.Check(res);
@@ -1757,6 +1759,11 @@ PickHit RendererVk::PickRead(const Camera& cam, int w, int h, int x, int y, std:
 }
 
 void RendererVk::DropPendingReadbacks() { for (bool& p : p_->pending) p = false; }
+bool RendererVk::ReadbackPending() const {
+  for (bool p : p_->pending)
+    if (p) return true;
+  return false;
+}
 bool RendererVk::LiveScreenReady() const { return p_->live.ok(); }
 
 void RendererVk::BeforeModelsDrop() {

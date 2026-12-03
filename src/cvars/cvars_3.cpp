@@ -245,14 +245,16 @@ REXCVAR_DEFINE_INT32(wwe2k14_load_watch_seconds, 5, "wwe2k14",
                      "S105 A6W: the loader watch (own thread, always on) logs a WATCH line and dumps the guest stacks when a pac "
                      "request is current and the loader made no progress for this many seconds while guest frames advanced; 0 = off");
 
-//@ src/logo_import.h | - | -
-REXCVAR_DEFINE_STRING(wwe2k14_logo_import_file, "", "wwe2k14", "Logo importer: the PNG (default mods\\logos\\import.png)");
-
 //@ src/low_power.h | - | -
 REXCVAR_DEFINE_INT32(wwe2k14_low_power_sleep_us, 250, "wwe2k14",
                      "Session 37: with --wwe2k14_low_power, the length of each sleep in a long GPU wait (high-resolution "
                      "timer)")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+//@ src/mem_unbound.h | - | -
+REXCVAR_DEFINE_INT64(wwe2k14_mem_squeeze, 0, "wwe2k14",
+                     "S113 (test only): divide the game's heap and window budgets by this number at boot so a stock game overflows "
+                     "them all the time (proves the overflow paths); 0 = off. Ignored when --wwe2k14_mem_unbound is off");
 
 //@ src/mods.h | - | -
 REXCVAR_DEFINE_STRING(wwe2k14_mods_dir, "", "wwe2k14",

@@ -2,6 +2,8 @@
 // the pressing player's cursor to the first character of the next letter present in the list he is looking at, the LEFT TRIGGER to the previous
 // (wrapping), in every tab (the stock grid and the four list tabs). Additive and toggled: --wwe2k14_letter_jump (default ON in this lane's code; the
 // player default is read through this ONE switch, LetterJumpOn()).
+// S112 ABCSCREENS (docs\research\s112\ABCSCREENS.md): also the list-only select screen (screen + 48428 == 1: every picker opened through sub_82832D38,
+// Create a Moveset's superstar picker among them). Its panel is the same class; GateOf takes it as tab 5 and every row there is a target.
 //
 // Hooks: the select panel's LT / RT handlers sub_823BC468 / sub_823BC5D0 (r3 = the pressing panel's mixin, panel = mixin - 44; the stock handler is
 // empty and is always called afterwards). The jump is the game's own "cursor to row N" pair, run on the game thread inside the input dispatch:
@@ -63,6 +65,7 @@ constexpr uint32_t kListStride = 4004;
 constexpr uint32_t kTab = 37068;        // 0 grid, 1 DIVAS, 2 CUSTOM, 3 DOWNLOADED, 4 MANAGERS
 constexpr uint32_t kDivasMode = 288;    // tab 1's exclusion set is skipped when this is 2 (sub_828584F0 +2E0)
 constexpr uint32_t kGuard = 48428;      // [screen + 48428] == 0 (sub_82828B10)
+constexpr uint32_t kListTab = 5;        // the list-only screen's panels ([screen + 48428] == 1): their tab word (sub_828583D0 stores 5 there)
 constexpr uint32_t kTableCell = 56792;  // [screen + 56792] = the grid's cell table
 constexpr uint32_t kGridWalk = 56796;   // [screen + 56796] = the grid walk's object (sub_8282F550 -> sub_8282C648 r3)
 constexpr uint32_t kGridRows = 5;       // the walk rests only on a character cell in rows 0..4 (sub_8282C648 +334; row 5 is the special row)
@@ -127,6 +130,7 @@ inline bool Selectable(uint8_t* base, scene_director::Caller& call, uint32_t pan
     if (!Rd(base, g_scratch + 4, row) || !(row < kGridRows)) return false;
     return call(sub_8282C298, {walker, id}) != 0;
   }
+  if (tab == kListTab) return true;  // the list-only screen: UP / DOWN reach every row (its tab walk sub_828584F0 returns at once there)
   if (call(sub_822BCFB8, {id}) == 0) return false;
   switch (tab) {
     case 1: {
@@ -152,9 +156,11 @@ inline bool GateOf(scene_director::Caller& call, uint8_t* base, uint32_t panel, 
   const uint32_t mixin = panel + 44;
   uint32_t vt = 0, screen = 0, state = 0, guard = 1, tab = 0;
   if (!seats::Plausible(mixin) || !Rd(base, mixin, vt) || vt != kMixinVtable) return false;  // not the select panel's mixin
-  if (!Rd(base, mixin + 220, screen) || !seats::Plausible(screen) || !Rd(base, screen + kGuard, guard) || guard != 0) return false;
+  if (!Rd(base, mixin + 220, screen) || !seats::Plausible(screen) || !Rd(base, screen + kGuard, guard) || guard > 1) return false;
   if (!Rd(base, panel + kState, state) || state < 2 || state > 4) return false;
-  if (!Rd(base, panel + kTab, tab) || tab > 4) return false;
+  if (!Rd(base, panel + kTab, tab)) return false;
+  // guard 0: the exhibition grid-and-tabs screen, tabs 0..4; guard 1: the list-only screen (sub_82832D38 stores 1), whose panels hold tab 5
+  if (guard == 0 ? tab > 4 : tab != kListTab) return false;
   // The grid's "cursor moved" (sub_8285BD18) reads the list index +37064 only where sub_82856108 says so (state 4); in states 2 / 3 it reads +64, which
   // in the grid is a cell ROW, so the participant would become list[row]: no jump there (the guard-0 screen enters the grid in state 4, sub_8285F610 +98).
   if (tab == 0 && call(sub_82856108, {panel}) == 0) return false;

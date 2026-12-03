@@ -472,19 +472,34 @@ def store_paths():
         [os.path.join(gdir, f) for f in (sorted(os.listdir(gdir)) if os.path.isdir(gdir) else [])]
 
 
-def compute(con, rebuild=False):
-    """-> (rows, info): from the cache when the stamp holds, else the full run"""
-    shader_notes = qshaderdiff.refresh(qshaderdiff.diff_path())      # S111 review: a stale / missing diff.json is rebuilt BEFORE the key, which stats it
-    key = input_stamp(store_paths())
+def stale_line(info):
+    """S112 GDREAD: the one line a reader prints when it answered from a cache whose key no longer matches"""
+    return '(gamediff cache from %s: stale against the %s; q gamediff --rebuild refreshes it)' % (info.get('cache_time'), info.get('stale'))
+
+
+def compute(con, rebuild=False, read_only=False):
+    """-> (rows, info). A READER never builds when a cache exists (S112 GDREAD: a stale cache is answered as it stands, info['stale'] = 'code' / 'inputs',
+    info['cache_time']); only rebuild=True, or no cache at all, runs the full build (minutes). read_only=True: no cache is an error, never a build."""
     path = cache_path()
+    d = None
     if not rebuild:
         try:
             with open(path, encoding='utf-8') as f:
                 d = json.load(f)
-            if d.get('key') == key:
-                return d['rows'], dict(d['info'], cached=True, problems=shader_notes + d['info'].get('problems', []))
-        except (OSError, ValueError):
-            pass
+            d['rows'], d['info']
+        except (OSError, ValueError, KeyError, TypeError):
+            d = None
+        if d is not None:
+            key = input_stamp(store_paths())
+            info = dict(d['info'], cached=True)
+            if d.get('key') != key:
+                info['stale'] = 'code' if str(d.get('key')).split('|code=')[-1] != key.split('|code=')[-1] else 'inputs'
+                info['cache_time'] = time.strftime('%Y-%m-%d %H:%M', time.localtime(os.path.getmtime(path)))
+            return d['rows'], info
+        if read_only:
+            raise GamediffError('no gamediff cache (%s): q gamediff --rebuild builds it (about 30-110 s)' % os.path.relpath(path, ROOT))
+        print('(no gamediff cache: building it now, about 30-110 s)', file=sys.stderr)
+    shader_notes = qshaderdiff.refresh(qshaderdiff.diff_path())      # S111 review: a stale / missing diff.json is rebuilt BEFORE the key, which stats it
     t0 = time.time()
     ctx = gather(con)
     rows = classify(ctx)
@@ -546,6 +561,8 @@ def print_summary(rows, info, top, out=sys.stdout):
 def main(argv, con=None):
     ap = argparse.ArgumentParser(prog='q gamediff', description=__doc__.split('\n')[0])
     ap.add_argument('--rebuild', action='store_true', help='ignore the cache')
+    ap.add_argument('--read-only', action='store_true', help='answer from the cache only; no cache is an error (qgamediff_fresh inside a probe)')
+    ap.add_argument('--where', help='regex (use (?i)) over a row page / ours / file / game / what: keep the matching rows')
     ap.add_argument('--page')
     ap.add_argument('--verdict', choices=CLASSES)
     ap.add_argument('--top', type=int, default=10)
@@ -555,13 +572,17 @@ def main(argv, con=None):
         import q as Q
         con = Q.connect(Q.DB)
     t0 = time.time()
-    rows, info = compute(con, a.rebuild)
+    rows, info = compute(con, a.rebuild, a.read_only)
     tsv, leads = write_outputs(rows)
-    sel = [r for r in rows if (not a.page or r['page'] == a.page) and (not a.verdict or r['verdict'] == a.verdict)]
+    rx = re.compile(a.where) if a.where else None
+    sel = [r for r in rows if (not a.page or r['page'] == a.page) and (not a.verdict or r['verdict'] == a.verdict)
+           and (rx is None or rx.search(' '.join(str(r.get(c) or '') for c in ('page', 'ours', 'file', 'game', 'what'))))]
+    if info.get('stale') and not a.json:
+        print(stale_line(info))
     if a.json:
         print(json.dumps({'rows': sel, 'info': info}, indent=1))
         return 0
-    print_summary(sel if (a.page or a.verdict) else rows, info, a.top)
+    print_summary(sel if (a.page or a.verdict or rx) else rows, info, a.top, sys.stdout)
     print('wrote %s and %s in %.1f s' % (os.path.relpath(tsv, ROOT), os.path.relpath(leads, ROOT), time.time() - t0))
     return 0
 

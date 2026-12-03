@@ -25,6 +25,8 @@
 #include <string>
 #include <thread>
 
+#include "../camera_cut_hold_core.h"   // camera_cut::kCutUnitsPerFrame: the camera data's bound, shared with the CUTGLITCH hold (S112 CUTBLEND)
+
 namespace wwe2k14::scene_host {
 
 #ifdef WWE2K14_HOST_PLANTS
@@ -415,13 +417,19 @@ struct TweenCam {
   float fov_y_deg = 0;  // the record's field of view (0 = the record gives a projection instead)
   float proj_x = 0, proj_y = 0;   // the projection's x / y scale (proj.m[0], proj.m[5]) when fov_y_deg is 0
 };
-// A camera cut (nothing is blended across one): the record says so (Camera::cut; nothing in the game fills it today: grep, 2026-11-17), or the camera jumped. Thresholds (review F5): the SAME numbers as DLSS's
-// history reset (src\dlaa.h: gpu_dlaa_reset_distance 200 units, gpu_dlaa_reset_degrees 15 degrees; this core cannot read cvars, so they are constants here, pinned by the unit), and a field-of-view /
-// projection-scale change of more than 10 % in one tick (a pure zoom cut is a cut). Err toward calling a cut: a false yes costs one missing in-between, a false no one smeared in-between.
+// A camera cut (nothing is blended across one): the record says so (Camera::cut; nothing in the game fills it today: grep, 2026-11-17), or the camera jumped. S112 CUTBLEND (docs\research\s112\CUTBLEND.md):
+// the game has no cut flag for a cut INSIDE a camera motion (most entrance and scene cuts: camera.md CAMMOTION, CUTGLITCH), so the jump IS the signal, and its eye bound is the camera data's, not DLSS's
+// history reset (src\dlaa.h gpu_dlaa_reset_distance 200: it let 39 of 4487 entrance cuts through, one picture of two shots mixed at 120). The scan of the 347 entrance banks' Camera01 steps (one motion frame a
+// tick, with the CUTGLITCH hold) splits moves from cuts at the hold's own 30 units, so a "cut" there is a step over 30: the largest step under it is 29.2, and 2 of the 4487 over it are 60 or less; the mot
+// pacs' camera tracks step under 5. A tick of a scene the game runs at its own 30 is two motion frames: at most 2 x 29.2 = 58.3. So 60 units = 2 x camera_cut::kCutUnitsPerFrame [L fitted on that data;
+// moves outside it: the match game camera, the director's shots, the game's eased transitions (peak step about 1.57 x distance / frames: a 30-frame transition between views over ~1150 units apart),
+// CineCam (its speed x 4 with Shift, over 3600 units a second). Over 60 a tick they lose their in-betweens (the console's 60 look), never a mixed picture]. The turn bound, 15 degrees, is above every real
+// step of the same data (8.7 degrees entrances, 10.1 mot cameras); a field-of-view / projection-scale change of more than 10 % in one tick is a cut (a pure zoom cut). Pinned by the unit. Err toward calling
+// a cut: a false yes costs one missing in-between, a false no one picture that mixes two shots.
 // The turn test is a cosine similarity of the view's upper-left 3x3 (indices {0,1,2,4,5,6,8,9,10}: the same set in a row- or a column-major matrix, and sum(a_ij * b_ij) / (|A| |B|) = (1 + 2 cos(angle)) / 3
 // for two rotations): no layout assumption, and a combined view-projection matrix (the viewer's camera) works too.
-constexpr float kEyeJump = 200.0f;    // = gpu_dlaa_reset_distance
-constexpr float kTurnCos = 0.9772f;   // (1 + 2 cos(15 degrees)) / 3; 15 = gpu_dlaa_reset_degrees
+constexpr float kEyeJump = 2.0f * camera_cut::kCutUnitsPerFrame;   // 60 units in one tick (S112 CUTBLEND; was gpu_dlaa_reset_distance 200)
+constexpr float kTurnCos = 0.9772f;   // (1 + 2 cos(15 degrees)) / 3
 constexpr float kZoomRatio = 1.10f;   // a field of view / projection scale that changed by more than this factor
 inline bool ScaleJumped(float a, float b) {
   if (!(a > 0 && b > 0)) return false;   // not given: nothing to compare

@@ -705,11 +705,13 @@ static void TweenArm() {
   Check(!sh::CameraJumped(MakeCam(0, 150, -400, 10, 1.0f, true), MakeCam(2, 150, -402, 11, 1.0f, true)), "camera: the transposed layout reads the same");
   Check(sh::CameraJumped(a, MakeCam(900, 150, -400, 10)), "camera: the eye jumped 900 units = a cut");
   Check(sh::CameraJumped(a, MakeCam(0, 150, -400, 100)), "camera: turned 90 degrees in one tick = a cut");
-  // review F5: the thresholds are DLSS's reset numbers (src\dlaa.h: 15 degrees / 200 units) and a zoom is a cut
-  Check(sh::CameraJumped(a, MakeCam(0, 150, -400, 26)), "camera: turned 16 degrees in one tick = a cut (gpu_dlaa_reset_degrees 15)");
+  // review F5: a turn over 15 degrees and a zoom are cuts; S112 CUTBLEND: the eye bound is the camera data's, 60 units a tick (2 x camera_cut::kCutUnitsPerFrame), not DLSS's 200
+  Check(sh::CameraJumped(a, MakeCam(0, 150, -400, 26)), "camera: turned 16 degrees in one tick = a cut");
   Check(!sh::CameraJumped(a, MakeCam(0, 150, -400, 23)), "camera: turned 13 degrees in one tick is not a cut");
-  Check(sh::CameraJumped(a, MakeCam(210, 150, -400, 10)), "camera: the eye moved 210 units = a cut (gpu_dlaa_reset_distance 200)");
-  Check(!sh::CameraJumped(a, MakeCam(190, 150, -400, 10)), "camera: the eye moved 190 units is not a cut");
+  Check(sh::CameraJumped(a, MakeCam(70, 150, -400, 10)), "camera: the eye moved 70 units in one tick = a cut (S112 CUTBLEND: 60)");
+  Check(!sh::CameraJumped(a, MakeCam(50, 150, -400, 10)), "camera: the eye moved 50 units is not a cut (real camera steps stay under 30)");
+  Check(sh::CameraJumped(a, MakeCam(120, 150, -400, 15)), "camera: an entrance-style cut of 120 units turning 5 degrees = a cut (the old 200-unit bound blended it)");
+  Check(sh::kEyeJump == 2.0f * wwe2k14::camera_cut::kCutUnitsPerFrame, "camera: the tween's eye bound is the CUTGLITCH hold's bound x 2 (one constant)");
   sh::TweenCam za = MakeCam(0, 150, -400, 10), zb = MakeCam(0, 150, -400, 10);
   za.fov_y_deg = 42.0f, zb.fov_y_deg = 50.0f;
   Check(sh::CameraJumped(za, zb), "camera: a pure zoom (fov 42 -> 50 degrees, nothing else moved) is a cut");

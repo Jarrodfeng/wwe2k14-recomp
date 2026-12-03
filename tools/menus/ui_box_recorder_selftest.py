@@ -5,8 +5,8 @@ twins. No game runs.
     py -I tools\menus\ui_box_recorder_selftest.py
 
 1. the unit must PASS; 2. `--twin swap` (the lookup reads the frame still being built), `--twin lookup` (the lookup ignores the
-layout) and `--twin anchor4` (the colour square's layout walk gives an origin only for a centred element) must each FAIL with a FAIL
-line and the summary. Exit 0 = all held.
+layout), `--twin anchor4` (the colour square's layout walk gives an origin only for a centred element) and `--twin kind5` (a
+kinds-5..8 leaf boxed by its setter calls, S114 RECORDER) must each FAIL with a FAIL line and the summary. Exit 0 = all held.
 """
 import os
 import shutil
@@ -45,7 +45,7 @@ def main():
         sys.stdout.write(out)
         if rc != 0 or 'PASS ui_box_recorder_unit' not in out:
             problems.append('the unit FAILS on the shipped header')
-        for twin in ('swap', 'lookup', 'anchor4'):
+        for twin in ('swap', 'lookup', 'anchor4', 'kind5'):
             rc, out = run(exe, '--twin', twin)
             failed = [l for l in out.splitlines() if l.startswith('FAIL ')]
             print('twin %s: unit %s (%d failing checks)%s' % (twin, 'FAILS' if rc else 'PASSES', len(failed), ': ' + failed[0] if failed else ''))

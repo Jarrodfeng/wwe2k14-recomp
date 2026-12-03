@@ -267,7 +267,7 @@
                                               "AMD FSR 3: 1440p drawn, shown as 4K.",
                                               "AMD FSR 3: 720p drawn, shown as 1440p."};
     const bool rtx = hw_.rtx || force_rtx_;
-    const bool fsr = wwe2k14::gfxs::HasFsrRuntime();
+    const bool fsr = Ship().fsr;  // (S112 FRAMEIOCLEAR: the DLL beside the exe, looked at once until ReadAgain; it was every frame)
     // Session 37: the card the game will use (Display -> GRAPHICS CARD).
     const wwe2k14::vkdev::Device dev = ChosenDevice(s.gpu);
     // Session 37 (FSR never breaks a game; only where it works): no FSR on integrated graphics (AMD's FSR 3.1 list
@@ -312,7 +312,7 @@
     if (rtx && wwe2k14::gfxs::IsNvidia(s.upscale)) {
       // Session 31 (Jarrod: the bundled files should just work): with NVIDIA's files next to the launcher (a release)
       // or in the project's Streamline SDK (a development build), nothing to set up; another folder is optional.
-      const bool own = HasStreamline(s.dlss_dir), included = !paths_.nvidia.empty();
+      const bool own = StreamlineIn(s.dlss_dir), included = !paths_.nvidia.empty();
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14 * d);
       if (included && !own && !nv_other_) {
         if (paths_.nvidia_bundled) ImGui::TextColored(kGood, "Using the NVIDIA DLSS files included with this build.");
@@ -327,7 +327,7 @@
         ImGui::SameLine();
         if (ImGui::Button("Browse...##sl", ImVec2(-1, 0)))
           if (auto f = PickFolder(hwnd_, L"Pick the folder with sl.interposer.dll")) s.dlss_dir = PathStr(*f);
-        if (HasStreamline(s.dlss_dir)) ImGui::TextColored(kGood, "Using the NVIDIA files in this folder.");
+        if (StreamlineIn(s.dlss_dir)) ImGui::TextColored(kGood, "Using the NVIDIA files in this folder.");
         else if (included) ImGui::TextColored(kWarn, "No NVIDIA files in this folder: the included ones are used.");
         else {
           ImGui::TextColored(kWarn, "NVIDIA runtime folder not set.");
@@ -488,8 +488,6 @@
         want_keys_popup_ = true;
       ImGui::SetCursorScreenPos(after);
     }
-    // Session 27: the logo import's Session 25 route (counted presses, no screen checks), a fallback.
-    OptionToggle("LOGO IMPORT: OLD ROUTE", s.logo_legacy_route, true, "Counted presses, no screen checks (a fallback).");
     // Session 85 (Jarrod: "hide Original look ... put it in advanced"): moved here from the Graphics page.
     OptionToggle("ORIGINAL LOOK", s.original_look, true,
                  "The Xbox 360 look: the picture drawn at 720p and entrances at 30 fps (no anti-aliasing, since the new renderer).");  // S105 A1b: the note said "4x MSAA", gone since Session 95
@@ -520,9 +518,8 @@
     // (Session 98: the asset viewer's button moved to the MODS page as ARENA VIEWER.)
     ImGui::Spacing();
     ImGui::TextDisabled("Settings file: %s", PathStr(settings_path).c_str());
-    auto row = [](const char* what, const fs::path& p) {
-      std::error_code ec;
-      ImGui::TextDisabled("%-12s %s %s", what, PathStr(p).c_str(), fs::exists(p, ec) ? "" : "(missing)");
+    auto row = [this](const char* what, const fs::path& p) {  // (S112 FRAMEIOCLEAR: each path stat'ed once until ReadAgain, There)
+      ImGui::TextDisabled("%-12s %s %s", what, PathStr(p).c_str(), There(p) ? "" : "(missing)");
     };
     row("Game data", paths_.game_data);
     row("Saves", paths_.user_data);

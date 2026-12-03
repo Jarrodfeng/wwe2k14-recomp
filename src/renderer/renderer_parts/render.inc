@@ -39,6 +39,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     Problem("frame_fence_wait_failed", "VkResult %d (a lost device shows here first)", int(waited));  // S102 U1 (R9)
   }
   readback.OnSlotWaited(slot_index, serial);  // lane 232: this slot's older read-back copies are complete
+  if (probe.recorded && !probe.ready && probe.slot == slot_index && probe.serial < serial) CollectProbe(lost_for_good);   // S114 MALIDIAG: the check's frame is finished (its slot's fence was just waited)
   fence_wait_ns = RenderNow() - t;  // S102 S0-3
   lap(rt.wait);
   rt.retired_items += slot.retired.size();
@@ -473,6 +474,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
         swapchain.RecordCapBlit(slot.cmd, image_index);
         if (slot.ts_detail) close_run(kBlitTag);
       }
+      if (probe.armed) RecordProbe(slot.cmd, frame.presents[step.index], presenting, image_index, slot_index);   // S114 MALIDIAG: the boot picture check, after the present pass and the cap's blit
     }
     if (slot.ts_detail && (options.gpu_stamp_plant == 3 || options.gpu_stamp_plant == 4) && !planted) {  // test plants, once a frame after the first step: 3 an empty pass (plane role), 4 a slow one (rim role)
       planted = true;
@@ -647,6 +649,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     const uint64_t present_t0 = RenderNow();  // S102 S0-3: the time the Present call itself takes (it can block on the display's queue)
     const bool accepted = swapchain.Present(image_index, finished, desired);
     present_call_ns = RenderNow() - present_t0;
+    if (probe.recorded && probe.serial == serial) probe.reading.present_result = swapchain.last_present_result(), probe.reading.presented = accepted;   // S114 MALIDIAG
     if (accepted || (crumb_plant == 3 && DeviceLost())) {  // lane 256: only an accepted present counts (S102 D1: none after a lost device; plant 3 = the old count, rplay's twin)
       g_presented.fetch_add(1, std::memory_order_relaxed);  // the overlay's shown rate
     }

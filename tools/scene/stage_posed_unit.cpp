@@ -285,6 +285,20 @@ int main(int argc, char** argv) {
     Check(got.count(390) && got.count(394) && got[390].Nodes() == 5 && got[390].rows == Find(ps, 390)->rows && !got.count(25), "take.writes_posed_rows", "the contributor's take carries the rig's palette rows");
   }
 
+  // ---- S112 BARRLOGO: a posed slot whose mesh is blended (the `s` corner logos, bg55 / bg15 / bg56 slots 394-397) is skinned; the ring's key keeps its refusal
+  {
+    assets::Model sign;
+    sign.materials.resize(1);
+    sign.materials[0].shader = "yProp_Default";
+    sign.materials[0].alpha_blend = true;
+    sign.meshes.resize(1);
+    sign.meshes[0].material = 0;
+    const bool slot_ok = rf::c::GpuSkinnable(sign, true), ring_refused = !rf::c::GpuSkinnable(sign);
+    sign.materials[0].shader = "yBG_Default";
+    const bool other_effect_refused = !rf::c::GpuSkinnable(sign, true);
+    Check(slot_ok && ring_refused && other_effect_refused, "skin.blended_posed_slot", "a blended yProp_* posed slot is skinned (blended_ok); the ring default still refuses it; a non-yProp_* effect is refused either way");
+  }
+
   std::printf("%s\n", g_fail ? "FAIL" : "OK");
   return g_fail ? 1 : 0;
 }

@@ -12,6 +12,7 @@
 //   dump.frame_gate         with the frame set to N, a bind before N is not taken and does not use up the name
 //   dump.names              the comma list is trimmed, lowercased and matched case-insensitively
 //   dump.text_line          the text file holds format, size, mips and the mat line
+//   dump.key_once           S114 CLEANUP: FirstKey takes a (holder, picture) pair once; another holder or a new picture is its own
 // A plant is a FAULT in the thing under test; each must make a NAMED check fail (exit 1):
 //   swap_rb           the decode swaps red and blue                                  -> "decode.channel_order"
 //   content_ignored   a name is taken once per side whatever its picture (the old rule) -> "dump.new_picture"
@@ -187,6 +188,9 @@ int main(int argc, char** argv) {
                 t2.find("NOT what the desk samples") != std::string::npos,
             "dump.desk_sampled_text", "texdump.txt names which object the desk samples");
     }
+    // S114 CLEANUP: the desk key's seen-set is the dump's own state (it was a function-local static in rf_props.cpp)
+    Check(td::FirstKey(7, 0xABC) && !td::FirstKey(7, 0xABC) && td::FirstKey(8, 0xABC) && td::FirstKey(7, 0xABD), "dump.key_once",
+          "a (holder, picture) pair is taken once; another holder or a new picture is its own");
     // the frame gate: a bind before N is not taken and does not use the name up
     td::detail::S().done.clear();
     td::detail::S().cfg.frame = 100;

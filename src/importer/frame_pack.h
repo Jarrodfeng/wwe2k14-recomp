@@ -76,12 +76,12 @@ inline bool Fresh(const fs::path& root, const Info& want, Info& stored) {
   return true;
 }
 
-// The bank numbers and ranks of every seat (the same assignment the old build made for the characters, now over ALL seats): the recorded banks
-// first while they are still free, then the ordinal's number, else the first free one. `recorded` = the last frame's (or the old pack's superstars.txt).
-inline bool Plan(Builder& b, lib::Ctx& c, const wwe2k14::superstars_fit::Built& recorded, Info& f, std::string& err) {
-  if (!c.LoadChEtc(err)) return false;
-  std::set<int> used = UsedNames(b);
-  const size_t names = used.size();
+// The numbers a seat's entrance bank may take: every legal number none of the player's files holds (`used` = the numbers they hold, `names` = how
+// many of those are directory names). S112 GAPSEATS: Plan below, and BuildPackImpl before it offers the seats (one number per seat: gap_seats.h
+// TrimToBanks), so the two count the same numbers.
+inline std::vector<int> FreeBanks(Builder& b, std::set<int>& used, size_t& names) {
+  used = UsedNames(b);
+  names = used.size();
   {  // the values the bank-valued tables carry and the roster's character ids: the disc's files and the top pack's cumulative ones
     Bytes d;
     io::Pac p;
@@ -94,7 +94,16 @@ inline bool Plan(Builder& b, lib::Ctx& c, const wwe2k14::superstars_fit::Built& 
       if (ok_etc && io::ReadPac(d, p, e)) asset_ids::AddRosterIds(p, used);
     }
   }
-  const std::vector<int> fr = asset_ids::FreeNumbers(used);
+  return asset_ids::FreeNumbers(used);
+}
+
+// The bank numbers and ranks of every seat (the same assignment the old build made for the characters, now over ALL seats): the recorded banks
+// first while they are still free, then the ordinal's number, else the first free one. `recorded` = the last frame's (or the old pack's superstars.txt).
+inline bool Plan(Builder& b, lib::Ctx& c, const wwe2k14::superstars_fit::Built& recorded, Info& f, std::string& err) {
+  if (!c.LoadChEtc(err)) return false;
+  std::set<int> used;
+  size_t names = 0;
+  const std::vector<int> fr = FreeBanks(b, used, names);
   asset_ids::SetFreeList(fr);
   std::map<int, int> moved;
   if (const std::string why = asset_ids::Assign(f.seats, recorded.bank, &moved); !why.empty()) return err = why, false;

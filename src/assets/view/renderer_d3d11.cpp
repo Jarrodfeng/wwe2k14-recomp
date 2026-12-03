@@ -734,6 +734,7 @@ void RendererD3D11::FlashPass(ID3D11RenderTargetView* out, int w, int h, const F
 }
 
 void RendererD3D11::DrawFrame(const Camera& cam) {
+  shown_ = false;  // (S114 VIEWEROPT review: Renderer::Shown)
   if (!sc_ || !bb_rtv_ || !depth_dsv_) return;
   Frame(bb_rtv_.Get(), w_, h_, cam);
   if (overlay_) {  // Session 98: the Arena Viewer UI, drawn over the finished frame (Frame() ends with ClearState)
@@ -743,7 +744,7 @@ void RendererD3D11::DrawFrame(const Camera& cam) {
     ctx_->RSSetViewports(1, &vp);
     overlay_();
   }
-  sc_->Present(1, 0);
+  shown_ = SUCCEEDED(sc_->Present(1, 0));
 }
 
 bool RendererD3D11::GrabBackBuffer(std::vector<uint8_t>& bgra, int& w, int& h, std::string& err) {

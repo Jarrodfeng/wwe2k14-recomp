@@ -28,6 +28,7 @@
 #include "load_order.h"   // S105 SKB fix F3: PropAskGatesReady
 #include "floor_blood_keep.h"   // S111 BLOODMOD: the permanent blood mod's splat store (floor_blood::Apply)
 #include "tex_dump.h"   // S111 CLAIMCLASH: texdump::Dump of the desk's live key (--wwe2k14_tex_dump)
+#include "prop_draw_census.h"   // S112 PLATEEVID: the event-prop draw census (NoteModel) and the event prop's live key dump (DumpKeys)
 #if __has_include("stb_image.h")
 #include "stb_image.h"
 #else
@@ -74,6 +75,7 @@ struct WeaponState {
   std::map<std::string, uint32_t> rows_needed;   // S108 FAN: per bound copy (its aux key), weapons::RowsNeeded: the rows its vertices name
   live::beltplate::PoolTrack ev_pools;           // S111 CACMATCHTEX review: one live pool per event model (a set hash change retires the model's previous pool at the next frame's start)
   live::beltplate::PoolTrack desk_pools;         // S111 CAATABLE: the same for the announce table's m2 weapon rows (desk_keys.h): a key read / repaint retires the desk's previous pool
+  live::beltplate::PoolTrack stg_pools;          // S112 LADDERBELT: the same for a created title's hanging ladder belt (weapons::IsCreatedLadderBelt)
   floor_blood::Store blood_keep;                 // S111 BLOODMOD (a mod, off by default): the floor splats kept past the game's fade (floor_blood_keep.h); untouched while the mod is off
 };
 
@@ -216,6 +218,7 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
         for (const auto& pr : w0.asked_stg) ctx.models.DropStored(weapons::StgPacOf(), weapons::StgEntryOf(pr.first, pr.second & ~weapons::kWantStage), 0);
         ctx.models.RetireOther("weapon:stg", "\x01"), ctx.models.RetireOther("weapon:bound:stg", "\x01");
         w0.asked_stg.clear();
+        w0.stg_pools.Clear();   // S112 LADDERBELT review: the created ladder belt's pools went whole above
       }
     }
     return;
@@ -263,6 +266,7 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
       if (!present) ws.latch.Reset(pach);
     }
     ws.asked_stg = want_stg;
+    if (want_stg.empty()) ws.stg_pools.Clear();   // S112 LADDERBELT review: no structure left (its pools went with its PACH just above)
     BellRelease(ctx.frame.phase_word, want_ev.empty(), ws.asked_ev.empty(), ws.bell_released, ws.release_pending);   // S105 SKB fix F3: the match is on and no event prop is wanted or held: the prewarm's 160 MB goes
     weapons::RetryRelease(ws.release_pending, !want_ev.empty());   // S103 GBR (BH4 4): a busy loader lock answers false: the release is tried again next frame, the render thread never waits
   }
@@ -302,7 +306,7 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
   std::map<std::string, uint32_t> pool_next;          // S103 GBR (review 5): the next pose slot of each blood pool this frame
   struct SplatProbe { bool have = false; float centre[3] = {}, half[3] = {}, normal_y = 0.f, alpha = 0.f; } splat_probe;   // S108 BLD2 F1: the first live splat of this frame (census line below)
   if (!ctx.warm())   // S111 CACMATCHTEX review: the pools event models left last frame (a new set hash: a key read after the first frame, a reread plate, an editor recomposite), before anything of this frame is drawn
-    for (live::beltplate::PoolTrack* track : {&ws.ev_pools, &ws.desk_pools})   // S111 CAATABLE: the announce table's m2 pools retire by the same rule
+    for (live::beltplate::PoolTrack* track : {&ws.ev_pools, &ws.desk_pools, &ws.stg_pools})   // S111 CAATABLE: the announce table's m2 pools retire by the same rule   // S112 LADDERBELT: and the created ladder belt's
       for (const std::string& old : track->TakeRetire()) {
         const std::string old_bound = "weapon:bound:" + old.substr(7);
         ctx.models.RetireOther(old, "\x01"), ctx.models.RetireOther(old_bound, "\x01");   // (the pool, its posed copies and memos; the bound copy: PoolSuffix's fixed width makes the name a prefix of nothing live)
@@ -330,7 +334,9 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
     if (ctx.warm()) continue;
     auto& aux = ctx.models.Aux();
     const bool keys_over_file = !it.event && !it.stage && !it.gm && !it.blood && live::beltplate::KeysOverFile(it.id);   // S111 CAATABLE (desk_keys.h): the announce table draws its live keys (repainted / rebound by the game) over the file's textures
-    const bool keyed = it.event || keys_over_file;
+    const bool stage_keys = it.stage && weapons::IsCreatedLadderBelt(it.id, it.entry);   // S112 LADDERBELT: a created title's hanging ladder belt draws its live keys (the CAB plate) where its file has no picture
+    const bool belt_keys = !it.event && !it.stage && !it.gm && !it.blood && weapons::IsCreatedBeltId(it.id);   // S112 LADDERBELT review: a created title's match-weapon belt (the same CAB plate, on the slot's main model)
+    const bool keyed = it.event || keys_over_file || stage_keys || belt_keys;
     const uint64_t keys_mask = keyed ? live::beltplate::WantMask(*stored, keys_over_file) : 0u;
     const live::beltplate::Ask keys_ask = keyed ? live::beltplate::TheStore().Want(w.object, keys_mask, live::beltplate::HoldMask(*stored), /*chain=*/keys_over_file) : live::beltplate::Ask{};   // S111 CACMATCHTEX: the live model's keys at the name-table indices the file leaves empty (a nameplate, a created belt's plates), by index   // S111 CAATABLE review: the desk's with their mip chains
     if (keys_ask.pending) { ++census.no_model; continue; }   // a wanted DIFFUSE key the hook never tried yet: drawn from the next frame (the hook reads it at the model's next call), like a model not yet resident; an unread normal / specular never holds the prop (review)
@@ -342,18 +348,12 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
       for (const assets::Material& dm : stored->materials)
         if (dm.key_diffuse >= 0 && !dm.diffuse_name.empty() && texdump::IsDeskName(dm.diffuse_name) && texdump::Wanted(dm.diffuse_name))
           if (const live::beltplate::Plate* kp = plate->Find(uint32_t(dm.key_diffuse)); kp && kp->blocks) {
-            static std::mutex dumped_mu;   // (so the dump assumes no single building thread; taken only while the dump is on and a desk name is wanted)
-            static std::set<std::pair<uint64_t, uint64_t>> dumped;   // (holder, picture hash): the picture is copied and hashed once, not every frame
-            bool fresh;
-            {
-              std::lock_guard<std::mutex> lk(dumped_mu);
-              fresh = dumped.insert({uint64_t(w.object), kp->hash}).second;
-            }
-            if (!fresh) continue;
+            if (!texdump::FirstKey(uint64_t(w.object), kp->hash)) continue;   // (holder, picture hash) once: the dump's own seen-set, under its lock (tex_dump.h FirstKey)
             assets::Texture kt;
             kt.name = dm.diffuse_name, kt.format = kp->format, kt.width = kp->width, kt.height = kp->height, kt.mips = kp->mips, kt.faces = 1, kt.data = *kp->blocks;
             texdump::Dump(texdump::kSideGameKey, kt, texdump::DeskKeyNote(it.id));
           }
+      if (it.event && plate) prop_census::DumpKeys(plate.get(), *stored, uint32_t(w.object), it.id);   // S112 PLATEEVID (dev, --wwe2k14_tex_dump=nameplate): the event prop's live key picture (the plate) as NAME_evt<id>_key.png, once per holder and picture
     // S111 BELTMASKNAME (belt_colour.h): a stock belt the game recolours for a created title (R5: the entrance belt, the match weapon belt or the ladder belt): the record's row names its mask; the loader reads
     // that ONE mask (pac\cab\CAB.pac by name: a stored, texture-only model) and the belt's bound copy keeps it on its key-0 materials. Not resident yet = drawn plain this frame (counted: masks asked / not resident).
     // Review F5: a mode no STS row can draw (AsksMask: mode 1) asks nothing and draws in the plain pool (counted `not drawable`). Review F3: the pool name takes `~cb-` while the mask is pending and `~cb<m>.<id>`
@@ -368,15 +368,16 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
     const std::string belt_sfx = belt_ask ? live::beltcolour::PoolSuffix(belt_row->reserved, belt_masked) : std::string();
     const std::string pool = it.gm ? "weapon:gm" + std::to_string(arena_id) + "/" + std::to_string(it.entry) + (it.gm_holder_tex ? "h" : "")   // S103 GBR: (arena bank, key): each set object is its own model. S111 GMBORROW: + the set (a bound copy of the other set's model is never reused)
                            : it.blood ? "weapon:blood" + std::to_string(it.entry) + "/" + std::to_string(blevel) + "@" + std::to_string(arena_id)   // S103 SMF (review A6): arena_id in the key (a new arena never reuses the old arena's bound copy: blood:<index> names a texture of the arena's own bg pac). (texture, colour level): the splats of one look are the pose slots; the bound copy carries the colour
-                           : it.stage ? "weapon:stg" + std::to_string(it.id) + "/" + std::to_string(it.entry) + belt_sfx   // S103 CGF: (PACH, key k): each piece is its own model; its instances (a wall drawn 3 times) are the pose slots
+                           : it.stage ? "weapon:stg" + std::to_string(it.id) + "/" + std::to_string(it.entry) + belt_sfx + (stage_keys ? live::beltplate::PoolSuffix(plate, keys_mask != 0) : std::string())   // S103 CGF: (PACH, key k): each piece is its own model; its instances (a wall drawn 3 times) are the pose slots   // S112 LADDERBELT: + the created belt's key set
                            : it.event ? weapons::EvtPoolStemOf(it.id, it.entry, evt_recoloured) + belt_sfx + live::beltplate::PoolSuffix(plate, keys_mask != 0) + live::propspec::PoolSuffix(spec_code)   // S105 PLATE: + the plate hash (two holders never share a pool)   // (prop id, entry k): each entry is its own model with its own pose slots   // S111 PROPSPEC: + the set   // S111 FOLLOWUPS3 review F1: + the read (a recoloured model's mesh is its own)
-                                      : "weapon:m2:" + std::to_string(it.id) + (it.entry ? "/" + std::to_string(it.entry) : std::string()) + belt_sfx + (keys_over_file ? live::beltplate::PoolSuffix(plate, keys_mask != 0) : std::string()) + live::propspec::PoolSuffix(spec_code);   // (id, main or k): a secondary has its own mesh and its own pose slots   // S111 PROPSPEC review: + the set (the ring steps under the entrance's steps set)   // S111 CAATABLE: + the announce table's key set
+                                      : "weapon:m2:" + std::to_string(it.id) + (it.entry ? "/" + std::to_string(it.entry) : std::string()) + belt_sfx + ((keys_over_file || belt_keys) ? live::beltplate::PoolSuffix(plate, keys_mask != 0) : std::string()) + live::propspec::PoolSuffix(spec_code);   // (id, main or k): a secondary has its own mesh and its own pose slots   // S111 PROPSPEC review: + the set (the ring steps under the entrance's steps set)   // S111 CAATABLE: + the announce table's key set
     // S103 GBR (review 5): a splat's pose slot is numbered per POOL inside this drawer (a per-frame counter, from 0): the splats of one (texture, colour level) are consecutive slots of one pool, so their images are shared and nothing uploads per splat
     // (the recorder's instance counts per model call, which is the same number for a pool only by luck of the colour level)
     const uint32_t inst = it.blood ? pool_next[pool]++ : it.instance;
     const std::string bkey = "weapon:bound:" + pool.substr(7);
     if (it.event) ws.ev_pools.Note(w.object, pool);   // S111 CACMATCHTEX review: a new pool for this model retires its old one next frame
-    else if (keys_over_file) ws.desk_pools.Note(w.object, pool);   // S111 CAATABLE: the same for the announce table
+    else if (keys_over_file || belt_keys) ws.desk_pools.Note(w.object, pool);   // S111 CAATABLE: the same for the announce table   // S112 LADDERBELT review: and the created match-weapon belt (an m2 pool: retired with them at a new slot set)
+    else if (stage_keys) ws.stg_pools.Note(w.object, pool);        // S112 LADDERBELT: and for the created ladder belt
     auto bit = aux.find(bkey);
     if (bit == aux.end()) {
       assets::Model bound;
@@ -435,6 +436,7 @@ void ApplyWeaponRows(BuildCtx& ctx, const FamilyModel* props, int arena_id, uint
       }
     }
     if (id < 0) { ++census.no_model; continue; }
+    if (it.event) prop_census::NoteModel(id, pool, it.id, it.entry, uint32_t(w.object), plate.get(), bound);   // S112 PLATEEVID: the front-end model -> (prop, entry, holder, per-mesh UV, keys) for the [scene][prop_draw] line
     const bool casts_b = mapb_props::On() && weapons::CastsMapB(it, w, mapb_props::g_plant_cast_gm.load(std::memory_order_relaxed));   // S103 MBC
     const bool casts_p = props_casters::On() && weapons::CastsPropsMap(it, w, props_casters::g_plant_cast_gm.load(std::memory_order_relaxed));   // S103 PM2: the props map's own filter (not map B's: no mode gate, no piece 43)
     if (casts_b || casts_p) {   // map B's caster pass reads a CPU copy of the posed vertices: re-copied only when the pose changed (or no copy is held yet)

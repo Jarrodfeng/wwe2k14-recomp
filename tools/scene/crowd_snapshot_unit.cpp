@@ -131,6 +131,8 @@ int main(int argc, char** argv) {
   else if (plant == "hand_attire_ignored") lp = 29;   // S103 SG: sub_82506E30 not replicated (idx 0 always)
   else if (plant == "single_data_count_skips_block") lp = 30;   // S103 SN: the data object's count read at [y+24] (no +12 indirection)
   else if (plant == "screen_scale_ignored") lp = 31;   // S105 A2: the screen tests ignore the widening scale (the 16:9 ports)
+  else if (plant == "single_angles_unread") lp = 32;   // S112 ERFRONT: the angles world (byte e+25 >= 128, the (w) weapon holders) left unread
+  else if (plant == "single_angles_row3_stored") lp = 33;   // S112 ERFRONT review: the angles world's row 3 taken from the stored matrix [e+152], not the manager's table
   else if (plant == "screen_hidden_absent") crowd::g_presence_plant = 4;
   else if (plant == "picture_handle_unchecked") rdr_scene::live::guest_tex::g_tex_plant = 1;
   else if (plant == "picture_tiled_ignored") rdr_scene::live::guest_tex::g_tex_plant = 2;

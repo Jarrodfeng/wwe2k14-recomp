@@ -1,0 +1,170 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 3: MATCH RULES arrows by row band (hover, wait, click) and OPTIONS > GAMEPLAY > IN-GAME OPTIONS list at its real coordinates.
+# Coordinates (game 1280 x 720) from the pass-1 / pass-2 screenshots. No screenshot sits between a hover and its click (a stall ages the live aim).
+on_fail quit
+log bench: start scene mouse_rt3_options
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_options
+wait_frames 90
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu 19 8 60 5
+wait_frames 60
+press_until_state A menu 30 8 60 5
+wait_frames 60
+press_until_state A menu 1001 8 60 5
+wait_frames 150
+log rt: 1: cursor on row 0; row 0 right arrow (expect RIGHT on row 0)
+mouse_move 330 234
+wait_frames 25
+log rt: hover 330 234 row0 label
+wait_frames 20
+log rt: click left 330 234 row0 label
+mouse_click left 330 234
+wait_frames 40
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 row0 right arrow
+wait_frames 20
+log rt: click left 1064 234 row0 right arrow
+mouse_click left 1064 234
+wait_frames 60
+screenshot rt3_row0_right
+log rt: 2: row 3 right arrow while the cursor is on row 0 (expect: select row 3 only, or walk then RIGHT only if its glyph is drawn: it is not)
+mouse_move 1064 306
+wait_frames 25
+log rt: hover 1064 306 row3 right arrow (not cursor row)
+wait_frames 20
+log rt: click left 1064 306 row3 right arrow (not cursor row)
+mouse_click left 1064 306
+wait_frames 60
+screenshot rt3_row3_right
+log rt: 3: the cursor is now on row 3: its glyph at (1064,306), click it (expect one RIGHT on row 3)
+mouse_move 1064 306
+wait_frames 25
+log rt: hover 1064 306 row3 right arrow (cursor row)
+wait_frames 20
+log rt: click left 1064 306 row3 right arrow (cursor row)
+mouse_click left 1064 306
+wait_frames 60
+screenshot rt3_row3_right2
+log rt: 4: row 1 line click with the cursor on row 3 (x 903 text: select only)
+mouse_move 903 258
+wait_frames 25
+log rt: hover 903 258 row1 text
+wait_frames 20
+log rt: click left 903 258 row1 text
+mouse_click left 903 258
+wait_frames 60
+screenshot rt3_row1_text
+log rt: click right 640 560 blank
+mouse_click right 640 560
+wait_frames 90
+screenshot rt3_box
+mouse_move 563 404
+wait_frames 25
+log rt: hover 563 404 box YES
+log rt: click left 563 404 box YES
+mouse_click left 563 404
+wait_frames 120
+press_until_state B menu 4 8 60 5 if_needed
+wait_frames 60
+press_until_state DOWN cursor 2 8 30 5 if_needed
+press_until_state A menu 20 8 60 5
+wait_frames 90
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu !=20 8 60 5
+wait_frames 150
+screenshot rt3_gp_list
+log rt: 5: IN-GAME OPTIONS list: BALANCING (~(220,484)) and SOUND (~(220,504))
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 BALANCING
+mouse_move 220 504
+wait_frames 25
+log rt: hover 220 504 SOUND
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 BALANCING
+wait_frames 20
+log rt: click left 220 484 BALANCING
+mouse_click left 220 484
+wait_frames 200
+screenshot rt3_balancing
+mouse_move 330 200
+wait_frames 25
+log rt: hover 330 200 balancing
+mouse_move 330 224
+wait_frames 25
+log rt: hover 330 224 balancing
+mouse_move 330 248
+wait_frames 25
+log rt: hover 330 248 balancing
+mouse_move 330 272
+wait_frames 25
+log rt: hover 330 272 balancing
+mouse_move 330 296
+wait_frames 25
+log rt: hover 330 296 balancing
+mouse_move 330 320
+wait_frames 25
+log rt: hover 330 320 balancing
+mouse_move 330 344
+wait_frames 25
+log rt: hover 330 344 balancing
+mouse_move 330 368
+wait_frames 25
+log rt: hover 330 368 balancing
+mouse_move 330 392
+wait_frames 25
+log rt: hover 330 392 balancing
+mouse_move 330 416
+wait_frames 25
+log rt: hover 330 416 balancing
+mouse_move 330 440
+wait_frames 25
+log rt: hover 330 440 balancing
+mouse_move 330 464
+wait_frames 25
+log rt: hover 330 464 balancing
+mouse_move 330 488
+wait_frames 25
+log rt: hover 330 488 balancing
+mouse_move 330 512
+wait_frames 25
+log rt: hover 330 512 balancing
+mouse_move 330 536
+wait_frames 25
+log rt: hover 330 536 balancing
+mouse_move 330 560
+wait_frames 25
+log rt: hover 330 560 balancing
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 balancing row0 right arrow
+wait_frames 20
+log rt: click left 1064 234 balancing row0 right arrow
+mouse_click left 1064 234
+wait_frames 60
+screenshot rt3_bal_r0
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 balancing row0 left arrow
+wait_frames 20
+log rt: click left 741 234 balancing row0 left arrow
+mouse_click left 741 234
+wait_frames 60
+screenshot rt3_bal_l0
+mouse_move 903 258
+wait_frames 25
+log rt: hover 903 258 balancing row1 text
+wait_frames 20
+log rt: click left 903 258 balancing row1 text
+mouse_click left 903 258
+wait_frames 60
+screenshot rt3_bal_t1
+log bench: done
+wait_frames 20
+quit

@@ -7,8 +7,8 @@
 //     (g_page_provider): a letter that exists only on another page flips to it, then the cursor goes to that character. Both only QUEUE a request.
 //   * THE TICK (src\scenario.h g_seat_tick, the owner update, game thread): runs the request when the game allows it (a front-end menu sequence, the pac
 //     worker idle, the pac list there), in the order of SEAT3.md section 2:
-//       reads and re-targets first (nothing written)  ->  every leaving guest: his state exported, then the game's purge (src\slot_handover.h GuestLeaves; an
-//       export that fails stops THAT seat)  ->  every arrival: the seat's character node re-pointed at his pac (rows re-targeted), his EV file + EV node,
+//       reads and re-targets first (nothing written)  ->  every leaving guest's state exported, then the game's purge of each seat (src\slot_handover.h
+//       GuestExports / GuestPurged; an export that fails stops THAT seat)  ->  every arrival: the seat's character node re-pointed at his pac (rows re-targeted), his EV file + EV node,
 //       the live roster row + profile (the game's own conversions), the DSBD row, the occupant table + music, the game's per-slot model release  ->  the
 //       roster ranks of everybody listed (alphabetical, unique: the select list is a counting sort on them)  ->  the portrait pool's re-ask  ->  each open
 //       panel's list rebuilt (sub_8285C948).
@@ -36,11 +36,13 @@
 #include <vector>
 
 #include "guest_call.h"
+#include "guest_keep.h"  // S112 GUESTKEEP: the save's places that name a guest (who keeps his seat)
 #include "letter_jump.h"
 #include "load_watch_dump.h"  // load_probe::SampleQueueHead (the dequeue's own "waiting" test)
 #include "scenario.h"         // U32, SequenceId, g_seat_tick
 #include "seat_alias_plan.h"
 #include "seat_bind_core.h"
+#include "flip_order_core.h"  // S112 STATEKEYS2: the order of a flip's leaving half and its lay map
 #include "seat_release.h"
 #include "seats.h"
 #include "slot_handover.h"
@@ -90,6 +92,7 @@ struct Request {
   int page = -1;            // >= 0: that page (the letter jump)
   std::string jump_key;     // after the rebuild the cursor goes to this guest's row
   bool initial = false;     // the first page after a load
+  std::map<int, std::string> restore;  // (S112 GUESTKEEP) the initial bind after a load: the save's guests, each back into his own seat, before the page
 };
 inline std::mutex g_mx;
 inline std::optional<Request> g_req;
@@ -98,6 +101,7 @@ inline std::atomic<bool> g_ready{false};  // the catalog is built (the first row
 inline Catalog g_cat;
 inline State g_state;                     // the guests seated now (seat -> key); screen_held is filled per flip
 inline int g_page = 0;
+inline std::map<int, std::string> g_restore;  // (S112 GUESTKEEP) the save's guests the load kept, until a flip binds them (OnRowPass -> Tick -> DoFlip)
 inline bool g_need_initial = false, g_wait_logged = false;
 inline std::map<std::string, const st::Resident*> g_by_key;
 inline std::map<int, NodeBuf> g_char_node, g_ev_node;
@@ -373,6 +377,22 @@ inline void RefreshAlias(scene_director::Caller& call, uint8_t* base) {
     REXLOG_WARN("[wwe2k14][alias] the alias nodes could not be written in {} tries with the flip gate open: left as they are until the next page flip", seat_alias::RefreshRetry::kTries);
 }
 
+// ================================================================ who keeps his seat (S112 GUESTKEEP)
+// The guests the load restores (`restore`) and every guest the save names as important (a title, a team, a Universe rivalry / story / plan / booking:
+// src\guest_keep_core.h, read from the game's memory now) keep their seats through this flip: Catalog::kept. A change is logged once.
+inline void KeepGuests(uint8_t* base, const std::map<int, std::string>& guests, const std::map<int, std::string>& restore) {
+  std::map<int, std::string> why;
+  const std::set<int> pending = sh::PendingSeats();  // (review) a pending seat's Universe places name the man who left it, not the guest there now
+  std::map<int, std::string> kept = guest_keep::Kept(guest_keep::ReadBlocks(base), guests, &why, &pending);
+  for (const auto& kv : restore)
+    if (kept.emplace(kv.first, kv.second).second) why[kv.first] = "the save seated him here";
+  for (const auto& [seat, key] : kept)
+    if (!g_cat.kept.count(seat)) REXLOG_INFO("[wwe2k14][bind] seat {}: {} keeps his seat through the page flips ({})", seat, key, why[seat]);
+  for (const auto& [seat, key] : g_cat.kept)
+    if (!kept.count(seat)) REXLOG_INFO("[wwe2k14][bind] seat {}: {} is no longer kept (the save names him nowhere now): he pages again", seat, key);
+  g_cat.kept = std::move(kept);
+}
+
 // ================================================================ one flip
 inline void DoFlip(PPCContext& ctx, uint8_t* base, const Request& rq) {
   scene_director::Caller call(ctx, base);
@@ -380,14 +400,21 @@ inline void DoFlip(PPCContext& ctx, uint8_t* base, const Request& rq) {
   if (rq.panel && Plausible(rq.panel)) screen = st::U32(base, rq.panel + letter_jump::kScreen);
   State state = g_state;
   state.screen_held = ScreenHeld(base, call, screen);
+  // (S112 GUESTKEEP) the save's guests the load kept sit in their seats in the loaded rows (src\slot_handover.h BeforeSeating purged nothing of theirs): they
+  // count as seated and are kept; every guest the save names as important is kept too; the page is cut from the rest (Catalog::kept)
+  for (const auto& kv : rq.restore) state.guests[kv.first] = kv.second;
+  KeepGuests(base, state.guests, g_restore);  // (review) g_restore, not rq.restore: a flip that runs before the restore flip still keeps the load's guests' seats
   const int pages = g_cat.PageCount();
-  if (pages == 0) {
+  if (pages == 0 && rq.restore.empty()) {
     REXLOG_INFO("[wwe2k14][bind] no page: {} library character(s), {} bindable seat(s)", g_cat.library.size(), g_cat.Bindable().size());
     st::g_page_total.store(0);
     return;
   }
   const int target = rq.page >= 0 ? rq.page : g_cat.Flip(g_page, rq.dir);
-  const Plan plan = g_cat.Assign(target, state);
+  Plan plan = g_cat.Assign(target, state);
+  std::set<int> restoring;  // (S112 GUESTKEEP) the restored seats: an arrival with nobody leaving (Assign never steps a kept seat)
+  for (const auto& kv : rq.restore) plan.steps.push_back({kv.first, std::string(), kv.second}), restoring.insert(kv.first);
+  std::sort(plan.steps.begin(), plan.steps.end(), [](const Step& a, const Step& b) { return a.seat < b.seat; });
   const int base_rank = BaseRank();
   const std::map<int, int> ranks = base_rank >= -1 ? g_cat.Ranks(base_rank, plan.page, state) : std::map<int, int>();
   auto rank_of = [&](int seat) {
@@ -404,24 +431,35 @@ inline void DoFlip(PPCContext& ctx, uint8_t* base, const Request& rq) {
     std::string why;
     if (!Prepare(s, rank_of(s.seat), p, why)) {
       REXLOG_WARN("[wwe2k14][bind] seat {} refused: {}", s.seat, why);
-      refused.insert(s.seat);
+      if (!restoring.count(s.seat)) refused.insert(s.seat);  // (S112 GUESTKEEP) a restored guest who cannot be seated leaves in step 3 (not "kept as it was")
       continue;
     }
     prep.push_back(std::move(p));
   }
-  // 2. every leaving guest first: state exported, then the game's purge; an export that fails stops that seat
-  for (const Step& s : plan.steps) {
-    if (s.leave.empty() || refused.count(s.seat)) continue;
-    size_t bytes = 0;
-    std::string why;
-    if (!sh::GuestLeaves(base, call, s.seat, s.leave, bytes, why)) {
-      REXLOG_WARN("[wwe2k14][bind] seat {} refused: the export of {} failed ({}): he stays", s.seat, s.leave, why);
-      refused.insert(s.seat);
-    }
-  }
+  // 2. every leaving guest first (src\flip_order_core.h Leaves): EVERY state exported, then the game's purge of each seat; an export that fails stops that
+  // seat. (S112 STATEKEYS) All the exports come before any purge: a purge empties the ally / rival slots naming its seat in every row, so a guest leaving
+  // with his ally would export them already emptied. (S112 STATEKEYS2) Each purge remembers the slots it empties under the men who stay.
+  const std::map<int, std::string> now = sh::OwnersNow();  // (the owner map still holds this flip's leaving guests: step 3's OnSessionBind drops them)
+  flip_order::Leaves(
+      plan.steps, refused, now,
+      [&](const Step& s) {
+        size_t bytes = 0;
+        std::string why;
+        if (sh::GuestExports(base, call, s.seat, s.leave, bytes, why)) return true;
+        REXLOG_WARN("[wwe2k14][bind] seat {} refused: the export of {} failed ({}): he stays", s.seat, s.leave, why);
+        return false;
+      },
+      [&](const Step& s, const std::map<int, std::string>& stay) { sh::GuestPurged(base, call, s.seat, s.leave, stay); });
+  // (S112 STATEKEYS) who sits where once this flip is done (src\flip_order_core.h After): an arrival's laid allies / rivals name these seats
+  // (slot_handover.h LayState); a restored guest who could not be prepared leaves in step 3
+  std::set<int> ready;
+  for (const Prepared& q : prep) ready.insert(q.step.seat);
+  std::map<int, std::string> after = flip_order::After(plan.steps, refused, ready, now);
+  sh::SetLayOwners(after);
   // 3. every arrival, or the seat emptied
   int rebound = 0, arrived_n = 0, left_n = 0, failed_n = 0;
   std::set<int> touched;
+  std::map<int, std::string> unseated;  // (S112 STATEKEYS) planned arrivals that could not be seated (the lay map named them): seat -> his key
   for (const Step& s : plan.steps) {
     if (refused.count(s.seat)) continue;
     std::string arrived = s.arrive, words = "-";
@@ -436,22 +474,49 @@ inline void DoFlip(PPCContext& ctx, uint8_t* base, const Request& rq) {
         REXLOG_WARN("[wwe2k14][bind] seat {} refused: {}: the seat is left empty", s.seat, p ? why : std::string("not prepared"));
         arrived.clear();
         ++failed_n;
+        unseated[s.seat] = s.arrive;
       }
+    }
+    std::string left = s.leave;
+    if (arrived.empty() && restoring.count(s.seat)) {
+      // (S112 GUESTKEEP) a restored guest who could not be seated: the seat's rows and the save's references are still his, so he leaves as at a flip (his state
+      // exported, then the game's purge); an export that fails keeps him the seat's guest (emptied, not purged) for the next flip to try again
+      size_t bytes = 0;
+      std::string lwhy;
+      if (!sh::GuestLeaves(base, call, s.seat, s.arrive, bytes, lwhy)) {
+        REXLOG_WARN("[wwe2k14][bind] seat {}: {} (kept by the load) could not be seated and his export failed ({}): emptied, not purged; the next flip tries again", s.seat, s.arrive, lwhy);
+        Vacate(base, s.seat);
+        g_state.guests[s.seat] = s.arrive;
+        sh::OnSessionBind(s.seat, std::string(), s.arrive, true);
+        touched.insert(s.seat);
+        continue;
+      }
+      left = s.arrive;
     }
     if (arrived.empty()) Vacate(base, s.seat);
     if (arrived.empty()) g_state.guests.erase(s.seat);
     else g_state.guests[s.seat] = arrived;
-    sh::OnSessionBind(s.seat, s.leave, arrived, true);
+    sh::OnSessionBind(s.seat, left, arrived, true);
     touched.insert(s.seat);
     ++rebound;
-    arrived_n += !arrived.empty(), left_n += !s.leave.empty();
+    arrived_n += !arrived.empty(), left_n += !left.empty();
     if (rebound > 3) continue;  // (S110 SEAT3-R review) the first three seats of a flip are logged one by one, the rest only in the summary line below
-    if (!arrived.empty()) REXLOG_INFO("[wwe2k14][bind] seat {}: {} leaves; {} arrives (rank {}; {}; {} word(s) re-targeted)", s.seat, KeyOr(s.leave), arrived, rank_of(s.seat), words, nwords);
-    else REXLOG_INFO("[wwe2k14][bind] seat {}: {} leaves; nobody arrives", s.seat, KeyOr(s.leave));
+    if (!arrived.empty()) REXLOG_INFO("[wwe2k14][bind] seat {}: {} leaves; {} arrives (rank {}; {}; {} word(s) re-targeted)", s.seat, KeyOr(left), arrived, rank_of(s.seat), words, nwords);
+    else REXLOG_INFO("[wwe2k14][bind] seat {}: {} leaves; nobody arrives", s.seat, KeyOr(left));
   }
+  // (S112 STATEKEYS) a seat the lay map gave to an arrival who could not be seated holds nobody: an ally / rival slot laid naming it in this flip is emptied
+  // (a restored guest whose export failed is still the seat's guest: his seat is kept). (S112 STATEKEYS2) Each such slot waits for him, the lay map loses
+  // him, and every slot that waits for a man seated now names him again (slot_handover.h LayAwayRefs).
+  for (const auto& u : unseated)
+    if (!g_state.guests.count(u.first)) after.erase(u.first);
+  sh::SetLayOwners(after);
+  for (const auto& [f, key] : unseated)
+    if (!g_state.guests.count(f)) sh::ForgetArrival(base, f, key, after);
+  sh::LayAwayRefs(base);
   // (S110 LIBSIZE) the alias rows of the seats seated now: ONCE per flip, after every arrival is published and every vacated seat is cleared (an Arrive publishes its
   // occupant at its end, so a call inside it would not see him); Refresh logs its own refusals; a refused write is owed and retried by Tick (RefreshAlias)
   if (!touched.empty() || g_alias_retry.pending) RefreshAlias(call, base);
+  if (!rq.restore.empty()) g_restore.clear();  // (S112 GUESTKEEP) every kept guest of the load is seated now, or left (purged), or waits in g_state.guests
   g_page = plan.page;
   st::g_page_now.store(plan.page);
   st::g_page_total.store(plan.pages);
@@ -498,6 +563,7 @@ inline void Tick(PPCContext& ctx, uint8_t* base) {
     if (g_need_initial && !g_req) {
       Request r;
       r.initial = true, r.page = 0;
+      r.restore = g_restore;  // (S112 GUESTKEEP) kept until the flip binds them (a row pass in between drops the request, not them)
       g_req = r, g_req_tick = g_ticks, g_need_initial = false, g_wait_logged = false;
     }
     rq = g_req;
@@ -552,7 +618,12 @@ inline void OnRowPass(PPCContext& ctx, uint8_t* base) {
   g_state = State();
   g_page = 0;
   BuildCatalog();
-  const State none;
+  // (S112 GUESTKEEP) the guests this load kept (src\slot_handover.h BeforeSeating: the save seated them, nothing of theirs was purged): they hold their seats
+  // (Catalog::kept) and the initial bind seats each back into his own seat before the page. A row pass with no load keeps the ones not bound yet.
+  if (std::optional<std::map<int, std::string>> taken = sh::TakeLoadGuests()) g_restore = std::move(*taken);
+  g_cat.kept = g_restore;
+  State none;
+  none.guests = g_restore;
   const int base_rank = BaseRank();
   const std::map<int, int> ranks = base_rank >= -1 ? g_cat.Ranks(base_rank, 0, none) : std::map<int, int>();
   const int written = WriteRanks(base, ranks);  // the residents' ranks, alphabetical with the first page's guests
@@ -561,10 +632,11 @@ inline void OnRowPass(PPCContext& ctx, uint8_t* base) {
   st::g_page_total.store(pages);
   REXLOG_INFO("[wwe2k14][bind] library {} card(s), {} resident(s), bindable seats {} (cap {}): {} page(s), {} rank(s) written", g_cat.library.size(), g_cat.residents.size(),
               g_cat.Bindable().size(), Cap(), pages, written);
+  if (!g_restore.empty()) REXLOG_INFO("[wwe2k14][bind] {} guest(s) of the save are bound back into their own seats first", g_restore.size());
   {
     std::lock_guard lock(g_mx);
     g_req.reset();
-    g_need_initial = pages > 0;
+    g_need_initial = pages > 0 || !g_restore.empty();
   }
   g_ready.store(true);
 }

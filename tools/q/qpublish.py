@@ -20,6 +20,7 @@ and recorded nothing, so every later stale lookup paid the whole rebuild again (
 import glob
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -28,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_fields import pid_alive  # noqa: E402  (Windows: OpenProcess + exit code)
 
 BACKOFF_S = 600.0       # a failed build for the same inputs is not started again by a lookup for this long
+OPEN_ROUNDS = 5         # S112 NEWESTOPEN: rounds over the complete copies on disk before open_ro gives up (a short sleep between rounds)
 LOCK_IDLE_S = 1800.0    # a live holder older than this is taken for hung (a build takes well under a minute)
 SPAWN_GRACE_S = 60.0    # a build started this recently that has not taken its lock yet is counted as running
 
@@ -89,6 +91,40 @@ def newest(path):
         return path
     except OSError:
         return best if os.path.exists(best) else path
+
+
+def copies(path):
+    """S112 FACTOPEN: the complete copies of `path` a reader may open, best first: newest(path) (which promotes a waiting copy when it can), the pending
+    copies newest first, then `path`. Any of them can be renamed or removed by another process the moment after this list is made (newest() of another
+    reader, publish() of another build): a reader tries the next one (qfact._open_newest) rather than fail on the gone name."""
+    return list(dict.fromkeys([newest(path)] + [p for _, p in reversed(_pending(path))] + [path]))
+
+
+def open_ro(path, connect=sqlite3.connect, rounds=OPEN_ROUNDS):
+    """S112 NEWESTOPEN: -> an open read-only connection to the newest complete copy of `path`, or None when no copy of it is on disk (the caller says
+    'no index'). The name newest() hands back can be renamed over `path` (another reader's newest promotes it) or removed (another build's publish)
+    before this process opens it, and sqlite's mode=ro open of the gone name raises 'unable to open database file': every reader that opened
+    newest()'s answer had that fault (FACTOPEN found it in q fact). A name that is gone when its open fails means the list is stale (that copy may
+    have been promoted over `path`, which is then newer than the rest of the list): the round ends and the disk is listed again, newest first, so
+    an older copy is never answered while a newer one exists (S112 NEWESTOPEN review, the rule of qfact._open_newest). A name that is still there
+    but fails to open is passed over for the next one. Each round re-lists the disk, with a short sleep between rounds (never a spin, none after
+    the last). Once open, the handle (Windows: no FILE_SHARE_DELETE) keeps the file from being renamed or removed. All copies failing for `rounds`
+    rounds raises the last sqlite3.Error. `connect(uri, uri=True)` makes the connection (a reader passes its own factory)."""
+    err = None
+    for k in range(rounds):
+        names = [p for p in copies(path) if os.path.exists(p)]
+        if not names:
+            return None
+        for p in names:
+            try:
+                return connect('file:%s?mode=ro' % p.replace('\\', '/'), uri=True)
+            except sqlite3.Error as e:
+                err = e
+                if not os.path.exists(p):
+                    break
+        if k + 1 < rounds:
+            time.sleep(0.05 * (k + 1))
+    raise err
 
 
 def holder(path):

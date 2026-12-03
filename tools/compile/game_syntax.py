@@ -233,7 +233,13 @@ def tree_args(root, main, flags):
             continue
         kept.append(f)
     order = [s for s in ('', '/src') if s in had]
-    return kept + ['-I' + wt + s for s in order] + ['-I' + m + s for s in order]
+    # S114 (2026-12-03): the main checkout's src is no longer on the path. Its one job was to resolve src's `../thirdparty/...` /
+    # `../generated/...` includes (a worktree has no thirdparty), but it also served main's own src headers: a header the tree deleted or
+    # has not got yet was found there (an optional `__has_include("mouse_rules/<family>_sdk.h")` met main's copy twice in S114: a
+    # redefinition, then a deleted file's stale code). The anchor is a sibling of src that holds no headers (patches\: .diff files only),
+    # so `../X` from it lands in main's root and nothing else of main's src is reachable. Main's ROOT stays as the fallback.
+    anchor = [('-I' + m + '/patches') if s == '/src' else ('-I' + m + s) for s in order]
+    return kept + ['-I' + wt + s for s in order] + anchor
 
 
 def with_pch(root, unit, flags):

@@ -32,9 +32,9 @@
       ImGui::Spacing();
       GameDataSection(true);
     } else if (wizard_step_ == 1) {
-      RefreshLogos(true);
+      RefreshLogos(false);  // (S112 FRAMEIOCLEAR: read on arriving at this step, NEXT / Skip below; it was read every frame here)
       if (logo_.save_exists) {
-        ImGui::TextColored(kGood, "Found your save (%d logo slot(s) used).", kLogoSlots - logo_.Free());
+        ImGui::TextColored(kGood, "Found your save (%d logo slot(s) used).", int(logo_.slots.size()) - logo_.Free());
         ImGui::TextDisabled("%s", PathStr(logo_.title_dir).c_str());
       } else {
         ImGui::TextWrapped("No save yet. That's fine: the game makes one the first time you play. (Mods -> Logos needs "
@@ -77,8 +77,8 @@
     }
     ImGui::Dummy(ImVec2(0, 12 * d));
     if (wizard_step_ == 0) {
-      if (ModalMainButton("NEXT", gd_.ok)) wizard_step_ = 1;
-      if (ModalButton("Skip for now")) wizard_step_ = 1;
+      if (ModalMainButton("NEXT", gd_.ok)) wizard_step_ = 1, logo_read_ = false;
+      if (ModalButton("Skip for now")) wizard_step_ = 1, logo_read_ = false;
     } else if (wizard_step_ == 1) {
       if (ModalMainButton("NEXT")) wizard_step_ = 2, wiz_ready_ = false;
       if (ModalButton("Back")) wizard_step_ = 0;

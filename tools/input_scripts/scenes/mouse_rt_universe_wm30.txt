@@ -1,0 +1,378 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK: WWE Universe (the hub tabs, CUSTOMIZE > settings page) and 30 Years of WrestleMania (era cards > match list > match select). Question: do the hub tabs / settings toggles / era cards take hover and click, which page do the clicks reach.
+# Every step logs "rt: ..." so the game log's [wwe2k14][mouse] lines can be cut per step. Mouse points are in the game's 1280 x 720 screen.
+# Run: tools\bench\run_list.ps1 -Scripts <this> (frozen save mirrored per run; nothing saved). The route only drives the mouse: where a page needs the pad to get
+# there, it is a pad press with a state wait, so a mouse step that is not taken does not lose the later steps.
+on_fail quit
+log bench: start scene mouse_rt_universe_wm30
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_universe
+wait_frames 200
+log_state menu
+log_state screen_mode
+screenshot rt_uni_0
+log rt: step 1: Universe hub: hover five tabs (column x 640, y sweep), click one
+log rt: sweep universe hub begins
+mouse_move 320 180
+wait_frames 20
+log rt: hover 320 180 universe hub
+mouse_move 640 180
+wait_frames 20
+log rt: hover 640 180 universe hub
+mouse_move 960 180
+wait_frames 20
+log rt: hover 960 180 universe hub
+mouse_move 320 250
+wait_frames 20
+log rt: hover 320 250 universe hub
+mouse_move 640 250
+wait_frames 20
+log rt: hover 640 250 universe hub
+mouse_move 960 250
+wait_frames 20
+log rt: hover 960 250 universe hub
+mouse_move 320 320
+wait_frames 20
+log rt: hover 320 320 universe hub
+mouse_move 640 320
+wait_frames 20
+log rt: hover 640 320 universe hub
+mouse_move 960 320
+wait_frames 20
+log rt: hover 960 320 universe hub
+mouse_move 320 390
+wait_frames 20
+log rt: hover 320 390 universe hub
+mouse_move 640 390
+wait_frames 20
+log rt: hover 640 390 universe hub
+mouse_move 960 390
+wait_frames 20
+log rt: hover 960 390 universe hub
+mouse_move 320 460
+wait_frames 20
+log rt: hover 320 460 universe hub
+mouse_move 640 460
+wait_frames 20
+log rt: hover 640 460 universe hub
+mouse_move 960 460
+wait_frames 20
+log rt: hover 960 460 universe hub
+mouse_move 320 530
+wait_frames 20
+log rt: hover 320 530 universe hub
+mouse_move 640 530
+wait_frames 20
+log rt: hover 640 530 universe hub
+mouse_move 960 530
+wait_frames 20
+log rt: hover 960 530 universe hub
+log rt: sweep universe hub ends
+screenshot rt_uni_hover
+log rt: step 1b: A on the first page by pad, then hover rows of whatever page it is
+press A
+wait_frames 300
+screenshot rt_uni_p1
+log rt: sweep universe page 1 begins
+mouse_move 400 200
+wait_frames 20
+log rt: hover 400 200 universe page 1
+mouse_move 800 200
+wait_frames 20
+log rt: hover 800 200 universe page 1
+mouse_move 400 280
+wait_frames 20
+log rt: hover 400 280 universe page 1
+mouse_move 800 280
+wait_frames 20
+log rt: hover 800 280 universe page 1
+mouse_move 400 360
+wait_frames 20
+log rt: hover 400 360 universe page 1
+mouse_move 800 360
+wait_frames 20
+log rt: hover 800 360 universe page 1
+mouse_move 400 440
+wait_frames 20
+log rt: hover 400 440 universe page 1
+mouse_move 800 440
+wait_frames 20
+log rt: hover 800 440 universe page 1
+mouse_move 400 520
+wait_frames 20
+log rt: hover 400 520 universe page 1
+mouse_move 800 520
+wait_frames 20
+log rt: hover 800 520 universe page 1
+log rt: sweep universe page 1 ends
+log rt: click left 640 320 page 1 centre
+mouse_click left 640 320
+wait_frames 200
+screenshot rt_uni_p1_click
+log rt: sweep universe page 1 after click begins
+mouse_move 400 200
+wait_frames 20
+log rt: hover 400 200 universe page 1 after click
+mouse_move 800 200
+wait_frames 20
+log rt: hover 800 200 universe page 1 after click
+mouse_move 400 280
+wait_frames 20
+log rt: hover 400 280 universe page 1 after click
+mouse_move 800 280
+wait_frames 20
+log rt: hover 800 280 universe page 1 after click
+mouse_move 400 360
+wait_frames 20
+log rt: hover 400 360 universe page 1 after click
+mouse_move 800 360
+wait_frames 20
+log rt: hover 800 360 universe page 1 after click
+mouse_move 400 440
+wait_frames 20
+log rt: hover 400 440 universe page 1 after click
+mouse_move 800 440
+wait_frames 20
+log rt: hover 800 440 universe page 1 after click
+log rt: sweep universe page 1 after click ends
+log rt: step 1c: right click = B x2 back toward the hub, then to the main menu
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 120
+screenshot rt_uni_back1
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 120
+screenshot rt_uni_back2
+press_until_state B menu 1 8 90 5 if_needed
+wait_frames 120
+log rt: step 2: 30 Years: era cards
+include menu_to_wm30
+wait_frames 200
+log_state menu
+screenshot rt_wm30_cards
+log rt: sweep wm30 era cards begins
+mouse_move 150 360
+wait_frames 20
+log rt: hover 150 360 wm30 era cards
+mouse_move 300 360
+wait_frames 20
+log rt: hover 300 360 wm30 era cards
+mouse_move 450 360
+wait_frames 20
+log rt: hover 450 360 wm30 era cards
+mouse_move 600 360
+wait_frames 20
+log rt: hover 600 360 wm30 era cards
+mouse_move 750 360
+wait_frames 20
+log rt: hover 750 360 wm30 era cards
+mouse_move 900 360
+wait_frames 20
+log rt: hover 900 360 wm30 era cards
+mouse_move 1050 360
+wait_frames 20
+log rt: hover 1050 360 wm30 era cards
+mouse_move 1180 360
+wait_frames 20
+log rt: hover 1180 360 wm30 era cards
+log rt: sweep wm30 era cards ends
+screenshot rt_wm30_cards_hover
+log rt: click left 450 360 era card 3
+mouse_click left 450 360
+wait_frames 240
+screenshot rt_wm30_c1
+log rt: sweep wm30 list begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 wm30 list
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 wm30 list
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 wm30 list
+mouse_move 300 300
+wait_frames 20
+log rt: hover 300 300 wm30 list
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 wm30 list
+mouse_move 980 300
+wait_frames 20
+log rt: hover 980 300 wm30 list
+mouse_move 300 400
+wait_frames 20
+log rt: hover 300 400 wm30 list
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 wm30 list
+mouse_move 980 400
+wait_frames 20
+log rt: hover 980 400 wm30 list
+mouse_move 300 500
+wait_frames 20
+log rt: hover 300 500 wm30 list
+mouse_move 640 500
+wait_frames 20
+log rt: hover 640 500 wm30 list
+mouse_move 980 500
+wait_frames 20
+log rt: hover 980 500 wm30 list
+log rt: sweep wm30 list ends
+screenshot rt_wm30_list_hover
+log rt: click left 640 300 match card
+mouse_click left 640 300
+wait_frames 240
+screenshot rt_wm30_c2
+log rt: sweep wm30 page 3 begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 wm30 page 3
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 wm30 page 3
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 wm30 page 3
+mouse_move 300 300
+wait_frames 20
+log rt: hover 300 300 wm30 page 3
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 wm30 page 3
+mouse_move 980 300
+wait_frames 20
+log rt: hover 980 300 wm30 page 3
+mouse_move 300 400
+wait_frames 20
+log rt: hover 300 400 wm30 page 3
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 wm30 page 3
+mouse_move 980 400
+wait_frames 20
+log rt: hover 980 400 wm30 page 3
+mouse_move 300 500
+wait_frames 20
+log rt: hover 300 500 wm30 page 3
+mouse_move 640 500
+wait_frames 20
+log rt: hover 640 500 wm30 page 3
+mouse_move 980 500
+wait_frames 20
+log rt: hover 980 500 wm30 page 3
+log rt: sweep wm30 page 3 ends
+log rt: click left 640 300 centre
+mouse_click left 640 300
+wait_frames 240
+screenshot rt_wm30_c3
+log rt: sweep wm30 page 4 begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 wm30 page 4
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 wm30 page 4
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 wm30 page 4
+mouse_move 300 300
+wait_frames 20
+log rt: hover 300 300 wm30 page 4
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 wm30 page 4
+mouse_move 980 300
+wait_frames 20
+log rt: hover 980 300 wm30 page 4
+mouse_move 300 400
+wait_frames 20
+log rt: hover 300 400 wm30 page 4
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 wm30 page 4
+mouse_move 980 400
+wait_frames 20
+log rt: hover 980 400 wm30 page 4
+mouse_move 300 500
+wait_frames 20
+log rt: hover 300 500 wm30 page 4
+mouse_move 640 500
+wait_frames 20
+log rt: hover 640 500 wm30 page 4
+mouse_move 980 500
+wait_frames 20
+log rt: hover 980 500 wm30 page 4
+mouse_move 300 600
+wait_frames 20
+log rt: hover 300 600 wm30 page 4
+mouse_move 640 600
+wait_frames 20
+log rt: hover 640 600 wm30 page 4
+mouse_move 980 600
+wait_frames 20
+log rt: hover 980 600 wm30 page 4
+log rt: sweep wm30 page 4 ends
+log rt: click left 640 300 centre
+mouse_click left 640 300
+wait_frames 240
+screenshot rt_wm30_c4
+log rt: sweep wm30 page 5 begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 wm30 page 5
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 wm30 page 5
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 wm30 page 5
+mouse_move 300 300
+wait_frames 20
+log rt: hover 300 300 wm30 page 5
+mouse_move 640 300
+wait_frames 20
+log rt: hover 640 300 wm30 page 5
+mouse_move 980 300
+wait_frames 20
+log rt: hover 980 300 wm30 page 5
+mouse_move 300 400
+wait_frames 20
+log rt: hover 300 400 wm30 page 5
+mouse_move 640 400
+wait_frames 20
+log rt: hover 640 400 wm30 page 5
+mouse_move 980 400
+wait_frames 20
+log rt: hover 980 400 wm30 page 5
+mouse_move 300 500
+wait_frames 20
+log rt: hover 300 500 wm30 page 5
+mouse_move 640 500
+wait_frames 20
+log rt: hover 640 500 wm30 page 5
+mouse_move 980 500
+wait_frames 20
+log rt: hover 980 500 wm30 page 5
+mouse_move 300 600
+wait_frames 20
+log rt: hover 300 600 wm30 page 5
+mouse_move 640 600
+wait_frames 20
+log rt: hover 640 600 wm30 page 5
+mouse_move 980 600
+wait_frames 20
+log rt: hover 980 600 wm30 page 5
+log rt: sweep wm30 page 5 ends
+screenshot rt_wm30_p5
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 120
+screenshot rt_wm30_back
+log bench: done
+wait_frames 20
+quit

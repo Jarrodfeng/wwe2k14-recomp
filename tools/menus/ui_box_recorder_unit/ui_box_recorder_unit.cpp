@@ -14,9 +14,14 @@
 //    the origin the colour glue reads from the recorder's box (mouse_colour_field OriginFromDrawn) at anchors 0 and 4, and does
 //    not move with the offset; the anchor-0 case is the editor layout's circle (MnLayHD p22/7000 element 420 "corsor01": a
 //    5 x 5 flat rectangle at (20, 110), anchor 0, in group element 2551 at (60, 0); numbers planted from the offline decode).
+// 5. Kinds 5..8 (S114 RECORDER): the box is the drawn quads (the points the 2D objects' vertex mapping sub_82BCAB78 leaves), not
+//    the setter's: the Threads catalogue sign (CASI #966, kind 5, size 0 x 0) whose animation frame scales its object by 1.5; two
+//    objects of one animation; a turned frame piece; a point not finite / four points at one place give no box; kinds 1..4 keep
+//    the setter box.
 // `--twin swap`: the lookup reads the frame being built (no complete-frame rule).  `--twin lookup`: the lookup ignores the
-// layout.  `--twin anchor4`: the walk's origin only for a centred element (the rule FIXCOLOUR landed with). Each must make
-// checks FAIL (tools\menus\ui_box_recorder_selftest.py).
+// layout.  `--twin anchor4`: the walk's origin only for a centred element (the rule FIXCOLOUR landed with).  `--twin kind5`: a
+// kinds-5..8 leaf boxed by its setter calls (the recorder before S114 RECORDER). Each must make checks FAIL
+// (tools\menus\ui_box_recorder_selftest.py).
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -249,12 +254,59 @@ static void OriginChecks() {
         "an anchor-4 picture: the walk's origin is the drawn box's (the place at offset 0)");
 }
 
+// ---- S114 RECORDER: kinds 5..8, boxed by the quads their objects' draws map (the 2D objects' slot +140, sub_82BCAB78)
+// The host copy of sub_82BCAB78 for one point: (x, y, 0, 1) times the object's matrix (four rows of four, the row-vector product
+// of its slot +148; row 3 = the translation), then the 2D transform as the clip applies it ((v + offset) x scale).
+static void MapPoint(const float m[16], const ub::Transform& t, float x, float y, float& ox, float& oy) {
+  const float mx = x * m[0] + y * m[4] + m[12], my = x * m[1] + y * m[5] + m[13];
+  ox = (mx + t.ox) * t.sx, oy = (my + t.oy) * t.sy;
+}
+// The four corners the draw builds for an object of size w x h about its centre (sub_82BCA080 with the pivot 0.5), mapped.
+static ub::Box QuadOf(const float m[16], const ub::Transform& t, float w, float h) {
+  const float cx[4] = {-w / 2, -w / 2, w / 2, w / 2}, cy[4] = {-h / 2, h / 2, -h / 2, h / 2};
+  float xy[8];
+  for (int i = 0; i < 4; ++i) MapPoint(m, t, cx[i], cy[i], xy[2 * i], xy[2 * i + 1]);
+  return ub::PointsBox(xy, 4);
+}
+// The box the recorder keeps for one leaf (the twin: a kinds-5..8 leaf boxed by its setter calls, the recorder before RECORDER).
+static ub::Box LeafScreen(bool quads, const ub::Box& setters, const ub::Box& quad_box, const ub::Transform& t) {
+  return ub::DrawnScreenBox(quads && g_twin != "kind5", setters, quad_box, t);
+}
+
+static void QuadChecks() {
+  const ub::Transform hd = ub::TransformFrom(true, 1, 1, 2, 2, 0, 0);
+  // The Threads catalogue sign (CASI p22/7000 #966 B2_thum01: kind 5, size 0 x 0; q layout 5 --el 966): its art is the
+  // animation's object, 64 x 48, placed at (120, 200) by the centre setter, then given its frame's matrix (scale 1.5, translation
+  // (120, 200)) before its draw (sub_82BB8AC0 +0x804 the setter, +0x830..+0x83C the matrix). Numbers planted.
+  const float frame[16] = {1.5f, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, 1, 0, 120, 200, 0, 1};
+  const ub::Box setters = ub::SetterBox(Words(0, 120, 200, 32, 24));
+  ub::Box quads = QuadOf(frame, hd, 64, 48);
+  Check(!ub::SetterBox(Words(0, 120, 200, 0, 0)).set, "a kind-5 element's own size (0 x 0) is no box");
+  Check(Same(LeafScreen(true, setters, quads, hd), 144, 328, 336, 472),
+        "a kind-5 sign: the box is the drawn quad (the frame's scale 1.5 in it), not the setter's unscaled 64 x 48");
+  // A second object of the same animation (120 x 40, unscaled at (120, 200)) widens the union in x only.
+  const float plain[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 120, 200, 0, 1};
+  quads.Add(QuadOf(plain, hd, 120, 40));
+  Check(Same(LeafScreen(true, setters, quads, hd), 120, 328, 360, 472), "two objects of one animation: the union of their quads");
+  // A frame piece turned 45 degrees (20 x 20 about (100, 100), no 2D transform): the axis-aligned box of its four corners.
+  const float c = std::sqrt(0.5f), half = 10 * std::sqrt(2.0f);
+  const float turned[16] = {c, c, 0, 0, -c, c, 0, 0, 0, 0, 1, 0, 100, 100, 0, 1};
+  Check(Same(QuadOf(turned, ub::Transform{}, 20, 20), 100 - half, 100 - half, 100 + half, 100 + half),
+        "a turned piece: the box holds its four mapped corners");
+  const float nan_pts[8] = {1, 1, NAN, 2, 3, 3, 4, 4}, one_pt[8] = {5, 5, 5, 5, 5, 5, 5, 5};
+  Check(!ub::PointsBox(nan_pts, 4).set, "a point not finite: no box");
+  Check(!ub::PointsBox(one_pt, 4).set, "four points at one place: no box");
+  // Kinds 1..4 keep the setter box through the 2D transform (the quads their draws also map are not used).
+  Check(Same(ub::DrawnScreenBox(false, setters, quads, hd), 176, 352, 304, 448), "a kinds-1..4 leaf: the setter box, as before");
+}
+
 int main(int argc, char** argv) {
   if (argc > 2 && std::string(argv[1]) == "--twin") g_twin = argv[2];
   TableChecks();
   BoxChecks();
   LeafBoxChecks();
   OriginChecks();
+  QuadChecks();
   std::printf("%s ui_box_recorder_unit (%d failing)\n", g_fails ? "FAIL" : "PASS", g_fails);
   return g_fails ? 1 : 0;
 }

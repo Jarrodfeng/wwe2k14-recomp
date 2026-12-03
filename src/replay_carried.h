@@ -21,6 +21,7 @@ inline bool CarriedSetting(const std::string& n) {
                                     "wwe2k14_s7_defaults", "wwe2k14_quick_",  // Session 27: @quick's type / pace
                                     "wwe2k14_replay_loads",  // S110 DETLOADS: slow / fast; a recording without the line = slow
                                     "wwe2k14_fix_secondary_motion",  // Session 27.5: can change root motion
+                                    "wwe2k14_fix_camera_cut",  // S112 CUTGLITCH: the camera pose at a scene's cut
                                     "wwe2k14_replay_time_follows_step",  // Session 27.5: guest time per frame
                                     "wwe2k14_step_",  // Session 77: the update step (the phone's FRAME RATE 30)
                                     // Session 77 (cross-device): which code runs and what the game is told

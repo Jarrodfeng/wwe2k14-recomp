@@ -32,6 +32,7 @@
 #include "mouse_pause_rules.h"      // the widget words, the pad, LineBand, Toward
 #include "mouse_question_core.h"    // the ask, the press step, the hover memory (pure, unit-tested)
 #include "mouse_question_rules.h"   // the question kinds, their rows, the axis
+#include "touch_tap.h"              // S114 TOUCHMENU: the touch tap policy at this press sink
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus);
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus_log);
@@ -151,7 +152,9 @@ inline void OnFill(uint32_t w, uint32_t pad_object) {
   s.back_ok = qr::BackIsCancel(menu, Reader());
   s.c.seen = frame;
   GuestEnv env;
-  const uint32_t bits = qc::Step(s.c, env, w, qr::Horizontal(Rd(w)), frame, g_input_script.Busy());  // S111 ARMSRC2
+  // S111 ARMSRC2; S114 TOUCHMENU: a touch tap's walk drops the accept after it (src\touch_tap.h: select, not enter)
+  const uint32_t bits = touch_tap::Filter(qc::Step(s.c, env, w, qr::Horizontal(Rd(w)), frame, g_input_script.Busy()),
+                                          touch_tap::kMoveBits, touch_tap::kAcceptBit);
   if (!bits) return;
   uint8_t* word = REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(w + pr::kWidgetPress);
   rex::memory::store_and_swap<uint32_t>(word, rex::memory::load_and_swap<uint32_t>(word) | bits);

@@ -1,0 +1,70 @@
+# harness: fast-forward ok (S113 LOGOSLOTS check 1: a STOCK 20-slot logo file at the default 100 slots; the game itself saves a logo in slot 21)
+# Data: a TEST copy of the frozen mirror (its 00PaintTool.pt is the console's 20 slots, slot 1 used). The run: boot (the boot read + check of a
+# 20-slot file in a 100-slot run: padded in memory), CREATIONS > LOGO (the grid at 10 pages), RIGHT x10 to slot 21 (page 3), A = SELECT CANVAS
+# SIZE, A = the 128x128 editor, LT = Tools, left stick to ACCEPT, A = the game saves the logo file grown to 100 slots (the game's one-time
+# "before 100" backup first). Read after: tools\logos\save_logos.py list on the slot's user data (100 slots, slot 21 used, the sums good) and
+# <user data>\logo_backups\*_00PaintTool_before100_*.Dat. States: src\launcher\logo_save_core.h history (S113 LOGOWRITE deleted the import
+# route; the grid / size / editor / Tools words are the same: 0x839400F8>256>76>1200 screen, >1448 cursor, >1428 size, >1252 canvas, >1292 tool).
+on_fail quit
+log logo_slots: start
+wait_file SaveData.Dat 3600
+wait_frames 170
+press START
+wait_frames 70
+press A
+wait_file MNUIHD.PAC 1800
+wait_state 0x839400F8>0>48 75 1200
+wait_state 0x8392945C>364 1 600
+wait_frames 60
+press_until_state DOWN 0x8392945C>368 3 6 40
+assert_state 0x8392945C>368 3
+press A
+wait_state 0x8392945C>364 3 300
+wait_frames 20
+press_until_state DOWN 0x8392945C>368 1522 12 40
+assert_state 0x8392945C>368 1522
+press A
+wait_state 0x839400F8>0>48 78 900
+wait_state 0x839400F8>256>76>3204 124 1800
+wait_state 0x839400F8>256>76>1200 1 900
+wait_file CASTHUMB.PAC 900 optional
+wait_file SaveData.Dat 1800 optional
+wait_frames 280
+log logo_slots: the grid, page 1 (past the game's file check)
+screenshot logo_slots_page1
+assert_state 0x839400F8>256>76>1448 0
+log_state 0x839400F8>256>76>1448
+press_until_state RIGHT 0x839400F8>256>76>1448 20 12 40
+assert_state 0x839400F8>256>76>1448 20
+wait_frames 30
+log logo_slots: the grid on slot 21 (page 3)
+screenshot logo_slots_page3
+assert_state 0x839400F8>256>76>1200 1
+press A
+wait_state 0x839400F8>256>76>1200 0 120
+wait_frames 20
+assert_state 0x839400F8>256>76>1428 0
+press A
+wait_state 0x839400F8>256>76>1200 3 300
+wait_state 0x839400F8>256>76>1252 128 120
+wait_frames 30
+log logo_slots: slot 21 -> Tools -> ACCEPT
+press LT 10
+wait_state 0x839400F8>256>76>1200 4 120
+assert_state 0x839400F8>256>76>1292 0
+press_until_state L_DOWN 0x839400F8>256>76>1292 3 2 40 8
+press_until_state L_DOWN 0x839400F8>256>76>1292 6 2 40 8
+press_until_state L_DOWN 0x839400F8>256>76>1292 9 2 40 8
+wait_frames 10
+assert_state 0x839400F8>256>76>1292 9
+assert_state 0x839400F8>256>76>1448 20
+press A
+wait_file savedata.dat 1800
+log logo_slots: saved slot 21
+wait_state 0x839400F8>256>76>1200 1 900
+wait_frames 200
+assert_state 0x839400F8>256>76>1448 20
+screenshot logo_slots_saved
+log logo_slots: end
+wait_frames 30
+quit

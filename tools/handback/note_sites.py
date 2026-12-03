@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""S110 NOTE_SITES: check and apply the `Sites the build will touch` section of a settle note, mechanically.
 
-  py -I tools\handback\note_sites.py --check NOTE [--root DIR]
-  py -I tools\handback\note_sites.py --apply NOTE [--root DIR]
+  py -I tools\handback\note_sites.py --check NOTE [--root DIR] [--stage-dir DIR]
+  py -I tools\handback\note_sites.py --apply NOTE [--root DIR] [--stage-dir DIR]
   py -I tools\handback\note_sites.py --template
 
 FORMAT (one fixed format; docs\agents\note_sites.md repeats it). The section is the heading "Sites the build will touch" (any level 1-6,
@@ -10,11 +10,23 @@ case-insensitive) up to the next heading of the same or a higher level. Inside i
 
   ### Site N: <repo-relative path>            (optionally  <path>:<line>  : the line is a hint only, never used)
 
-followed by EITHER one or more edit pairs OR one new file:
+followed by EITHER one or more edit pairs OR one new file OR one staged new file OR one file deletion:
   - an edit pair: a fenced block opened by a line "```current" holding the exact current text (never empty; an insertion quotes the line it
     goes after or before), then a fenced block opened by "```new" holding the replacement in full (an insertion repeats the quoted line).
     Several pairs may follow one heading (same file); each is checked against the file as the pairs above it left it.
-  - a new file: ONE fenced block opened by "```file" holding the whole file.
+  - a new file: ONE fenced block opened by "```file" holding the whole file. --check WARNs (never fails) on a ```file block over
+    FILE_WARN_LINES lines: stage it by path instead (below).
+  - a STAGED new file (S113 NOTEFILES): ONE line at column 0 `staged: <the heading's path>`. The probe writes the file once (Write tool) in
+    the note's staging folder at its repo path: <root>\out\notes\<NOTE>\files\<repo path> (NOTE = the note's file name without .md;
+    --stage-dir DIR overrides; land_note.py passes the folder of the checkout the note lives in). --check: the staged file exists, is non-empty
+    UTF-8 text without NUL bytes, and the target does not exist yet (or is byte-identical: already applied). --apply copies it byte for byte
+    (line endings and encoding kept), folders created. The folder lives under out\ (scratch): it only has to last until the landing.
+  - a FILE DELETION (S113 NOTEFILES): ONE line at column 0 `delete file: <the heading's path>`. --check: the file exists and git tracks it
+    (`git ls-files` at --root); a file already gone that git still has in its index or HEAD is "already applied". --apply removes it;
+    land_note.py stages the removal with the commit. (Not the ```delete block below: that removes LINES of a file.)
+  A `staged:` / `delete file:` line stands alone under its heading (no pair, no other block) and names the same path as the heading.
+  Every site path is a plain repo path (path_problem): no `..` / `.` part, no drive, no trailing slash, nothing under game_data/, out/,
+  generated/ (except generated/rexglue.cmake), any case; anything else is an ERROR in --check and is never written.
 Fence lines start at column 0. A fence of four or more backticks carries text that holds triple backticks: it closes only on a line of the
 same or a longer run of backticks. Anything else in the section (prose, other fences, the proof commands) is ignored; a heading that is not
 a site heading ends the current site. The carried text has no trailing newline of its own: lines are joined with LF.
@@ -29,9 +41,10 @@ DELETION (S111 LANDCOPY): removed text that came from the GAME is never quoted i
   idempotent: after the apply the lines are gone, so a second run reports a hash mismatch (land_note's --amend resets the file first).
 --check: per site OK / OK (already applied) / NOT FOUND / AMBIGUOUS / ERROR. Texts are compared after normalising CRLF to LF on both sides.
   `current` must occur in the file EXACTLY ONCE. A `file` site must not exist yet (or be identical: already applied).
-  Last line: `note_sites: N sites, M edits, K new files: OK|FAIL`; exit 0 only on OK.
+  Last line: `note_sites: N sites, M edits, K new files: OK|FAIL` (K counts ```file and staged files; `, R removed files` is added before the
+  colon only when the note deletes files); exit 0 only on OK.
 --apply: runs the check first and changes NOTHING unless every site is OK; then writes the edits (each file keeps its own line endings; a file
-  with mixed endings is refused) and the new files (folders created). A second --apply changes nothing ("already applied").
+  with mixed endings is refused), the new files (folders created) and the deletions. A second --apply changes nothing ("already applied").
 --template: prints an empty, commented example of the section.
 NOTHING TO CHANGE: a probe whose honest answer is "no edits" writes, inside the section, ONE line `No sites: <reason>` (case-insensitive, column
   0, a non-empty reason) and no `### Site` heading. --check prints `note_sites: 0 sites: OK (no sites: <reason>)` and exits 0; --apply changes
@@ -51,6 +64,7 @@ import difflib
 import hashlib
 import os
 import re
+import subprocess
 import sys
 
 SECTION_RE = re.compile(r"^(#{1,6})\s+sites the build will touch\b", re.I)
@@ -60,12 +74,16 @@ NOSITES_RE = re.compile(r"^no sites:(.*)$", re.I)
 FENCE_RE = re.compile(r"^(\s*)(`{3,})\s*([A-Za-z]*)\s*$")
 LINEHINT_RE = re.compile(r":\d+(-\d+)?$")
 DELETE_RE = re.compile(r"^lines\s+(\d+)-(\d+)\s+sha1\s+([0-9a-fA-F]{40})$")
+STAGED_RE = re.compile(r"^staged:\s*(\S.*?)\s*$")         # S113 NOTEFILES: a new file staged by path
+RMFILE_RE = re.compile(r"^delete file:\s*(\S.*?)\s*$")    # S113 NOTEFILES: the site deletes the whole file
+FILE_WARN_LINES = 80   # a ```file block longer than this WARNs: stage it by path (the model writes the file once, the note stays small)
 
 TEMPLATE = """## Sites the build will touch
 
 <!-- note_sites format (docs/agents/note_sites.md): one "### Site N: path" heading per file, then fenced blocks at column 0.
      An edit = a ```current block (exact current text, every line to be replaced, never empty) then a ```new block (full replacement).
-     An insertion quotes the line it goes after/before in current and repeats it in new. A new file = ONE ```file block (the whole file).
+     An insertion quotes the line it goes after/before in current and repeats it in new. A new file = ONE ```file block (the whole file)
+     for a tiny file; over 80 lines --check WARNs: stage it by path (Site 3). A whole file removed = a `delete file:` line (Site 4).
      Text that contains triple backticks: open and close that block with four (or more) backticks. -->
 
 ### Site 1: src/example/thing.h:120
@@ -80,13 +98,24 @@ TEMPLATE = """## Sites the build will touch
 
 ### Site 2: tools/example/new_unit.cpp
 ```file
-// the whole new file
+// the whole new file (a few lines; a longer one is staged, Site 3)
 int main() { return 0; }
 ```
 
+A new file of any size, staged by path (S113 NOTEFILES): write it ONCE (Write tool) at out\\notes\\<NOTE>\\files\\<repo path>
+(NOTE = this note's file name without .md: out\\notes\\MYLANE\\files\\src\\example\\big_module.cpp), then ONE line under the heading:
+
+### Site 3: src/example/big_module.cpp
+staged: src/example/big_module.cpp
+
+A whole file removed (tracked by git; the landing commits the removal), ONE line under the heading:
+
+### Site 4: src/example/obsolete.h
+delete file: src/example/obsolete.h
+
 Removing text that came from the GAME (names, tables, listings)? Never quote it in ```current (the landing refuses a note that carries copied game text). Use the deletion form under the site heading:
 
-### Site 3: src/example/old_table.h
+### Site 5: src/example/old_table.h
 ```delete
 lines 120-168 sha1 0123456789abcdef0123456789abcdef01234567
 ```
@@ -168,6 +197,9 @@ def parse_note_full(text):
                 if not [x for x in body.split("\n") if x.strip() and not x.strip().startswith("#")]:
                     raise NoteError("line %d: empty ```proof block (one prove.py command per line)" % (i + 1))
                 proof = body + "\n"
+            elif in_sec and cur_site is not None and indent == "" and tag.lower() in ("current", "new", "file", "delete") and (cur_site["staged"] or cur_site["remove"]):
+                raise NoteError("line %d: site %r: a ```%s block under a `staged:` / `delete file:` line (that line stands alone under its heading)"
+                                % (i + 1, cur_site["path"], tag.lower()))
             elif in_sec and cur_site is not None and indent == "" and tag.lower() == "delete":
                 if pend_cur is not None or cur_site["file"] is not None:
                     raise NoteError("line %d: site %r: a ```delete block cannot follow an open ```current or sit with a ```file block" % (i + 1, cur_site["path"]))
@@ -200,6 +232,19 @@ def parse_note_full(text):
                     cur_site["file"] = body + "\n"
             i = j + 1
             continue
+        km = (STAGED_RE.match(ln) or RMFILE_RE.match(ln)) if in_sec and cur_site is not None else None
+        if km:
+            kind = "staged" if ln.startswith("staged:") else "remove"
+            got = LINEHINT_RE.sub("", km.group(1).strip().strip("`")).replace("\\", "/")
+            if got != cur_site["path"].replace("\\", "/"):
+                raise NoteError("line %d: `%s` names %r but the site heading names %r (they must be the same repo path)"
+                                % (i + 1, ln.split(":")[0] + ":", got, cur_site["path"]))
+            if cur_site["edits"] or cur_site["deletes"] or pend_cur is not None or cur_site["file"] is not None or cur_site["staged"] or cur_site["remove"]:
+                raise NoteError("line %d: site %r: a `staged:` / `delete file:` line stands alone under its heading (no pair, no other block or line)"
+                                % (i + 1, cur_site["path"]))
+            cur_site[kind] = True
+            i += 1
+            continue
         nm = NOSITES_RE.match(ln)
         if nm and in_sec:
             nosites.append((i + 1, nm.group(1).strip()))
@@ -218,7 +263,7 @@ def parse_note_full(text):
                 s = SITE_RE.match(ln)
                 if s:
                     path = LINEHINT_RE.sub("", s.group(1).strip().strip("`"))
-                    cur_site = {"path": path, "edits": [], "deletes": [], "file": None, "line": i + 1}
+                    cur_site = {"path": path, "edits": [], "deletes": [], "file": None, "staged": False, "remove": False, "line": i + 1}
                     sites.append(cur_site)
         i += 1
     close_site()
@@ -235,9 +280,71 @@ def parse_note_full(text):
     if not sites:
         raise NoteError("section found, but it has no '### Site N: <path>' heading (nothing to change? write one line: `No sites: <reason>`)")
     for s in sites:
-        if not s["edits"] and not s["deletes"] and s["file"] is None:
-            raise NoteError("line %d: site %r has no ```current/```new pair, no ```delete block and no ```file block" % (s["line"], s["path"]))
+        if not s["edits"] and not s["deletes"] and s["file"] is None and not s["staged"] and not s["remove"]:
+            raise NoteError("line %d: site %r has no ```current/```new pair, no ```delete block, no ```file block, no `staged:` and no `delete file:` line"
+                            % (s["line"], s["path"]))
     return sites, proof
+
+
+def stage_dir_for(note_path, root):
+    """S113 NOTEFILES: the note's staging folder, <root>/out/notes/<note file name without its extension>/files."""
+    return os.path.join(root, "out", "notes", os.path.splitext(os.path.basename(note_path))[0], "files")
+
+
+def load_staged(sites, stage_dir):
+    """Reads each `staged:` site's file (stage_dir/<its repo path>) into s["staged_data"] (bytes; None when missing) and s["staged_src"]."""
+    for s in sites:
+        if s.get("staged"):
+            p = os.path.normpath(os.path.join(stage_dir, s["path"].replace("\\", "/")))
+            s["staged_src"] = p
+            try:
+                with open(p, "rb") as f:
+                    s["staged_data"] = f.read()
+            except OSError:
+                s["staged_data"] = None
+
+
+def staged_problem(data):
+    """-> why a staged file cannot be copied in, or None."""
+    if data is None:
+        return "is missing (write it there first: the staging folder mirrors the repo path)"
+    if not data.strip():
+        return "is empty"
+    if b"\x00" in data:
+        return "is not text (it holds a NUL byte)"
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        return "is not UTF-8 text (%s)" % e
+    return None
+
+
+def git_tracked(root, rel):
+    """True when git at ROOT has REL in its index or in HEAD (a removed file stays in both until the removal is committed)."""
+    try:
+        if subprocess.run(["git", "ls-files", "--error-unmatch", "--", rel], cwd=root, capture_output=True).returncode == 0:
+            return True
+        return subprocess.run(["git", "cat-file", "-e", "HEAD:./" + rel], cwd=root, capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def path_problem(rel):
+    """S113 NOTEFILES review: -> why a site path is not a plain repo path a note may write, or None. Refused: absolute or with a drive
+    (`C:x`), an empty / `.` / `..` part (a trailing slash too), a character a Windows file name cannot hold (also git's pathspec magic `:`
+    and its globs `*` `?`), and anything under game_data/, out/ or generated/ (except generated/rexglue.cmake), in any case (Windows
+    folds case). Every site kind goes through it, in --check and in land_note.py before anything is created."""
+    r = rel.replace("\\", "/")
+    if os.path.isabs(r) or r.startswith("/") or re.match(r"^[A-Za-z]:", r):
+        return "is not repo-relative"
+    parts = r.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return "is not repo-relative (an empty, `.` or `..` part: write the plain repo path, no trailing slash)"
+    if any(c in '<>:"|?*' for c in r):
+        return "holds a character a Windows file name cannot hold (< > : \" | ? *)"
+    if r.lower() != "generated/rexglue.cmake" and parts[0].lower() in ("game_data", "out", "generated"):
+        return "lies under game_data/, out/ or generated/ (never written or committed from a note)"
+    return None
 
 
 def read_file(path):
@@ -316,8 +423,9 @@ def check_sites(sites, root):
         rel = s["path"].replace("\\", "/")
         full = os.path.normpath(os.path.join(root, rel))
         msgs, status, plan = [], "OK", None
-        if os.path.isabs(rel) or not os.path.abspath(full).startswith(os.path.abspath(root)):
-            results.append(("FAIL", ["ERROR: path %r is not repo-relative" % s["path"]]))
+        why = path_problem(rel)   # S113 NOTEFILES review: replaces a prefix test that let `../<repo name>X/...` and `src/../game_data/...` through
+        if why:
+            results.append(("FAIL", ["ERROR: path %r %s" % (s["path"], why)]))
             plans.append(None)
             continue
         if rel in seen_new:
@@ -332,6 +440,41 @@ def check_sites(sites, root):
             else:
                 msgs = ["OK (new file, %d lines)" % s["file"].count("\n")]
                 plan = ("file", full, s["file"])
+            if s["file"].count("\n") > FILE_WARN_LINES:  # TWIN:filewarn
+                msgs.append("WARN: a ```file block of %d lines (over %d): stage it by path: write it at out\\notes\\<NOTE>\\files\\%s and put the "
+                            "line `staged: %s` under the heading instead of the block (py -I tools\\handback\\note_sites.py --template)"
+                            % (s["file"].count("\n"), FILE_WARN_LINES, rel.replace("/", "\\"), rel))
+        elif s.get("staged"):
+            data, src = s.get("staged_data"), s.get("staged_src", "(no staging folder was read)")
+            why = staged_problem(data)
+            if why:  # TWIN:staged
+                status, msgs = "FAIL", ["ERROR: the staged file %s %s" % (src, why)]
+            elif os.path.exists(full):
+                old = None
+                if os.path.isfile(full):
+                    with open(full, "rb") as f:
+                        old = f.read()
+                if old == data:
+                    status, msgs = "APPLIED", ["OK (already applied: the file is identical to the staged one)"]
+                else:
+                    status, msgs = "FAIL", ["ERROR: the file already exists and differs from the staged one (a new file must not exist yet)"]
+            else:
+                msgs = ["OK (new file, staged: %s, %d bytes)" % (src, len(data))]
+                plan = ("copy", full, data)
+        elif s.get("remove"):
+            tracked = git_tracked(root, rel)
+            if os.path.isfile(full):
+                if tracked:
+                    msgs = ["OK (file removed: git tracks it)"]
+                    plan = ("remove", full, None)
+                else:
+                    status, msgs = "FAIL", ["ERROR: the file exists but git does not track it (only a committed file is the landing's to delete)"]
+            elif os.path.exists(full):
+                status, msgs = "FAIL", ["ERROR: the path is a folder (`delete file:` removes one file)"]
+            elif tracked:
+                status, msgs = "APPLIED", ["OK (already applied: the file is gone)"]
+            else:
+                status, msgs = "FAIL", ["NOT FOUND: the file does not exist (nothing to delete)"]
         elif not os.path.isfile(full):
             status, msgs = "FAIL", ["NOT FOUND: the file does not exist"]
         else:
@@ -386,9 +529,10 @@ def report(sites, results):
         for m in msgs:
             print("      " + m)
     nedit = sum(len(s["edits"]) + len(s["deletes"]) for s in sites)
-    nfile = sum(1 for s in sites if s["file"] is not None)
+    nfile = sum(1 for s in sites if s["file"] is not None or s.get("staged"))
+    nrm = sum(1 for s in sites if s.get("remove"))
     ok = all(st in ("OK", "APPLIED") for st, _ in results)
-    print("note_sites: %d sites, %d edits, %d new files: %s" % (len(sites), nedit, nfile, "OK" if ok else "FAIL"))
+    print("note_sites: %d sites, %d edits, %d new files%s: %s" % (len(sites), nedit, nfile, ", %d removed files" % nrm if nrm else "", "OK" if ok else "FAIL"))
     return ok
 
 
@@ -437,6 +581,7 @@ def main(argv=None):
     ap.add_argument("--template", action="store_true")
     ap.add_argument("--sha1", nargs=2, metavar=("FILE", "A-B"), help="print the sha1 and the line count the ```delete form needs for lines A-B of FILE")
     ap.add_argument("--root", default=".", help="repo root the site paths are relative to (default: the current folder)")
+    ap.add_argument("--stage-dir", default=None, help="the folder staged files are read from (default: ROOT/out/notes/<NOTE>/files)")
     ap.add_argument("--resolver-table", default=None, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.template:
@@ -469,6 +614,7 @@ def main(argv=None):
         print("note_sites: ERROR: %s" % e)
         print("note_sites: 0 sites, 0 edits, 0 new files: FAIL")
         return 1
+    load_staged(sites, os.path.abspath(a.stage_dir) if a.stage_dir else stage_dir_for(note, root))
     results, plans = check_sites(sites, root)
     ok = report(sites, results)
     if a.check:
@@ -484,6 +630,15 @@ def main(argv=None):
             continue
         if p[0] == "edit":
             write_text(p[1], p[2], p[3])
+        elif p[0] == "copy":
+            os.makedirs(os.path.dirname(p[1]), exist_ok=True)
+            with open(p[1], "wb") as f:   # byte for byte: the staged file's line endings and encoding are kept
+                f.write(p[2])
+        elif p[0] == "remove":
+            os.remove(p[1])
+            print("removed: " + os.path.relpath(p[1], root))
+            done += 1
+            continue
         else:
             write_text(p[1], p[2], "\n")
         print("changed: " + os.path.relpath(p[1], root))

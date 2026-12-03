@@ -927,10 +927,11 @@ def build(gen=None, out=None, jobs=None, quiet=False):
 
 # ---------------------------------------------------------------------------------------------------- read
 def connect(path=None):
-    path = qpublish.newest(path or db_path())
-    if not os.path.exists(path):
+    path = path or db_path()
+    con = qpublish.open_ro(path)      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+    if con is None:
         raise FnFactsError('no %s: build it with  py tools\\q\\q.py fnfacts --build' % path)
-    return sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
+    return con
 
 
 def stale_line(con, gen=None):
@@ -1011,7 +1012,9 @@ def stats(con, index_db=None):
             print('  clones %-8s n_insns >= %d: %6d groups, %6d functions' % (name, lo, g, m))
     if index_db and os.path.exists(qpublish.newest(index_db)):
         try:
-            ix = sqlite3.connect('file:%s?mode=ro' % qpublish.newest(index_db).replace('\\', '/'), uri=True)
+            ix = qpublish.open_ro(index_db)
+            if ix is None:
+                raise sqlite3.OperationalError('no %s' % index_db)
             ins = dict(ix.execute('SELECT addr, insns FROM funcs WHERE has_body=1'))
             mine = dict(con.execute('SELECT func, n_insns FROM fn'))
             miss = sum(1 for a in ins if a not in mine)

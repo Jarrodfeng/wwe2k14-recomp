@@ -39,6 +39,11 @@ SITE_UNITS = 3              # the units whose sites are listed
 KINDS = ('claim', 'doc', 'page', 'unit', 'ours')
 R100 = 'render100_'
 TMP_YOUNG_S = 10.0
+# the docs sections of fact.db in a FULL build's order (kind in qfact.SOURCES order, file, line), never by chunk id: an incremental update
+# (tools\q\qfactincr.py) gives a re-chunked file the next free ids, so `order by id` (the S111 read) put its sections last and the cards' ids and
+# tie order depended on the update history (S112 FACTINCR review; qfactincr_selftest checks this order against a full rebuild)
+DOC_CHUNKS_SQL = ("select kind, file, heading, line, text from chunks where kind in ('format','system','module') "
+                  "order by case kind when 'format' then 0 when 'system' then 1 else 2 end, file, line, id")
 
 
 class RouteError(Exception):
@@ -260,7 +265,7 @@ def collect():
             oc.close()
     fcon, _info = qfact.connect()
     try:
-        for r in fcon.execute("select kind, file, heading, line, text from chunks where kind in ('format','system','module') order by id"):
+        for r in fcon.execute(DOC_CHUNKS_SQL):
             text = (r['heading'] or '') + '\n' + (r['text'] or '')
             us = []
             for a in _addr_list(text):
@@ -344,22 +349,27 @@ def build_index(path=None, sig=None):
 
 
 def ensure_index(rebuild=False):
-    """-> the path of the index to read (rebuilt first when the signature changed)"""
+    """-> the path of the index (rebuilt first when the signature changed). S112 NEWESTOPEN review: the check opens the newest complete copy through
+    qpublish.open_ro (a copy another reader renamed or removed in the gap is answered by the next, not by a rebuild), and the caller opens the
+    index through open_ro too (Router.cached): the name a check or a publish handed back can be gone by the time it is opened again."""
     path = index_path()
     sig = signature()
-    cur = qpublish.newest(path)
-    if os.path.exists(cur) and not rebuild:
+    if not rebuild:
         try:
-            con = _ro(cur)
-            row = con.execute("select value from meta where key = 'signature'").fetchone()
-            con.close()
-            if row and row[0] == sig:
-                return cur
-            if any(time.time() - os.path.getmtime(t) < TMP_YOUNG_S for t in _tmps(path)):
-                return cur                      # another process is building right now: answer from the old one
+            con = qpublish.open_ro(path)
+            if con is not None:
+                try:
+                    row = con.execute("select value from meta where key = 'signature'").fetchone()
+                finally:
+                    con.close()
+                if row and row[0] == sig:
+                    return path
+                if any(time.time() - os.path.getmtime(t) < TMP_YOUNG_S for t in _tmps(path)):
+                    return path                 # another process is building right now: answer from the old one
         except (sqlite3.Error, OSError):
             pass
-    return build_index(path, sig)
+    build_index(path, sig)
+    return path
 
 
 # ------------------------------------------------------------------------------------------------------------------ the router
@@ -377,7 +387,8 @@ class Router:
     def cached(cls, rebuild=False):
         """the Router of the stamped index (built on first use), or None when the stores cannot give one: never an error"""
         try:
-            return cls(_ro(ensure_index(rebuild)))
+            con = qpublish.open_ro(ensure_index(rebuild))      # S112 NEWESTOPEN review: the newest complete copy, opened after the check
+            return cls(con) if con is not None else None
         except Exception:
             return None
 

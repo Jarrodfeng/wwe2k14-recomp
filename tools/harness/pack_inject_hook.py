@@ -27,8 +27,11 @@ WAIVER = re.compile(r'^\s*pack:\s*none\s*\(', re.I | re.M)
 PROMPT_CAP = 6000        # the command line is the carrier; Windows allows ~32k
 # S111 2026-11-29: the pack is routed from the brief's `symptom:` / `question:` / `bug:` line only. Routing the whole lane brief matched its
 # boilerplate ("Lane", "index", "hand back") and pointed two probes at unrelated units; no such line = no pack (a misleading pack costs tokens).
-QUESTION = re.compile(r'^\s*(?:symptom|question|bug)\s*:\s*(.+)$', re.I | re.M)
-TIMEOUT = 15             # q brief takes a few seconds (BRIEFLEAN: only direct leads); the hook's own timeout is 60
+# S112 STAGEBLACK (2026-12-03): a bug brief's `Report:` line (the player's words, which lane-probe puts at the note's head) routes too, with an
+# optional parenthesis before the colon ("Report (Jarrod's words): ..."); the first timed fresh bug went out with no pack because only that line held it
+QUESTION = re.compile(r'^\s*(?:symptom|question|bug|report)(?:\s*\([^)\n]*\))?\s*:\s*(.+)$', re.I | re.M)
+TIMEOUT = 40             # q brief takes ~5 s warm; a cold library rebuild (after doc edits) + the S112 second round (chain, covers, branches)
+                         # took 21 s, over the old 15: no pack at all. A band-aid (the structural fix: a library kept warm); the hook's own timeout is 60
 
 
 def run_brief(prompt, out):
@@ -85,7 +88,11 @@ def _routed(ti, prompt, runner):
     """the existing `q brief` routing: (updatedInput or None, warning)"""
     if PACK.search(prompt) or WAIVER.search(prompt):
         return None, ''
-    qs = [m.group(1).strip() for m in QUESTION.finditer(prompt)]
+    found = [(m.group(0).lstrip().lower().startswith('report'), m.group(1).strip()) for m in QUESTION.finditer(prompt)]
+    # S112 CUTSTUTTER (Jarrod: "perhaps my direct quote isn't the route maybe more your interpretation of my report"): the main session's own
+    # symptom: / question: / bug: line routes; the player's verbatim Report: line only when there is no such line (its loose words, "similar to
+    # the flashes", "players have been reporting", pulled unrelated rows in)
+    qs = [t for is_report, t in found if not is_report] or [t for _r, t in found]
     if not qs:
         return None, 'pack_inject_hook: no symptom: / question: line, so no pack (route a question, not a lane brief)'
     ask = ' '.join(qs)
@@ -126,6 +133,14 @@ def selftest():
         fails.append('probe gets a pack line')
     if not seen or 'desk logo' not in seen[-1] or 'Lane' in seen[-1]:
         fails.append('only the symptom line is routed (not the lane boilerplate)')
+    seen.clear()
+    u, w = decide(ag('lane-probe', 'Lane STAGEBLACK (timed).\n\nReport (Jarrod\'s words, verbatim): "the side screens show as completely black"\n\nNote: x.md'), good2)
+    if not u or not seen or 'side screens' not in seen[-1] or 'Lane' in seen[-1] or 'Note' in seen[-1]:
+        fails.append('a Report (...): line routes, alone (S112 STAGEBLACK)')
+    seen.clear()
+    u, w = decide(ag('lane-probe', 'Lane X.\nReport (Jarrod\'s words): "similar to the flashes, players report stutters"\nsymptom: stutter in 30 Years cutscenes\n'), good2)
+    if not u or not seen or 'stutter in 30 Years' not in seen[-1] or 'flashes' in seen[-1]:
+        fails.append('a symptom: line wins over the Report: line (S112 CUTSTUTTER)')
     u, w = decide(ag('review-fixbuilder', 'review it\nquestion: does the glare star turn per frame?'), good)
     if not u:
         fails.append('review gets a pack line')

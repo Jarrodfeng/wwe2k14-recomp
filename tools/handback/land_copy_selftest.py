@@ -94,7 +94,7 @@ def main():
         stub = os.path.join(tmp, "compile_stub.py")
         w(stub, "import sys\nsys.exit(0)\n")
         notes = os.path.join(repo, "docs")
-        base = ["--compile-cmd", stub, "--no-copy-index"]
+        base = ["--compile-cmd", stub, "--no-copy-index", "--wait-proof"]   # S112 lever 7: a detached proof would hold the temp repo at cleanup
         quoted = "\n".join(FAKE)
 
         # --- 1. the quoted removal: the note's ```current block holds the pasted listing -> REFUSED, nothing created

@@ -18,6 +18,10 @@ R"RPT_TABLE(
 build | [wwe2k14] version | version | src/wwe2k14_app.h
 build | [wwe2k14] exe built (file time, local): | exe built | src/wwe2k14_app.h
 build | [wwe2k14] quality tier: | quality tier | src/gfx_menu.h
+build | [host][boot-diag 1] | boot picture check 1 | src/renderer/present_probe.h
+build | [host][boot-diag 2] | boot picture check 2 | src/renderer/present_probe.h
+build | [host][present-safe] | present band-aid switched this run | src/renderer_host/boot_probe.h
+build | [wwe2k14][present-safe] BAND-AID on: | present band-aid on at start | src/present_safe.h
 renderer | [wwe2k14] built with WWE2K14_KEEP_STREAM=OFF | stream-free build: our scene host draws every frame | src/wwe2k14_app.h
 renderer | [rdr][live] owner mode: the old path draws nothing | owner mode: the old path draws nothing | src/wwe2k14_app.h
 mod | wwe2k14_mods | mods folder | src/mods.h
@@ -34,7 +38,7 @@ problem | [wwe2k14][crash] | - | src/crash_handler.h
 problem# | [hang] HANG? | - | src/hang_guard.h @ HANG? no
 problem# | [hang] HANG: | - | src/hang_guard.h @ HANG: %s
 problem# | [hang] BLACK: | - | src/hang_guard.h @ BLACK: no present
-problem | [rdr][DEVICE_LOST] ===== | - | src/renderer/renderer.cpp
+problem | [rdr][DEVICE_LOST] ===== | - | src/renderer/renderer_parts/lifetime_buffers.inc
 problem# | [wwe2k14][load] STALL: | - | src/load_probe.h
 problem# | [wwe2k14][load] WATCH: | - | src/load_probe.h
 problem# | [log] async sink dropped | - | thirdparty/rexglue-sdk-src/include/rex/logging/async_sink.h

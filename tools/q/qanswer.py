@@ -530,7 +530,10 @@ def render(res, budget):
         if res['verdict'] == 'NOT A BUG':
             o.append('A settled note says the code is right (the premise does not hold): read it. This is NOT a cause: nothing to fix by it.')
         else:
-            o.append('The cause is lodged: read the note(s) above, no probe needed for the cause.')
+            # S112 ANSWERPREC: LODGED was right 2 of 8 on the frozen held set (all 6 wrong ones were word matches, e.g. CUTGREY for the
+            # crowd flicker CUTCROWD settled); a verdict that tells a probe to skip the work at 25 % precision misleads, so it never says so
+            o.append('A STRONG LEAD, not a settled cause: confirm the note above covers THIS symptom (same object, same game functions) '
+                     'before building on it. (S112: LODGED was right 2 of 8 on held-out bugs.)')
     else:
         if res['top']:
             o.append('')

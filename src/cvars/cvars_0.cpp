@@ -166,6 +166,11 @@ REXCVAR_DEFINE_BOOL(wwe2k14_heap_alloc_log, false, "wwe2k14",
                     "DEV ONLY (S110 PAC176CRASH diagnostic): log every game heap allocation that returns 0, and the big ones "
                     "(>= 64 KB) in the character heaps 22..42, with the heap's free / used census and the caller (default off)");
 
+//@ src/heap_free_check.h | - | -
+REXCVAR_DEFINE_BOOL(wwe2k14_heap_free_check, false, "wwe2k14",
+                    "S113 diagnostic (DEV ONLY, log only): check the block header of every CYMem free (sub_82C2E808) against its heap and "
+                    "log the first bad frees (double free, a block outside its heap, a broken next / previous index) with the caller");
+
 //@ src/input_script.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_input_fail_quit, false, "wwe2k14",
                     "S106 0a: every failure of the main input script quits the game (as on_fail quit) whatever the route's "

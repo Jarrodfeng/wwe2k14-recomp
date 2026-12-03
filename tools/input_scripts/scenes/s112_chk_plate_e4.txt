@@ -1,0 +1,42 @@
+# harness: flags --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --wwe2k14_rdr_scene=2 --wwe2k14_s101_promotions=true --wwe2k14_replay_mode=true --wwe2k14_tex_dump=nameplate --wwe2k14_prop_census=true
+# intent: scene 2, flag --wwe2k14_tex_dump=nameplate, flag --wwe2k14_prop_census=true
+# S112 HELDPLATE (docs\research\s112\HELDPLATE.md): s112_chk_plate.txt with Dean Ambrose (367), who holds title 5 in the frozen save and WEARS belt 5003 = evtobj PACH 453, whose
+# nameplate is in ENTRY 4 ONLY (55 of 60 plated belts are entry-4 only; Del Rio's 5009 also has a copy in entry 0, which is why it showed letters).
+# Read: `event prop made: id 5003 k 0 / k 4`; `[wwe2k14][belt_plate] prop 5003 ... plate bound (... ink N ...)`; `[scene][prop_draw] first prop 5003 PACH 453 entry 4 mesh 0 ...`;
+# the texdump pair; the shots. No entry-4 draw line = not drawn; ink 0 = the bare canvas read; all present and the shot blank = drawn off the belt (pose).
+on_fail quit
+log bench: start scene chk_plate_e4
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+log bench: main menu idle, firing the builder
+cvar wwe2k14_match_dry false
+cvar wwe2k14_match_compare ""
+cvar wwe2k14_match type=0;p=367:-1,324:-1;arena=5;pace=1
+cvar wwe2k14_match_go 105
+mark 1 builder_fired
+wait_state seq 9 3600 2
+log scene=entrances
+wait_frames 400
+screenshot plate_ent1
+wait_state entrance_step_0 >=5 3600 2
+wait_frames 60
+screenshot plate_ent2
+wait_frames 120
+screenshot plate_hold1
+wait_frames 120
+screenshot plate_hold2
+wait_frames 120
+screenshot plate_hold3
+wait_frames 120
+screenshot plate_hold4
+wait_state entrance_step_0 >=15 3600 2
+screenshot plate_ent6
+wait_state match_clock >0 30000
+log scene=match
+wait_frames 120
+screenshot plate_match1
+wait_frames 120
+screenshot plate_match2
+log plate: PASS
+quit

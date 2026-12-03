@@ -1,6 +1,6 @@
 r"""qscreens_store_selftest: twins for the stored screen -> input class answers (tools\q\qscreens_store.py). Planted class table (qscreens_input_selftest.Fake), no index.
 
-    py -I tools\q\qscreens_store_selftest.py [STORE_JSON]      (default: the committed db\screens\input.json)
+    py -I tools\q\qscreens_store_selftest.py [STORE_JSON]      (default: the committed db\screens\input_screens.json)
 
 1. The known creation screens' answers (S111 notes CREATEINARENA, CREATEINPUT, CREATEIN_MOVES, CREATEIN_THREADS, CREATEINSTORY), written in the reader's answer format,
    parse with no refusal, round-trip through the store file, and the committed store holds each one with its main class first and mark C.
@@ -12,6 +12,9 @@ r"""qscreens_store_selftest: twins for the stored screen -> input class answers 
 4. A sheet holds the candidates (stored first), the claims, the answer format, and stays under 30 KB; a blind sheet does not show the stored answer; under the
    one blind switch (q --blind, qblind.on(): q.main takes the flag out of argv, so the verb never sees it) run() hands the sheets an empty store and prints no
    STORED block (review: the old per-verb --blind never arrived, the "blind" sheets showed every stored answer).
+5. S114 LODGE: one screen holds many blocks: a second lane's block for a screen another source holds, with ANOTHER main class, is stored beside it (the
+   reader view merges both: classes, sources, parts); the same main class from another source is still refused; a source's re-store replaces its own
+   blocks of that screen; the optional fields (accept, rule, ...) round-trip. Planted twin: the old key (the screen alone) must FAIL the second-block check.
 """
 import argparse
 import contextlib
@@ -118,7 +121,8 @@ def known_cases(store_path):
         check(e is not None and {c['mixin'] for c in e['classes']} == {'0x821BB310', '0x821BB170'} and e['source'] == 'CREATEINPUT',
               'the committed store holds %s (CREATEINPUT host + list page): %r' % (scr, e))
     for e in committed.values():
-        check(e['evidence'] and all(c['adapter'] in ST.ADAPTERS for c in e['classes']), 'committed %s: evidence and a known adapter' % e['screen'])
+        check(e['evidence'] and all(x.strip() in ST.ADAPTERS for c in e['classes'] for x in c['adapter'].split('+')),
+              'committed %s: evidence and known adapters' % e['screen'])
 
 
 def refusal_cases():
@@ -235,11 +239,79 @@ def join_cases():
     check(ST.sheet_name('caw:UPPER BODY') == 'caw_UPPER_BODY.txt' and ST.sheet_name('sample results (Pair A)') == 'sample_results_Pair_A.txt', 'sheet names')  # an invented name (rule 1: no game text in a test)
 
 
+SECOND = """### mode:caw
+screen: mode:caw
+class: mixin 0x82000010 | object 0x82000018 | at +28 | role a planted second list of the screen | adapter scroll
+row rule: row k = element 5 + k
+evidence: 0x91000001
+confidence: C
+accept: opens the planted sheet
+rule: planted_rule
+source: LANE2"""
+TIE_TWO = (lambda vt: {0x833C16C0} if vt in CAS_VTS[:2] else {0x833BE878} if vt in CAS_VTS[2:] else {0x91000001} if vt in (0x82000010, 0x82000018) else set())
+
+
+def second_block_stored(tmp):
+    """the check the twin must fail: two blocks for mode:caw (CREATEINPUT, LANE2) both stored, merged in the reader view"""
+    p, sp = os.path.join(tmp, 'a.md'), os.path.join(tmp, 'two', 'input_screens.json')
+    for text in (KNOWN['mode:caw'][2], SECOND):
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(text)
+        ST.store_main(p, sp, out=lambda s: None, ties=TIE_TWO)
+    es, back = ST.load_entries(sp), ST.load_store(sp).get('mode:caw') or {}
+    return (len(es) == 2 and len(back.get('parts') or []) == 2 and back.get('source') == 'CREATEINPUT + LANE2'
+            and [c['mixin'] for c in back['classes']] == ['0x821BB310', '0x821BB170', '0x82000010']), sp
+
+
+def multi_cases():
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, sp = second_block_stored(tmp)
+        check(ok, 'a second main class for a screen another source holds is stored beside it and merged: %r' % ST.load_entries(sp))
+        lane2 = [e for e in ST.load_entries(sp) if e['source'] == 'LANE2']
+        check(lane2 and lane2[0].get('accept') == 'opens the planted sheet' and lane2[0].get('rule') == 'planted_rule',
+              'the optional fields round-trip: %r' % lane2)
+        check('accept: [CREATEINPUT] - || [LANE2] opens the planted sheet' in '\n'.join(ST.stored_lines('mode:caw', ST.load_store(sp)['mode:caw'], {}, detail=False)),
+              'the reader view prints the optional fields with their sources')
+        p, said = os.path.join(tmp, 'b.md'), []
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(SECOND.replace('mixin 0x82000010', 'mixin 0x821BB310').replace('object 0x82000018', 'object 0x821BB3E8').replace('0x91000001', '0x833C16C0'))
+        check(ST.store_main(p, sp, out=said.append, ties=TIE_TWO) == 2 and 'already settled by CREATEINPUT' in said[0],
+              'the same main class from another source is refused: %r' % said)
+        with open(p, 'w', encoding='utf-8') as f:      # a later note's correction names the source it supersedes: stored, the old block kept as history
+            f.write(KNOWN['mode:caw'][2].replace('source: CREATEINPUT', 'source: docs/research/s114/LATER.md\nsupersedes: docs/research/s111/CREATEINPUT.md')
+                    .replace('role the CAS list page', 'role the corrected list page'))
+        said = []
+        rc = ST.store_main(p, sp, out=said.append, ties=TIE_TWO)
+        caw = [e for e in ST.load_entries(sp) if e['classes'][0]['mixin'] == '0x821BB310']
+        check(rc == 0 and len(caw) == 1 and caw[0]['source'] == 'docs/research/s114/LATER.md' and caw[0]['classes'][0]['role'] == 'the corrected list page'
+              and [h['source'] for h in caw[0].get('history') or []] == ['CREATEINPUT'] and 'history: replaces the block of CREATEINPUT'
+              in '\n'.join(ST.stored_lines('x', caw[0], {}, detail=False)), 'supersedes: a later note replaces the block, the old kept as history: %r %r' % (said, caw))
+        lane2_kept = [e for e in ST.load_entries(sp) if e['source'] == 'LANE2']
+        check(len(lane2_kept) == 1, 'the screen\'s other block (another main class) is kept: %r' % lane2_kept)
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(SECOND.replace('a planted second list', 'the corrected second list'))
+        ST.store_main(p, sp, out=lambda s: None, ties=TIE_TWO)
+        es = ST.load_entries(sp)
+        check(len(es) == 2 and [e['classes'][0]['role'] for e in es if e['source'] == 'LANE2'] == ['the corrected second list of the screen'],
+              'a source re-storing its screen replaces its own block: %r' % es)
+    real_key = ST.entry_key
+    ST.entry_key = (lambda e: (e['screen'], None))      # planted twin: the old key, the screen alone
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            twin_ok, _sp = second_block_stored(tmp)
+    finally:
+        ST.entry_key = real_key
+    check(not twin_ok, 'planted twin: keyed by the screen alone, the second block is refused (the old store) and fails the check')
+    help_ = ST.STORE_HELP
+    check('FIRST class' in help_ and 'Answer format' in help_ and 'accept:' in help_, 'q screens --store prints the rules and the format')
+
+
 def main(argv):
     store_path = argv[1] if len(argv) > 1 else ST.STORE_PATH
     known_cases(store_path)
     refusal_cases()
     join_cases()
+    multi_cases()
     print('qscreens_store_selftest: %s' % ('FAIL %d' % len(FAILS) if FAILS else 'ok'))
     return 1 if FAILS else 0
 

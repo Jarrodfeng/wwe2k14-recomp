@@ -18,6 +18,7 @@ import os
 import re
 import struct
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -30,6 +31,11 @@ INIT = 0x82BD2068            # the create record's init: record +0 = 10.0
 INIT_WORD = 0x82192140       # the image word that init stores at +0
 CREATE = 0x82BDB460          # the model create (vtable slot 56)
 SLOT = 56
+RECORD_SIZE = 76             # the create copies this many bytes of the record to model +528 (sub_82BDB460 +0x54)
+STORE = os.path.join(REPO_OURS, 'out', 'harness', 'index', 'creates.s1.json')   # S112 SHAPE-CREATE: `q createscale --build` -> q fact kind `create`
+STORE_VERSION = 2            # 2 (S112 review): the store's head carries its key (store_key); a reader says when it is stale, never rebuilds it
+CODE_FILES = ('qcreatescale.py', 'qslice.py', 'qdecomp.py', 'qdecomp_phi.py')   # the rows are read off qslice's facts (qslice.CODE_FILES) by this file
+OURS_READ = set()            # every ours file _read was asked for (rel to the root): the store keys on their bytes, so a changed loader makes it stale
 WRAPPERS = {0x82648090: 'sub_82648090', 0x82C18668: 'sub_82C18668'}   # calls that carry the record on to the create (q slice settled)
 KEYFN = 0x82C351E8           # pach_table_find_index_by_key16(r3 = pach, r4 = key)
 ARG_REGS = ('r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10')
@@ -78,6 +84,7 @@ def family_of(creator, key):
 
 # ------------------------------------------------------------------ ours: what scale our loaders apply (from source text)
 def _read(root, rel):
+    OURS_READ.add(rel)
     try:
         with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as fh:
             return fh.read()
@@ -261,7 +268,11 @@ def analyse(src, addr, init=INIT, create=CREATE, only=None):
                 g = {'kind': 'expr', 'value': None, 'text': ' | '.join(f'{v[2]} (+0x{v[0]:X})' for v in vals)}
                 g['vals'] = vals
             kv, ktxt = key_at(sl, F, cr)
-            rows.append(dict(base, create=cr, how=kind, key=kv, key_text=ktxt, game=g))
+            other = {}   # S112 SHAPE-CREATE: every other record word stored between the init and the create (+4, the nodes-only word, is stored by none today)
+            for s in F['stores']:
+                if s['stk'] is not None and off < s['stk'] < off + RECORD_SIZE and ir < s['o'] < cr:
+                    other.setdefault(s['stk'] - off, []).append(sl.clip(sl.render(F, s['val'], None, 'expr'), 50))
+            rows.append(dict(base, create=cr, how=kind, key=kv, key_text=ktxt, game=g, fields={k: ' | '.join(v) for k, v in sorted(other.items())}))
         if not found:
             rows.append(dict(base, create=None, note='no create takes this record'))
     return rows
@@ -276,14 +287,18 @@ def judge(row, root):
     name, rule = family_of(row['creator'], row['key'])
     row['family'] = name or f'(unclassed: {row["creator_name"]})'
     g = row['game']
-    if rule is None:
-        row.update(ours='no ours rule for this creator', verdict='NO-OURS', mark='L')
+    scales = g['kind'] == 'expr' or not math.isclose(g['value'], 1.0, rel_tol=1e-6)   # the create changes the data (it skips the step at 1.0)
+    if rule is None:     # S112 SHAPE-CREATE: a creator no family names; a create that scales is a step ours has no rule for = GAME-ONLY
+        row.update(ours='no ours rule for this creator', verdict='GAME-ONLY' if scales else 'NO-OURS', mark='L')
         return row
     ov, otxt, found = ours_value(rule, root)
     row['ours'] = otxt
     row['ours_value'] = ov if ov != 'table' else None
-    if rule == 'none' or not found:
-        row.update(verdict='NO-OURS', mark='C' if rule == 'none' else 'L')
+    if rule == 'none':
+        row.update(verdict='NO-OURS', mark='C')
+        return row
+    if not found:        # S112 SHAPE-CREATE: ours draws the family but its scale rule's source is gone (the S103 W2 tree): GAME-ONLY when the create scales
+        row.update(verdict='GAME-ONLY' if scales else 'NO-OURS', mark='L')
         return row
     if ov == 'table':
         row.update(verdict='OK' if g['kind'] == 'expr' else 'MISMATCH', mark='L')    # a per-body float: same float is [L] (S103 W2)
@@ -312,7 +327,121 @@ def run(src, root=REPO_OURS, init=INIT, func=None):
     return rows
 
 
-ORDER = {'MISMATCH': 0, 'NO-OURS': 1, 'OK': 2, 'n/a': 3}
+ORDER = {'MISMATCH': 0, 'GAME-ONLY': 0, 'NO-OURS': 1, 'OK': 2, 'n/a': 3}
+
+
+def fact_chunks(path):
+    """q fact kind `create` (S112 SHAPE-CREATE): [(heading, line, [lines])], one per create of the store `q createscale --build` writes"""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            d = json.load(fh)
+    except (OSError, ValueError) as e:
+        print(f'q fact: WARNING cannot read {path} ({e}): left out of the index', file=sys.stderr)
+        return []
+    if d.get('version') != STORE_VERSION:
+        print(f'q fact: WARNING {path} is version {d.get("version")}, qcreatescale.py writes {STORE_VERSION}: py tools\\q\\q.py createscale --build (left out)', file=sys.stderr)
+        return []
+    out = []
+    for n, r in enumerate(d.get('rows', []), 1):
+        if r.get('create') is None:
+            continue
+        at = f'{r["creator_name"]} +0x{r["init"]:X} -> +0x{r["create"]:X}'
+        body = [f'[C tool] {at}: the model create scales the model data by the create record +0 = {r["game"]["text"]} '
+                f'(vertex positions when not 1, node bind translations): the size the game makes this model at',
+                f'[{r["mark"]}] ours: {r["ours"]}; verdict {r["verdict"]} (drawn the wrong size / too small / too big / smaller / bigger when they differ)',
+                f'[L] family: {r["family"]}' + (f', key {r["key_text"]}' if r.get('key_text') else '')]
+        if r.get('fields'):
+            body.append('[C tool] other record words stored before the create: ' + '; '.join(f'+{k} = {v}' for k, v in r['fields'].items()))
+        body.append(f'(store built {d.get("built", "?")}; q createscale --func {r["creator_name"]})')
+        out.append((f'create scale {r["verdict"]} {r["family"]} ({at})', n, body))
+    return out
+
+
+# ------------------------------------------------------------------ the store's key (S112 review): code, game index, the ours files the rows read
+def index_stamp(con):
+    """the code index's own inputs (index.db meta: the codegen fingerprint and the image's size / mtime / sha256)"""
+    import hashlib
+    r = con.execute("SELECT key, value FROM meta WHERE key IN ('codegen_fingerprint', 'image') ORDER BY key").fetchall()
+    if not r:
+        raise CreateScaleError('index.db has no codegen_fingerprint / image meta: cannot key the store')
+    return hashlib.sha1('|'.join(f'{k}={v}' for k, v in r).encode()).hexdigest()[:12]
+
+
+def ours_stamps(root, rels):
+    """rel -> the first 12 hex of the sha1 of root/rel's bytes, '-' for a file that is not there"""
+    import hashlib
+    out = {}
+    for rel in sorted(rels):
+        try:
+            with open(os.path.join(root, rel), 'rb') as fh:
+                out[rel] = hashlib.sha1(fh.read()).hexdigest()[:12]
+        except OSError:
+            out[rel] = '-'
+    return out
+
+
+def store_key(con, root, rels):
+    import qcodestamp
+    return {'code': qcodestamp.stamp(*CODE_FILES), 'index': index_stamp(con), 'root': os.path.normcase(os.path.abspath(root)), 'ours': ours_stamps(root, rels)}
+
+
+def store_head(path):
+    """version and key from the head of the store (build writes them first; json.dump keeps the key order), without loading the rows"""
+    with open(path, encoding='utf-8') as fh:
+        head = fh.read(8192)
+    m = re.match(r'\{\s*"version": (\d+),\s*"key": ', head)
+    if not m:
+        return None, None
+    try:
+        return int(m.group(1)), json.JSONDecoder().raw_decode(head[m.end():])[0]
+    except ValueError:
+        return int(m.group(1)), None
+
+
+def store_state(path=None, root=None, con=None):
+    """-> (fresh / stale / missing / unknown, why). Reads the store's head and the inputs it names; never builds anything."""
+    path, root = path or STORE, root or REPO_OURS
+    if not os.path.exists(path):
+        return 'missing', 'no creates.s1.json (q createscale --build)'
+    try:
+        ver, key = store_head(path)
+    except OSError as e:
+        return 'stale', f'unreadable ({e})'
+    if ver != STORE_VERSION or not isinstance(key, dict):
+        return 'stale', f'version {ver}, qcreatescale.py writes {STORE_VERSION}'
+    import qcodestamp
+    if key.get('code') != qcodestamp.stamp(*CODE_FILES):
+        return 'stale', 'built by older code (qcreatescale / qslice / qdecomp)'
+    if key.get('root') != os.path.normcase(os.path.abspath(root)):
+        return 'stale', f'built against another tree ({key.get("root")})'
+    if key.get('ours') != ours_stamps(root, (key.get('ours') or {}).keys()):
+        return 'stale', 'an ours loader file it reads changed (' + ', '.join(r for r, s in ours_stamps(root, (key.get('ours') or {}).keys()).items()
+                                                                        if (key.get('ours') or {}).get(r) != s) + ')'
+    own = con is None
+    try:
+        if own:
+            import qnames
+            import qpublish
+            con = qpublish.open_ro(qnames.INDEX_DB)
+            if con is None:
+                return 'unknown', 'no code index to compare with'
+        if key.get('index') != index_stamp(con):
+            return 'stale', 'older than the code index (codegen / image)'
+    except Exception as e:   # noqa: BLE001 - a reader never fails on the check
+        return 'unknown', f'index check failed: {e!r}'
+    finally:
+        if own and con is not None:
+            con.close()
+    return 'fresh', 'code, index and ours files match'
+
+
+def store_warning(path, root=None):
+    """q fact: one line when the store is missing or stale, None when fresh (q fact never builds it)"""
+    st, why = store_state(path, root)
+    if st == 'fresh':
+        return None
+    how = 'py tools\\q\\q.py createscale --build, or qrefresh'
+    return f'create rows left out: {why} ({how})' if st == 'missing' else f'create rows read from a {st} creates.s1.json: {why} ({how})'
 
 
 def table_lines(rows):
@@ -337,7 +466,12 @@ def main(argv, con):
     ap.add_argument('--chain', action='store_true', help='for an expression scale: the q slice chain of the store')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--no-cache', action='store_true')
+    ap.add_argument('--root', help='the ours tree to judge against (default: this checkout); e.g. a past tree exported with git show')
+    ap.add_argument('--build', action='store_true', help='also write the store q fact reads as kind `create` (out/harness/index/creates.s1.json)')
     a = ap.parse_args(argv)
+    if a.build and a.root:   # the store is the library's answer for THIS checkout (q fact reads it as the tip's): a past tree is printed, never stored
+        raise CreateScaleError('--build takes no --root: the store answers for this checkout; print a past tree with --root alone')
+    root = os.path.abspath(a.root) if a.root else REPO_OURS
     src = qslice.QSource(con, use_cache=not a.no_cache)
     func = None
     if a.func:
@@ -348,14 +482,28 @@ def main(argv, con):
             if type(ex).__name__ == 'QError':
                 raise CreateScaleError(str(ex))
             raise
-    rows = run(src, REPO_OURS, INIT, func)
+    if a.build and func is not None:
+        raise CreateScaleError('--build takes no --func: the store holds every create')
+    OURS_READ.clear()
+    rows = run(src, root, INIT, func)
+    if a.build:
+        if not any(r.get('create') is not None for r in rows):
+            raise CreateScaleError('no create found (empty answer): the store is not written')
+        os.makedirs(os.path.dirname(STORE), exist_ok=True)
+        keep = [dict(r, game={k: v for k, v in r['game'].items() if k != 'vals'}) if r.get('game') else dict(r) for r in rows]
+        tmp = STORE + '.tmp%d' % os.getpid()
+        with open(tmp, 'w', encoding='utf-8') as fh:   # version and key first: store_head reads them without loading the rows
+            json.dump({'version': STORE_VERSION, 'key': store_key(con, root, OURS_READ), 'built': time.strftime('%Y-%m-%d %H:%M:%S'), 'root': root,
+                       'rows': keep}, fh, indent=1, default=str)
+        os.replace(tmp, STORE)   # a q fact reading meanwhile sees the old store or the new one, never half of one
+        print(f'q createscale: {len(keep)} rows -> {STORE}')
     if a.json:
         for r in rows:
             r.get('game', {}).pop('vals', None)
         print(json.dumps(rows, indent=1, default=str))
         return 0
     print(f'q createscale: record init sub_{INIT:08X} (record +0 = {fmt(struct.unpack(">f", struct.pack(">I", src.word(INIT_WORD)))[0])}), create sub_{CREATE:08X} (slot {SLOT}); '
-          f'ours = {REPO_OURS}')
+          f'ours = {root}')
     print('\n'.join(table_lines(rows)))
     if a.chain:
         sl = qslice.Slicer(src)

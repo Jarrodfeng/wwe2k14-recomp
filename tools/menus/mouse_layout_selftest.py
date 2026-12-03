@@ -10,7 +10,16 @@ The production headers are compiled UNCHANGED against tools\menus\mouse_layout_u
 3. S111 LAYOUTANCHOR: `--old-leafbox` (the anchor checks through the old anchor-4-only LeafBox, kept in the unit) must FAIL every
    check marked "(old wrong)" (9: anchors 0 / 1 / 2 / 3 / 5 / 7 in an anchor-4 group, the anchor-0 and anchor-5 groups, the lent
    size) and pass every check marked "(old right)".
-Exit 0 = all three held.
+4. S114 SELECT2: `--old-slotbox` (the slot step's checks through S111 MOUSEGRID's name-bar-only SlotBox, kept in the unit) must FAIL
+   every check marked "(old slotbox wrong)" (3: the plate, the controller icon, the COM's plate after P1 is done) and pass every
+   check marked "(old slotbox right)".
+5. S114 SLOTRACE: `--live-slotbox` (the hit test on the live hide flags, the SELECT2 SlotAt kept in the unit as LiveSlotAt) must
+   FAIL every check marked "(live read wrong)" (2: a click on participant 1 inside its hide window finds it, and is not the seated
+   slot's grace A) and pass every check marked "(live read right)".
+6. S114 SEATCLICK: `--fresh-zero` (the live set zeroed for the first frame after a stall, the SLOTRACE rule kept in the unit as
+   FreshZeroLive) must FAIL every check marked "(fresh zero wrong)" (3: after a stall a click on the seated slot's plate is its
+   A, on the other plate a walk back, on no slot the grace) and pass every check marked "(fresh zero right)".
+Exit 0 = all six held.
 """
 import os
 import shutil
@@ -70,6 +79,48 @@ def main():
             problems.append('twin old_leafbox: %d of %d "(old wrong)" checks FAIL (9 of 9 required)' % (len(wrong_failed), len(wrong)))
         if not right or len(right_ok) != len(right):
             problems.append('twin old_leafbox: %d of %d "(old right)" checks pass' % (len(right_ok), len(right)))
+        rc, out = run(exe, '--old-slotbox')
+        lines = out.splitlines()
+        wrong = [l for l in lines if l.endswith('(old slotbox wrong)')]
+        right = [l for l in lines if l.endswith('(old slotbox right)')]
+        wrong_failed = [l for l in wrong if l.startswith('FAIL ')]
+        right_ok = [l for l in right if l.startswith('ok  ')]
+        print('twin old_slotbox: unit %s; (old slotbox wrong) %d of %d FAIL; (old slotbox right) %d of %d ok'
+              % ('FAILS' if rc else 'PASSES', len(wrong_failed), len(wrong), len(right_ok), len(right)))
+        if rc == 0:
+            problems.append('twin old_slotbox: the unit still PASSES on the name-bar-only SlotBox')
+        if len(wrong) != 3 or len(wrong_failed) != len(wrong):
+            problems.append('twin old_slotbox: %d of %d "(old slotbox wrong)" checks FAIL (3 of 3 required)' % (len(wrong_failed), len(wrong)))
+        if not right or len(right_ok) != len(right):
+            problems.append('twin old_slotbox: %d of %d "(old slotbox right)" checks pass' % (len(right_ok), len(right)))
+        rc, out = run(exe, '--live-slotbox')
+        lines = out.splitlines()
+        wrong = [l for l in lines if l.endswith('(live read wrong)')]
+        right = [l for l in lines if l.endswith('(live read right)')]
+        wrong_failed = [l for l in wrong if l.startswith('FAIL ')]
+        right_ok = [l for l in right if l.startswith('ok  ')]
+        print('twin live_slotbox: unit %s; (live read wrong) %d of %d FAIL; (live read right) %d of %d ok'
+              % ('FAILS' if rc else 'PASSES', len(wrong_failed), len(wrong), len(right_ok), len(right)))
+        if rc == 0:
+            problems.append('twin live_slotbox: the unit still PASSES on the live-flag hit test')
+        if len(wrong) != 2 or len(wrong_failed) != len(wrong):
+            problems.append('twin live_slotbox: %d of %d "(live read wrong)" checks FAIL (2 of 2 required)' % (len(wrong_failed), len(wrong)))
+        if not right or len(right_ok) != len(right):
+            problems.append('twin live_slotbox: %d of %d "(live read right)" checks pass' % (len(right_ok), len(right)))
+        rc, out = run(exe, '--fresh-zero')
+        lines = out.splitlines()
+        wrong = [l for l in lines if l.endswith('(fresh zero wrong)')]
+        right = [l for l in lines if l.endswith('(fresh zero right)')]
+        wrong_failed = [l for l in wrong if l.startswith('FAIL ')]
+        right_ok = [l for l in right if l.startswith('ok  ')]
+        print('twin fresh_zero: unit %s; (fresh zero wrong) %d of %d FAIL; (fresh zero right) %d of %d ok'
+              % ('FAILS' if rc else 'PASSES', len(wrong_failed), len(wrong), len(right_ok), len(right)))
+        if rc == 0:
+            problems.append('twin fresh_zero: the unit still PASSES on the live set zeroed after a stall')
+        if len(wrong) != 3 or len(wrong_failed) != len(wrong):
+            problems.append('twin fresh_zero: %d of %d "(fresh zero wrong)" checks FAIL (3 of 3 required)' % (len(wrong_failed), len(wrong)))
+        if not right or len(right_ok) != len(right):
+            problems.append('twin fresh_zero: %d of %d "(fresh zero right)" checks pass' % (len(right_ok), len(right)))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for p in problems:

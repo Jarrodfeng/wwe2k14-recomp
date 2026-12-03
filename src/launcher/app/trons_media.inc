@@ -16,11 +16,10 @@
   std::vector<std::string> recent_log_;
   std::string last_exit_;
   char report_note_[4096] = {};
-  LogoSave logo_, logo_before_;
-  bool logo_loaded_ = false, importing_ = false;
+  LogoSave logo_;
+  bool logo_loaded_ = false;
   fs::file_time_type logo_stamp_{};
-  std::chrono::steady_clock::time_point logo_checked_;
-  std::array<ID3D11ShaderResourceView*, kLogoSlots> logo_tex_{};
+  std::vector<ID3D11ShaderResourceView*> logo_tex_;  // one per slot of logo_ (S113 LOGOSLOTS-F: 20 or 100)
   struct PngTex {
     ID3D11ShaderResourceView* srv = nullptr;
     int w = 0, h = 0;
@@ -28,10 +27,8 @@
   std::map<fs::path, PngTex> png_tex_;
   std::vector<fs::path> logo_picks_;
   int logo_pick_sel_ = 0, backup_sel_ = -1;
-  std::vector<LogoJob> logo_jobs_;
   std::map<fs::path, int> logo_forced_;  // automation only
   std::string logo_result_;
-  fs::path logo_result_file_;  // Session 27: --wwe2k14_input_result of the logo import
   std::vector<Backup> backups_;
 
 
@@ -84,12 +81,16 @@
                        : "Banner ring not set: " + err);
   }
 
+  // (S112 FRAMEIOCLEAR) the file's time is looked at once per file and again after ReadAgain (thumb_looked_); the probe (a decode) runs
+  // only when the file or its time changed. An assign / revert / Refresh resets thumb_. (Its time was stat'ed every frame.)
   void UpdateThumb(const fs::path& f) {
-    std::error_code ec;
     if (f.empty()) {
       thumb_.reset();
       return;
     }
+    if (thumb_ && thumb_->file == f && thumb_looked_) return;
+    thumb_looked_ = true;
+    std::error_code ec;
     const auto stamp = fs::last_write_time(f, ec);
     if (thumb_ && thumb_->file == f && thumb_->stamp == stamp) return;
     thumb_ = std::make_unique<Thumb>();
@@ -108,20 +109,18 @@
   // previews in TronCacheDir() (NNN.png / NNN.mp4: "Build previews"). A 320x320 original is a sheet: the big-screen
   // picture is its top 320x224; the strips below feed the banner screens circling the top of the arena (Jarrod), so
   // only the top part is shown.
-  // Disk is looked at once per tron every 2 s (cached), never per frame per tile.
+  // Disk is looked at once per tron (kept until ForgetMedia: assign / revert / Refresh / ReadAgain; S112 FRAMEIOCLEAR: it was every 2 s),
+  // never per frame per tile.
   struct Media {
     fs::path still, video;
     bool sheet_crop = false;  // a game original: crop 320x320 sheets
-    std::chrono::steady_clock::time_point checked;
   };
   std::map<int, Media> media_;
 
   const Media& MediaFor(int tron) {
-    const auto now = std::chrono::steady_clock::now();
     auto it = media_.find(tron);
-    if (it != media_.end() && now - it->second.checked < std::chrono::seconds(2)) return it->second;
+    if (it != media_.end()) return it->second;
     Media m;
-    m.checked = now;
     std::error_code ec;
     const fs::path ov = OverrideFor(paths_, tron);
     if (!ov.empty() && Lower(PathStr(ov.extension())) != ".bik2") {
@@ -137,7 +136,12 @@
     }
     return media_[tron] = m;
   }
-  void ForgetMedia() { media_.clear(); }  // after assign / revert / refresh
+  // After assign / revert / refresh and ReadAgain: the trons' files are looked at again (S112 FRAMEIOCLEAR: the media, the overrides, the
+  // stills' times, There's stats, the .bik2 headers, the previews' count).
+  void ForgetMedia() {
+    media_.clear(), override_of_.clear(), still_looked_.clear(), there_.clear(), bink_info_.clear();
+    previews_read_ = false;
+  }
 
   // Draws tron `tron` fitted into [a, b] (letterboxed). Returns false if there is nothing to show.
   bool DrawMedia(ImDrawList* dl, int tron, ImVec2 a, ImVec2 b, bool hovered, float rounding) {
@@ -164,13 +168,13 @@
     return true;
   }
 
-  // Still pictures: decoded by the ThumbLoader thread, turned into textures here; re-checked on disk every 2 s.
+  // Still pictures: decoded by the ThumbLoader thread, turned into textures here; the file's time looked at once until ForgetMedia
+  // (still_looked_; S112 FRAMEIOCLEAR: it was every 2 s). The old picture stays up until the new one is ready.
   struct StillTex {
     fs::path file;
     fs::file_time_type stamp;
     ID3D11ShaderResourceView* srv = nullptr;
     int w = 0, h = 0;
-    std::chrono::steady_clock::time_point checked;
     bool requested = false;
     ~StillTex() { ReleaseLater(srv); }
   };
@@ -190,15 +194,16 @@
 
   ID3D11ShaderResourceView* StillImage(int tron, const fs::path& f, int* w, int* h) {
     auto& t = stills_[tron];
-    const auto now = std::chrono::steady_clock::now();
     if (!t || t->file != f) {
       t = std::make_unique<StillTex>();
       t->file = f;
-    } else if (now - t->checked < std::chrono::seconds(2) || t->requested) {
+      still_looked_.erase(tron);
+    }
+    if (t->requested || still_looked_.count(tron)) {
       *w = t->w, *h = t->h;
       return t->srv;
     }
-    t->checked = now;
+    still_looked_[tron] = true;
     std::error_code ec;
     const auto stamp = fs::last_write_time(f, ec);
     if (t->srv && t->stamp == stamp) {
@@ -230,15 +235,16 @@
       c.exe = paths_.game_exe.wstring(), c.args = Widen(flag), c.workdir = paths_.launcher_dir.wstring();
       c.display = Quote(PathStr(paths_.game_exe)) + " " + flag;
     }
+    const std::string logo_note = LogoSlotsForRun(c);  // S113 LOGOSLOTS-F: the run's logo slot count (the one-time backup first)
     const std::string err = RunCommand(c);
-    Status(err.empty() ? "Building previews: the game opens, decodes every tron (about 2 minutes) and closes itself"
+    Status(err.empty() ? "Building previews: the game opens, decodes every tron (about 2 minutes) and closes itself" +
+                             (logo_note.empty() ? std::string() : ". " + logo_note)
                        : "Could not start the game: " + err);
   }
 
-  int CachedPreviews() {
-    const auto now = std::chrono::steady_clock::now();
-    if (now - previews_checked_ > std::chrono::seconds(2)) {
-      previews_checked_ = now;
+  int CachedPreviews() {  // (S112 FRAMEIOCLEAR) counted once; again after ForgetMedia (Build previews runs the game: PollGame's ReadAgain)
+    if (!previews_read_) {
+      previews_read_ = true;
       cached_previews_ = 0;
       std::error_code ec;
       for (const auto& e : fs::directory_iterator(TronCacheDir(), ec))

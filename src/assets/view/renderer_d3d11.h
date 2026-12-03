@@ -37,6 +37,11 @@ class RendererD3D11 : public Renderer {
   bool UpdateTexture(GpuModel& g, size_t slot, int w, int h, const uint8_t* rgba) override;
   void DropSpriteTextures() override { sprite_tex_.clear(); }
   void DropPendingReadbacks() override { for (bool& p : pick_.pending) p = false; }
+  bool ReadbackPending() const override {
+    for (bool p : pick_.pending)
+      if (p) return true;
+    return false;
+  }
   void AfterModelsDrop() override { if (ctx_) { ctx_->ClearState(); ctx_->Flush(); } }
   PickHit PickRead(const Camera& cam, int w, int h, int x, int y, std::string& err) override;
   bool LiveScreenReady() const override { return live_.srv != nullptr; }

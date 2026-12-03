@@ -31,9 +31,9 @@ inline constexpr uint32_t kScGuestModelTexNames = 73;   // S111 EYECUBE
 inline constexpr uint32_t kGuestModelLayout = 2;     // 2: F, palette nodes, effect name, sampler textures (CW-2b); 1 (CW-2) is refused (never produced outside the lane's branch)
 inline constexpr uint32_t kGmNoBytes = 0xFFFFFFFFu;
 inline constexpr uint32_t kGmResendFrames = 61;      // odd (CW2_review bug 6)
-inline constexpr uint32_t kGmMaxStride = 256, kGmMaxVertices = 1u << 20, kGmMaxIndices = 1u << 20;
+inline constexpr uint32_t kGmMaxStride = 256;   // the decoder's vertex (guest_model_draw.h DecodeVertices: 64 dwords). S113 OURCAPS: no vertex / index count cap (was 1M each): the bytes and the game's 16-bit ranges bound them
 inline constexpr uint32_t kGmMaxNodes = 20, kGmMaxTex = 6, kGmNameBytes = 16;   // the descriptor's palette holds <= 20 slots; a part keeps <= 6 sampler textures (more are counted, not carried)
-inline constexpr uint32_t kGmMaxTexBytes = 4u << 20;                              // one texture's blocks (a 2048 x 1024 BC3 is 2 MB; a 1024 x 1024 k_8_8_8_8 is exactly 4 MB, accepted: every test is `>`)
+inline constexpr uint32_t kGmMaxTexDim = 0x1FFFu + 3u;   // S113 OURCAPS: the GPU fetch's 13-bit width / height field + the border adjust (scene_live\guest_texture.h ShapeOfFetch): the format's bound, not a budget (was 4096 and 4 MB)
 enum GuestModelFlags : uint32_t {
   kGmN1 = 1,             // the part has a second draw range
   kGmExtraStreams = 2,   // the game binds extra 12-byte streams for it that this carrier does not hold: a HOLE, counted (the part is drawn without them; CW2_review item 8)
@@ -150,11 +150,11 @@ inline uint32_t GuestTexBytes(uint32_t width, uint32_t height, uint32_t format) 
 // Why a row is refused (empty = fine). Used by ParseRecord and the unit.
 inline const char* GuestModelRowProblem(const GuestModelPart& r, size_t blob_size) {
   if (r.version != kGuestModelLayout) return "unknown layout version";
-  if (r.vertex_count == 0 || r.vertex_count > kGmMaxVertices) return "vertex count out of range";
+  if (r.vertex_count == 0) return "vertex count out of range";
   if (r.stride < 4 || r.stride > kGmMaxStride || (r.stride & 3)) return "stride out of range";
-  if (r.index_count == 0 || r.index_count > kGmMaxIndices || r.index_count != uint64_t(r.n0) + r.n1) return "index ranges do not add up";
+  if (r.index_count == 0 || r.n0 > 0xFFFFu || r.n1 > 0xFFFFu || r.index_count != uint64_t(r.n0) + r.n1) return "index ranges do not add up";   // (the game's ranges are 16-bit halves)
   if (r.n1 && !(r.flags & kGmN1)) return "second range without the flag";
-  if (r.part >= r.parts || r.parts > 64) return "part number out of range";
+  if (r.part >= r.parts) return "part number out of range";
   if (r.node_count > kGmMaxNodes) return "palette size out of range";
   if (r.tex_count > kGmMaxTex) return "texture count out of range";
   for (uint32_t i = 0; i < r.tex_count; ++i)
@@ -166,18 +166,16 @@ inline const char* GuestModelRowProblem(const GuestModelPart& r, size_t blob_siz
 }
 inline const char* GuestModelTextureProblem(const GuestModelTexture& t, size_t blob_size) {
   if (t.format != 18 && t.format != 19 && t.format != 20 && t.format != 6) return "texture format is not BC1 / BC2 / BC3 / 8888";
-  if (!t.width || !t.height || t.width > 4096 || t.height > 4096) return "texture size out of range";
-  if (t.nbytes != GuestTexBytes(t.width, t.height, t.format) || t.nbytes > kGmMaxTexBytes) return "texture byte count does not match its size";
+  if (!t.width || !t.height || t.width > kGmMaxTexDim || t.height > kGmMaxTexDim) return "texture size out of range";
+  if (t.nbytes != GuestTexBytes(t.width, t.height, t.format)) return "texture byte count does not match its size";
   if (t.off != kGmNoBytes && ((t.off & 7) || uint64_t(t.off) + t.nbytes > blob_size)) return "texture bytes past the blob section";
   return "";
 }
 inline const char* GuestModelParamProblem(const GuestModelParam& p) {   // S111 GUESTHAIR
   if (p.kind != 0x0A && p.kind != 0x0D) return "parameter kind is not a scalar / vec4";
-  if (p.part >= 64) return "parameter part out of range";
   return "";
 }
 inline const char* GuestModelMatProblem(const GuestModelMat& m) {   // S111 EYECUBE
-  if (m.part >= 64) return "material part out of range";
   if (m.sampler != kGmMatNoSampler && m.t < 0) return "material sampler without a texture index";   // the reader keeps no sampler with t < 0
   return "";
 }

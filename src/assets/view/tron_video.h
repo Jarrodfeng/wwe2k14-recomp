@@ -41,10 +41,24 @@ class TronVideo {
   bool entrance_clock = false;  // set by the caller: t is the entrance clock (loops with loop_gap) rather than the preview clock
   double EntranceVideoTime(double ent_t_frames) const { return std::max(0.0, ent_t_frames / 60.0 - offset); }
   bool Applied() const { return applied_; }
+  // S114 VIEWEROPT (frame_pace.h): the stage shows an open video (the main loop asks its decoder often while it plays), and a picture went on
+  // the stage since the last TakeFresh (the loop draws only those frames: the video's rate, not the display's).
+  bool ShowsVideo() const {
+    if (!on || !live_) return false;
+    for (const Layer& L : layers_)
+      if (!L.failed && L.vp.IsOpen()) return true;
+    return false;
+  }
+  bool TakeFresh() {
+    const bool f = fresh_;
+    fresh_ = false;
+    return f;
+  }
   void Forget() { applied_ = false; }
 
   // Puts the picture for video time `t` on the stage's tron slots. `sync` = block and decode exactly t (shots, renders).
   void Update(Renderer& r, int wrestler, int arena, const std::string& media_dir, double t, bool sync) {
+    live_ = on && arena >= 0;  // S114 VIEWEROPT (ShowsVideo)
     if (!on || arena < 0) return;  // (wrestler < 0 = the match look: the arena's own MOV / MVAB videos)
     const std::string key = std::to_string(wrestler) + "|" + std::to_string(arena) + "|" + media_dir + "|" + ModKey(wrestler);
     if (key != key_) {
@@ -76,7 +90,7 @@ class TronVideo {
       }
       if (fresh) L.last = std::move(f), L.have = true;
       else if (!(L.have && L.gen != gen)) continue;  // nothing new, and the stage was not re-loaded
-      if (L.have) Apply(r, L, wrestler), L.gen = gen;
+      if (L.have) Apply(r, L, wrestler), L.gen = gen, fresh_ = true;
     }
   }
   // One line per layer for the command reply.
@@ -109,6 +123,7 @@ class TronVideo {
   std::vector<Layer> layers_ = std::vector<Layer>(3);
   std::string key_;
   bool applied_ = false;
+  bool live_ = false, fresh_ = false;  // S114 VIEWEROPT (ShowsVideo, TakeFresh)
 
   static std::string ModKey(int w) {
     const std::filesystem::path f = assets::mods_lookup::TronFor(w);

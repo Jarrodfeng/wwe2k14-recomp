@@ -7,19 +7,26 @@ r"""qscreens_store (lane SCREENJOIN2): which class takes a menu screen's input, 
                                                          q.main takes it out of argv, run() asks qblind.on()): the stored answers are off the sheets and off the
                                                          printed screens, and the lodged claims with them (an audit of a reader against the known answers)
     py tools\q\q.py screens --input --store ANSWER_FILE [--into STORE_COPY]
-                                                         a reader's answer blocks (ANSWER_FORMAT) into db\screens\input.json (--into: that file instead, a pilot's
-                                                         own copy until its answers are audited against the committed store); a block is refused when a class line's
-                                                         functions are not in its evidence (real_ties: a function that stores the class's vtables, or one of its
-                                                         own slot functions; the class vtables, the shared tick / fill / move / dispatch and any other address
-                                                         do not count), and so is a block for a screen another source settled; the others are
-                                                         stored (an entry replaces the screen's old one from the same source)
+                                                         a reader's answer blocks (ANSWER_FORMAT) into db\screens\input_screens.json (--into: that file instead, a
+                                                         pilot's own copy until its answers are audited against the committed store); a block is refused when a class
+                                                         line's functions are not in its evidence (real_ties: a function that stores the class's vtables, or one of
+                                                         its own slot functions; the class vtables, the shared tick / fill / move / dispatch and any other address
+                                                         do not count), and so is a block whose key (its screen and its first class's mixin) another source holds;
+                                                         the others are stored (S114 LODGE: one screen holds any number of blocks, one per main class; the blocks of a
+                                                         file replace that source's earlier blocks of the same screens)
+    py tools\q\q.py screens --store                      prints STORE_HELP: the rules above and the answer format
 
 Before this, `q screens --input` joined a class to a screen only by units (a heuristic cluster by link order), and the creation screens (mode:arena / caw / moves /
 threads / story) reached no class at all, while probes had settled each one. The store holds those answers; the heuristic fills only the screens with no entry.
 
-The store, db\screens\input.json, is our own words and addresses (no game text), one entry per screen:
-  screen, classes [{mixin, object, at, role, adapter}], row_rule, unknowns, evidence [addresses], confidence C | L | U, source (the note or the batch)
-  adapter = how a hover reaches the cursor the game moves: plain | scroll | outside cursor | child mixin | run-time base | edge paging | setter
+The store, db\screens\input_screens.json, is our own words and addresses (no game text), one block per screen and main class (S114 LODGE: it was
+db\screens\input.json, keyed by screen alone, so a second lane's class for a screen already held was refused):
+  screen, classes [{mixin, object, at, role, adapter}], row_rule, unknowns, evidence [addresses], confidence C | L | U, source (the note or the batch),
+  and optionally mode, cursor, cells, value, accept, rule, note, verdict (OPTIONAL)
+  adapter = how a hover reaches the cursor the game moves: plain | scroll | outside cursor | child mixin | run-time base | edge paging | setter | none
+The readers (`q screens --input`, the sheets) see one entry per screen: load_store merges a screen's blocks (merged()). Every class of the
+class table, settled or not, is answered by `q screens --vt` from the input-class view (tools\q\qscreens_classes.py: a cache built from this
+store, our rule rows, sources, notes and claims; never committed).
 Why its own file and not the read store or db\claims: the read store (read.s2.db) keys a reading on a UNIT and is not committed; a claim keys on ONE address.
 This answer keys on a SCREEN and joins several addresses; the claims stay in db\claims and each sheet shows the ones on its addresses.
 Pure logic + the store file here; the index is read through qscreens_input / qscreens_input_src (the class table cache) only by run() and write_sheets(). Selftest:
@@ -38,11 +45,13 @@ if HERE not in sys.path:
 
 import qscreens_input as I  # noqa: E402
 
-STORE_PATH = os.path.normpath(os.path.join(HERE, '..', '..', 'db', 'screens', 'input.json'))
-ADAPTERS = ('plain', 'scroll', 'outside cursor', 'child mixin', 'run-time base', 'edge paging', 'setter')
+STORE_PATH = os.path.normpath(os.path.join(HERE, '..', '..', 'db', 'screens', 'input_screens.json'))
+ADAPTERS = ('plain', 'scroll', 'outside cursor', 'child mixin', 'run-time base', 'edge paging', 'setter', 'none',
+            'element', 'element table')      # S114 LODGE: the cell's element from an adapter (computed / read from an image table); `A + B` = both
 MARKS = ('C', 'L', 'U')
 ADDR = re.compile(r'\b(?:sub_|0x)([0-9A-Fa-f]{8})\b')
-KEY = re.compile(r'^(screen|class|row rule|unknowns|evidence|confidence|source)\s*:\s*(.*)$', re.I)
+OPTIONAL = ('mode', 'cursor', 'cells', 'value', 'accept', 'rule', 'note', 'verdict', 'supersedes')      # S114 LODGE: a block's optional one-line fields
+KEY = re.compile(r'^(screen|class|row rule|unknowns|evidence|confidence|source|%s)\s*:\s*(.*)$' % '|'.join(OPTIONAL), re.I)
 DISPATCH = 0x823BC8C0  # the shared dispatch (slot 3 of every mixin the CREATEIN* notes dumped): like tick / fill / move, not a class's own address
 SLOTS = (1, 3, 4, 8, 22, 23, 24)      # tick, dispatch, move, fill, accept, back, post-move (the slots of every family the S111 CREATEIN* notes read)
 CAND_MAX = 16        # candidate classes written on one sheet (the stored ones first)
@@ -50,34 +59,74 @@ UNIT_MAX = 24        # units listed on one sheet
 CLAIM_MAX = 20       # lodged claim rows on one sheet
 PLANT = ''           # selftest only: 'heuristic_wins' = the planted twin in which the unit join overrides a stored entry (must FAIL the stored check)
 
-ANSWER_FORMAT = r"""Answer format (one block per screen; store: py tools\q\q.py screens --input --store ANSWER_FILE --into THE_STORE_COPY_YOUR_PLAN_LINE_NAMES):
+ANSWER_FORMAT = r"""Answer format (one block per screen and main class; store: py tools\q\q.py screens --input --store ANSWER_FILE [--into THE_STORE_COPY_YOUR_PLAN_LINE_NAMES]):
 ### SCREEN
-screen: SCREEN
-class: mixin 0xMIXINVT | object 0xOBJECTVT | at +OFF | role WHAT IT IS ON THE SCREEN | adapter plain|scroll|outside cursor|child mixin|run-time base|edge paging|setter
-(one class: line per class that takes presses on the screen; the main one first)
+screen: SCREEN (a mode:NAME label or the screen's own name; one screen holds several blocks, one per main class)
+class: mixin 0xMIXINVT | object 0xOBJECTVT | at +OFF | role WHAT IT IS ON THE SCREEN | adapter plain|scroll|outside cursor|child mixin|run-time base|edge paging|setter|none
+(one class: line per class that takes presses on the screen; the main one first: the block's key is its screen and this first mixin)
 row rule: which element row k draws, or why it is not known
-unknowns: what the sheet does not settle
+unknowns: what the block does not settle
 evidence: the addresses that show it (ctor / slot functions / claims on the sheet); the class vtables alone are not evidence
-confidence: C (the code on the sheet settles it) | L | U
-source: your batch name"""
+confidence: C (the code settles it) | L | U
+source: your note or batch name
+optional, one line each: mode: | cursor: (the cursor words) | cells: | value: (value / arrows / tabs) | accept: (what A does) | rule: (the src\mouse_rules row names) | note: (the note's path) | verdict: (served | online | base | dead | no input | open)
+supersedes: THE_EARLIER_SOURCE (a later note's correction of a block another source stored for the same screen and main class: it replaces it, the old block kept under history)"""
+STORE_HELP = ('q screens --input --store ANSWER_FILE [--into STORE_COPY]: the `### SCREEN` blocks of ANSWER_FILE into db\\screens\\input_screens.json (--into: that '
+              'file instead). A block is keyed by its screen and its FIRST class line\'s mixin, so a screen holds any number of blocks (one per main class); '
+              'the blocks of a file replace the earlier blocks of the same screens from the same source; a block whose key another source holds is refused '
+              'unless it says `supersedes: THAT_SOURCE` (a later note\'s correction: it replaces that block, which is kept under the new one\'s history). '
+              'Refused too: no class line, a malformed class line, a confidence not C / L / U, evidence citing no '
+              'address beyond its own vtables, a class line none of whose functions the evidence names (a ctor or an own slot function).\n\n' + ANSWER_FORMAT)
 
 
 # ---------------------------------------------------------------- the store file
-def load_store(path=None):
-    """-> {screen: entry}; a missing file is an empty store"""
+def load_entries(path=None):
+    """-> [block] as stored; a missing file is an empty store"""
     p = path or STORE_PATH
     if not os.path.exists(p):
-        return {}
+        return []
     with open(p, encoding='utf-8') as f:
-        d = json.load(f)
-    return {e['screen']: e for e in d.get('screens', [])}
+        return list(json.load(f).get('screens', []))
+
+
+def entry_key(e):
+    """a block's key (S114 LODGE): its screen and its first class's mixin"""
+    return (e['screen'], e['classes'][0]['mixin'] if e.get('classes') else None)
+
+
+def merged(es):
+    """a screen's blocks as ONE reader entry: the block itself when there is one; else the classes of all, the evidence in order, the row rules /
+    unknowns / optional fields joined with their sources, the sources joined, the weakest confidence, and the blocks under 'parts'"""
+    if len(es) == 1:
+        return es[0]
+    rank = {m: i for i, m in enumerate(MARKS)}
+    out = {'screen': es[0]['screen'], 'classes': [c for e in es for c in e['classes']],
+           'evidence': list(dict.fromkeys(a for e in es for a in e.get('evidence') or [])),
+           'confidence': max((e.get('confidence') or 'U' for e in es), key=lambda m: rank.get(m, len(MARKS))),
+           'source': ' + '.join(dict.fromkeys(e.get('source') or '?' for e in es)), 'parts': es}
+    for k in ('row_rule', 'unknowns') + OPTIONAL:
+        if any(e.get(k) for e in es):
+            out[k] = ' || '.join('[%s] %s' % (e.get('source') or '?', e.get(k) or '-') for e in es)
+    return out
+
+
+def load_store(path=None):
+    """-> {screen: entry}: the reader view, one entry per screen (several blocks of a screen merged: merged())"""
+    by = {}
+    for e in load_entries(path):
+        by.setdefault(e['screen'], []).append(e)
+    return {s: merged(es) for s, es in by.items()}
 
 
 def save_store(entries, path=None):
+    """entries: a list of blocks (or a {screen: entry} reader view: its parts are written)"""
+    if isinstance(entries, dict):
+        entries = [x for e in entries.values() for x in (e.get('parts') or [e])]
     p = os.path.abspath(path or STORE_PATH)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    about = 'q screens --input: the class whose mixin takes each menu screen\'s presses, settled from code (tools/q/qscreens_store.py). Our words and addresses only.'
-    body = ',\n'.join(' ' + json.dumps(entries[k], sort_keys=True) for k in sorted(entries))      # one screen per line: a diff shows the screen that changed
+    about = ('q screens --input: the classes whose mixins take each menu screen\'s presses, settled from code, one block per screen and main class '
+             '(tools/q/qscreens_store.py). Our words and addresses only.')
+    body = ',\n'.join(' ' + json.dumps(e, sort_keys=True) for e in sorted(entries, key=lambda e: (e['screen'], e.get('source') or '', entry_key(e)[1] or '')))
     tmp = '%s.tmp%d' % (p, os.getpid())
     with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
         f.write('{"about": %s,\n "screens": [\n%s\n]}\n' % (json.dumps(about), body))
@@ -107,7 +156,7 @@ def parse_class(text):
             d['adapter'] = v.lower()
     if d['mixin'] is None:
         return 'a class line names no mixin vtable'
-    if d['adapter'] not in ADAPTERS:
+    if any(x.strip() not in ADAPTERS for x in d['adapter'].split('+')):
         return 'adapter %r is not one of: %s' % (d['adapter'], ', '.join(ADAPTERS))
     return d
 
@@ -174,6 +223,8 @@ def parse_answer(text, source='', ties=None):
                 e['confidence'] = rest[:1].upper()
             elif key == 'source':
                 e['source'] = rest or source
+            elif key in OPTIONAL and rest:
+                e[key] = rest
         own = {v for c in e['classes'] for v in (c['mixin'], c['object']) if v}
         if bad:
             refused.append((b['label'], bad))
@@ -193,37 +244,50 @@ def parse_answer(text, source='', ties=None):
 
 def store_main(answer_path, store_path=None, out=print, ties=None):
     """`screens --input --store FILE`: 0 every block stored, 1 some refused (the rest stored), 2 nothing stored. ties: real_ties() (the index) unless given.
-    A block replaces a screen's entry only when it comes from the same source (review: a reader's batch, stored into the committed file, would otherwise
-    overwrite a screen a note settled; a correction of a note's answer is made under that note's source)"""
+    S114 LODGE: a block is keyed by (screen, first mixin), so one screen holds many blocks; the blocks of the file replace the earlier blocks of the same
+    screens from the same source (a corrected screen is re-stored whole). A block whose key another source holds is refused (review: a reader's batch,
+    stored into the committed file, would otherwise overwrite a block a note settled; a correction of a note's answer is made under that note's source)"""
     with open(answer_path, encoding='utf-8', errors='replace') as f:
         entries, refused = parse_answer(f.read(), os.path.splitext(os.path.basename(answer_path))[0], real_ties() if ties is None else ties)
-    st = load_store(store_path)
-    for e in [e for e in entries if st.get(e['screen'], {}).get('source', e['source']) != e['source']]:
+    entries = list({entry_key(e): e for e in entries}.values())      # the same key twice in one file: the later block
+    old = load_entries(store_path)
+    held = {entry_key(e): e for e in old}
+    name = (lambda s: os.path.splitext(os.path.basename((s or '').strip().replace('\\', '/')))[0].upper())   # docs/.../X.md = X.md = X
+    gone = []                                   # the superseded blocks, each kept under its successor's history
+    for e in [e for e in entries if held.get(entry_key(e), e).get('source') != e['source']]:
+        h = held[entry_key(e)]
+        if e.get('supersedes') and name(e['supersedes']) == name(h.get('source')):
+            e['history'] = (h.get('history') or []) + [{k: v for k, v in h.items() if k != 'history'}]
+            gone.append(id(h))
+            continue
         entries.remove(e)
-        refused.append((e['screen'], 'already settled by %s (source %s does not replace it; a correction is stored under the settling source)'
-                        % (st[e['screen']]['source'], e['source'])))
+        refused.append((e['screen'], 'already settled by %s for mixin %s (source %s does not replace it: a later note\'s correction says '
+                        '`supersedes: %s`; another main class of the screen is a block of its own)' % (h.get('source'), entry_key(e)[1], e['source'], h.get('source'))))
     for lab, why in refused:
         out('REFUSED %s: %s' % (lab, why))
     if not entries:
-        out('q screens --input --store: nothing stored (%d blocks refused)' % len(refused))
+        out('q screens --input --store: nothing stored (%d blocks refused); the rules and the format: q screens --store' % len(refused))
         return 2
-    for e in entries:
-        st[e['screen']] = e
+    mine = {(e['screen'], e['source']) for e in entries}
+    st = [e for e in old if (e['screen'], e.get('source')) not in mine and id(e) not in gone] + entries
     save_store(st, store_path)
-    out('q screens --input --store: %d stored (%s), %d refused; store %s now holds %d screens' % (
-        len(entries), ', '.join(e['screen'] for e in entries), len(refused), store_path or STORE_PATH, len(st)))
+    out('q screens --input --store: %d stored (%s), %d refused; store %s now holds %d blocks for %d screens' % (
+        len(entries), ', '.join(e['screen'] for e in entries), len(refused), store_path or STORE_PATH, len(st), len({e['screen'] for e in st})))
     return 1 if refused else 0
 
 
 # ---------------------------------------------------------------- printed rows
 def stored_lines(label, entry, by_vt, detail=True):
     """the STORED block of a screen: one line per stored class, the row rule, unknowns, evidence; then the class table's lines of each class"""
-    out = ['%s  [STORED answer, %s, %s: db\\screens\\input.json]' % (label, entry.get('confidence') or '?', entry.get('source') or '?')]
+    out = ['%s  [STORED answer, %s, %s: db\\screens\\input_screens.json]' % (label, entry.get('confidence') or '?', entry.get('source') or '?')]
     for c in entry['classes']:
         out.append('  mixin vt %s  object vt %s  at this+%s: %s (adapter %s)' % (c['mixin'], c.get('object') or '?', c.get('at') if c.get('at') is not None else '?',
                                                                             c.get('role') or '-', c.get('adapter') or '?'))
     out.append('  row rule (stored): %s' % (entry.get('row_rule') or '-'))
     out.append('  unknowns: %s' % (entry.get('unknowns') or '-'))
+    out += ['  %s: %s' % (k, entry[k]) for k in OPTIONAL if entry.get(k)]
+    if entry.get('history'):
+        out.append('  history: replaces the block of %s (kept in the store under history)' % ', '.join(h.get('source') or '?' for h in entry['history']))
     out.append('  evidence: %s' % (' '.join(entry.get('evidence') or []) or '-'))
     if detail:
         for c in entry['classes']:
@@ -255,6 +319,15 @@ def run(joined, units, c, rx, a, table=None, store=None):
     import qblind
     blind = qblind.on()       # q's one blind switch: q.main takes --blind out of argv (no verb sees it); our stored answers are labels, so they are off
     store = {} if blind else load_store() if store is None else store
+    import qscreens_classes         # S114 LODGE: the input-class view (a cache, rebuilt when its inputs change); its ctor roles put each class's real ctor first
+    cls = {'meta': {}, 'classes': []} if blind else qscreens_classes.load()
+    qscreens_classes.order_ctors(table, cls)
+    if a.vt and not blind:          # the stored class entry first (any of the input classes, by mixin / object vt or ctor), then the class table's lines
+        vt, ls = qscreens_classes.vt_lines(a.vt, cls)
+        print('\n'.join(ls))
+        if vt is None:
+            return 0
+        a.vt = '0x%08X' % vt
     if a.unit is not None or a.vt:
         return I.run(joined, units, c, rx, a, table)
     view = [s for s in joined if not rx or rx.search(' | '.join([s['name']] + [h[0] for h in s['hits']]))]
@@ -272,7 +345,7 @@ def run(joined, units, c, rx, a, table=None, store=None):
             continue
         print('\n'.join(screen_lines(lab, rows, store.get(lab), by_vt, a.all)))
     nst = sum(1 for lab, _ in sel if lab in store)
-    print('shown %d of %d screens; %d with a STORED answer (db\\screens\\input.json), the others a GUESS' % (len(sel), len(joined), nst))
+    print('shown %d of %d screens; %d with a STORED answer (db\\screens\\input_screens.json), the others a GUESS' % (len(sel), len(joined), nst))
     print(I.totals_line(table, sum(1 for lab, r in sel if r or lab in store), len(view)))
     print('(STORED = a code-settled answer, tools/q/qscreens_store.py; GUESS = a class joined to a screen by units, a heuristic cluster by link order: see q unit; '
           '`unknown` = nothing in the object reads it; modal slots %s)' % ', '.join('%s %s' % kv for kv in sorted(table['slots'].items())))

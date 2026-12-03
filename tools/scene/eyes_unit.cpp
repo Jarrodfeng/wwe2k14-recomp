@@ -4,6 +4,10 @@
 // and the planted twin (every piece at alpha 1, the bug) is CAUGHT: it differs from the latched row on at least one piece (the eyelid layer, id 20002, when the record holds one).
 // Usage: eyes_unit FILE.rsc | CAPTURE_DIR --frame N [more files / --frame ...] [--quiet]     Exit 0 = proof holds on every record, 1 = a failure, 2 = a record did not read.
 // Build: tools\scene\build_eyes_unit.ps1 (compile only: record_io + this file).
+// The check run (tools\handback\check_units.py; S112: the units row BLOCKED on this unit's undeclared args): the two entrance-era records lane EYF
+// proved on (its old gate row s103_EYF.unit); out\ is scratch, so when they are gone the run is "not run: needs data", never a PASS.
+// check-args: out\s103\cvo\zipx\case_20261117_112821_567_0_pc_run_exit\scene\frame_000316.rsc out\s103\cvo\zipx\case_20261117_112821_567_0_pc_run_exit\scene\frame_000619.rsc --quiet
+// check-needs: {root}\out\s103\cvo\zipx\case_20261117_112821_567_0_pc_run_exit\scene\frame_000316.rsc
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

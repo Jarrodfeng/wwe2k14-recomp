@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -328,12 +329,10 @@ inline bool EffectBlends(const std::string& shader) {
 // model a SUBM piece for the draw split (assets\char_draw_layer.h Translucent: a stock owner's pieces are drawn in its translucent draw).
 inline bool BuildModel(const SceneTables& t, Store& store, uint32_t model, assets::Model& out, BuildStats& st, bool flat_diffuseless = false, int piece_key = 0) {
   st = BuildStats{};
-  const GuestModelPart* by_part[64] = {};
+  std::map<uint32_t, const GuestModelPart*> by_part;   // S113 OURCAPS: part number -> its row (a later row of the part replaces it, as before); no part cap of ours (was a 64-slot array)
   uint32_t parts = 0;
   for (const GuestModelPart& r : t.guest_models.parts)
-    if (r.model == model && r.part < 64) {
-      by_part[r.part] = &r, parts = r.parts;
-    }
+    if (r.model == model) by_part[r.part] = &r, parts = r.parts;
   if (!parts) return st.why = "no guest-model rows for this object", false;
   st.parts = parts;
   out = assets::Model{};
@@ -344,12 +343,15 @@ inline bool BuildModel(const SceneTables& t, Store& store, uint32_t model, asset
   // S111 LAYERS (CAWPASS folded in: assets\char_draw_layer.h DrawRank): the parts are built in the game's draw order inside this model, the opaque node's parts first, then a created character's
   // translucent layers 5, 6, 7, each stable in part order; with SeeOrder::Game the build order is the draw order of the blended parts. A row without draw words keeps its place. Draw plant 21 = the part order.
   const auto rank = [&](uint32_t p) {
-    const GuestModelPart* r = p < 64 ? by_part[p] : nullptr;
+    const auto it = by_part.find(p);
+    const GuestModelPart* r = it != by_part.end() ? it->second : nullptr;
     if (!r || !(r->flags & kGmDrawWords) || g_draw_plant == 20) return 0;
     return assets::char_layer::DrawRank((r->flags & kGmCreated) != 0, piece_key != 0, int((r->flags & kGmTagMask) >> kGmTagShift));
   };
-  std::vector<uint32_t> order(parts);
-  for (uint32_t p = 0; p < parts; ++p) order[p] = p;
+  std::vector<uint32_t> order;   // the parts the record holds, in part order; every part number below `parts` without a row is a hole (counted: the build is refused below, as before)
+  for (const auto& [p, row] : by_part)
+    if (p < parts && row) order.push_back(p);
+  st.hole_parts = parts - uint32_t(order.size());
   if (g_draw_plant != 21) std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return rank(a) < rank(b); });
   for (const uint32_t p : order) {
     const GuestModelPart* r = by_part[p];

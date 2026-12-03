@@ -32,6 +32,11 @@ void ModsPanel::Refresh() {
       r.id = e.id, r.yours = true, r.bink = e.bink, r.file = ml::U8(e.file.filename()), r.bytes = e.bytes;
     }
   for (auto& kv : m) rows_.push_back(kv.second);
+  chars_.clear();  // (S112 FRAMEIOCLEAR) CHARACTERS: listed here (a scan, the folder's change, an import / remove, ReadAgain), not every frame
+  try {
+    for (const auto& c : assets::char_mods::List(true)) chars_.push_back({c.id, c.name});
+  } catch (...) {
+  }
   if (!ml::Cfg().dir.empty())
     for (const auto& [id, b] : ml::ScanBanners())
       banners_.push_back({id, b.mode == ml::BannerMode::kFile ? "file: " + ml::U8(b.file.filename()) : ml::BannerName(b.mode)});
@@ -65,24 +70,29 @@ void ModsPanel::Select(int id, Queue* q) {
   else run();
 }
 
-void ModsPanel::Poll() {
+bool ModsPanel::Poll() {
+  bool shown = false;  // S114 VIEWEROPT: something on screen changed (Ui::FrameDueMs)
   try {  // runs outside the viewer's Safe(): an odd file name or a vanished folder must never end the process
     if (const int g = ml::DecodeGen().load(); g != seen_gen_) {  // a worker finished a decode: show the mod
       seen_gen_ = g;
       Cmd("{\"cmd\":\"mods_refresh\"}");
+      shown = true;
     }
     const auto now = std::chrono::steady_clock::now();
-    if (now - last_poll_ < std::chrono::seconds(1)) return;
+    if (now - last_poll_ < std::chrono::seconds(1)) return shown;
     last_poll_ = now;
     const std::string sig = ml::DirSig();
     if (sig != dir_sig_) {
       dir_sig_ = sig;
       Refresh();
+      shown = true;
     }
-    if (sel_ >= 0 && SelSig(sel_) != shown_sig_) Select(sel_, nullptr);  // the shown tron's file (or its banner) changed: redraw the stage
+    if (sel_ >= 0 && SelSig(sel_) != shown_sig_) Select(sel_, nullptr), shown = true;  // the shown tron's file (or its banner) changed: redraw the stage
   } catch (...) {
     note_ = "could not read the mods folder";
+    shown = true;
   }
+  return shown;
 }
 
 void ModsPanel::Draw(float d, Queue& q) {
@@ -195,13 +205,8 @@ void ModsPanel::Draw(float d, Queue& q) {
   }
   // Session 98: CHARACTERS (custom characters = community .pac files; copied to <mods>\characters, shown in the wrestler picker under CUSTOM)
   {
-    std::vector<assets::char_mods::Entry> chars;
-    try {
-      chars = assets::char_mods::List(true);
-    } catch (...) {
-    }
     left();
-    const std::string chead = "CHARACTERS (" + std::to_string(chars.size()) + ")";
+    const std::string chead = "CHARACTERS (" + std::to_string(chars_.size()) + ")";
     if (ImGui::TreeNodeEx(chead.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::BeginDisabled(!have);
       if (ImGui::Button("IMPORT CHARACTER...")) {
@@ -230,6 +235,7 @@ void ModsPanel::Draw(float d, Queue& q) {
           }
           SetNote(r, (who.empty() ? std::string("Character") : who) + " imported: in the wrestler list under CUSTOM" +
                          (ml::Cfg().on ? "" : " (switch USE MY MODS on to see it)") + (warn.empty() ? "" : ". Warning: " + warn));
+          scanned_ = false, ++chars_gen_;  // (S112 FRAMEIOCLEAR) CHARACTERS and the scene bar's CUSTOM list are listed again
         });
       }
       if (!ml::Plat().pick_character && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("No file picker on this platform");
@@ -238,10 +244,10 @@ void ModsPanel::Draw(float d, Queue& q) {
       if (ImGui::Button("REMOVE##char")) confirm_remove_char_ = true;
       ImGui::EndDisabled();
       ImGui::EndDisabled();
-      if (chars.empty()) ImGui::TextDisabled("(none yet: import a character .pac or a .zip that holds one)");
-      for (const auto& c : chars) {
-        ImGui::PushID(c.id);
-        if (ImGui::Selectable(c.name.c_str(), sel_char_ == c.name)) sel_char_ = c.name;
+      if (chars_.empty()) ImGui::TextDisabled("(none yet: import a character .pac or a .zip that holds one)");
+      for (const auto& [id, name] : chars_) {
+        ImGui::PushID(id);
+        if (ImGui::Selectable(name.c_str(), sel_char_ == name)) sel_char_ = name;
         if (!C.on) {
           ImGui::SameLine();
           ImGui::TextColored(kDim, "(off)");
@@ -260,6 +266,7 @@ void ModsPanel::Draw(float d, Queue& q) {
           const std::string r = Cmd("{\"cmd\":\"char_remove\",\"name\":\"" + jl::Esc(nm) + "\",\"confirm\":true}");
           SetNote(r, nm + " moved to " + ml::Plat().recycle_name);
           sel_char_.clear();
+          scanned_ = false, ++chars_gen_;  // (S112 FRAMEIOCLEAR) CHARACTERS and the scene bar's CUSTOM list are listed again
         });
         ImGui::CloseCurrentPopup();
       }

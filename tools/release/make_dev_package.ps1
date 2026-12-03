@@ -64,7 +64,7 @@ $bad = Get-ChildItem $stage -Recurse -File | Where-Object {
     $rel -match '/(game_data|out|thirdparty)/'
 }
 # Committed PNGs are our own (exe icon, launcher logo: CLAUDE.md exceptions); anything else is refused.
-$allowed = @('wwe2k14-recomp/game_logo.png', 'wwe2k14-recomp/assets/launcher/wwe2k14_logo.png')
+$allowed = @('wwe2k14-recomp/game_logo.png', 'wwe2k14-recomp/assets/launcher/wwe2k14_logo.png', 'wwe2k14-recomp/assets/launcher/mods_tile_bg.jpg')
 $bad = @($bad | Where-Object { $_.FullName.Substring($stage.Length + 1).Replace('\', '/') -notin $allowed })
 if ($bad.Count) { Fail "refused, game-type or private files in the package:`n$(($bad | ForEach-Object { $_.FullName }) -join "`n")" }
 "content check: PASS (no game files, no generated C++ apart from generated\rexglue.cmake, no keys or APKs)"

@@ -1,0 +1,104 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 6: OPTIONS > GAMEPLAY > BALANCING > list 51 rows at their real x (about 165..330), DAMAGE page value rows and arrows.
+on_fail quit
+log bench: start scene mouse_rt6_options
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_options
+wait_frames 90
+press_until_state DOWN cursor 2 8 30 5 if_needed
+press_until_state A menu 20 8 60 5
+wait_frames 90
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu !=20 8 60 5
+wait_frames 150
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 BALANCING
+wait_frames 20
+log rt: click left 220 484 BALANCING
+mouse_click left 220 484
+wait_frames 250
+screenshot rt6_list51
+mouse_move 220 464
+wait_frames 25
+log rt: hover 220 464 row 0
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 DAMAGE
+mouse_move 220 504
+wait_frames 25
+log rt: hover 220 504 GENERAL
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 DAMAGE
+wait_frames 20
+log rt: click left 220 484 DAMAGE
+mouse_click left 220 484
+wait_frames 250
+screenshot rt6_damage
+mouse_move 330 234
+wait_frames 25
+log rt: hover 330 234 value row 0 label
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 value row 0 left
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 value row 0 right
+mouse_move 330 258
+wait_frames 25
+log rt: hover 330 258 value row 1 label
+mouse_move 741 258
+wait_frames 25
+log rt: hover 741 258 value row 1 left
+mouse_move 1064 258
+wait_frames 25
+log rt: hover 1064 258 value row 1 right
+mouse_move 330 282
+wait_frames 25
+log rt: hover 330 282 value row 2 label
+mouse_move 741 282
+wait_frames 25
+log rt: hover 741 282 value row 2 left
+mouse_move 1064 282
+wait_frames 25
+log rt: hover 1064 282 value row 2 right
+mouse_move 330 306
+wait_frames 25
+log rt: hover 330 306 value row 3 label
+mouse_move 741 306
+wait_frames 25
+log rt: hover 741 306 value row 3 left
+mouse_move 1064 306
+wait_frames 25
+log rt: hover 1064 306 value row 3 right
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 row0 right arrow
+wait_frames 20
+log rt: click left 1064 234 row0 right arrow
+mouse_click left 1064 234
+wait_frames 60
+screenshot rt6_dmg_r0
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 row0 left arrow
+wait_frames 20
+log rt: click left 741 234 row0 left arrow
+mouse_click left 741 234
+wait_frames 60
+screenshot rt6_dmg_l0
+mouse_move 903 258
+wait_frames 25
+log rt: hover 903 258 row1 value text
+wait_frames 20
+log rt: click left 903 258 row1 value text
+mouse_click left 903 258
+wait_frames 60
+screenshot rt6_dmg_t1
+log bench: done
+wait_frames 20
+quit

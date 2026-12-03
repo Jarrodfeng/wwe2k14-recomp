@@ -1,12 +1,12 @@
 // scs_unit: lane SCS's offline proof (Session 103 overnight, docs\research\s103\RFF.md part B; 0 game runs, no GPU). The in-scene 2D rows (the screen flashes and the lens flares, Quad2D::pass == kQpSceneColour)
 // are drawn by OUR scene hook inside the scene pass, not dropped:
-//   [SCS HOOK]   LiveScene2D (frame_hooks.h) keeps exactly the scene-colour rows of the record, in seq order, and records them at Stage::AfterBlended only; a record whose 2D tap did not run gives it nothing
+//   [SCS HOOK]   LiveScene2D (frame_hooks.h) keeps exactly the scene-colour rows of the record, in seq order, and records them at Stage::BeforeRekeyed only (S112 CUTFRONT); a record whose 2D tap did not run gives it nothing
 //   [SCS DRAW]   a planted scene-colour flash row (T_Rect, additive, z off) is drawn as one additive draw with no depth test, no depth write
 //   [SCS DEPTH]  a lens flare row (T_Sprite, matrix-placed, additive, z test on, z write off) takes the game's depth state: test on, write off, our forward LEQUAL, the row's clip z kept as it is (system z scale 1,
 //                offset 0: S110 STARFRONT, the game's reversal is its viewport's, so the lens element's z 0.996 stays far);
 //                Append WITHOUT Context::scene_depth (the final-image path) keeps every depth test off (the F rows are unchanged)
 // Planted twin (RDR_Q2D_PLANTS, --plant scene_z_ignored): the depth state / flip is not taken -> [SCS DEPTH] must fail. The old FateOf drop is the text lint scs_lint.py's twin (scene_host.cpp is not unit-testable here).
-// S105 A4B adds [SCS EARLY] (the pre-3D split at BeforeOpaque / AfterBlended), [WALK] (the main walk's begin / end and the kQhPre3DCat mark), [SCS FLAT] (the flat-frame scene rows on F), each with a planted twin.
+// S105 A4B adds [SCS EARLY] (the pre-3D split at BeforeOpaque / BeforeRekeyed), [WALK] (the main walk's begin / end and the kQhPre3DCat mark), [SCS FLAT] (the flat-frame scene rows on F), each with a planted twin.
 // entry: rdr_scene::LiveScene2D::Record (the stage hook the live frame calls), rdr_scene::walkcat::Walk::Begin / End / Mark (what the sub_82C3B200 / sub_82C3B218 hooks and the op-19 recorder call), rdr_scene::q2d::Append (the in-scene lambda's draw), wwe2k14::scene_host::FateOf (DrawRows' per-row decision). The helpers Flash / Lens / Final / SetRows only build the planted rows the entries are fed: production rows come from the tap (src\caw_text.h is a different Flash).
 // Planted twin scene_z_flipped (S110 STARFRONT, plant 74): the old flip z' = w - z of a z-tested row -> [SCS DEPTH] must fail.
 // S111 ZFINAL adds [ZFINAL] (a z-tested lens row the target model classed Final, recorded inside the game's scene pass (op 73 .. op 74), behind a nearer body, is hidden) and [ZFINAL RULE] (the bracket decides, not a
@@ -111,15 +111,16 @@ static void HookChecks() {
   hook.Record(Stage::Maps, ctx, fb);
   hook.Record(Stage::BeforeOpaque, ctx, fb);
   hook.Record(Stage::BeforePost, ctx, fb);
-  Check(calls == 0, "SCS HOOK", "the hook records nothing at any stage but AfterBlended");
-  hook.Record(Stage::AfterBlended, ctx, fb);
+  hook.Record(Stage::AfterBlended, ctx, fb);   // S112 CUTFRONT: the late rows are drawn before the re-keyed rank (BeforeRekeyed), no longer after the whole blended list
+  Check(calls == 0, "SCS HOOK", "the hook records nothing at any stage but BeforeRekeyed");
+  hook.Record(Stage::BeforeRekeyed, ctx, fb);
   Check(calls == 1 && last_phase == LiveScene2D::kPhaseOnly && seen_frame == 77 && seqs.size() == 2 && seqs[0] == 2 && seqs[1] == 3 && passes[0] == kQpSceneColour && passes[1] == kQpSceneColour, "SCS HOOK",
-        "one call at AfterBlended with exactly the scene-colour rows (the flash, the lens) in seq order, the record's guest frame; the final / offscreen rows are not its");
+        "one call at BeforeRekeyed with exactly the scene-colour rows (the flash, the lens) in seq order, the record's guest frame; the final / offscreen rows are not its");
   SceneTables nt = t;
   nt.quad2d_holes = kQuad2DNotTaken;
   hook.SetRows(nt);
   calls = 0;
-  hook.Record(Stage::AfterBlended, ctx, fb);
+  hook.Record(Stage::BeforeRekeyed, ctx, fb);
   Check(calls == 0 && hook.rows() == 0, "SCS HOOK", "a record whose 2D tap did not run gives the hook no rows");
   {   // S111 ZFINAL2: every scene-colour row is the hook's, whatever its site (the game's scene pass is the op 73 .. op 74 bracket, not a site list; was fix 3's two sites)
     Quad2D other = Flash(6);
@@ -129,7 +130,7 @@ static void HookChecks() {
     hook.SetRows(ot);
     Check(hook.rows() == 3, "SCS HOOK", "every scene-colour row is taken, whatever its site: the flash, a glyph-site row, the lens");
   }
-  {   // S105 A4B: a row the tap marked kQhPre3DCat (CAF's category-3 black quad) is drawn at BeforeOpaque, BEFORE the 3D; the late rows still at AfterBlended; the report continues across the two calls
+  {   // S105 A4B: a row the tap marked kQhPre3DCat (CAF's category-3 black quad) is drawn at BeforeOpaque, BEFORE the 3D; the late rows at BeforeRekeyed (S112 CUTFRONT); the report continues across the two calls
     Quad2D early = Flash(1);
     early.have |= kQhPre3DCat;
     SceneTables et;
@@ -147,15 +148,15 @@ static void HookChecks() {
     eh.SetRows(et);
     rdr::FrameBuilder efb;
     StageCtx ectx;
-    for (Stage st : {Stage::Maps, Stage::BeforeOpaque, Stage::AfterBlended, Stage::BeforePost}) cur = st, eh.Record(st, ectx, efb);
-    Check(order.size() == 2 && order[0].first == Stage::BeforeOpaque && order[0].second == 1 && order[1].first == Stage::AfterBlended && order[1].second == 2 && eseq.size() == 3 && eseq[0] == 1 && eseq[1] == 2 && eseq[2] == 3, "SCS EARLY",
-          "a category-3 row (kQhPre3DCat) is drawn at BeforeOpaque, before the 3D; the category-13+ rows (flash, lens) after it at AfterBlended, each group in seq order");
+    for (Stage st : {Stage::Maps, Stage::BeforeOpaque, Stage::BeforeRekeyed, Stage::AfterBlended, Stage::BeforePost}) cur = st, eh.Record(st, ectx, efb);
+    Check(order.size() == 2 && order[0].first == Stage::BeforeOpaque && order[0].second == 1 && order[1].first == Stage::BeforeRekeyed && order[1].second == 2 && eseq.size() == 3 && eseq[0] == 1 && eseq[1] == 2 && eseq[2] == 3, "SCS EARLY",
+          "a category-3 row (kQhPre3DCat) is drawn at BeforeOpaque, before the 3D; the category-13+ rows (flash, lens) after it at BeforeRekeyed (S112 CUTFRONT), each group in seq order");
     Check(phases.size() == 2 && phases[0] == LiveScene2D::kPhaseEarly && phases[1] == LiveScene2D::kPhaseLate && eh.rows() == 3 && eh.early_rows() == 1, "SCS EARLY", "the two calls say kPhaseEarly then kPhaseLate (the owner's report goes on); rows() counts both, early_rows() the early one");
     SceneTables ot = et;   // a frame with only early rows: one call, no late
     ot.quads2d = {early};
     eh.SetRows(ot);
     order.clear(), phases.clear();
-    for (Stage st : {Stage::BeforeOpaque, Stage::AfterBlended}) cur = st, eh.Record(st, ectx, efb);
+    for (Stage st : {Stage::BeforeOpaque, Stage::BeforeRekeyed}) cur = st, eh.Record(st, ectx, efb);
     Check(order.size() == 1 && order[0].first == Stage::BeforeOpaque && phases[0] == LiveScene2D::kPhaseEarly, "SCS EARLY", "a record with only an early row draws once, at BeforeOpaque");
   }
 }
@@ -306,7 +307,7 @@ static Quad2D PixelLens(uint32_t seq) {
   q.pass = kQpFinal;
   return q;
 }
-// The host's path for one row, end to end: DrawRows' FateOf -> InScene goes to the scene hook (SetRows, Record at AfterBlended) and its lambda's Append with Context::scene_depth; Draw goes to F (no scene depth).
+// The host's path for one row, end to end: DrawRows' FateOf -> InScene goes to the scene hook (SetRows, Record at BeforeRekeyed) and its lambda's Append with Context::scene_depth; Draw goes to F (no scene depth).
 // Returns true when the drawn row is HIDDEN behind a body at forward depth 0.9 (scs_unit DepthChecks' body: LESS_OR_EQUAL fails for the element's 0.996).
 static bool HiddenBehindBody(const Quad2D& row, uint8_t* fate_out, size_t* hooked_out) {
   namespace sh = wwe2k14::scene_host;
@@ -321,7 +322,7 @@ static bool HiddenBehindBody(const Quad2D& row, uint8_t* fate_out, size_t* hooke
   hook.SetRows(t);
   rdr::FrameBuilder hfb;
   StageCtx sctx;
-  hook.Record(Stage::AfterBlended, sctx, hfb);
+  hook.Record(Stage::BeforeRekeyed, sctx, hfb);
   if (fate_out) *fate_out = uint8_t(fate);
   if (hooked_out) *hooked_out = hooked.size();
   const bool in_scene = fate == sh::Fate::InScene && hooked.size() == 1;
@@ -431,7 +432,7 @@ static HostPath HostPathOf(const Quad2D& row) {
   rdr::FrameBuilder hfb;
   StageCtx sctx;
   hook.Record(Stage::BeforeOpaque, sctx, hfb);
-  hook.Record(Stage::AfterBlended, sctx, hfb);
+  hook.Record(Stage::BeforeRekeyed, sctx, hfb);
   p.hooked = hooked.size();
   if (p.hooked != 1 || row.kind != kQkRect) return p;
   Programs programs;

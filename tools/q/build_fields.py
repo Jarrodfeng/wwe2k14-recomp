@@ -566,6 +566,14 @@ def _swap_in(tmp, db_path, quiet):
             delay = min(delay * 2, 4.0)
 
 
+try:      # S112 QTIMELOG: a rebuild is noted in the call log (tools/q/qcalllog.py)
+    from qcalllog import timed as _timed
+except ImportError:
+    def _timed(_name):
+        return lambda f: f
+
+
+@_timed('field index (build_fields)')
 def _build_locked(gen, image, db_path, jobs, quiet, files, lk=None):
     t0 = time.time()
     hold = float(os.environ.get('WWE_QFIELD_BUILD_HOLD', '0') or 0)

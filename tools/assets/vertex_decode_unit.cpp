@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "assets/asset_load.h"
+#include "assets/jboy_parts.h"
 #include "assets/vertex_decode.h"
 #include "renderer_scene/guest_model_draw.h"
 
@@ -218,10 +219,11 @@ void PutBeF(assets::Bytes& b, size_t off, float f) { PutBe32(b, off, FBits(f)); 
 // vertex's colour word 0x08323C46 (byte 24 = 8: an ID / wrinkle slot; bytes 25, 26, 27 = 0x32, 0x3C, 0x46: all different). S1 holds st1 / 8 pairs a
 // vertex (slot / w: the pairs in file order); the record's skin-pair count (+0x5C) is rec_pairs (1 = the 1-pair body; another value than st1 / 8 = a
 // record whose count disagrees with its S1 stride).
-assets::Bytes MakeJboy(const std::vector<uint32_t>& slot, const std::vector<float>& w, uint32_t st1 = 8, uint32_t rec_pairs = 1) {
+// `groups` (S113 OURCAPS review): the index block's group count; group 0 holds the strip, groups 1.. are empty triangle-strip groups.
+assets::Bytes MakeJboy(const std::vector<uint32_t>& slot, const std::vector<float>& w, uint32_t st1 = 8, uint32_t rec_pairs = 1, uint32_t groups = 1) {
   const uint32_t per = st1 / 8, N = uint32_t(slot.size()) / per;
   const uint32_t mesh_tab = 0x40, node_tab = mesh_tab + 0xB8, s0 = node_tab + 3 * 80, s0d = s0 + 4, s1 = s0d + 28 * N, s2 = s1 + st1 * N, s3 = s2 + 8 * N, ib = s3 + 12 * N,
-                 idx = ib + 12, body_len = idx + 2 * N + 2;
+                 idx = ib + 12 * groups, body_len = idx + 2 * N + 2;
   assets::Bytes b(8 + body_len, 0);
   std::memcpy(b.data(), "JBOY", 4);
   PutBe32(b, 4, body_len);
@@ -254,6 +256,7 @@ assets::Bytes MakeJboy(const std::vector<uint32_t>& slot, const std::vector<floa
   }
   b[B + ib] = 6;   // LE 6: triangle strip
   PutBe32(b, B + ib + 4, N), PutBe32(b, B + ib + 8, idx);
+  for (uint32_t g = 1; g < groups; ++g) b[B + ib + 12 * g] = 6, PutBe32(b, B + ib + 12 * g + 4, 0), PutBe32(b, B + ib + 12 * g + 8, idx);
   for (uint32_t v = 0; v < N; ++v) b[B + idx + 2 * v] = uint8_t(v >> 8), b[B + idx + 2 * v + 1] = uint8_t(v);
   return b;
 }
@@ -279,6 +282,17 @@ int Selftest() {
   const Diff now = BothPaths(blob, err);
   Check(now.meshes == 1 && now.verts == 3 && now.Bad() == 0, "synthetic 1-pair body: LoadJboy and the packed guest decode agree on every field (" + Say(now) + ")" + (err.empty() ? "" : ": " + err));
   Check(WeightZeroOwnSlot(blob), "stock: the 1-pair vertex with file weight 0 binds to its own slot's node (0), weight 1");
+  {   // S113 OURCAPS review: no index-group cap of ours (was 64): the index block's head is bounded by the entry body it lies in (r.ok / ok), in the loader and the roster census alike
+    const assets::Bytes many = MakeJboy({1, 2, 0}, {1.f, 0.f, 0.5f}, 8, 1, 65);
+    assets::Model mm;
+    assets::JboyOptions o;
+    o.part = "body", o.kind = 2, o.key = 0;
+    std::string e2;
+    const bool loaded = assets::LoadJboy(many, o, mm, e2) && mm.meshes.size() == 1 && mm.meshes[0].index_groups == 65 && mm.meshes[0].vertices.size() == 3;
+    assets::jboy_parts::Parts pp;
+    const bool parsed = assets::jboy_parts::Parse(many, pp, e2) && pp.parts.size() == 1 && pp.parts[0].ok && pp.parts[0].index_groups == 65;
+    Check(loaded && parsed, "a mesh whose index block holds 65 groups loads (LoadJboy " + std::to_string(loaded) + ") and is a good part (jboy_parts::Parse " + std::to_string(parsed) + ")");
+  }
   // The skin-pair count is the record's +0x5C (the game's flag word, sub_82BDB460 +D58), not the S1 stride: a record that says 1 pair over an S1 laid
   // out 16 bytes a vertex. The game's packer reads vertex v's one pair at S1 + 8 v (sub_82BD4BE0 +1CC), so v binds slot (0, 1, 2, 0) whole.
   const assets::Bytes odd = MakeJboy({0, 1, 2, 0, 1, 2, 0, 2}, {0.25f, 0.75f, 0.5f, 0.5f, 0.25f, 0.75f, 0.5f, 0.5f}, 16, 1);

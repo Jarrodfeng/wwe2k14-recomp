@@ -5,6 +5,8 @@
 // windows) or later (the mode re-cuts read their tables from the image each time they run), so the whole plan is written here,
 // before the original, and put back whole when either grant is short (the game's own budget in the room it got).
 // --wwe2k14_mem_plan (default on); off: the game's sizes.
+// S113 CPUOUT: this is the ONE hook of sub_8225F0F0. It runs the unbound layout first (src\mem_unbound.h Boot, --wwe2k14_mem_unbound);
+// the console path below runs, exactly as before, only when that switch is off or the unbound step declines.
 #pragma once
 
 #include <cstdint>
@@ -15,6 +17,7 @@
 #include <rex/ppc/context.h>
 
 #include "mem_plan_core.h"
+#include "mem_unbound.h"       // S113 CPUOUT: wwe2k14::mem_unbound::Boot
 #include "native_mem_probe.h"  // wwe2k14::native_mem_probe::Ld32 / St32 (guest big-endian words)
 
 REXCVAR_DECLARE(bool, wwe2k14_mem_plan);
@@ -24,6 +27,8 @@ REX_EXTERN(__imp__sub_8225F0F0);
 REX_HOOK_RAW(sub_8225F0F0) {
   namespace plan_ns = wwe2k14::mem_plan;
   namespace mp = wwe2k14::native_mem_probe;
+  // SKIP-ORIGINAL: Boot ran the original itself (src\mem_unbound.h Boot calls __imp__sub_8225F0F0 once on the path that returns true)
+  if (wwe2k14::mem_unbound::Boot(ctx, base)) return;
   if (!REXCVAR_GET(wwe2k14_mem_plan)) {
     __imp__sub_8225F0F0(ctx, base);
     return;

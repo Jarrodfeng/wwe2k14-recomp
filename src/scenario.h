@@ -65,6 +65,7 @@
 #include "frame_stats.h"
 #include "launch_participant.h"  // S105 T3: the launch participant token parser (pure)
 #include "build_spec.h"  // S109 ENT: the match builder's spec parser (pure; moved out of this file)
+#include "snapshot_ranges.h"  // S113 SNAPVIRT: the heap snapshot's ranges and range table (pure)
 
 REXCVAR_DECLARE(bool, wwe2k14_scenario_observe);
 REXCVAR_DECLARE(std::string, wwe2k14_scenario_capture);
@@ -1589,10 +1590,13 @@ inline void BuildCompare() {
 // --wwe2k14_snapshot_trigger=PATH set, every 30 guest frames the main thread looks for that file; when it exists, its
 // first line is a NAME (letters, digits, _ and -), the file is deleted, and two snapshots are written:
 //   logs/snap_NNN_NAME_D.bin  the image's static data 0x835C0000..0x83A60000 (4.8 MB)
-//   logs/snap_NNN_NAME_H.bin  all of physical memory through its 64 KB-page view 0xA0000000..0xBFFFFFFF (512 MB)
+//   logs/snap_NNN_NAME_H.bin  the game's heaps: all of physical memory through its 64 KB-page view 0xA0000000..0xBFFFFFFF
+//                             (512 MB) and every CYMem heap range outside it, behind a range table (S113 SNAPVIRT,
+//                             src/snapshot_ranges.h; read with tools/snapshot/snap_mem.py)
 // Raw big-endian guest bytes, local only (game memory: never commit). Copied in 64 KB chunks with a fault-safe copy
 // (the same __try pattern as guest_watch.h); a chunk that faults is written as zeros and counted. The game stops for
-// the time the 517 MB take to write (about a second). Default empty = off (one string read every 30 frames).
+// the time the files take to write (517 MB on the console layout, about a second; every heap range outside the
+// physical view adds its size). Default empty = off (one string read every 30 frames).
 // ---------------------------------------------------------------------------------------------------------------
 REXCVAR_DECLARE(std::string, wwe2k14_snapshot_trigger);
 REXCVAR_DECLARE(std::string, wwe2k14_snapshot_now);
@@ -1612,24 +1616,45 @@ inline bool SnapSafeCopy(void* dst, const void* src, size_t n) {
   return true;
 }
 
-// Writes guest [start, end) to path in 64 KB chunks; returns the number of chunks that faulted (written as zeros),
-// or -1 if the file could not be written.
-inline int64_t SnapRange(const std::filesystem::path& path, uint32_t start, uint64_t end) {
-  std::FILE* f = std::fopen(path.string().c_str(), "wb");
-  if (!f) return -1;
+// Appends guest [start, end) to f in 64 KB chunks; a chunk that faults is written as zeros and counted in *faulted.
+// Returns false when a write failed.
+inline bool SnapCopy(std::FILE* f, uint32_t start, uint64_t end, int64_t* faulted) {
   constexpr uint32_t kChunk = 64 * 1024;
   std::vector<uint8_t> buf(kChunk);
-  int64_t faulted = 0;
   bool ok = true;
   for (uint64_t a = start; a < end && ok; a += kChunk) {
     const uint32_t n = uint32_t(std::min<uint64_t>(kChunk, end - a));
     const uint8_t* host = REX_KERNEL_MEMORY()->TranslateVirtual<const uint8_t*>(uint32_t(a));
     if (!host || !SnapSafeCopy(buf.data(), host, n)) {
       std::memset(buf.data(), 0, n);
-      ++faulted;
+      ++*faulted;
     }
     ok = std::fwrite(buf.data(), 1, n, f) == n;
   }
+  return ok;
+}
+
+// Writes guest [start, end) to path in 64 KB chunks; returns the number of chunks that faulted (written as zeros),
+// or -1 if the file could not be written.
+inline int64_t SnapRange(const std::filesystem::path& path, uint32_t start, uint64_t end) {
+  std::FILE* f = std::fopen(path.string().c_str(), "wb");
+  if (!f) return -1;
+  int64_t faulted = 0;
+  bool ok = SnapCopy(f, start, end, &faulted);
+  ok = (std::fclose(f) == 0) && ok;
+  return ok ? faulted : -1;
+}
+
+// S113 SNAPVIRT: the heap snapshot: the range table (snapshot_ranges.h EncodeHeader), then each range's bytes in its order.
+// Returns the number of chunks that faulted, or -1 if the file could not be written.
+inline int64_t SnapHeap(const std::filesystem::path& path, const std::vector<snapshot_ranges::Range>& ranges) {
+  std::FILE* f = std::fopen(path.string().c_str(), "wb");
+  if (!f) return -1;
+  const std::vector<uint8_t> head = snapshot_ranges::EncodeHeader(ranges);
+  bool ok = std::fwrite(head.data(), 1, head.size(), f) == head.size();
+  int64_t faulted = 0;
+  for (size_t i = 0; i < ranges.size() && i < snapshot_ranges::kMaxRanges && ok; ++i)
+    ok = SnapCopy(f, ranges[i].start, ranges[i].end, &faulted);
   ok = (std::fclose(f) == 0) && ok;
   return ok ? faulted : -1;
 }
@@ -1669,7 +1694,16 @@ inline void SnapshotTick() {
   const auto ph = logs / fmt::format("snap_{:03}_{}_H.bin", run >= 0 ? run : 0, name);
   const auto t0 = std::chrono::steady_clock::now();
   const int64_t fd = SnapRange(pd, kImageDataStart, kImageDataEnd);
-  const int64_t fh = SnapRange(ph, 0xA0000000u, 0xC0000000ull);
+  // S113 SNAPVIRT: the physical view and every CYMem heap range outside it (the heap block in guest virtual memory under
+  // --wwe2k14_mem_unbound, the overflow heaps), read from the game's heap descriptors in the image's static data.
+  const std::vector<snapshot_ranges::Range> heap = snapshot_ranges::HeapRanges(
+      [](uint32_t a) { return a >= kImageDataStart && a <= kImageDataEnd - 4 ? U32(a) : 0u; });
+  const int64_t fh = SnapHeap(ph, heap);
+  {
+    std::string held;
+    for (const auto& r : heap) held += fmt::format(" 0x{:08X}+{}MB", r.start, (r.end - r.start) >> 20);
+    REXLOG_INFO("[wwe2k14][snapshot] '{}': {} holds {} guest ranges:{}", name, ph.filename().string(), heap.size(), held);
+  }
   // Session 28: the 64 KB-page heap's low part (0x70000000..0x78000000: menu layout data, nodes and sprite names),
   // 128 MB, local only like the rest.
   {

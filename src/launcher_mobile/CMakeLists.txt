@@ -47,19 +47,21 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO}/android/
 option(WWE2K14_KEEP_STREAM "The game library has the command stream (OFF = the stream-free player build)" ON)
 
 if(ANDROID)
-    add_library(launcher SHARED ${SOURCES} platform_android.cpp)
+    add_library(launcher SHARED ${SOURCES} platform_android.cpp "${REPO}/src/assets/view/video_player_android.cpp")  # S114 TRONSPHONE: the TRONS card's player
     # SDL's JNI entry points (JNI_OnLoad, nativeSetupJNI, ...) are referenced by nothing native: keep them all.
     target_link_libraries(launcher PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" android log mediandk)  # mediandk: audio_import's MediaCodec decoder (m4a / aac / wma)
     target_link_options(launcher PRIVATE "-Wl,-z,max-page-size=16384")
     set(TARGET launcher)
 else()
-    add_executable(wwe2k14_launcher_mobile ${SOURCES} platform_desktop.cpp)
-    target_link_libraries(wwe2k14_launcher_mobile PRIVATE SDL3::SDL3-static)
+    add_executable(wwe2k14_launcher_mobile ${SOURCES} platform_desktop.cpp "${REPO}/src/assets/view/video_player.cpp")  # S114 TRONSPHONE: the TRONS card's player
+    target_link_libraries(wwe2k14_launcher_mobile PRIVATE SDL3::SDL3-static mfplat mfreadwrite mfuuid propsys ole32)  # (video_player.cpp: Media Foundation)
     target_compile_definitions(wwe2k14_launcher_mobile PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
     # The logo next to the exe (the APK carries it in its assets).
     add_custom_command(TARGET wwe2k14_launcher_mobile POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${REPO}/assets/launcher/wwe2k14_logo.png"
-                "$<TARGET_FILE_DIR:wwe2k14_launcher_mobile>/wwe2k14_logo.png")
+                "$<TARGET_FILE_DIR:wwe2k14_launcher_mobile>/wwe2k14_logo.png"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${REPO}/assets/launcher/mods_tile_bg.jpg"
+                "$<TARGET_FILE_DIR:wwe2k14_launcher_mobile>/mods_tile_bg.jpg")  # S112 MODSHOME: the MODS tiles' picture
     set(TARGET wwe2k14_launcher_mobile)
 endif()
 target_include_directories(${TARGET} PRIVATE ${IMGUI} ${IMGUI}/backends "${TP}/stb" "${TP}/inja/third_party/include"
@@ -79,7 +81,7 @@ if(ANDROID)
         ${VIEW}/viewer_main.cpp ${VIEW}/renderer.cpp ${VIEW}/render_shared.cpp ${VIEW}/renderer_vk.cpp ${VIEW}/vk_loader.cpp
         ${VIEW}/shot.cpp ${VIEW}/platform_sdl.cpp ${VIEW}/ui.cpp ${VIEW}/ui_light.cpp ${VIEW}/ui_backend_sdl3_vk.cpp
         ${VIEW}/ui_inspect.cpp ${VIEW}/render_job.cpp ${VIEW}/ui_path.cpp ${VIEW}/ui_timeline.cpp ${VIEW}/ui_mods.cpp
-        ${VIEW}/ui_importer.cpp ${VIEW}/mods_android.cpp ${VIEW}/video_player_android.cpp ${VIEW}/loader_seam_game.cpp "${REPO}/src/importer/importer_core.cpp"
+        ${VIEW}/ui_importer.cpp ${VIEW}/ui_attires.cpp ${VIEW}/mods_android.cpp ${VIEW}/video_player_android.cpp ${VIEW}/loader_seam_game.cpp "${REPO}/src/importer/importer_core.cpp"
         ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
         ${IMGUI}/backends/imgui_impl_sdl3.cpp ${IMGUI}/backends/imgui_impl_vulkan.cpp)
     target_link_libraries(viewer PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" android log mediandk)  # mediandk: video_player_android.cpp

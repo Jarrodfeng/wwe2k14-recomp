@@ -1,0 +1,13 @@
+name = "gates"
+module = "qgates"
+errors = ["qgates.GatesError"]
+
+[[usage]]
+order = 101
+text = '''  gates [WORDS ...] [--any] [--fn sub_X] [--word N] [--render] [--limit N] [--json] [--no-rebuild]   the SETTINGS-GATE INDEX: every branch of the game
+                                 on the match rule block G = 0x8376AAF4 (directly or through a small predicate such as sub_827D7710), with what it skips / picks,
+                                 its unit / system and the match-type words of match_types.md; build: py -I tools\q\qgates.py --build (tools/q/qgates.py)'''
+
+[[route]]
+order = 101
+text = '''- something looks wrong / is missing ONLY in one match type / rule / arena / mode, and which game branch on the match settings makes it: gates WORDS --any (e.g. gates extreme rules seats --any)'''

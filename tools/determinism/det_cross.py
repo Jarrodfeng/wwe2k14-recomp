@@ -28,6 +28,9 @@ import zipfile
 
 import det_compare as dc
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'snapshot'))
+import snap_mem  # noqa: E402  (S113 SNAPVIRT: where the run's heaps were, from its log)
+
 LAYER_OF = {'alcg': 'AUDIO', 'glob': 'LAYOUT', 'c0': 'LAYOUT', 'c1': 'LAYOUT', 'ref': 'LAYOUT', 'cam': 'LAYOUT',
             'vb': 'SCHED'}
 LAYERS = ['SCHED', 'EVENTS', 'SIM', 'LAYOUT', 'AUDIO']
@@ -331,17 +334,23 @@ def is_nan_word(w):
     return (u & 0x7F800000) == 0x7F800000 and (u & 0x007FFFFF) != 0
 
 
-def is_heap_pointer(w):
-    """A guest physical-heap address (0xA0000000-0xBFFFFFFF: where the game's objects live, e.g. the slot table's
-    0xA8F77710). As a float that is a tiny negative number (about -1e-19), so value words rarely look like this.
-    A heuristic: the class says so."""
+def is_heap_pointer(w, ranges=None):
+    """A guest heap address: inside the physical view 0xA0000000-0xBFFFFFFF (the console layout's heaps, e.g. the slot
+    table's 0xA8F77710) or a heap range the run's log names (S113 SNAPVIRT: the heap block in guest virtual memory and
+    the overflow heaps, snap_mem.heap_ranges_from_log). As a float a physical-view word is a tiny negative number
+    (about -1e-19), so value words rarely look like it; a virtual heap word reads as a float of 2.0 and up, so only the
+    run's own ranges are taken. A heuristic: the class says so."""
     (u,) = struct.unpack('>I', w)
-    return 0xA0000000 <= u < 0xC0000000
+    return snap_mem.in_ranges(u, ranges or snap_mem.PHYS_RANGES)
 
 
-def classify(raw_a, raw_b, frame, k, layout=False):
+def classify(raw_a, raw_b, frame, k, layout=False, heaps_a=None, heaps_b=None):
     """'nan-only' / 'value' (/ 'layout (pointer words)' for object regions) from raw dumps at this frame, or None when
-    no dump pair exists (the first differing frame may fall between dumps: then the next dump pair that differs)."""
+    no dump pair exists (the first differing frame may fall between dumps: then the next dump pair that differs).
+    heaps_a / heaps_b: each side's heap ranges (is_heap_pointer)."""
+
+    def ptr(o):  # a, b: the dump pair the loop below is on
+        return is_heap_pointer(a[o:o + 4], heaps_a) and is_heap_pointer(b[o:o + 4], heaps_b)
     frames = [f for f in sorted(set(raw_a) & set(raw_b)) if f >= frame]
     for f in frames:
         a, b = raw_a[f][k], raw_b[f][k]
@@ -354,9 +363,9 @@ def classify(raw_a, raw_b, frame, k, layout=False):
         at = '' if f == frame else ' (raw dump at frame %d)' % f
         if all(is_nan_word(a[o:o + 4]) and is_nan_word(b[o:o + 4]) for o in diffs):
             return 'nan-only (%d words)%s' % (len(diffs), at)
-        if layout and all(is_heap_pointer(a[o:o + 4]) and is_heap_pointer(b[o:o + 4]) for o in diffs):
+        if layout and all(ptr(o) for o in diffs):
             return 'layout (%d pointer words, first +%d)%s' % (len(diffs), diffs[0], at)
-        values = [o for o in diffs if not (is_heap_pointer(a[o:o + 4]) and is_heap_pointer(b[o:o + 4]))]
+        values = [o for o in diffs if not ptr(o)]
         return 'value (%d words differ, first value word +%d%s)%s' % (
             len(diffs), values[0] if values else diffs[0],
             ', %d pointer words too' % (len(diffs) - len(values)) if len(values) < len(diffs) else '', at)
@@ -479,6 +488,7 @@ def main(args, exe_dir):
 
     raw_a = dc.read_bin_path(A['bin']) if A['bin'] and os.path.exists(A['bin']) else {}
     raw_b = dc.read_bin_path(B['bin']) if B['bin'] and os.path.exists(B['bin']) else {}
+    heaps_a, heaps_b = snap_mem.heap_ranges_from_log(A['log_parts']), snap_mem.heap_ranges_from_log(B['log_parts'])
     # The raw dumps hold the regions only: the v2 'vb' column (first) has no bytes there.
     raw_index = lambda k: k - 1 if vb_k is not None and k > vb_k else k
     per_region = []
@@ -505,10 +515,11 @@ def main(args, exe_dir):
                 cls = 'schedule'
             elif layer == 'LAYOUT':
                 # Whole objects hold values as well as heap pointers: only pointer words are a layout difference.
-                cls = classify(raw_a, raw_b, firstf, raw_index(k), layout=True) or \
+                cls = classify(raw_a, raw_b, firstf, raw_index(k), True, heaps_a, heaps_b) or \
                     'layout or value (no raw dump pair differs)'
             else:
-                cls = classify(raw_a, raw_b, firstf, raw_index(k)) or 'value (no raw dump pair differs)'
+                cls = classify(raw_a, raw_b, firstf, raw_index(k), False, heaps_a, heaps_b) or \
+                    'value (no raw dump pair differs)'
             note(layer, firstf, '%s: %s' % (name, cls))
         per_region.append((name, layer, firstf, ndiff, changes, readable, cls))
 

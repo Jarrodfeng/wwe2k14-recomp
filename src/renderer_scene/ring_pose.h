@@ -115,12 +115,15 @@ inline void RingPalette(const Node* nodes, uint32_t first_node, uint32_t n_nodes
 // A key is drawn GPU-skinned only when EVERY mesh has a material whose effect is a yProp_* (the front end cuts a skinned mesh into palette chunks for the character effects and the yProp_* ones only: front_end.cpp
 // HasSkinnedProgram; any other effect would stay rigid at rest and the piece would not move) and none of them is alpha-blended (a blended mesh sorts by its rest centre: UpdateModelVertices used to recompute it from the
 // posed vertices). A key that fails stays on the CPU pose. false is also the answer for a mesh with no material.
-inline bool GpuSkinnable(const assets::Model& m) {
+// S112 BARRLOGO: `blended_ok` = the caller has NO other pose path (a posed stage slot, rf_c_core.cpp EnsureArenaImpl): there a blended mesh is skinned too, because refusing it leaves the piece static while the
+// game poses it (the `s` corner signs of WrestleMania 26-30 floated while their barricade broke). Its rest centre is read for the sort only with wwe2k14_rdr_stage_zwrite off or in the Distance order: in the live default, an `s` / `a` slot draws
+// in the game's slot order (front_end.cpp FrontEnd::Record, SeeKey::order), never by distance. The ring keeps the refusal (its CPU pose sorts right).
+inline bool GpuSkinnable(const assets::Model& m, bool blended_ok = false) {
   if (m.meshes.empty()) return false;
   for (const assets::Mesh& me : m.meshes) {
     if (me.material < 0 || size_t(me.material) >= m.materials.size()) return false;
     const assets::Material& mt = m.materials[size_t(me.material)];
-    if (mt.shader.rfind("yProp_", 0) != 0 || mt.alpha_blend) return false;
+    if (mt.shader.rfind("yProp_", 0) != 0 || (mt.alpha_blend && !blended_ok)) return false;
   }
   return true;
 }

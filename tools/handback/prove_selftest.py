@@ -1,10 +1,13 @@
 r"""S110 PROVE: selftest of tools\handback\prove.py on fixtures built in temp folders (tiny python scripts as the "commands"), and of PLANTED
 TWINS of the tool (the pattern of tools\edit\medit_selftest.py): each rule is first seen to FAIL against a copy of prove.py with one planted fault.
 
-    py -I tools\handback\prove_selftest.py
+    py -I tools\handback\prove_selftest.py              the shipped tool's checks, every group (~30 s)
+    py -I tools\handback\prove_selftest.py --plants     and the planted twins (~1-2 min)
 
-Exit 0 = every check passes on the shipped tool and at least one check fails on every planted twin (a twin seen only through a crash of the
-tool is NOT caught). The twins run in child processes (`--suite PATH`), 3 at a time. The shorthands are resolved with `--print`: the real
+Exit 0 = every check passes on the shipped tool and (--plants) at least one check fails on every planted twin (a twin seen only through a
+crash of the tool is NOT caught). The checks are in named groups (GROUPS); each twin runs only the group(s) its PLANTS row names, the ones
+seen to catch it (S112 PLANTCASES: the whole suite per twin took ~6 min); a row naming no group is an error, a twin its groups no longer
+catch is NOT CAUGHT. The twins run in child processes (`--suite PATH GROUPS`), 3 at a time. The shorthands are resolved with `--print`: the real
 compile and lints never run here. Real short waits only (a 4.5 s sleeper, 1 s stamps); no busy loop. 0 game runs, writes only a temp folder.
 """
 import concurrent.futures
@@ -20,45 +23,46 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROVE = os.path.join(HERE, 'prove.py')
 
-# (name, [(pattern in prove.py (\r?\n for a line break), replacement)]): one planted fault each
+# (name, [(pattern in prove.py (\r?\n for a line break), replacement)], (GROUPS names that catch it)): one planted fault each. A new plant:
+# find its group from the check that catches it (the `twin NAME [...] caught by N check(s): CHECK` line; the check sits under the group's def).
 PLANTS = [
-    ('serial_runs_in_parallel', [(r"        if not c\.serial:", "        if True:")]),
-    ('jobs_forced_to_one', [(r"max_workers=max\(1, jobs\)", "max_workers=1")]),
-    ('exit_code_ignored', [(r"c\.verdict = 'PASS' if c\.rc == 0 else 'FAIL'", "c.verdict = 'PASS'")]),
-    ('failures_exception_dropped', [(r"if c\.verdict == 'PASS' and any\(r\.search\(c\.summary\) for r in FAIL_COUNTS\):", "if False:")]),
-    ('summary_rules_ignored', [(r"for rule in SUMMARY_RULES:", "for rule in ():")]),
-    ('no_failure_excerpt', [(r"c\.excerpt = \[x\[:200\] for x in pick if x\.strip\(\)\]\[:12\]", "c.excerpt = []")]),
-    ('timeout_not_enforced', [(r"c\.rc = p\.wait\(timeout=c\.timeout\)", "c.rc = p.wait()")]),
-    ('kill_not_the_tree', [(r"\['taskkill', '/T', '/F'", "['taskkill', '/F'")]),
-    ('timeout_prefix_ignored', [(r"timeout, rest = int\(m\.group\(1\)\), rest\[m\.end\(\):\]", "timeout, rest = DEFAULT_TIMEOUT, rest[m.end():]")]),
-    ('compile_shorthand_wrong', [(r"--changed%s --build off'", "--changed%s'")]),
-    ('compile_shorthand_back_to_both', [(r"--changed%s --build off'", "--changed%s --build both'")]),
-    ('lints_not_dropped', [(r"if rest == 'lints' or LINTS_RUN\.search\(rest\):", "if False:")]),
-    ('rerun_runs_everything', [(r"keep = \[c for c in cmds if last\.get\(c\.raw, \('', ''\)\)\[0\] != 'PASS'\]", "keep = list(cmds)")]),
-    ('rerun_without_state_silent', [(r"note = 'prove: --rerun-failed: no earlier run[^\r\n]*", "note = ''")]),
-    ('stop_on_fail_ignored', [(r"if stop_on_fail and c\.verdict != 'PASS':", "if False:")]),
-    ('skipped_counted_as_passed', [(r"ok = c\.verdict == 'PASS'", "ok = c.verdict in ('PASS', 'SKIP')")]),
-    ('command_not_cut', [(r"return s if len\(s\) <= n else s\[:n - 3\] \+ '\.\.\.'", "return s")]),
-    ('tool_exit_always_zero', [(r"code = 1 if failed else \(3 if none else 0\)", "code = 0")]),
-    ('stderr_not_captured', [(r"stderr=subprocess\.STDOUT", "stderr=subprocess.DEVNULL")]),
-    ('comment_lines_run', [(r"if not s or s\.startswith\('#'\):", "if not s:")]),
-    ('no_log_path_under_a_fail', [(r"print\('    log: ' \+ c\.log\)", "pass")]),
-    ('empty_proof_file_accepted', [(r"holds no command'\)\r?\n        return 2", "holds no command')\n        return 0")]),
+    ('serial_runs_in_parallel', [(r"        if not c\.serial:", "        if True:")], ('serial',)),
+    ('jobs_forced_to_one', [(r"max_workers=max\(1, jobs\)", "max_workers=1")], ('jobs',)),
+    ('exit_code_ignored', [(r"c\.verdict = 'PASS' if c\.rc == 0 else 'FAIL'", "c.verdict = 'PASS'")], ('mix',)),
+    ('failures_exception_dropped', [(r"if c\.verdict == 'PASS' and any\(r\.search\(c\.summary\) for r in FAIL_COUNTS\):", "if False:")], ('mix',)),
+    ('summary_rules_ignored', [(r"for rule in SUMMARY_RULES:", "for rule in ():")], ('mix',)),
+    ('no_failure_excerpt', [(r"c\.excerpt = \[x\[:200\] for x in pick if x\.strip\(\)\]\[:12\]", "c.excerpt = []")], ('mix',)),
+    ('timeout_not_enforced', [(r"c\.rc = p\.wait\(timeout=c\.timeout\)", "c.rc = p.wait()")], ('mix',)),
+    ('kill_not_the_tree', [(r"\['taskkill', '/T', '/F'", "['taskkill', '/F'")], ('mix',)),
+    ('timeout_prefix_ignored', [(r"timeout, rest = int\(m\.group\(1\)\), rest\[m\.end\(\):\]", "timeout, rest = DEFAULT_TIMEOUT, rest[m.end():]")], ('mix',)),
+    ('compile_shorthand_wrong', [(r"--changed%s --build off'", "--changed%s'")], ('shorthand',)),
+    ('compile_shorthand_back_to_both', [(r"--changed%s --build off'", "--changed%s --build both'")], ('shorthand',)),
+    ('lints_not_dropped', [(r"if rest == 'lints' or LINTS_RUN\.search\(rest\):", "if False:")], ('shorthand',)),
+    ('rerun_runs_everything', [(r"keep = \[c for c in cmds if last\.get\(c\.raw, \('', ''\)\)\[0\] != 'PASS'\]", "keep = list(cmds)")], ('rerun_partial',)),
+    ('rerun_without_state_silent', [(r"note = 'prove: --rerun-failed: no earlier run[^\r\n]*", "note = ''")], ('rerun',)),
+    ('stop_on_fail_ignored', [(r"if stop_on_fail and c\.verdict != 'PASS':", "if False:")], ('stop_on_fail',)),
+    ('skipped_counted_as_passed', [(r"ok = c\.verdict == 'PASS'", "ok = c.verdict in ('PASS', 'SKIP')")], ('stop_on_fail',)),
+    ('command_not_cut', [(r"return s if len\(s\) <= n else s\[:n - 3\] \+ '\.\.\.'", "return s")], ('cut',)),
+    ('tool_exit_always_zero', [(r"code = 1 if failed else \(3 if none else 0\)", "code = 0")], ('mix',)),
+    ('stderr_not_captured', [(r"stderr=subprocess\.STDOUT", "stderr=subprocess.DEVNULL")], ('mix',)),
+    ('comment_lines_run', [(r"if not s or s\.startswith\('#'\):", "if not s:")], ('mix',)),
+    ('no_log_path_under_a_fail', [(r"print\('    log: ' \+ c\.log\)", "pass")], ('mix',)),
+    ('empty_proof_file_accepted', [(r"holds no command'\)\r?\n        return 2", "holds no command')\n        return 0")], ('proof_file',)),
     # S110 PROVE review
-    ('serial_not_a_barrier', [(r"    for c in cmds:              # file order", "    for c in sorted(cmds, key=lambda c: c.serial):              # file order")]),
-    ('nothing_checked_reads_pass', [(r"        c\.verdict = 'NONE'", "        pass")]),
-    ('none_exits_zero', [(r"\(3 if none else 0\)", "0")]),
-    ('nothing_checked_beats_the_exit_code', [(r"if c\.verdict == 'PASS' and NOTHING_CHECKED\.search", "if NOTHING_CHECKED.search")]),
-    ('nothing_checked_anywhere_in_a_line', [(r"re\.compile\(r'\^\\s\*NOTHING CHECKED", "re.compile(r'NOTHING CHECKED")]),
-    ('two_commands_on_a_line_run', [(r"        if rest and two_commands\(rest\):", "        if False:")]),
-    ('rerun_new_command_not_run', [(r"last\.get\(c\.raw, \('', ''\)\)\[0\] != 'PASS'", "c.raw in last and last[c.raw][0] != 'PASS'")]),
+    ('serial_not_a_barrier', [(r"    for c in cmds:              # file order", "    for c in sorted(cmds, key=lambda c: c.serial):              # file order")], ('barrier',)),
+    ('nothing_checked_reads_pass', [(r"        c\.verdict = 'NONE'", "        pass")], ('none',)),
+    ('none_exits_zero', [(r"\(3 if none else 0\)", "0")], ('none',)),
+    ('nothing_checked_beats_the_exit_code', [(r"if c\.verdict == 'PASS' and NOTHING_CHECKED\.search", "if NOTHING_CHECKED.search")], ('none',)),
+    ('nothing_checked_anywhere_in_a_line', [(r"re\.compile\(r'\^\\s\*NOTHING CHECKED", "re.compile(r'NOTHING CHECKED")], ('none',)),
+    ('two_commands_on_a_line_run', [(r"        if rest and two_commands\(rest\):", "        if False:")], ('two_commands',)),
+    ('rerun_new_command_not_run', [(r"last\.get\(c\.raw, \('', ''\)\)\[0\] != 'PASS'", "c.raw in last and last[c.raw][0] != 'PASS'")], ('rerun_partial',)),
     ('rerun_newest_run_only', [(r"        if os\.path\.normcase\(data\.get\('proof', ''\)\) == os\.path\.normcase\(proof_abs\):",
-                                "        if os.path.normcase(data.get('proof', '')) == os.path.normcase(proof_abs) and not last.clear():")]),
-    ('rerun_not_said_on_the_total', [(r", rerun, total, wall, code\)", ", '', total, wall, code)")]),
+                                "        if os.path.normcase(data.get('proof', '')) == os.path.normcase(proof_abs) and not last.clear():")], ('rerun_partial',)),
+    ('rerun_not_said_on_the_total', [(r", rerun, total, wall, code\)", ", '', total, wall, code)")], ('rerun_partial',)),
     # S111 PIECELINK review: expect-fail:
-    ('expect_fail_prefix_ignored', [(r"expect, rest = True, re\.sub", "expect, rest = False, re.sub")]),
-    ('expect_fail_crash_is_caught', [(r"crashed = any\(x\.startswith\('Traceback'\) for x in lines\)", "crashed = False")]),
-    ('expect_fail_any_output_is_caught', [(r"caught = not crashed and any\(r\.search\(x\) for x in nonempty for r in FAIL_COUNTS \+ \(CHECK_FAIL,\)\)", "caught = not crashed")]),
+    ('expect_fail_prefix_ignored', [(r"expect, rest = True, re\.sub", "expect, rest = False, re.sub")], ('expect_fail',)),
+    ('expect_fail_crash_is_caught', [(r"crashed = any\(x\.startswith\('Traceback'\) for x in lines\)", "crashed = False")], ('expect_fail',)),
+    ('expect_fail_any_output_is_caught', [(r"caught = not crashed and any\(r\.search\(x\) for x in nonempty for r in FAIL_COUNTS \+ \(CHECK_FAIL,\)\)", "caught = not crashed")], ('expect_fail',)),
 ]
 
 FIXTURES = {
@@ -77,6 +81,7 @@ FIXTURES = {
 class T:
     def __init__(self, prove):
         self.prove, self.res, self.tmp, self.n = prove, [], tempfile.mkdtemp(prefix='prove_t_'), 0
+        self.later = []     # checks a group defers to the end of the run (the mix's tree-kill check waits out the sleeper meanwhile)
 
     def root(self):
         self.n += 1
@@ -115,16 +120,31 @@ def overlap(x, y):
     return x[0] < y[1] and y[0] < x[1]
 
 
-def suite(prove):
+def suite(prove, groups=None):
     t = T(prove)
     try:
-        cases(t)
+        cases(t, groups)
     finally:
         shutil.rmtree(t.tmp, ignore_errors=True)
     return t.res
 
 
-def cases(t):
+def g_ps_line(t):
+    # --- S112: a line that starts with a RELATIVE exe path runs (PowerShell read `out\tools\x.exe` as a module name: CUTFRONT, LADDERBELT)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import prove as P
+    t.check('ps_line: a relative exe path gets the call operator', P.ps_line(r'out\tools\x.exe --plant a') == r'& .\out\tools\x.exe --plant a',
+            P.ps_line(r'out\tools\x.exe --plant a'))
+    for keep in (r'.\out\tools\x.exe', r'& out\tools\x.exe', r'C:\x\y.exe', r'py -I tools\a.py', r'pwsh -NoProfile -File tools\b.ps1', 'compile'):
+        t.check('ps_line keeps %r' % keep, P.ps_line(keep) == keep, P.ps_line(keep))
+    # S112 SEATCAP: a build line is a barrier without `serial:` (its test below must not start before the exe exists)
+    for b in (r'pwsh -NoProfile -File tools\importer\build_imp_test.ps1', r'pwsh -NoProfile -File tools\owned\fast_build.ps1 x', r'pwsh -File tools\build.ps1 -Run 1'):
+        t.check('a build line is a barrier: %r' % b, bool(P.BUILD_LINE.search(b)), b)
+    for nb in (r'py -I tools\scene\builder_check.py', r'.\out\tools\rebuild_unit.exe', r'py -I tools\a.py --build off'):
+        t.check('not a build line: %r' % nb, not P.BUILD_LINE.search(nb), nb)
+
+
+def g_mix(t):
     # --- the mix: pass, exit 0 with failures, crash, timeout (own prefix), a comment; verdict lines, logs, exit code
     r = t.root()
     t0 = time.time()
@@ -144,8 +164,10 @@ def cases(t):
     logs = sorted(os.listdir(os.path.join(r, 'out', 'prove', os.listdir(os.path.join(r, 'out', 'prove'))[0])))
     t.check('logs on disk: one NN_slug.txt per command, in file order, and the result file', len(logs) == 5 and logs[0].startswith('01_') and logs[3].startswith('04_') and 'result.json' in logs, str(logs))
     t.check('verdict lines come in the proof file order', [out.find(w) for w in ('sleeper.py', 'ok.py', 'say.py', 'boom.py')] == sorted(out.find(w) for w in ('sleeper.py', 'ok.py', 'say.py', 'boom.py')), out)
-    sleeper_start = t0
+    t.later.append(lambda: tree_killed(t, t0, r))
 
+
+def g_summary(t):
     # --- the other generic summary rules and the exit-code rule
     r = t.root()
     rc, out = t.run(r, "py -I fx\\say.py 0 \"total: 4 PASS, 0 FAIL\" bye\npy -I fx\\say.py 0 \"7 checks, 0 failed\" bye\npy -I fx\\say.py 0 \"PASS: 3 unit-builds\" bye\n"
@@ -159,12 +181,16 @@ def cases(t):
     t.check('the exit code decides: exit 3 with "selftest: OK" is a FAIL', re.search(r'^FAIL  .*\|  selftest: OK$', line_of(out, 'say.py 3'), re.M) is not None, out)
     t.check('4 passed, 3 failed counted', 'prove: 4 passed, 3 failed' in out, out)
 
+
+def g_cut(t):
     # --- a long command is cut; all pass -> exit 0
     r = t.root()
     rc, out = t.run(r, "py -I fx\\ok.py " + 'a' * 120 + "\n")
     t.check('a long command is cut to about 70 characters with ...', '...' in line_of(out, 'ok.py') and len(line_of(out, 'ok.py').split('  |  ')[0]) < 100, out)
     t.check('every command passed: exit 0 and "-> exit 0"', rc == 0 and out.rstrip().endswith('-> exit 0'), out)
 
+
+def g_jobs(t):
     # --- side by side (default 3): two 1 s stamps overlap
     r = t.root()
     t1 = time.time()
@@ -172,6 +198,8 @@ def cases(t):
     w = time.time() - t1
     t.check('two commands run side by side with --jobs 2 (their 1 s intervals overlap)', rc == 0 and overlap(stamp(r, 'a'), stamp(r, 'b')), out)
 
+
+def g_serial(t):
     # --- serial: alone, nothing overlaps it
     r = t.root()
     rc, out = t.run(r, "serial: py -I fx\\stamp.py s1\npy -I fx\\stamp.py n1\npy -I fx\\stamp.py n2\nserial: timeout 60: py -I fx\\stamp.py s2\n", '--jobs', '4')
@@ -180,6 +208,8 @@ def cases(t):
             rc == 0 and not any(overlap(st[s], st[o]) for s in ('s1', 's2') for o in ('s1', 's2', 'n1', 'n2') if s != o), out + str(st))
     t.check('the normal ones still run side by side', overlap(st['n1'], st['n2']), str(st))
 
+
+def g_barrier(t):
     # --- S110 PROVE review: serial: is a BARRIER in file order (a build step, then the test that runs what it built, below it)
     r = t.root()
     rc, out = t.run(r, "py -I fx\\stamp.py p1\nserial: py -I fx\\stamp.py b1\npy -I fx\\stamp.py t1\nserial: py -I fx\\stamp.py b2\npy -I fx\\stamp.py t2\n", '--jobs', '4')
@@ -187,6 +217,8 @@ def cases(t):
     t.check('serial: is a barrier in file order: what is above it has ended before it starts, what is below starts after it ends (a build, then the test of its exe)',
             rc == 0 and st['p1'][1] < st['b1'][0] and st['b1'][1] < st['t1'][0] and st['t1'][1] < st['b2'][0] and st['b2'][1] < st['t2'][0], out + str(st))
 
+
+def g_none(t):
     # --- S110 PROVE review: a command that checked nothing (exit 0, its own line says NOTHING CHECKED: game_syntax --changed on a diff that
     # reaches no game unit) is NONE: never PASS, said under it, counted on the total line, exit 3 (not 0: not every command passed; not 1: none failed)
     r = t.root()
@@ -199,6 +231,8 @@ def cases(t):
     t.check('only a line that STARTS with NOTHING CHECKED is the verdict (a selftest naming it in a check is a PASS; first real use, S110)',
             line_of(out, 'say.py').startswith('PASS  ') and rc == 0, out)
 
+
+def g_two_commands(t):
     # --- S110 PROVE review: `a; b` on one line: PowerShell's exit code is b's alone, a failing `a` would read PASS: the file is refused
     r = t.root()
     rc, out = t.run(r, "py -I fx\\mark.py first\npy -I fx\\say.py 3 a; py -I fx\\say.py 0 b\n")
@@ -207,6 +241,8 @@ def cases(t):
     rc, out = t.run(r, "py -I fx\\say.py 0 \"a; b\" 'c;d' \"selftest: OK\"\n")
     t.check('a ; inside quotes is part of an argument, not a second command', rc == 0, out)
 
+
+def g_rerun_partial(t):
     # --- S110 PROVE review: --rerun-failed is said to be a rerun on its total line; a command new in the file runs; an earlier PASS stands
     r = t.root()
     proof = "py -I fx\\count.py c\npy -I fx\\flaky.py f\n"
@@ -223,6 +259,8 @@ def cases(t):
     t.check('--rerun-failed after a partial rerun: a command whose PASS is from an earlier run is not run again; nothing to run',
             rc == 0 and 'nothing to run' in out and open(os.path.join(r, 'c.count')).read() == 'x', out)
 
+
+def g_shorthand(t):
     # --- shorthands resolved without running them (--print), the base line
     r = t.root()
     rc, out = t.run(r, "compile\nlints\nserial: timeout 60: py -I x.py\n", '--print')
@@ -235,6 +273,8 @@ def cases(t):
     t.check('--print: a `base REF` line goes to compile --changed; a typed check.py line is dropped too',
             lines == ['py -I tools\\compile\\game_syntax.py --changed abc1234 --build off'] and 'check.py --base abc1234`' in out, out)
 
+
+def g_expect_fail(t):
     # --- S111 PIECELINK review: expect-fail: a planted fault must be REPORTED (a failing check), whatever the exit code; a clean run or a crash is a FAIL
     r = t.root()
     rc, out = t.run(r, "expect-fail: py -I fx\\say.py 0 \"FAIL  PutGuest kept a copy\" \"FAIL (3 failed)\"\n"
@@ -249,6 +289,8 @@ def cases(t):
     rc, out = t.run(r, "serial: expect-fail: timeout 60: py -I x.py\n", '--print')
     t.check('--print: the expect-fail: prefix is shown', out.splitlines() == ['serial: timeout 60: expect-fail: py -I x.py'], out)
 
+
+def g_proof_file(t):
     # --- the proof file must hold a command
     rc, out = t.run(t.root(), "# nothing\n\n")
     t.check('a proof file without a command: exit 2', rc == 2, out)
@@ -256,6 +298,8 @@ def cases(t):
     rc2 = subprocess.run([sys.executable, '-I', t.prove, os.path.join(t.tmp, 'no_such_file.txt')], capture_output=True, text=True).returncode
     t.check('a missing proof file: exit 2', rc2 == 2)
 
+
+def g_stop_on_fail(t):
     # --- --stop-on-fail
     r = t.root()
     rc, out = t.run(r, "py -I fx\\boom.py\npy -I fx\\mark.py m\n", '--jobs', '1', '--stop-on-fail')
@@ -264,6 +308,8 @@ def cases(t):
     rc, out = t.run(r, "py -I fx\\boom.py\npy -I fx\\mark.py m\n", '--jobs', '1')
     t.check('the default keeps going past a failure', os.path.exists(os.path.join(r, 'm.marker')) and 'prove: 1 passed, 1 failed' in out, out)
 
+
+def g_rerun(t):
     # --- --rerun-failed
     r = t.root()
     rc, out = t.run(r, "py -I fx\\count.py c\npy -I fx\\flaky.py f\n", '--rerun-failed')
@@ -276,11 +322,30 @@ def cases(t):
     rc, out = t.run(r, "py -I fx\\count.py c\npy -I fx\\flaky.py f\n", '--rerun-failed')
     t.check('--rerun-failed after an all-pass run: nothing to run, exit 0', rc == 0 and 'nothing to run' in out and open(os.path.join(r, 'c.count')).read() == 'x', out)
 
-    # --- the timed-out command's whole process tree is killed (pwsh -> py -> python): the sleeper never writes its marker
+
+
+def tree_killed(t, sleeper_start, root):
+    # --- (the mix, deferred to the end of the run) the timed-out command's whole process tree is killed (pwsh -> py -> python): the sleeper never writes its marker
     left = sleeper_start + 6.2 - time.time()
     if left > 0:
         time.sleep(left)
-    t.check('a timeout kills the whole tree (the sleeper never reached its marker)', not os.path.exists(os.path.join(t.tmp, 'r1', 'slept.marker')))
+    t.check('a timeout kills the whole tree (the sleeper never reached its marker)', not os.path.exists(os.path.join(root, 'slept.marker')))
+
+
+# S112 PLANTCASES: the suite in named groups (one per `# ---` block above), in run order. The clean default runs every group; `--plants` runs,
+# for each twin, only the group(s) its PLANTS row names (the ones seen to catch it), so the sweep is ~1-2 min, not ~25.
+GROUPS = (('ps_line', g_ps_line), ('mix', g_mix), ('summary', g_summary), ('cut', g_cut), ('jobs', g_jobs), ('serial', g_serial),
+          ('barrier', g_barrier), ('none', g_none), ('two_commands', g_two_commands), ('rerun_partial', g_rerun_partial),
+          ('shorthand', g_shorthand), ('expect_fail', g_expect_fail), ('proof_file', g_proof_file), ('stop_on_fail', g_stop_on_fail),
+          ('rerun', g_rerun))
+
+
+def cases(t, groups=None):
+    for name, fn in GROUPS:
+        if groups is None or name in groups:
+            fn(t)
+    for f in t.later:
+        f()
 
 
 def twin(src, plants):
@@ -291,8 +356,9 @@ def twin(src, plants):
     return src
 
 
-def suite_in_child(path):
-    r = subprocess.run([sys.executable, '-I', os.path.abspath(__file__), '--suite', path], capture_output=True, text=True, timeout=900, encoding='utf-8', errors='replace')
+def suite_in_child(path, groups):
+    r = subprocess.run([sys.executable, '-I', os.path.abspath(__file__), '--suite', path, ','.join(groups)], capture_output=True, text=True, timeout=900,
+                       encoding='utf-8', errors='replace')
     res = []
     for x in r.stdout.splitlines():
         try:
@@ -303,8 +369,8 @@ def suite_in_child(path):
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == '--suite':
-        for row in suite(sys.argv[2]):
+    if len(sys.argv) == 4 and sys.argv[1] == '--suite':
+        for row in suite(sys.argv[2], sys.argv[3].split(',')):
             print(json.dumps(list(row)))
         return 0
     src = open(PROVE, encoding='utf-8', newline='').read()
@@ -315,16 +381,23 @@ def main():
         if not ok:
             print('      ' + detail.strip().replace('\n', '\n      ')[:700])
             problems.append('shipped tool fails: ' + name)
-    if '--shipped' in sys.argv:         # while building: the shipped tool's checks only, no twins
+    # S112 (Jarrod: "Let's go for you recommendation"): the DEFAULT is the shipped tool's checks only (~1 min); the 32-plant twin sweep reran the
+    # whole suite per plant (~25 prove runs x 33, hundreds of PowerShell starts: ~25 min) on every run. It runs only with --plants, when prove.py's
+    # verdict logic changes. (--shipped kept as an alias of the default.)
+    if '--plants' not in sys.argv:
         for p in problems:
             print('PROBLEM: ' + p)
-        print('prove_selftest --shipped: %s (%d checks)' % ('OK' if not problems else '%d problem(s)' % len(problems), len(res)))
+        print('prove_selftest: %s (%d checks; the twin sweep: --plants)' % ('OK' if not problems else '%d problem(s)' % len(problems), len(res)))
         return 1 if problems else 0
     tmp = tempfile.mkdtemp(prefix='prove_twin_')
     caught = 0
     try:
         jobs = []
-        for name, plants in PLANTS:
+        known = [g for g, _ in GROUPS]
+        for name, plants, groups in PLANTS:
+            if not groups or any(g not in known for g in groups):
+                problems.append('plant %s: names no group, or a group not in GROUPS (%s): every plant lists the group(s) that catch it' % (name, ', '.join(groups) or 'none'))
+                continue
             new = twin(src, plants)
             if new is None:
                 problems.append('plant %s: a pattern did not match exactly once (prove.py changed under it)' % name)
@@ -332,10 +405,10 @@ def main():
             p = os.path.join(tmp, name + '.py')
             with open(p, 'w', encoding='utf-8', newline='') as f:
                 f.write(new)
-            jobs.append((name, p))
+            jobs.append((name, p, groups))
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-            results = list(ex.map(lambda j: suite_in_child(j[1]), jobs))
-        for (name, p), rs in zip(jobs, results):
+            results = list(ex.map(lambda j: suite_in_child(j[1], j[2]), jobs))
+        for (name, p, groups), rs in zip(jobs, results):
             if rs is None:
                 problems.append('plant %s: the selftest child crashed' % name)
                 print('twin %-32s CHILD CRASHED' % name)
@@ -344,8 +417,8 @@ def main():
             if failed:
                 caught += 1
             else:
-                problems.append('plant %s: NOT CAUGHT (every check still passes)' % name)
-            print('twin %-32s %s' % (name, ('caught by %d check(s): %s' % (len(failed), failed[0][0])) if failed else 'NOT CAUGHT'))
+                problems.append('plant %s: NOT CAUGHT by its group(s) %s (every check there still passes)' % (name, ', '.join(groups)))
+            print('twin %-36s [%s] %s' % (name, ','.join(groups), ('caught by %d check(s): %s' % (len(failed), failed[0][0])) if failed else 'NOT CAUGHT'))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for p in problems:

@@ -1,0 +1,140 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 3: Create a Story by mouse only after the first A: calendar columns, the moment list ADD row, the SCENE / MATCH tiles, then the MATCH page and its participant grid.
+# Coordinates (game 1280 x 720) from the pass-1 / pass-2 screenshots. No screenshot sits between a hover and its click (a stall ages the live aim).
+on_fail quit
+log bench: start scene mouse_rt3_story
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press_until_state DOWN cursor 5 12 30 5 if_needed
+press A
+wait_frames 200
+press A
+wait_frames 500
+press A
+wait_frames 500
+screenshot rt3_story_calendar
+log rt: calendar: hover columns Mon..Sun (y 300), click Thu
+mouse_move 230 300
+wait_frames 25
+log rt: hover 230 300 calendar col
+mouse_move 350 300
+wait_frames 25
+log rt: hover 350 300 calendar col
+mouse_move 470 300
+wait_frames 25
+log rt: hover 470 300 calendar col
+mouse_move 590 300
+wait_frames 25
+log rt: hover 590 300 calendar col
+mouse_move 710 300
+wait_frames 25
+log rt: hover 710 300 calendar col
+mouse_move 830 300
+wait_frames 25
+log rt: hover 830 300 calendar col
+mouse_move 950 300
+wait_frames 25
+log rt: hover 950 300 calendar col
+log rt: click left 590 300 calendar Thu
+mouse_click left 590 300
+wait_frames 300
+screenshot rt3_story_after_cal
+log rt: moment list: hover ADD (170,176), click it
+mouse_move 170 176
+wait_frames 25
+log rt: hover 170 176 ADD row
+log rt: click left 170 176 ADD row
+mouse_click left 170 176
+wait_frames 300
+screenshot rt3_story_after_add
+log rt: moment type tiles: SCENE left (624,493), MATCH right (978,493)
+mouse_move 624 493
+wait_frames 25
+log rt: hover 624 493 SCENE tile
+mouse_move 978 493
+wait_frames 25
+log rt: hover 978 493 MATCH tile
+log rt: click left 978 493 MATCH tile
+mouse_click left 978 493
+wait_frames 400
+screenshot rt3_story_match_page
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 match page
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 match page
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 match page
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match page
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 match page
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 match page
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 match page
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 match page
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 match page
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 match page
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 match page
+log rt: click left 640 300 match page centre
+mouse_click left 640 300
+wait_frames 300
+screenshot rt3_story_m1
+mouse_move 640 150
+wait_frames 25
+log rt: hover 640 150 match page 2
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 match page 2
+mouse_move 640 250
+wait_frames 25
+log rt: hover 640 250 match page 2
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match page 2
+mouse_move 640 350
+wait_frames 25
+log rt: hover 640 350 match page 2
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 match page 2
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 match page 2
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 match page 2
+mouse_move 640 550
+wait_frames 25
+log rt: hover 640 550 match page 2
+mouse_move 640 600
+wait_frames 25
+log rt: hover 640 600 match page 2
+mouse_move 640 650
+wait_frames 25
+log rt: hover 640 650 match page 2
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt3_story_back1
+log bench: done
+wait_frames 20
+quit

@@ -71,6 +71,8 @@ PLANTS = {
     'hand_attire_ignored': 'latch.hand_map',                     # S103 SG: the attire index table sub_82506E30
     'crowd_leads': 'period.crowd_takes_previous_latch',          # S111 CUTCROWD2: the crowd takes its own latch's snapshot, one period ahead of the record camera
     'crowd_pairs_off': 'period.mode_switch_pairs_with_camera',   # S111 CUTCROWD2 review: a mode-Off latch feeds the crowd's pairing (the camera's only with the mode on)
+    'single_angles_unread': 'latch.single_world_angles',   # S112 ERFRONT: the Extreme Rules (w) weapon holders' world (sub_82C334A8) left unread
+    'single_angles_row3_stored': 'latch.single_world_angles',   # S112 ERFRONT review: that world's row 3 read from [e+152] instead of the manager's table
 }
 
 

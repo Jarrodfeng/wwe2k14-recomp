@@ -222,6 +222,21 @@ inline constexpr IdId kArenaAnnouncer[] = {
     {54, 252},
     {55, 252},
 };
+// character -> the titantron file his entrance plays where db\ids\characters.json gives one other than his id (else his id)
+inline constexpr IdId kCharacterTron[] = {
+    {101, 658},
+    {138, 798},
+    {253, 197},
+    {278, 400},
+    {318, 400},
+    {339, 400},
+    {349, 733},
+    {367, 403},
+    {368, 403},
+    {369, 403},
+    {370, 402},
+    {371, 402},
+};
 
 // The name for an id, or "" when the table has none.
 template <size_t N>
@@ -237,6 +252,12 @@ inline int ArenaAnnouncerId(int arena, int dflt) {
   for (const IdId& e : kArenaAnnouncer)
     if (e.id == arena) return e.value;
   return dflt;
+}
+// The titantron number a character's entrance plays: kCharacterTron, else his own id (the launchers' rule: LoadCharacters).
+inline int CharacterTron(int id) {
+  for (const IdId& e : kCharacterTron)
+    if (e.id == id) return e.value;
+  return id;
 }
 // "No Way Out" or "Arena 5" when unnamed.
 inline std::string ArenaLabel(int id) { const char* n = ArenaName(id); return *n ? std::string(n) : "Arena " + std::to_string(id); }

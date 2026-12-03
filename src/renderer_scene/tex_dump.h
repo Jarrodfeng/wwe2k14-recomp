@@ -38,6 +38,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../assets/asset_model.h"
@@ -71,6 +72,7 @@ struct State {
   std::set<std::string> done;   // "name|side|content hash", "name|game|missing why" and "name|mat|line"
   std::map<std::string, int> pics;   // "name|side" -> the pictures written
   std::map<std::string, int> mats;   // "name" -> its `mat` lines written
+  std::set<std::pair<uint64_t, uint64_t>> keys;   // (holder, picture hash) of the desk keys taken (FirstKey; S114 CLEANUP: was a function-local static in rf_props.cpp)
   uint64_t total_pics = 0, total_bytes = 0;   // `*` caps
   std::atomic<bool> capped{false};
   bool dir_ready = false;
@@ -316,8 +318,8 @@ inline uint64_t ContentHash(const std::vector<uint8_t>& d) {
 }  // namespace detail
 
 // Once per name, side ("ours" / "game") and picture (its bytes), at most kMaxPicsPerSide a name and side: the PNG and the text line. `note` = where it was taken (the model's label /
-// the stage list). Returns true when written now.
-inline bool Dump(const char* side, const assets::Texture& t, const std::string& note) {
+// the stage list). Returns true when written now; `file_out` (optional) then receives the PNG's file name (S112 PLATEEVID: the event-prop census line names it, prop_draw_census.h).
+inline bool Dump(const char* side, const assets::Texture& t, const std::string& note, std::string* file_out = nullptr) {
   if (!Active()) return false;
   detail::State& s = detail::S();
   const std::string n = detail::Lower(t.name);
@@ -350,6 +352,7 @@ inline bool Dump(const char* side, const assets::Texture& t, const std::string& 
                 static_cast<unsigned long long>(fr ? fr->load(std::memory_order_relaxed) : 0), FormatName(t.format), t.width, t.height, std::max(1u, t.mips), t.faces, t.data.size(), out.c_str(),
                 note.c_str());
   detail::AppendLine(b);
+  if (ok && file_out) *file_out = png.filename().string();
   return ok;
 }
 // A name the game side could not give at a set build (not in the stage list, a failed read): one line per name and reason (a later build that has the picture still dumps it).
@@ -382,6 +385,13 @@ inline void NoteMat(const std::string& name, const std::string& line) {
   if (have >= kMatLinesPerName || !s.done.insert(n + "|mat|" + line).second) return;
   ++have;
   detail::AppendLine("[texdump] mat " + n + ": " + line);
+}
+// The desk's live key (rf_props.cpp ApplyWeaponRows): true the first time a holder shows a picture (its content hash), so the key is copied and hashed for Dump once,
+// not every frame. Under the dump's own lock (the props may be built on more than one thread).
+inline bool FirstKey(uint64_t holder, uint64_t hash) {
+  detail::State& s = detail::S();
+  std::lock_guard<std::mutex> lk(s.mu);
+  return s.keys.insert({holder, hash}).second;
 }
 
 }  // namespace rdr_scene::texdump

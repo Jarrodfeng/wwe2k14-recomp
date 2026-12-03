@@ -99,11 +99,15 @@ def fingerprint(img, addr, size, mask_data):
     return h.hexdigest()
 
 
-def newest_index():
-    """S110 QREBUILD review: the newest complete code index (a rebuild that found index.db held open left its file beside it: tools/q/qpublish.py)"""
+def open_index():
+    """S112 NEWESTOPEN: an open connection to the newest complete code index (a rebuild that found index.db held open left its file beside it; a name
+    another process renamed away is answered by the next copy: tools/q/qpublish.py open_ro)"""
     sys.path.insert(0, os.path.join(REPO, 'tools', 'q'))
     import qpublish
-    return qpublish.newest(INDEX)
+    con = qpublish.open_ro(INDEX)
+    if con is None:
+        raise sqlite3.OperationalError('unable to open database file: %s' % INDEX)
+    return con
 
 
 def main():
@@ -111,7 +115,7 @@ def main():
     ap.add_argument('--json', help='write the buckets (addresses only) here (out\\ only)')
     args = ap.parse_args()
 
-    con = sqlite3.connect(newest_index())
+    con = open_index()
     funcs = {a: (s, n) for a, s, n in con.execute('select addr, size, insns from funcs where has_body = 1')}
     with open(IMAGE, 'rb') as f:
         img = f.read()

@@ -441,7 +441,7 @@ void Contributor::LatchFeedLocked() {
     if (snap_plant == 15) walked_props_.clear(), walked_pictures_.clear();   // planted (walked_props_dropped): the current rule, a walked frame's props are dropped: the record carries no sign
 #endif
     lstats_.walked_props_kept += walked_props_.size(), lstats_.walked_pictures_kept += walked_pictures_.size(), ++lstats_.in_place_frames;
-    for (const SingleObs& s : latch_scratch_.singles) lstats_.walked_singles_held += (s.hidden == 0 && s.bind_ok && s.world_kind != 3 && !s.screen_unknown);
+    for (const SingleObs& s : latch_scratch_.singles) lstats_.walked_singles_held += (s.hidden == 0 && s.bind_ok && !s.screen_unknown);   // (S112 ERFRONT: world kind 3 is read now)
     return;
   }
   published_.swap(latch_scratch_.members);   // an OURS frame: the reader's snapshot is the frame's, as a walk's EndDraw would publish it
@@ -450,10 +450,9 @@ void Contributor::LatchFeedLocked() {
   lstats_.props_installed += published_props_.size();
   published_singles_.clear(), published_pictures_.clear();   // S103 D6: the holders that are drawn (a row each); the rest were accounted by the reader (hidden / resolved to nothing) or stay unread
   for (const SingleObs& s : latch_scratch_.singles) {
-    if (s.hidden == 0 && s.bind_ok && s.world_kind != 3 && !s.screen_unknown) published_singles_.push_back(s);   // (S103 C1: and the screen test ran)
+    if (s.hidden == 0 && s.bind_ok && !s.screen_unknown) published_singles_.push_back(s);   // (S103 C1: and the screen test ran; S112 ERFRONT: world kind 3, the (w) weapon holders, is read now)
     ++lstats_.singles_read;
     lstats_.singles_hidden += s.hidden != 0 && s.hidden != kShLod && s.hidden != kShForward;   // (kShLod / kShForward (S103 C1) = unread, not hidden)
-    lstats_.singles_world_unread += (s.hidden == 0 && s.world_kind == 3);
   }
   published_pictures_ = latch_scratch_.pictures;   // S103 D6
   published_other_ = latch_scratch_.unread;   // objects of the floor class the reader could not model: unmodelled people (blocks the stamp)

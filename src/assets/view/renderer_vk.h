@@ -66,6 +66,7 @@ class RendererVk : public Renderer {
   bool UpdateTexture(GpuModel& g, size_t slot, int w, int h, const uint8_t* rgba) override;
   void DropSpriteTextures() override;
   void DropPendingReadbacks() override;
+  bool ReadbackPending() const override;
   void BeforeModelsDrop() override;
   PickHit PickRead(const Camera& cam, int w, int h, int x, int y, std::string& err) override;
   bool LiveScreenReady() const override;

@@ -17,7 +17,7 @@ def refresh(quiet=True):
     if 'ok' in _DONE:
         return _DONE['ok']
     try:
-        r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'q.py'), 'gamediff', '--where', '^$'],
+        r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'q.py'), 'gamediff', '--read-only', '--where', '^$'],
                            capture_output=True, text=True, timeout=300)
         ok = r.returncode == 0
         if not ok and not quiet:

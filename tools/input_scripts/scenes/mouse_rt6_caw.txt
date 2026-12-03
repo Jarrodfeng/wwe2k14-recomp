@@ -1,0 +1,215 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 6: CAS: after the template pick, each tab (RB): shot, hover the first rows, click row 0, shot, B back; the shots show which pages are value pages with arrows.
+on_fail quit
+log bench: start scene mouse_rt6_caw
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press A
+wait_frames 150
+press_until_state A seq 76 5 120
+wait_frames 900
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 template SUPERSTAR
+wait_frames 20
+log rt: click left 300 178 template SUPERSTAR
+mouse_click left 300 178
+wait_frames 400
+log rt: tab 0
+press RB
+wait_frames 150
+screenshot rt6_tab0
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab0 row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 tab0 row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 tab0 row y178
+mouse_move 300 203
+wait_frames 25
+log rt: hover 300 203 tab0 row y203
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab0 row 0
+wait_frames 20
+log rt: click left 300 130 tab0 row 0
+mouse_click left 300 130
+wait_frames 250
+screenshot rt6_tab0_row0
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 tab0 arrow zone
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 tab0 arrow zone left
+press B
+wait_frames 150
+log rt: tab 1
+press RB
+wait_frames 150
+screenshot rt6_tab1
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab1 row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 tab1 row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 tab1 row y178
+mouse_move 300 203
+wait_frames 25
+log rt: hover 300 203 tab1 row y203
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab1 row 0
+wait_frames 20
+log rt: click left 300 130 tab1 row 0
+mouse_click left 300 130
+wait_frames 250
+screenshot rt6_tab1_row0
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 tab1 arrow zone
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 tab1 arrow zone left
+press B
+wait_frames 150
+log rt: tab 2
+press RB
+wait_frames 150
+screenshot rt6_tab2
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab2 row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 tab2 row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 tab2 row y178
+mouse_move 300 203
+wait_frames 25
+log rt: hover 300 203 tab2 row y203
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab2 row 0
+wait_frames 20
+log rt: click left 300 130 tab2 row 0
+mouse_click left 300 130
+wait_frames 250
+screenshot rt6_tab2_row0
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 tab2 arrow zone
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 tab2 arrow zone left
+press B
+wait_frames 150
+log rt: tab 3
+press RB
+wait_frames 150
+screenshot rt6_tab3
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab3 row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 tab3 row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 tab3 row y178
+mouse_move 300 203
+wait_frames 25
+log rt: hover 300 203 tab3 row y203
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab3 row 0
+wait_frames 20
+log rt: click left 300 130 tab3 row 0
+mouse_click left 300 130
+wait_frames 250
+screenshot rt6_tab3_row0
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 tab3 arrow zone
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 tab3 arrow zone left
+press B
+wait_frames 150
+log rt: tab 4
+press RB
+wait_frames 150
+screenshot rt6_tab4
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab4 row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 tab4 row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 tab4 row y178
+mouse_move 300 203
+wait_frames 25
+log rt: hover 300 203 tab4 row y203
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab4 row 0
+wait_frames 20
+log rt: click left 300 130 tab4 row 0
+mouse_click left 300 130
+wait_frames 250
+screenshot rt6_tab4_row0
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 tab4 arrow zone
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 tab4 arrow zone left
+press B
+wait_frames 150
+log rt: tab 5
+press RB
+wait_frames 150
+screenshot rt6_tab5
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab5 row y130
+mouse_move 300 154
+wait_frames 25
+log rt: hover 300 154 tab5 row y154
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 tab5 row y178
+mouse_move 300 203
+wait_frames 25
+log rt: hover 300 203 tab5 row y203
+mouse_move 300 130
+wait_frames 25
+log rt: hover 300 130 tab5 row 0
+wait_frames 20
+log rt: click left 300 130 tab5 row 0
+mouse_click left 300 130
+wait_frames 250
+screenshot rt6_tab5_row0
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 tab5 arrow zone
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 tab5 arrow zone left
+press B
+wait_frames 150
+log bench: done
+wait_frames 20
+quit

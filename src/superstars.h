@@ -50,6 +50,10 @@ namespace wwe2k14::superstars {
 
 inline bool g_found = false;   // the switch is on and a built pack + superstars.txt exist
 inline bool g_active = false;  // the pack was offered to the game (src\dlc.h)
+// S112 GAPSEATS review: the game side's check of the image's valid-id list (src\seat_gaps.h ImageDiffers: "" = it agrees, else why not), set by the
+// game before dlc::Install; null in the launchers and the viewer (they read the frame, no game runs). When it differs, Load takes the gap seats out
+// of the frame (seats::DropGapSeats) before the roster is published.
+inline std::string (*g_gap_check)() = nullptr;
 inline std::filesystem::path g_pack;  // <mods>\superstars\frame (S110 SEAT-B: was pack6)
 inline int g_pack_id = 0;
 inline std::vector<int> g_built_on;
@@ -132,6 +136,12 @@ inline void Load() {
       text = ss.str();
     }
     seats::LoadRoster(root, g_pack_id, text, seats::g_roster);
+    if (g_gap_check) {  // (S112 GAPSEATS review) gap seats stay only while the game side answers for them
+      bool gaps = false;
+      for (const seats::FrameSeat& s : seats::g_roster.frame.seats) gaps = gaps || ::importer::gap_seats::IsGap(s.seat);
+      if (gaps)
+        if (const std::string why = g_gap_check(); !why.empty()) seats::DropGapSeats(seats::g_roster, why);
+    }
     for (const seats::Resident& r : seats::g_roster.res)
       if (r.card.inst.music >= 0 && r.card.inst.music < 10000) g_music.Set(r.seat, r.card.inst.music);
     seats::PublishResidents(seats::g_roster);  // S110 SEAT3: the occupant table (src\seat_occ.h): every reader of the hooks asks it

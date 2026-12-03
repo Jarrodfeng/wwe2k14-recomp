@@ -369,6 +369,14 @@ def scan_file(path):
     return out
 
 
+try:      # S112 QTIMELOG: a rebuild is noted in the call log (tools/q/qcalllog.py)
+    from qcalllog import timed as _timed
+except ImportError:
+    def _timed(_name):
+        return lambda f: f
+
+
+@_timed('computed table')
 def build(path=None, gen=None, jobs=None, quiet=False, files=None, index_con=None):
     from concurrent.futures import ProcessPoolExecutor
     path = path or db_path()

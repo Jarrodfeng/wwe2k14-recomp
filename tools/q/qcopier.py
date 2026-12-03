@@ -69,16 +69,15 @@ class Index:
     def open(cls, path=None):
         sys.path.insert(0, HERE)
         import qpublish
-        path = qpublish.newest(path or INDEX_DB)      # S110 QREBUILD review: a copy waiting beside a held index.db is the one to read
-        if not os.path.exists(path):
+        con = qpublish.open_ro(path or INDEX_DB)      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+        if con is None:
             return None
-        con = sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
         try:
             rows = [(a, s or 0, n) for a, n, s in con.execute('select addr, name, size from funcs')]
         except sqlite3.Error:
             con.close()
             return None
-        st = os.stat(path)
+        st = os.stat(con.execute('PRAGMA database_list').fetchone()[2])
         return cls(rows, con=con, stat='%d:%d' % (int(st.st_mtime), st.st_size))
 
     def func_of(self, a):

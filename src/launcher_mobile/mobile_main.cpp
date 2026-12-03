@@ -38,16 +38,21 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
 #include "imgui_internal.h"  // ClearActiveID (a touch drag that scrolls must not press the button it started on)
+#include "../kinetic_scroll_imgui.h"  // S112 SCROLLFEEL: the finger scroll and its fling (TouchScroll)
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG  // S112 MODSHOME: the MODS tiles' picture (mods_tile_bg.jpg)
 #include "stb_image.h"
+#include "../launcher/logo_write.h"  // S113 LOGOWRITE: the logo import both launchers share (save reader, backups, writer; needs stb_image above)
+#include "logo_originals.h"              // S113 ANDLOGO: 2K14_LOGO<N>.<ext>, the picked files kept in the player's folder
 
 #include "../dlc_catalog.h"
 #include "../launcher/disc_image.h"
 #include "../launcher/dlc_names.h"
 #include "../launcher/game_font.h"
 #include "../launcher/launcher_theme.h"
+#include "../launcher/mods_home.h"  // S112 MODSHOME: the MODS home's tiles (shared with the PC launcher; needs stb_image above)
 #include "../launcher/markdown_imgui.h"
 #include "../launcher/update_check.h"
 #include "../launcher/wm30_list.h"
@@ -60,10 +65,16 @@
 #include "ladder.h"  // Session 95 (LADDER): run history, SAFE MODE steps, the cards
 #include "share_report.h"  // Session 73: report.txt in the shared zip
 #include "../launcher/report_findings.h"  // S105 C0b: findings.txt in the shared zip (the C++ port of tools\report\triage.py, shared with the PC launcher)
+#include "../renderer/present_probe.h"  // S114 MALIDIAG: kFlagFile (the game's present band-aid; std only)
 #include "zip_writer.h"
 #include "../launcher/report_redact.h"  // S108 MOB: every text the phone zips goes through the same redaction as the PC's (PhoneRules)
 #include "cpu_block.h"                  // S108 MOB: the CPU block of report.txt
 #include "../tron_zip.h"  // Session 98: IMPORT TRON PREVIEWS (ZIP), the PC launcher's EXPORT FOR PHONE
+#include "../tron_files_core.h"           // S114 TRONSPHONE: a superstar's tron video (the PC launcher's AssignTron / RevertTron rule)
+#include "../tron_slots_ui_core.h"        // S114 TRONSPHONE: the custom tron slots (the PC launcher's CUSTOM TRONS rule)
+#include "../tron_sheet_core.h"           // S114 TRONSPHONE: a 320x320 tron sheet's big-screen rows (the TRONS card's picture)
+#include "../launcher/trons_page_core.h"  // S114 TRONSPHONE: the TRONS page's rules (roster, search, badge, card labels, picker purpose)
+#include "../assets/view/video_player.h"  // S114 TRONSPHONE: the TRONS card's picture and PLAY (the Arena Viewer's player)
 #include "../importer/importer_core.h"  // Session 98: the SUPERSTARS list (LoadPack / SavePack)
 #include "../importer/screen_text.h"  // S110 SEAT-C: the count line, "not seated", the old pack's conversion line
 #include "../assets/id_names.h"
@@ -79,6 +90,10 @@ namespace mlauncher {
 namespace theme = launcher::theme;
 namespace music_core = wwe2k14::music_core;
 namespace music_sdl = wwe2k14::music_sdl;
+namespace mods_home = launcher::mods_home;  // S112 MODSHOME
+namespace tpage = wwe2k14::trons_page;      // S114 TRONSPHONE (trons_page.inc)
+namespace tfiles = wwe2k14::tron_files;     // S114 TRONSPHONE
+namespace tslots = wwe2k14::tron_slots_ui;  // S114 TRONSPHONE
 
 #ifdef WWE2K14_VERSION
 constexpr const char* kVersion = WWE2K14_VERSION;  // android\VERSION
@@ -140,6 +155,7 @@ struct TestSteps {
   bool drawer = false;  // --drawer: the sidebar open
   bool music_busy = false;  // --music-busy: the shot does not wait for the conversion (a picture of the progress card)
   int music_play = -1;  // --music-play N: the MUSIC library's song N drawn as playing (no sound), for the picture sheets (lane 297)
+  int mods_cat = -1;    // --mods-cat N: with --page 8, MODS opens on that category's page (mods_home_core.h Cat; S112 MODSHOME review)
   float scroll = 0;
   std::string shot;
   float tap_x = -1, tap_y = -1;  // --tap X,Y: a touch tap there (position, down, up in one batch) at the 3rd frame
@@ -167,10 +183,12 @@ class App {
   void Start(const TestSteps& test) {
     test_ = test;
     files_ = platform::FilesDir();
+    uf_ = platform::GetUserFolder();  // S113 ANDSTORE: the player's files folder
     std::error_code ec;
     fs::create_directories(files_ / "logs", ec);
     log_.open(files_ / "logs" / "launcher.log", std::ios::trunc);
     Log("wwe2k14 phone launcher %s on %s, files %s, ui scale %.2f", kVersion, platform::Name(), U8(files_).c_str(), ui_);
+    Log("user folder: %s %s (saves %s)", uf_.state.c_str(), U8(uf_.root).c_str(), U8(uf_.saves).c_str());
     s_ = LoadSettings(SettingsPath());
     if (!s_.tier_defaults_applied) {  // Session 95: once per file (a first run, or a file from before the key): AUTO is LOW on a phone, so LOW's starting crowd goes into the slider
       s_.tier_defaults_applied = true;
@@ -183,6 +201,7 @@ class App {
     CheckDriver();
     for (const auto& d : kDrivers) driver_bundled_.push_back(DriverBundled(d.file));
     if (!driver_ask_.empty()) page_ = kGraphics;  // Session 73: the question at the top of GRAPHICS
+    else if (uf_.state == "unasked" || uf_.state == "lost") page_ = kSaves;  // S113 ANDSTORE: where the player's files live (SAVES' first group)
     RefreshGame();
     ResumeAfterPrecompile();  // Session 93
     ResumeAfterDiag();        // Session 95
@@ -201,7 +220,9 @@ class App {
     if (test_.diag_run) StartDiag();
     if (test_.share) ShareLogs(false);
     if (test_.page >= 0 && test_.page < kPageCount) page_ = Page(test_.page);
+    if (page_ == kMods && test_.mods_cat >= 0) mods_cat_ = test_.mods_cat;  // S112 MODSHOME review: a shot of a category page (an unknown one: the home)
     if (page_ == kSaves) ScanSaves();
+    if (page_ == kTouch) ReadTouchLayout();
     if (test_.select >= 0) wm30_pick_ = test_.select;
     if (test_.drawer) drawer_open_ = true;
     {  // Session 98 (review of the zip import): a kill in the middle of an import's swap must not lose both sets of previews
@@ -234,11 +255,11 @@ class App {
   bool Frame() {
     for (platform::Event e; platform::PollEvent(e);) OnEvent(e);
     DiagFrame();  // Session 95
-    SyncSuperstarsKey();  // Session 98 (importer review): the importer's switch, the same key
     TronsPoll();  // Session 98: a tron export running behind the launcher
     PollTronZipImport();  // Session 98 (IMPORT TRON PREVIEWS)
     PollStars();  // Session 101: the superstars pack built before a PLAY
     PollMusic();  // Lane 297: the song library's worker, the preview player
+    TronsPageTick();  // S114 TRONSPHONE: the TRONS card's picture and PLAY (trons_page.inc)
     // Session 93 (M6 step 2): the shader precompile has just ended and brought us back: the PLAY it was for goes on (after a
     // few frames, so the launcher is up and the platform is ready for the activity switch).
     if (resume_play_ && ++resume_frames_ > 3) {
@@ -264,11 +285,13 @@ class App {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
+    drag_cancelled_ = false;  // (S112 LAUNCHOPT review: the page's TouchScroll sets it; HOME has none, so the card's CANCEL never reads a left page's drag)
     if (page_ == kHome) HomePage(size);
     else SectionPage(size);
     Toast(size);
     ImGui::End();
     MusicProgressCard(size);  // lane 297
+    LogoLightbox(size);       // S113 ANDLOGO: a tapped logo, larger
     Drawer(size);
     if (page_ == kHome || disk_card_ || stars_card_) DrawCard(size);  // Session 95 (LADDER); Session 101: the superstars build
     return true;
@@ -281,7 +304,9 @@ class App {
     const uint64_t now = SDL_GetTicks();
     if (now - last_back_ < 250) return;
     last_back_ = now;
-    if (drawer_open_) drawer_open_ = false;
+    if (lg_box_ >= 0) lg_box_ = -1;  // S113 ANDLOGO: closes the logo lightbox first
+    else if (drawer_open_) drawer_open_ = false;
+    else if (page_ == kMods && mods_cat_ >= 0) OpenModsCategory(-1);  // S112 MODSHOME: a MODS category page -> the MODS home
     else if (page_ != kHome) GoPage(kHome);
     else platform::Quit();
   }
@@ -296,6 +321,8 @@ class App {
     if (tronzip_ && !tronzip_->done) return true;  // Session 98: the import's progress bar moves
     if (MusicBusy()) return true;  // Lane 297: a preview's bars move, a song converts
     if (stars_job_) return true;  // Session 101 (review B1): the superstars build's bar moves, and its end starts the game / shows the card
+    if (tp_playing_ || tp_thumb_wait_) return true;  // S114 TRONSPHONE: the TRONS card plays, or its picture is on the way
+    if (scroll_.Moving()) return true;  // S112 SCROLLFEEL: a flung page moves on after the finger lifts
     if (ImGui::GetCurrentContext()->InputEventsQueue.Size > 0) return true;
     for (int k = ImGuiKey_GamepadStart; k <= ImGuiKey_GamepadRStickDown; ++k)
       if (ImGui::IsKeyDown(ImGuiKey(k))) return true;
@@ -327,6 +354,9 @@ class App {
     for (Band& b : bands_) b.tex.Reset(), b.made = false;
     for (auto& kv : thumbs_) kv.second.Reset();
     thumbs_.clear();
+    LogoTexturesReset();  // S113 ANDLOGO
+    ModsHomeReset();      // S112 MODSHOME: the tiles' picture is made again at the next draw
+    TronsPageReset();     // S114 TRONSPHONE: the TRONS card's picture
     font_tried_ = logo_tried_ = false;
   }
 
@@ -334,18 +364,21 @@ class App {
   float D(float v) const { return v * ui_; }  // density-independent pixels -> ImGui's
 
   fs::path SettingsPath() const { return files_ / "launcher_settings.json"; }
-  fs::path DlcDir() const { return files_ / "dlc"; }
-  fs::path UsbGameDir() const { return files_ / "game"; }
-  // The game's save folder: the SDK's default user folder (HOME/.local/share/wwe2k14 on the phone, where the activity
-  // sets HOME to the app folder: SDK windowed_app_main_sdl.cpp, filesystem_posix.cpp GetUserFolder).
-  fs::path SaveDir() const { return files_ / ".local" / "share" / "wwe2k14"; }
+  // S113 ANDSTORE: the player's own files live in uf_ (UserFolder.java decides: the app's own folder or a shared one such as
+  // Download/WWE 2K14); the app's working files (settings, logs, caches, markers) stay in files_.
+  fs::path DlcDir() const { return uf_.root / "dlc"; }
+  fs::path UsbGameDir() const { return uf_.root / "game"; }
+  // The game's save folder (GameActivity passes the same one as --user_data_root). In the app's own folder it is the SDK's default user
+  // folder, HOME/.local/share/wwe2k14 (the activity sets HOME to the app folder: SDK filesystem_posix.cpp GetUserFolder), as before.
+  fs::path SaveDir() const { return uf_.saves; }
   // Session 98 (importer review): the Superstar Importer edits this file's "superstars" key; every save reads it first (sync = false
   // only right after this launcher's own USE MY SUPERSTARS toggle, whose new value must win).
   void Save(bool sync = true) {
     if (sync) SyncSuperstarsKey(true);
     if (!SaveSettings(SettingsPath(), s_)) Log("settings: could not write %s", U8(SettingsPath()).c_str());
   }
-  // Every frame (a stat; the key is read when the file changed), before every save and every game launch (MakeContext).
+  // When the app comes back to the front (Revisit: a stat; the key is read when the file changed), before every save and every game
+  // launch (MakeContext). (S112 LAUNCHOPT: it was stat'ed on every drawn frame.)
   fs::file_time_type stars_key_time_{};
   void SyncSuperstarsKey(bool force = false) {
     std::error_code ec;
@@ -368,6 +401,8 @@ class App {
     scroll_reset_ = true;
     if (p == kDlc && !dlc_scanned_) ScanDlc();
     if (p == kSaves) ScanSaves();
+    if (p == kTouch) ReadTouchLayout();
+    if (p == kMods) mods_cat_ = -1, ModsReadAgain();  // S112 LAUNCHOPT: the MODS page's folders are read when it opens (launcher_revisit.inc); S112 MODSHOME: on its home
   }
 
   // ---------------------------------------------------------------- game files
@@ -394,6 +429,7 @@ class App {
     }
     files_reader_.SetRoot(fs::u8path(read_path_));
     game_ok_ = !read_path_.empty() && files_reader_.Exists("default.xex");
+    game_is_image_ = files_reader_.is_image();  // (S112 FRAMEIOCLEAR) GAME FILES shows it; it stat'ed the root every frame
     if (!read_path_.empty() && !game_ok_)
       game_error_ = files_reader_.image_error().empty() ? "No default.xex in these game files"
                                                         : "Not a readable disc image: " + files_reader_.image_error();
@@ -635,7 +671,7 @@ class App {
       ImGui::PushID(i);
       const bool pressed = ImGui::InvisibleButton("##nav", ImVec2(x_right - x_left, row));
       ImGui::PopID();
-      const bool held = ImGui::IsItemActive() && !dragging_;
+      const bool held = ImGui::IsItemActive();  // (S112 LAUNCHOPT review: HOME does not scroll; the page's drag state is not read here)
       if (held || ImGui::IsItemFocused()) {
         const float r0 = landscape_ ? band.Right(y0) : size.x, r1 = landscape_ ? band.Right(y1) : size.x;
         const ImVec2 bar[4] = {{x_left, y0}, {r0, y0}, {r1, y1}, {x_left, y1}};
@@ -648,7 +684,7 @@ class App {
       // A chevron at the row's right end: it opens.
       const float cx = (landscape_ ? band.Right(yc) - band.slant * 0.15f : safe_max_.x) - D(30);
       dl->AddTriangleFilled(ImVec2(cx, yc - D(8)), ImVec2(cx + D(9), yc), ImVec2(cx, yc + D(8)), IM_COL32(255, 255, 255, 200));
-      if (pressed && !drag_cancelled_) GoPage(kItems[i]);
+      if (pressed) GoPage(kItems[i]);
     }
     // The version: at the band's foot (portrait), the screen's bottom right (landscape).
     const float vx = landscape_ ? safe_max_.x - ImGui::CalcTextSize(kVersion).x - D(16) : left;
@@ -700,7 +736,7 @@ class App {
     ImGui::SetCursorScreenPos(ImVec2(x0, band.h + D(8)));
     ImGui::BeginChild("##page", ImVec2(w, safe_max_.y - band.h - D(8) - bottom_bar), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar);
-    if (scroll_reset_) ImGui::SetScrollY(test_.scroll), scroll_reset_ = false;
+    if (scroll_reset_) ImGui::SetScrollY(test_.scroll), scroll_reset_ = false, scroll_.Stop();  // (a fling does not carry onto the next page)
     TouchScroll();
     switch (page_) {
       case kGameFiles: GameFilesPage(); break;
@@ -797,23 +833,12 @@ class App {
     ImGui::End();
   }
 
-  // Touch: a vertical drag scrolls the page and cancels the press it began on (ImGui has no touch scrolling).
+  // Touch: a vertical drag scrolls the page and cancels the press it began on (ImGui has no touch scrolling); S112 SCROLLFEEL: the page
+  // flings on after the finger lifts, like an Android list (src\kinetic_scroll_imgui.h FingerScroll; Busy keeps drawing while it moves).
   void TouchScroll() {
-    ImGuiIO& io = ImGui::GetIO();
-    if (!ImGui::IsMouseDown(0)) {
-      dragging_ = false;
-      drag_cancelled_ = false;
-      return;
-    }
-    if (!dragging_ && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-      const ImVec2 d = ImGui::GetMouseDragDelta(0, 0);
-      if (std::fabs(d.y) > D(10) && std::fabs(d.y) > std::fabs(d.x) * 1.2f && !slider_active_) dragging_ = true;
-    }
-    if (dragging_) {
-      ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
-      ImGui::ClearActiveID();
-      drag_cancelled_ = true;
-    }
+    // (true while a drag scrolls the page or the touch caught its fling, the lift frame included: the page's widgets neither tap nor
+    // show their pressed look then, S112 LAUNCHOPT review)
+    drag_cancelled_ = kinetic::FingerScroll(scroll_, D(1), false, !slider_active_);
     slider_active_ = false;
   }
 
@@ -843,7 +868,7 @@ class App {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
     const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h)) && !drag_cancelled_;
-    const bool held = ImGui::IsItemActive() && !dragging_;
+    const bool held = ImGui::IsItemActive() && !drag_cancelled_;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 bg = held ? IM_COL32(120, 16, 22, 255) : selected ? IM_COL32(32, 8, 10, 235) : IM_COL32(30, 31, 37, 215);
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bg, D(3));
@@ -915,7 +940,10 @@ class App {
     ImGui::SetNextItemWidth(-1);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(D(10), D(14)));
     ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, D(30));
-    const bool r = ImGui::SliderInt((std::string("##") + label).c_str(), &v, lo, hi, fmt);
+    // (ImGui writes a slider on its press frame: a touch that stops a fling (drag_cancelled_) must not move it, S112 SCROLLFEEL review)
+    int nv = v;
+    const bool r = ImGui::SliderInt((std::string("##") + label).c_str(), &nv, lo, hi, fmt) && !drag_cancelled_;
+    if (r) v = nv;
     if (ImGui::IsItemActive()) slider_active_ = true;
     ImGui::PopStyleVar(2);
     ImGui::Dummy(ImVec2(0, D(4)));
@@ -925,7 +953,8 @@ class App {
     ImGui::BeginDisabled(!enabled);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.11f, 0.13f, 1));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.11f, 0.13f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.75f, 0.15f, 0.18f, 1));
+    // (a touch that caught the page's fling makes the button active for its first frame: no pressed look then, S112 LAUNCHOPT review)
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, drag_cancelled_ ? ImVec4(0.55f, 0.11f, 0.13f, 1) : ImVec4(0.75f, 0.15f, 0.18f, 1));
     const bool r = ImGui::Button(label, ImVec2(-1, D(54))) && !drag_cancelled_;
     ImGui::PopStyleColor(3);
     ImGui::EndDisabled();
@@ -944,7 +973,7 @@ class App {
     if (game_ok_) {
       ImGui::TextColored(kGood, "Ready: %s", GameName().c_str());
       Note(game_from_usb_ ? "From the USB folder (below)." : "The file you chose. The app keeps permission to read it.");
-      Note(files_reader_.is_image() ? "Disc image (.iso)" : "Extracted game folder");
+      Note(game_is_image_ ? "Disc image (.iso)" : "Extracted game folder");
     } else {
       ImGui::TextColored(kBad, "%s", game_error_.empty() ? "No game files yet" : game_error_.c_str());
     }
@@ -959,7 +988,7 @@ class App {
     }
     GroupTitle("OR COPY IT OVER USB");
     Note("Connect the phone to a PC and copy the .iso (or the extracted game folder's contents) into:");
-    ImGui::TextWrapped("Android/data/io.github.jarrodfeng.wwe2k14/files/game");
+    ImGui::TextWrapped("%s", U8(UsbGameDir()).c_str());  // S113 ANDSTORE: the folder in use
     Note("A chosen file is used first; without one, the app looks in that folder.");
     if (Button("LOOK AGAIN")) RefreshGame();
   }
@@ -1217,6 +1246,15 @@ class App {
     title_underline_ = false;
   }
 
+  // S112 SCROLLFEEL review: the page draws at the panel's rate while it scrolls, so the moved-controls file is looked at when its answer
+  // can change, not every frame: the page opening, the launcher coming back to the front (TouchEditActivity or a game's editor wrote
+  // it), our own remove.
+  fs::path TouchLayoutPath() const { return files_ / "touch_layout.txt"; }
+  void ReadTouchLayout() {
+    std::error_code ec;
+    touch_layout_saved_ = fs::exists(TouchLayoutPath(), ec);
+  }
+  bool touch_layout_saved_ = false;
   void TouchPage() {
     GroupTitle("SHOW TOUCH CONTROLS");
     static constexpr const char* kModes[] = {"AUTOMATIC (hidden with a controller)", "ALWAYS", "OFF"};
@@ -1226,15 +1264,23 @@ class App {
     if (Slider("Size", s_.touch_size, 60, 150, "%d%%")) Save();
     if (Slider("Opacity", s_.touch_opacity, 20, 100, "%d%%")) Save();
     if (Toggle("Vibrate on press", s_.touch_vibrate, "A short buzz for each button")) Save();
+    // S114 PADVIS: the menu touch (default on, as the PC mouse); the game reads --wwe2k14_menu_touch (src\touch_padvis.h).
+    GroupTitle("MENUS");
+    if (Toggle("MENU TOUCH", s_.menu_touch,
+               "Tap a menu item to pick it, tap it again to go in. The touch controls hide on the menus; the small controller icon in "
+               "the corner brings them back. Off: the touch controls show on the menus too"))
+      Save();
     // Session 74 (players asked for it): drag the controls to new places (TouchEditActivity saves the file; in a game,
     // Back -> MOVE TOUCH CONTROLS does the same).
     GroupTitle("POSITIONS");
     if (Button("MOVE THE CONTROLS")) platform::EditTouchLayout(s_.touch_size, s_.touch_opacity);
-    std::error_code ec;
-    const fs::path layout = files_ / "touch_layout.txt";
-    if (fs::exists(layout, ec) && Button("PUT THE CONTROLS BACK")) fs::remove(layout, ec);
-    Note("Drag a control to where your thumb wants it (A B X Y move together), then DONE. In a game, Back opens the "
-         "same editor (MOVE TOUCH CONTROLS).");
+    if (touch_layout_saved_ && Button("PUT THE CONTROLS BACK")) {
+      std::error_code ec;
+      fs::remove(TouchLayoutPath(), ec);
+      ReadTouchLayout();
+    }
+    Note("Drag a control to where your thumb wants it (A B X Y move together); tap a control and slide the bar above it "
+         "to change its own size. Then DONE. In a game, Back opens the same editor (MOVE TOUCH CONTROLS).");
     Note("An Xbox layout drawn over the game: sticks, d-pad, A B X Y, bumpers, triggers, stick clicks, and Start / "
          "View at the top centre. A connected controller hides it (automatic).");
   }
@@ -1267,9 +1313,9 @@ class App {
   void DlcPage() {
     GroupTitle("DOWNLOADABLE CONTENT");
     if (Toggle("Use DLC", s_.dlc, "Packs below load with the game")) Save();
-    if (Button("ADD DLC FILES")) platform::AddDlc(DlcDir());
-    Note("Pick the packs as they sit on the console's drive (copied with FATXplorer, for example). They are copied "
-         "into the app. Over USB, put them in Android/data/io.github.jarrodfeng.wwe2k14/files/dlc.");
+    if (Button("ADD DLC FILES", !FolderChanging())) platform::AddDlc(DlcDir());  // (S113 ANDSTORE review: not into a folder that is moving)
+    Note(("Pick the packs as they sit on the console's drive (copied with FATXplorer, for example). They are copied into " +
+          U8(DlcDir()) + "; over USB, put them there yourself.").c_str());
     if (Button("LOOK AGAIN")) ScanDlc();
     GroupTitle("PACKS");
     if (packs_.empty()) Note("No packs yet.");
@@ -1295,25 +1341,28 @@ class App {
     }
   }
 
-  // Session 98 (Arena Viewer phone port, stage C): the PC launcher's MODS tab button. The viewer reads the same game files (and the
-  // DLC packs as the DLC page has them) in its own activity over this launcher; Back there comes back here.
+#include "logos_group.inc"  // S113 ANDLOGO: the LOGOS group of the MODS page (members of App)
+#include "launcher_revisit.inc"  // S112 LAUNCHOPT: what the pages read from disk, read on page open / app return, not per frame
+
+  // S112 MODSHOME: the MODS page = its home of category tiles (mods_home_group.inc: the tiles, the ARENA VIEWER) or one category's page,
+  // which holds what the one MODS page held for it. "< MODS" at its top, or Back, returns to the home.
   void ModsPage() {
-    // S111 (Jarrod: "We don't have a toggle for permanent blood on the android launcher. We should add it to the top of the MODS page,
-    // with a 'Gameplay Mods' category"): the PC launcher's PERMANENT BLOOD (settings_pages.inc), the same key and flag.
-    GroupTitle("GAMEPLAY MODS");
-    if (Toggle("PERMANENT BLOOD", s_.permanent_blood,
-               "The blood on the mat and the floor stays for the whole match instead of fading after about 10 seconds. "
-               "Needs the game's blood option on."))
-      Save();
-    GroupTitle("ARENA VIEWER");
-    Note("Walk around the arenas and wrestlers of your own game files. One finger looks, two fingers move, pinch goes forward "
-         "or back, a tap picks a part. Landscape only; Back leaves it.");
-    if (Button("ARENA VIEWER", game_ok_ && !TronZipRunning())) StartViewer();
-    if (!game_ok_) Note("Choose your game files first.");
-    SuperstarsGroup();  // Session 98 (Superstar Importer)
-    MusicGroup();  // Lane 286 (custom music on the phone)
-    // Session 98 (first phone test: the viewer's VIDEOS panel said "No tron export found"): the PC launcher's Build previews, for the
-    // phone. The game runs once in its tron export mode (src\tron_export.h: pictures + MP4 videos) and comes back by itself.
+    if (mods_cat_ < 0) {
+      ModsHome();
+      return;
+    }
+    if (ModsBackRow()) return;
+    switch (mods_cat_) {  // ModsPage<Id> (mods_home_group.inc): one per mods_home_core.h LAUNCHER_MODS_CATEGORIES row, or this does not compile
+      LAUNCHER_MODS_CATEGORIES(LAUNCHER_MODS_PAGE_CASE)
+      default: OpenModsCategory(-1); break;  // (not a category: the home)
+    }
+  }
+#include "mods_home_group.inc"  // S112 MODSHOME: the home, a category page's head, GAMEPLAY (members of App)
+#include "trons_page.inc"       // S114 TRONSPHONE: MODS > TRONS (the card, SUPERSTARS / NEW TRONS; members of App)
+
+  // Session 98 (first phone test: the viewer's VIDEOS panel said "No tron export found"): the PC launcher's Build previews, for the
+  // phone. The game runs once in its tron export mode (src\tron_export.h: pictures + MP4 videos) and comes back by itself.
+  void TronsGroup() {
     GroupTitle("TRON PREVIEWS");
     if (trons_running_) {  // Session 98: the export runs behind this launcher (TronExportService)
       const TronsProgress& p = trons_prog_;
@@ -1365,9 +1414,8 @@ class App {
   // An estimate, not measured on a phone.
   static constexpr int kTronsNeedMb = 1000;
   int TronPreviewCount() {
-    const auto now = std::chrono::steady_clock::now();
-    if (now - trons_checked_ < std::chrono::seconds(2) && trons_checked_.time_since_epoch().count() != 0) return trons_count_;
-    trons_checked_ = now, trons_count_ = 0, trons_videos_ = 0;
+    if (trons_checked_.time_since_epoch().count() != 0) return trons_count_;  // S112 LAUNCHOPT: no clock (ModsReadAgain, ResumeAfterTrons, PollTronZipImport reset it)
+    trons_checked_ = std::chrono::steady_clock::now(), trons_count_ = 0, trons_videos_ = 0;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(TronsDir(), ec)) {
       const std::string name = U8(e.path().filename());
@@ -1529,10 +1577,12 @@ class App {
     // The Play's graphics arguments (the phone's own: the game must boot as it does for a Play), no match to jump into, no Safe Mode
     // trial; sound off (the game is held still while it decodes).
     std::vector<std::string> args = GameArgs(s_, MakeContext(-1));
+    LogoSlotsBeforeRun(args);  // S113 LOGOSLOTS-F: the run's logo slot count (the one-time backup first)
     args.push_back("--wwe2k14_tron_export=" + U8(TronsDir()));
     args.push_back("--wwe2k14_tron_export_media_mp4=true");  // Session 98 (phone tron video): the stage movies as MP4 too (the PC's Build previews)
     args.push_back("--audio_mute=true");
     std::ofstream(TronsPendingPath(), std::ios::trunc) << "tron export " << kVersion << "\n";
+    trons_pending_ = true;
     Save();
     std::string line;
     for (const auto& a : args) line += " " + a;
@@ -1544,7 +1594,8 @@ class App {
   // At the launcher's start: the tron export that was running has ended (or the game died). Not a player run (LadderStart).
   void ResumeAfterTrons() {
     std::error_code ec;
-    if (!fs::exists(TronsPendingPath(), ec)) {
+    trons_pending_ = fs::exists(TronsPendingPath(), ec);
+    if (!trons_pending_) {
       if (trons_last_.empty()) trons_last_ = TronsTimingLine();  // Session 98: the last run's numbers on the MODS page
       return;
     }
@@ -1559,6 +1610,7 @@ class App {
       return;
     }
     fs::remove(TronsPendingPath(), ec);
+    trons_pending_ = false;
     trons_ended_ = true;
     trons_checked_ = {};  // (count the files again: the export has just written them)
     const int n = TronPreviewCount();
@@ -1578,6 +1630,10 @@ class App {
     trons_last_ = "Last build: " + trons_toast_.substr(trons_toast_.find(':') + 2) + (timing.empty() ? "" : ". " + timing);
   }
   std::string trons_toast_;
+  // S112 SCROLLFEEL review: trons_pending.txt as the launcher last wrote / read it (the launcher is its only writer and remover:
+  // ResumeAfterTrons reads it at Start, StartTronExport writes it, ResumeAfterTrons removes it), so the MODS page does not stat it
+  // every frame. (LauncherActivity's Java reads it, never writes it.)
+  bool trons_pending_ = false;
   bool trons_ended_ = false;
   std::chrono::steady_clock::time_point trons_checked_{};
   int trons_count_ = 0;
@@ -1597,8 +1653,7 @@ class App {
   bool TronZipRunning() const { return tronzip_ && !tronzip_->done; }
   void TronZipImportUi() {
     const bool running = TronZipRunning();
-    std::error_code ec;
-    const bool exporting = trons_running_ || fs::exists(TronsPendingPath(), ec);
+    const bool exporting = trons_running_ || trons_pending_;
     if (Button("IMPORT TRON PREVIEWS (ZIP)", !running && !exporting)) platform::PickTronZip();
     if (running) {
       const uint64_t t = tronzip_->prog.total, d = tronzip_->prog.done;
@@ -1612,8 +1667,7 @@ class App {
   }
   void StartTronZipImport(const std::string& address, const std::string& name) {
     if (TronZipRunning()) return;
-    std::error_code ec;
-    if (trons_running_ || fs::exists(TronsPendingPath(), ec)) {
+    if (trons_running_ || trons_pending_) {
       ShowToast("The tron previews are being built: import the zip when that has finished.", 6000);
       return;
     }
@@ -1661,13 +1715,14 @@ class App {
   // Session 98 (Superstar Importer; Jarrod: "as simple as an on and off switch, similar to our custom music and Trons" and "a table
   // that lists the superstars added"): USE MY SUPERSTARS, the importer (the viewer's --importer mode in ViewerActivity), and the pack's
   // list (<files>/mods/superstars, the importer core's LoadPack) with EDIT / REMOVE per superstar. The importer's own ON / OFF switch is
-  // this setting (it edits the "superstars" key of this launcher's settings file; the key is read back here once a second).
+  // this setting (it edits the "superstars" key of this launcher's settings file; the key is read back when the launcher comes back to
+  // the front: Revisit, launcher_revisit.inc).
   importer::PackState stars_;
   std::string stars_err_;
   std::chrono::steady_clock::time_point stars_checked_{};
   int stars_sel_ = -1;
   bool stars_confirm_ = false;
-  std::string ModsDir() const { return U8(files_ / "mods"); }
+  std::string ModsDir() const { return U8(uf_.root / "mods"); }
   std::string stars_sig_;
   // ---- Session 101 (lane 199, Jarrod: "as simple as possible to add characters"): the imported superstars before PLAY, the PC
   // launcher's rule (launcher_main.cpp StarsBeforeStart): with USE MY SUPERSTARS on, the pack is checked against the DLC this PLAY gives
@@ -1675,9 +1730,9 @@ class App {
   // pack_fit.h); when the list changed, was never built or no longer fits, it is rebuilt here first, then the game starts.
   importer::PlayCheck stars_fit_;
   std::string stars_fit_key_, stars_last_;
-  int stars_seats_ = 102;  // S110 SEAT-C: SeatCount and the old pack's conversion state (read with the check, SuperstarsGroup)
+  importer::slots::SeatTotal stars_seats_;  // S110 SEAT-C: SeatCount and the old pack's conversion state (read with the check, StarsFit)
   importer::Migration stars_mig_ = importer::Migration::None;
-  std::chrono::steady_clock::time_point stars_fit_at_{};
+  uint64_t stars_seats_landed_ = 0;  // S112 LAUNCHOPT review: importer::SeatCountsLanded when SeatCount was last asked
   struct StarsJob {
     std::atomic<int> state{1};  // 1 building, 2 done, 3 failed
     std::atomic<float> frac{0};
@@ -1697,7 +1752,7 @@ class App {
   // true = this PLAY waits for the build (PollStars plays when it is done)
   bool StarsBeforePlay(int wm30) {
     std::error_code ec;
-    if (!s_.superstars || !fs::is_directory(files_ / "mods" / "superstars", ec)) return false;  // (MakeContext: no folder = no flag)
+    if (!s_.superstars || !fs::is_directory(uf_.root / "mods" / "superstars", ec)) return false;  // (MakeContext: no folder = no flag)
     const importer::PlayCheck c = importer::CheckBeforePlay(ModsDir(), StarsDlcDir(), StarsDlcOff());
     if (!c.build) return false;
     importer::PackState st;
@@ -1754,7 +1809,7 @@ class App {
   std::string StarsSig() const {  // <mods>/superstars: file names, sizes, times (the PC launcher's rule)
     std::string sig;
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator(files_ / "mods" / "superstars", ec)) {
+    for (const auto& e : fs::directory_iterator(uf_.root / "mods" / "superstars", ec)) {
       std::error_code e2;
       // (S110 SEAT-C: the folders too: the library\ folder's time moves when a character is added or removed; a folder has no size)
       sig += U8(e.path().filename()) + ":" + std::to_string(e.is_regular_file(e2) ? fs::file_size(e.path(), e2) : 0) + ":" +
@@ -1762,9 +1817,25 @@ class App {
     }
     return sig;
   }
+  // Session 101 (lane 199): whether they are in the game, and the one thing to do when not (the PC launcher's sentences). S112 LAUNCHOPT
+  // review: asked when the pack is read (page open, app return, a remove, a build: SuperstarsGroup) and when a background seat count lands
+  // (importer::SeatCountsLanded), not every 2 s. (S112 GAPSEATS review) the build's own seat count on the game files, counted in the
+  // background, counted again on a new key.
+  void StarsFit() {
+    stars_seats_landed_ = importer::SeatCountsLanded();  // (before the ask: a count that lands after it moves the number again)
+    const std::string key = stars_sig_ + "|" + StarsDlcDir() + "|" + StarsDlcOff();
+    stars_seats_ = importer::SeatCount(ModsDir(), read_path_, StarsDlcDir(), StarsDlcOff(), key != stars_fit_key_);
+    if (key == stars_fit_key_) return;
+    stars_fit_key_ = key;
+    stars_mig_ = importer::MigrationState(ModsDir());
+    stars_fit_ = importer::CheckBeforePlay(ModsDir(), StarsDlcDir(), StarsDlcOff());
+    stars_last_ = stars_fit_.build ? std::string() : importer::LastGameProblem(ModsDir());
+  }
   void SuperstarsGroup() {
     const auto now = std::chrono::steady_clock::now();
-    if (now - stars_checked_ > std::chrono::seconds(1)) {  // (importer review: the pack is read again only when its folder changed)
+    // (importer review: the pack is read again only when its folder changed) S112 LAUNCHOPT: the folder is listed when the page opens or
+    // the app comes back (ModsReadAgain), after a remove and after a build (stars_sig_ cleared), not every second while the page draws.
+    if (stars_checked_.time_since_epoch().count() == 0 || stars_sig_.empty()) {
       stars_checked_ = now;
       const std::string sig = StarsSig();
       if (sig != stars_sig_ || stars_sig_.empty()) {
@@ -1772,7 +1843,11 @@ class App {
         stars_err_.clear();
         if (!importer::LoadPack(ModsDir(), stars_, stars_err_)) stars_ = importer::PackState();
         if (stars_sel_ >= int(stars_.stars.size())) stars_sel_ = -1;
+        stars_order_ = importer::screen::DisplayOrder(stars_.stars);  // S112 LAUNCHOPT: made with the pack (it was sorted every frame)
       }
+      StarsFit();  // S112 LAUNCHOPT review: the check and the seat count with the pack's read (the DLC settings / game files may have changed)
+    } else if (importer::SeatCountsLanded() != stars_seats_landed_) {
+      StarsFit();  // (a background seat count landed: its number; the 2-s ask is gone)
     }
     GroupTitle("SUPERSTARS");
     Note("Community characters (.pac, or a .zip that holds them) added to the roster as new superstars (DOWNLOADED SUPERSTARS).");
@@ -1782,23 +1857,12 @@ class App {
     char head[96];
     std::snprintf(head, sizeof head, "%s", importer::screen::CountLine(stars_.stars, stars_seats_).c_str());  // S110 SEAT-C: "N imported, S of M seated"
     Note(head);
-    // Session 101 (lane 199): whether they are in the game, and the one thing to do when not (the PC launcher's sentences)
-    if (now - stars_fit_at_ > std::chrono::seconds(2)) {
-      stars_fit_at_ = now;
-      const std::string key = stars_sig_ + "|" + StarsDlcDir() + "|" + StarsDlcOff();
-      if (key != stars_fit_key_) {
-        stars_fit_key_ = key;
-        stars_seats_ = importer::SeatCount(ModsDir()), stars_mig_ = importer::MigrationState(ModsDir());
-        stars_fit_ = importer::CheckBeforePlay(ModsDir(), StarsDlcDir(), StarsDlcOff());
-        stars_last_ = stars_fit_.build ? std::string() : importer::LastGameProblem(ModsDir());
-      }
-    }
     if (!stars_.stars.empty() && !s_.superstars) Note("USE MY SUPERSTARS is off: switch it on to put them in the game.");
     else if (!stars_.stars.empty() && stars_fit_.build) Note((stars_fit_.why + " PLAY builds them into the game first.").c_str());
     else if (!stars_.stars.empty() && !stars_last_.empty()) Note(stars_last_.c_str());  // (S110 SEAT-C: the sentence says what to do)
     else if (!stars_fit_.why.empty()) Note((stars_fit_.why + (stars_fit_.build && s_.superstars ? " PLAY takes it out first." : "")).c_str());
     if (stars_mig_ == importer::Migration::Kept) Note(importer::screen::MigrationLine(stars_mig_).c_str());  // (while it is pending, the check above says it)
-    for (const size_t oi : importer::screen::DisplayOrder(stars_.stars)) {  // (S110 SEAT-C: seated first, in seat order; then not seated, by name)
+    for (const size_t oi : stars_order_) {  // (S110 SEAT-C: seated first, in seat order; then not seated, by name: DisplayOrder, made with the pack)
       const int i = int(oi);
       const importer::Superstar& x = stars_.stars[oi];
       char label[160], note[160];
@@ -1809,7 +1873,7 @@ class App {
       if (Choice(label, stars_sel_ == i, note)) stars_sel_ = stars_sel_ == i ? -1 : i;
       ImGui::PopID();
       if (stars_sel_ == i) {
-        if (x.slot < 0) Note(importer::screen::NotSeatedWhy(importer::screen::SeatedCount(stars_.stars), stars_seats_).c_str());
+        if (x.slot < 0) Note(importer::screen::NotSeatedWhy(importer::screen::SeatedCount(stars_.stars), stars_seats_.seats, int(stars_.stars.size())).c_str());
         if (Button("EDIT IN THE IMPORTER", game_ok_ && stars_free)) {
           // (S110 SEAT-C review: by his library key, as the PC launcher; one with no seat has no slot; an old pack's entry has no key yet)
           if (!x.key.empty()) StartViewer({"--importer", "--importer-edit", x.key});
@@ -1853,7 +1917,7 @@ class App {
   // game's loudness, tags + art): a file it refuses is refused with its sentence and nothing is added. The work runs on the model's
   // worker thread (music_library.h); a row says "converting..." until it has answered. The preview plays the normalised copy through
   // the SDL player of lane 286 (src\music_sdl_player.h) and starts ONLY from the play button, never on hover / focus.
-  fs::path MusicMods() const { return files_ / "mods"; }
+  fs::path MusicMods() const { return uf_.root / "mods"; }
   std::vector<music::NewSong> songs_;
   std::vector<char> songs_work_;  // 1 = not converted yet (queued once)
   std::vector<char> songs_ready_;  // 1 = the importer has converted it (the game plays the cache copy)
@@ -1892,7 +1956,7 @@ class App {
   }
   void RefreshSongs(bool force = false) {
     const auto now = std::chrono::steady_clock::now();
-    if (!force && songs_checked_.time_since_epoch().count() != 0 && now - songs_checked_ < std::chrono::seconds(2)) return;
+    if (!force && songs_checked_.time_since_epoch().count() != 0) return;  // S112 LAUNCHOPT: no clock (ModsReadAgain and the worker reset it)
     songs_checked_ = now;
     songs_ = music::ReadNewSongs(MusicMods());
     songs_ready_.assign(songs_.size(), 0);
@@ -1917,9 +1981,10 @@ class App {
   }
   void RefreshLibrary(bool force = false) {
     const auto now = std::chrono::steady_clock::now();
-    if (!force && lib_checked_.time_since_epoch().count() != 0 && now - lib_checked_ < std::chrono::milliseconds(700)) return;
+    if (!force && lib_checked_.time_since_epoch().count() != 0) return;  // S112 LAUNCHOPT: no clock (ModsReadAgain and the worker reset it)
     lib_checked_ = now;
     Lib().Refresh();
+    lib_entries_stale_ = true;  // (MusicGroup copies the new list once)
   }
 
   // ---- every frame: what the worker has to say, the preview's state, the album-art budget
@@ -1929,19 +1994,21 @@ class App {
       for (auto& kv : thumbs_) kv.second.Reset();
       thumbs_.clear();
     }
-    if (!lib_started_ && !files_.empty() && s_.music && test_.page < 0) {  // launcher start: convert what has no current cache copy, before PLAY
+    // launcher start: convert what has no current cache copy, before PLAY. S112 LAUNCHOPT: from the second frame (the first picture is
+    // not held for the folder scans; a tap needs three frames to press, so this still runs before any PLAY).
+    if (!lib_started_ && !files_.empty() && s_.music && test_.page < 0 && ImGui::GetFrameCount() > 1) {
       lib_started_ = true;
       RefreshLibrary(true);
       RefreshSongs(true);
     }
     if (mlib_) {
       const int pend = mlib_->Pending();  // a song finished: list it again at once
-      if (pend != last_pending_) last_pending_ = pend, lib_checked_ = {};
+      if (pend != last_pending_) last_pending_ = pend, lib_checked_ = {}, songs_checked_ = {}, theme_of_.clear();  // (S112 LAUNCHOPT: + NEW SONGS, themes)
       for (const musiclib::Message& m : mlib_->TakeMessages()) {
         Log("music: %s", m.text.c_str());
         ShowToast(m.text, 6000);
         if (m.ok && !s_.music) s_.music = true, Save(false), ShowToast(m.text + ". USE MY MUSIC is now on.", 6000);
-        lib_checked_ = {}, songs_checked_ = {};
+        lib_checked_ = {}, songs_checked_ = {}, theme_of_.clear();  // (S112 LAUNCHOPT: a theme may have been given or set)
       }
     }
     if (test_.music_play >= 0) {  // the PC picture sheets: song N drawn as playing, no sound
@@ -1962,12 +2029,12 @@ class App {
         ShowToast(why.empty() ? "That song could not be played" : why, 5000);
       }
     }
-    if (page_ != kMods && !preview_.playing().empty()) StopPreview();  // (the sidebar and the other pages are silent)
+    if ((page_ != kMods || mods_cat_ != mods_home::kMusic) && !preview_.playing().empty()) StopPreview();  // (the sidebar and the other pages are silent; S112 MODSHOME: MODS > MUSIC only)
   }
   // The PC test's shot waits until the library has answered (the worker thread is slower than the shot's few frames).
  public:
   void OnBackground() { backgrounded_ = true; StopPreview(); }  // the app went to the background (lane 297)
-  void OnForeground() { backgrounded_ = false; }  // S105 A10
+  void OnForeground() { backgrounded_ = false; Revisit(); }  // S105 A10; S112 LAUNCHOPT: Revisit (launcher_revisit.inc; the touch editor's file too)
   bool TestHold() const { return !test_.music_busy && mlib_ && mlib_->Pending() > 0; }
   bool MusicBusy() const { return !preview_.playing().empty() || (mlib_ && mlib_->Pending() > 0); }
  private:
@@ -2016,7 +2083,7 @@ class App {
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);
   }
-  bool MusicBlocked() const { return test_.music_busy || (mlib_ && mlib_->Busy()); }
+  bool MusicBlocked() const { return test_.music_busy || (mlib_ && mlib_->Busy()) || FolderChanging(); }  // (S113 ANDSTORE review: FolderChanging)
 
   void StopPreview() {
     ApplyPreview(preview_.OnLeave(), nullptr);
@@ -2098,10 +2165,10 @@ class App {
     ImGui::SetCursorScreenPos(p);
     const bool can_play = e.previewable();
     const bool play_tap = ImGui::InvisibleButton("##play", ImVec2(zone, h)) && !drag_cancelled_ && can_play;
-    const bool play_held = ImGui::IsItemActive() && !dragging_ && can_play;
+    const bool play_held = ImGui::IsItemActive() && !drag_cancelled_ && can_play;
     ImGui::SetCursorScreenPos(ImVec2(p.x + zone, p.y));
     const bool body_tap = ImGui::InvisibleButton("##body", ImVec2(std::max(D(40), w - zone), h)) && !drag_cancelled_;
-    const bool body_held = ImGui::IsItemActive() && !dragging_;
+    const bool body_held = ImGui::IsItemActive() && !drag_cancelled_;
     const bool body_focus = ImGui::IsItemFocused();
     // The rule: hovering or focusing a row (pointer, keyboard, pad) NEVER plays anything; only the play button does.
     if (ImGui::IsItemHovered() || body_focus) ApplyPreview(preview_.OnRowFocus(e.file), &e);
@@ -2265,7 +2332,8 @@ class App {
     }
     Note("MP3, M4A, OGG, OPUS, FLAC, WAV, AAC or WMA. Your copy goes into the app's folder; the original stays where it was. A file that "
          "is not playable audio is turned away with the reason.");
-    const std::vector<musiclib::Entry> songs = lib.Entries();
+    if (lib_entries_stale_) lib_entries_ = lib.Entries(), lib_entries_stale_ = false;  // S112 LAUNCHOPT: not copied every frame
+    const std::vector<musiclib::Entry>& songs = lib_entries_;
     if (lib.Importing() > 0) {
       char b[96];
       std::snprintf(b, sizeof b, "Adding %d song(s)%s", lib.Importing(), Dots(SDL_GetTicks()).c_str());
@@ -2345,7 +2413,7 @@ class App {
     if (!themes_open_) return;
     for (const assets::IdName& c : assets::kCharacterNames) {
       if (!*c.name) continue;
-      const fs::path th = music::ThemeFor(mods, c.id);
+      const fs::path th = ThemeOf(mods, c.id);  // S112 LAUNCHOPT: looked up once (it stat'ed up to 10 names for every wrestler every frame)
       const std::string note = th.empty() ? std::string("original theme") : "yours: " + U8(th.filename());
       ImGui::PushID(c.id);
       if (Choice(c.name, theme_sel_ == c.id, note.c_str())) theme_sel_ = theme_sel_ == c.id ? -1 : c.id;
@@ -2373,6 +2441,7 @@ class App {
       }
       if (Button("ORIGINAL MUSIC", !th.empty())) {
         music::RevertTheme(mods, c.id);
+        theme_of_.erase(c.id);  // (S112 LAUNCHOPT: looked up again)
         Log("music: theme of %d back to the original", c.id);
         ShowToast(std::string(c.name) + ": the original theme");
       }
@@ -2380,12 +2449,18 @@ class App {
   }
   void StartViewer(const std::vector<std::string>& more = {}) {
     if (TronsBlock(more.empty() ? "The Arena Viewer" : "The Superstar Importer")) return;  // Session 98
+    if (FolderBlock(more.empty() ? "The Arena Viewer" : "The Superstar Importer")) return;  // S113 ANDSTORE
     StopPreview();  // lane 297: a song heard in the library does not play on into the viewer
     std::vector<std::string> args = {"--game", address_.rfind("content://", 0) == 0 ? std::string(kGameFdToken) : read_path_};
     for (const std::string& m : more) args.push_back(m);
-    if (!more.empty()) {  // Session 98 (Superstar Importer): its pack in <files>/mods, its switch in this launcher's settings file
+    // S113 ANDSTORE review: the mods folder in use goes to the Arena Viewer too (its tron replacements and lighting saves are the player's
+    // mods): without --mods the phone's viewer made and used <app>/mods (viewer_main.cpp main), not the folder the files moved to. Made
+    // here as the viewer made its own, so the viewer's mods switch starts on.
+    std::error_code mec;
+    fs::create_directories(uf_.root / "mods", mec);
+    args.push_back("--mods"), args.push_back(ModsDir());
+    if (!more.empty()) {  // Session 98 (Superstar Importer): its pack in the mods folder, its switch in this launcher's settings file
       Save();
-      args.push_back("--mods"), args.push_back(ModsDir());
       args.push_back("--settings-file"), args.push_back(U8(SettingsPath()));
     }
     std::error_code ec;
@@ -2408,6 +2483,7 @@ class App {
     }
     if (!wm30_.loaded) {
       wm30_ = wwe2k14::wm30list::Load(files_reader_);
+      Wm30Lines();  // S112 LAUNCHOPT: each row's two lines, once
       Log("30 years: %s (%zu matches)", wm30_.ok ? "ok" : wm30_.error.c_str(), wm30_.matches.size());
     }
     if (!wm30_.ok) {
@@ -2429,12 +2505,10 @@ class App {
       ImGui::PopID();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       const float line = ImGui::GetTextLineHeight();
-      std::string people;
-      for (const auto& x : m.people) people += (people.empty() ? "" : " vs ") + x;
-      const std::string sub = m.show + (m.date.empty() ? "" : "  -  " + m.date);
+      const std::pair<std::string, std::string>& txt = wm30_lines_[i];  // (Wm30Lines: made from these matches when they were read)
       ImGui::PushClipRect(p, ImVec2(p.x + ImGui::GetContentRegionAvail().x - D(8), p.y + h), true);
-      dl->AddText(ImVec2(p.x + D(18), p.y + h / 2 - line - D(1)), IM_COL32_WHITE, (m.title.empty() ? people : m.title).c_str());
-      dl->AddText(ImVec2(p.x + D(18), p.y + h / 2 + D(1)), ImGui::GetColorU32(kDim), sub.c_str());
+      dl->AddText(ImVec2(p.x + D(18), p.y + h / 2 - line - D(1)), IM_COL32_WHITE, txt.first.c_str());
+      dl->AddText(ImVec2(p.x + D(18), p.y + h / 2 + D(1)), ImGui::GetColorU32(kDim), txt.second.c_str());
       ImGui::PopClipRect();
     }
   }
@@ -2447,6 +2521,7 @@ class App {
 
   // The save folder's size, counted when the page opens and after an import (Session 72: it was counted every frame).
   void ScanSaves() {
+    ScanSnapshots();  // S112 LAUNCHOPT: SNAPSHOTS BEFORE PLAY, read here (it was read every frame)
     std::error_code ec;
     save_exists_ = fs::is_directory(SaveDir(), ec);
     save_bytes_ = 0, save_files_ = 0;
@@ -2456,23 +2531,86 @@ class App {
         save_bytes_ += e.file_size(ec), ++save_files_;
   }
 
+  // ---------------------------------------------------------------- S113 ANDSTORE: where the player's files are (UserFolder.java decides)
+  void UserFolderGroup() {
+    GroupTitle("WHERE YOUR FILES ARE");
+    const std::string& st = uf_.state;
+    const std::string where = U8(uf_.root);
+    if (st == "shared")
+      Note(("Your saves, mods, DLC, game folder and photos are in " + where + ". A file manager or a PC can reach them there, and they "
+            "stay when the app is uninstalled.").c_str());
+    else if (st == "lost")
+      Note(("Your files are set to " + where + ", but the app cannot reach it now (the folder or its card is gone, or All files access "
+            "was turned off). Put it back, or choose again below. PLAY waits until then.").c_str());
+    else if (st == "moving")
+      Note("Your files are being moved. PLAY works again when that is done.");
+    else
+      Note("Your saves, mods and DLC are in the app's own folder: on newer Android a file manager or a PC cannot reach it, and "
+           "uninstalling the app deletes it.");
+    if (st == "unasked")
+      Note(("Recommended: a WWE 2K14 folder in Download (" + uf_.offered + "). The app asks once for All files access, then moves "
+            "your files there.").c_str());
+    const bool can = !folder_busy_ && st != "moving";
+    if (Button("USE DOWNLOAD / WWE 2K14", can && !(st == "shared" && where == uf_.offered))) ChangeFolder("download");
+    if (Button("CHOOSE A FOLDER...", can)) ChangeFolder("pick");
+    Note("A chosen folder gets a WWE 2K14 folder of its own inside it: nothing else in it is touched.");  // (S113 review: UserFolder.rootFor)
+    if (Button(st == "unasked" ? "KEEP THEM IN THE APP" : "MOVE THEM BACK INTO THE APP", can && st != "app")) ChangeFolder("app");
+  }
+  void ChangeFolder(const char* how) {
+    if (TronsBlock("Moving your files")) return;
+    if (platform::GameAlive()) return ShowToast("The game is still running: close it, then move your files.", 6000);
+    StopPreview();
+    if (stars_job_ || (mlib_ && mlib_->Pending() > 0))
+      return ShowToast("Your superstars or songs are being prepared: move your files when that is done.", 6000);
+    folder_busy_ = true;
+    Log("user folder: change (%s) from %s %s", how, uf_.state.c_str(), U8(uf_.root).c_str());
+    platform::ChangeUserFolder(how);
+  }
+  // (review) A change asked for and not answered, or a move not finished: the buttons that copy into the player's folder (ADD DLC FILES,
+  // IMPORT SAVE, the song picks) stay off, since their folder is named now and the copy would land in the old place.
+  bool FolderChanging() const { return folder_busy_ || uf_.state == "moving"; }
+  // PLAY and the viewer wait while the folder is changing or out of reach (a game there would start a second save).
+  bool FolderBlock(const char* what) {
+    if (!folder_busy_ && uf_.state != "moving" && uf_.state != "lost") return false;
+    Log("%s refused: the files folder is %s", what, folder_busy_ ? "changing" : uf_.state.c_str());
+    GoPage(kSaves);
+    ShowToast(std::string(what) + (uf_.state == "lost" ? " needs your files folder, which can't be reached now: see WHERE YOUR FILES ARE."
+                                                       : " waits until your files are moved."),
+              8000);
+    return true;
+  }
+  // After a change (kUserFolder): every path follows uf_; what holds a folder of its own is made again (the song library) and the
+  // cached reads of the old folder are redone.
+  void ReloadUserFolder() {
+    uf_ = platform::GetUserFolder();
+    Log("user folder: %s %s (saves %s)", uf_.state.c_str(), U8(uf_.root).c_str(), U8(uf_.saves).c_str());
+    StopPreview();
+    mlib_.reset();  // (its worker keeps its own share of the state and ends by itself: musiclib::Library's destructor)
+    lib_started_ = false, check_queued_.clear(), songs_checked_ = {}, lib_checked_ = {};
+    stars_sig_.clear(), stars_fit_key_.clear();
+    ModsReadAgain();  // S112 LAUNCHOPT: the logo save, the themes and the tron count follow the new folder too
+    RefreshGame();
+    ScanDlc();
+    ScanSaves();
+  }
+
   void SavesPage() {
+    UserFolderGroup();  // S113 ANDSTORE: where the player's files are, and the change
     GroupTitle("YOUR SAVE");
     if (save_exists_) ImGui::Text("%d files, %.1f MB", save_files_, double(save_bytes_) / (1024.0 * 1024.0));
     else Note("No save yet (the game makes one the first time it saves).");
-    Note("Saves live in the app's own folder: uninstalling the app deletes them. Export a copy first.");
+    if (uf_.state != "shared") Note("Saves in the app's own folder go when the app is uninstalled. Export a copy first.");
     ImGui::Dummy(ImVec2(0, D(6)));
     if (Button("EXPORT SAVE (.ZIP)", save_exists_)) platform::ExportSaves(SaveDir());
-    if (Button("IMPORT SAVE (.ZIP)")) platform::ImportSaves(SaveDir());
+    if (Button("IMPORT SAVE (.ZIP)", !FolderChanging())) platform::ImportSaves(SaveDir());  // (S113 ANDSTORE review: as ADD DLC FILES)
     Note("Import replaces the current save; the old one is kept next to it as a backup.");
     // Session 95 (LADDER): the launcher keeps the last two states of the save it saw before a PLAY.
     GroupTitle("SNAPSHOTS BEFORE PLAY");
     bool any = false;
     for (int slot = 0; slot < 2; ++slot) {
-      std::error_code ec;
-      if (!fs::is_directory(SnapDir(slot), ec)) continue;
+      if (!snap_have_[slot]) continue;  // S112 LAUNCHOPT: ScanSnapshots (page open, import, restore, folder change, a new snapshot)
       any = true;
-      const std::string label = "RESTORE SNAPSHOT " + std::to_string(slot + 1) + " (" + SnapTime(slot) + ")";
+      const std::string label = "RESTORE SNAPSHOT " + std::to_string(slot + 1) + " (" + snap_time_[slot] + ")";
       if (restore_confirm_ == slot) {
         if (Button(("TAP AGAIN TO RESTORE SNAPSHOT " + std::to_string(slot + 1)).c_str())) RestoreSnapshot(slot);
         if (Button("CANCEL")) restore_confirm_ = -1;
@@ -2481,7 +2619,7 @@ class App {
       }
     }
     if (!any) Note("None yet: a copy of the save is kept each time you press PLAY and it has changed (two copies, at most 64 MB).");
-    else Note("A restore keeps the current save next to it as wwe2k14.before_restore.");
+    else Note(("A restore keeps the current save next to it as " + U8(SaveDir().filename()) + ".before_restore.").c_str());
   }
 
   // ---------------------------------------------------------------- Session 95 (LADDER): save snapshots
@@ -2554,6 +2692,7 @@ class App {
     (slot == 0 ? t0 : t1) = stamp;
     std::ofstream(SnapRoot() / "state.txt", std::ios::trunc) << sig << "\n" << (slot == 0 ? 1 : 0) << "\n" << t0 << "\n" << t1 << "\n";
     Log("saves: snapshot %d kept (%.1f MB)", slot + 1, double(bytes) / (1024.0 * 1024.0));
+    ScanSnapshots();  // (S112 LAUNCHOPT)
   }
   void RestoreSnapshot(int slot) {
     std::error_code ec;
@@ -2579,7 +2718,7 @@ class App {
     for (const char* keep : {"cache", "cache_partition"})
       if (fs::is_directory(before / keep, rec) && !fs::exists(SaveDir() / keep, rec)) fs::rename(before / keep, SaveDir() / keep, rec);
     Log("saves: snapshot %d restored (%s)", slot + 1, ec ? ec.message().c_str() : "ok");
-    ShowToast(ec ? "Restore failed: the old save is in wwe2k14.before_restore" : "Snapshot restored", 6000);
+    ShowToast(ec ? "Restore failed: the old save is in " + U8(before) : std::string("Snapshot restored"), 6000);
     restore_confirm_ = -1;
     ScanSaves();
   }
@@ -2683,6 +2822,12 @@ class App {
   // Session 73: CHECK THIS PHONE.
   void RunCheck() {
     check_ = check::CheckPhone(files_, game_ok_, game_error_, s_.game_name, s_.driver);
+    {  // S114 MALIDIAG: the game's boot check switched this phone to the conservative present (src\present_safe.h): CHECK THIS PHONE and phone.txt say so
+      std::ifstream flag(files_ / rdr::present_probe::kFlagFile, std::ios::binary);
+      std::string first;
+      if (flag && std::getline(flag, first) && !first.empty())
+        check_.push_back({1, "Safe present is on: " + first + " (delete " + std::string(rdr::present_probe::kFlagFile) + " in the app's files folder to undo)"});
+    }
     for (const auto& line : check_) Log("phone check %s: %s", line.level == 0 ? "ok" : line.level == 1 ? "warn" : "FAIL",
                                         line.text.c_str());
   }
@@ -2801,6 +2946,7 @@ class App {
     add(memory);
     add(num.empty() ? fs::path() : logs / fs::u8path("flight_" + num + ".txt"));  // S105 A6W: the run's stack dump (loader watch / stall / hang), when the game wrote one
     for (const char* extra : {"startup.txt", "stderr.txt", "hang.txt", "last_game_exit.txt", "last_game_exit_trace.bin", "last_launcher_exit.txt", "run_history.txt"}) add(logs / extra);
+    add(files_ / rdr::present_probe::kFlagFile);  // S114 MALIDIAG: the present band-aid's flag, when the game wrote one
     // Session 98: the last tron export's timings and progress (our own numbers, no game data) for the speed work
     add(TronsDir() / "timings.json");
     add(TronsDir() / "progress.json");
@@ -2866,8 +3012,10 @@ class App {
     c.game_path = address_.rfind("content://", 0) == 0 ? kGameFdToken : read_path_;
     std::error_code ec;
     if (fs::is_directory(DlcDir(), ec)) c.dlc_dir = U8(DlcDir());
-    if (fs::is_directory(files_ / "mods" / "superstars", ec)) c.mods_dir = U8(files_ / "mods");  // Session 98 (Superstar Importer)
-    if (s_.music && MusicHasContent()) c.music_dir = U8(files_ / "mods"), c.music_themes = music::HasAnyTheme(files_ / "mods");  // Lane 286
+    if (fs::is_directory(uf_.root / "mods" / "superstars", ec)) c.mods_dir = U8(uf_.root / "mods");  // Session 98 (Superstar Importer)
+    // Lane 286; S114 TRONSPHONE: a video in the titantron folder (a replacement or a custom tron) hands the game the mods folder too
+    if (s_.music && (MusicHasContent() || tfiles::AnyVideo(uf_.root / "mods" / "titantron")))
+      c.music_dir = U8(uf_.root / "mods"), c.music_themes = music::HasAnyTheme(uf_.root / "mods");
     platform::ScreenSize(c.screen_w, c.screen_h);
     c.wm30 = wm30;
     c.rung = rung_.rung;  // Session 95 (LADDER)
@@ -2884,6 +3032,7 @@ class App {
     LaunchContext pc = MakeContext(-1);
     pc.rung = 0;  // (Safe Mode steps are for the play: one shader worker would make the precompile overrun its deadline)
     std::vector<std::string> args = GameArgs(s_, pc);
+    LogoSlotsBeforeRun(args);  // S113 LOGOSLOTS-F
     args.push_back("--wwe2k14_precompile=" + U8(PrecompileProgressPath()));
     std::error_code ec;
     fs::remove(PrecompileProgressPath(), ec);
@@ -3255,6 +3404,7 @@ class App {
     }
     StopPreview();  // Lane 297: a song heard in the library does not play into the game
     if (TronsBlock("PLAY")) return;  // Session 98
+    if (FolderBlock("PLAY")) return;  // S113 ANDSTORE: never a game on a files folder that is moving or out of reach (it would start a new save)
     if (!game_ok_) {
       GoPage(kGameFiles);
       ShowToast("Choose your game files first");
@@ -3310,7 +3460,8 @@ class App {
       std::ofstream(BootTrialPath(), std::ios::trunc) << "boot trial " << kVersion << "\n";
       c.boot_trial = U8(BootTrialPath());
     }
-    const std::vector<std::string> args = GameArgs(s_, c);
+    std::vector<std::string> args = GameArgs(s_, c);
+    LogoSlotsBeforeRun(args);  // S113 LOGOSLOTS-F
     Save();
     std::string line;
     for (const auto& a : args) line += " " + a;
@@ -3342,6 +3493,7 @@ class App {
         break;
       case E::kSavesImported:
         ScanSaves();
+        ModsReadAgain();  // S112 LAUNCHOPT: the imported save's logos are read at the next MODS draw
         if (!e.a.empty()) ShowToast(e.a);
         break;
       case E::kSavesExported:
@@ -3367,9 +3519,22 @@ class App {
         break;
       case E::kBack: Back(); break;
       case E::kSongsAdded:  // Lane 286 (custom music)
-      case E::kTextEntered: MusicEvent(e); break;
+      case E::kTextEntered:
+        if (e.kind == E::kTextEntered && e.b.rfind("tron", 0) == 0) OnTronText(e);  // S114 TRONSPHONE: "tronsearch" / "tronname:N"
+        else MusicEvent(e);
+        break;
+      case E::kVideoPicked: OnTronVideoPicked(e); break;  // S114 TRONSPHONE (MODS > TRONS)
       case E::kTronZipPicked:  // Session 98 (IMPORT TRON PREVIEWS)
         if (e.ok) StartTronZipImport(e.a, e.b);
+        break;
+      case E::kUserFolder:  // S113 ANDSTORE: a change of the player's files folder ended (changed or not): every path is read again
+        folder_busy_ = false;
+        ReloadUserFolder();
+        if (!e.a.empty()) ShowToast(e.a, 10000);
+        break;
+      case E::kLogosPicked:  // S113 ANDLOGO: pictures copied into the staging folder (or not: a says why)
+        if (!e.a.empty()) ShowToast(e.a, 6000);
+        LogoScanPicks();
         break;
     }
   }
@@ -3400,6 +3565,8 @@ class App {
   float ui_;
   TestSteps test_;
   fs::path files_;
+  platform::UserFolder uf_;            // S113 ANDSTORE: the player's files folder (mods, DLC, game, saves): ReloadUserFolder
+  bool folder_busy_ = false;           // S113 ANDSTORE: a ChangeUserFolder has not answered yet
   std::string last_run_;               // Session 73: the last game run's end in plain words, empty when normal
 
   // ---------------------------------------------------------------- Session 95 (LADDER): history, SAFE MODE, the cards
@@ -3630,13 +3797,15 @@ class App {
   Page page_ = kHome;
   bool landscape_ = false, scroll_reset_ = true;
   ImVec2 safe_min_, safe_max_;
-  bool dragging_ = false, drag_cancelled_ = false, slider_active_ = false;
+  bool drag_cancelled_ = false, slider_active_ = false;
+  kinetic::WindowScroll scroll_;  // S112 SCROLLFEEL: the page's finger drag and fling (TouchScroll)
   bool drawer_open_ = false;
   float drawer_t_ = 0;  // 0 closed .. 1 open (the slide)
   uint64_t last_back_ = 0;
 
   std::string read_path_, address_, game_error_;
   bool game_ok_ = false, game_from_usb_ = false;
+  bool game_is_image_ = false;  // the game files are a disc image (read with them, RefreshGame)
   launcher::GameFiles files_reader_;
 
   launcher::GameFont gfont_;
@@ -3723,6 +3892,7 @@ TestSteps ParseTest(int argc, char** argv, int& win_w, int& win_h, float& scale)
     else if (a == "--select") t.select = std::atoi(argv[++i]);
     else if (a == "--drawer") t.drawer = std::atoi(argv[++i]) != 0;
     else if (a == "--music-play") t.music_play = std::atoi(argv[++i]);
+    else if (a == "--mods-cat") t.mods_cat = std::atoi(argv[++i]);
     else if (a == "--music-busy") t.music_busy = true;
     else if (a == "--window") std::sscanf(argv[++i], "%dx%d", &win_w, &win_h);
     else if (a == "--scale") scale = float(std::atof(argv[++i]));
@@ -3870,6 +4040,7 @@ int main(int argc, char** argv) {
         if (e.type == SDL_EVENT_QUIT) running = false;
         else if (e.type == SDL_EVENT_KEY_DOWN && (e.key.key == SDLK_AC_BACK || e.key.key == SDLK_ESCAPE)) app.Back();
         else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) app.OnForeground();
+        else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) app.Revisit();  // S112 LAUNCHOPT: what another window / process wrote
         else if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) app.OnBackground();  // lane 297: a preview does not play on in the background
         else if (e.type == SDL_EVENT_RENDER_DEVICE_RESET) {
           ImGui_ImplSDLRenderer3_DestroyDeviceObjects();

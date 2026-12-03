@@ -6,6 +6,8 @@ generated/*
 # Verified 2026-10-06: differs from the iruka demo's copy only by project name. The build needs it.
 !generated/rexglue.cmake
 out/
+# S112: the mechanical RENDER100 field store, rebuilt by `py -I tools\q\qfieldpass.py --out DIR --store s112_render100` (reader labels stay committed)
+db/fields/s112_render100.json
 *.xex
 *.pac
 *.bik

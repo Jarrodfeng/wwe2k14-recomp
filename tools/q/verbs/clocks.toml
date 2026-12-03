@@ -1,0 +1,13 @@
+name = "clocks"
+module = "qclocks"
+errors = ["qclocks.ClocksError"]
+
+[[usage]]
+order = 100
+text = '''  clocks [WORDS ...] [--kind own|pick|stamp|lint] [--rebuild] [--no-rebuild] [--limit N] [--json] [--scan-file PATH --as REL]   the CLOCK-SITE INDEX: where OUR
+                                 scene code picks which period a record value comes from (latch_period.h Pick / PickLimit = latch r - 1; HookFrameOfRecord = the hook stamp; a latch
+                                 read with no pick = its own latch r) and the render-clock lint's non-perf sites, with the game functions its comments cite and the seams citing the file (tools/q/qclocks.py)'''
+
+[[route]]
+order = 100
+text = '''- something flickers / is one frame late or ahead / stale: which period our record takes the value from, against the game's (q seam TOPIC): clocks WORDS (e.g. clocks camera cut)'''

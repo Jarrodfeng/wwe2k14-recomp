@@ -1,0 +1,183 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 2: MATCH RULES page 1 (NORMAL): arrows vs text with the real glyph positions, the discard box by mouse, then GAMEPLAY.
+# Coordinates (game 1280 x 720) read from the pass-1 screenshots (mouse_rt_*.txt). Each step logs "rt: ...".
+on_fail quit
+log bench: start scene mouse_rt2_options
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_options
+wait_frames 90
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu 19 8 60 5
+wait_frames 60
+press_until_state A menu 30 8 60 5
+wait_frames 60
+press_until_state A menu 1001 8 60 5
+wait_frames 150
+screenshot rt2_rules_0
+mouse_move 330 234
+wait_frames 25
+log rt: hover 330 234 row0 label
+mouse_move 741 234
+wait_frames 25
+log rt: hover 741 234 row0 left arrow
+mouse_move 903 234
+wait_frames 25
+log rt: hover 903 234 row0 value text
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 row0 right arrow
+mouse_move 330 258
+wait_frames 25
+log rt: hover 330 258 row1 label
+mouse_move 741 258
+wait_frames 25
+log rt: hover 741 258 row1 left arrow
+mouse_move 903 258
+wait_frames 25
+log rt: hover 903 258 row1 value text
+mouse_move 1064 258
+wait_frames 25
+log rt: hover 1064 258 row1 right arrow
+mouse_move 330 282
+wait_frames 25
+log rt: hover 330 282 row2 label
+mouse_move 741 282
+wait_frames 25
+log rt: hover 741 282 row2 left arrow
+mouse_move 903 282
+wait_frames 25
+log rt: hover 903 282 row2 value text
+mouse_move 1064 282
+wait_frames 25
+log rt: hover 1064 282 row2 right arrow
+mouse_move 330 306
+wait_frames 25
+log rt: hover 330 306 row3 label
+mouse_move 741 306
+wait_frames 25
+log rt: hover 741 306 row3 left arrow
+mouse_move 903 306
+wait_frames 25
+log rt: hover 903 306 row3 value text
+mouse_move 1064 306
+wait_frames 25
+log rt: hover 1064 306 row3 right arrow
+log rt: A: click row 1 VALUE TEXT (expect select only, no change)
+log rt: click left 903 258 row1 value text
+mouse_click left 903 258
+wait_frames 60
+screenshot rt2_a_value_text
+log rt: B: click row 1 label (expect select only)
+log rt: click left 330 258 row1 label
+mouse_click left 330 258
+wait_frames 60
+screenshot rt2_b_label
+log rt: C: row 1 RIGHT arrow (expect one RIGHT: NORMAL -> FAST)
+log rt: click left 1064 258 row1 right arrow
+mouse_click left 1064 258
+wait_frames 60
+screenshot rt2_c_right
+log rt: D: row 1 LEFT arrow (expect back to NORMAL)
+log rt: click left 741 258 row1 left arrow
+mouse_click left 741 258
+wait_frames 60
+screenshot rt2_d_left
+log rt: E: row 0 at the RIGHT arrow's x (cursor row 1: row 0's arrows are not drawn -> walk to row 0 only, no step; S114 ARROWROW)
+log rt: click left 1064 234 row0 right arrow
+mouse_click left 1064 234
+wait_frames 60
+screenshot rt2_e_row0_right
+log rt: F: row 3 LEFT arrow (a glyph of a row that is not the cursor row)
+log rt: click left 741 306 row3 left arrow
+mouse_click left 741 306
+wait_frames 60
+screenshot rt2_f_row3_left
+log rt: G: wheel down / up
+mouse_wheel 1
+wait_frames 40
+screenshot rt2_g_wheel_down
+mouse_wheel -1
+wait_frames 40
+screenshot rt2_g_wheel_up
+log rt: H: right click on the changed page (expect the discard box), click NO, right click again, click YES
+log rt: click right 640 560 blank
+mouse_click right 640 560
+wait_frames 90
+screenshot rt2_h_box
+mouse_move 719 404
+wait_frames 25
+log rt: hover 719 404 box NO
+log rt: click left 719 404 box NO
+mouse_click left 719 404
+wait_frames 60
+screenshot rt2_h_no
+log rt: click right 640 560 blank
+mouse_click right 640 560
+wait_frames 90
+screenshot rt2_h_box2
+mouse_move 563 404
+wait_frames 25
+log rt: hover 563 404 box YES
+log rt: click left 563 404 box YES
+mouse_click left 563 404
+wait_frames 120
+screenshot rt2_h_yes
+log_state menu
+press_until_state B menu 4 8 60 5 if_needed
+wait_frames 60
+press_until_state DOWN cursor 2 8 30 5 if_needed
+press_until_state A menu 20 8 60 5
+wait_frames 90
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu !=20 8 60 5
+wait_frames 150
+screenshot rt2_gameplay_0
+log_state menu
+mouse_move 330 234
+wait_frames 25
+log rt: hover 330 234 opt row0 label
+mouse_move 1064 234
+wait_frames 25
+log rt: hover 1064 234 opt row0 right arrow
+mouse_move 330 258
+wait_frames 25
+log rt: hover 330 258 opt row1 label
+mouse_move 1064 258
+wait_frames 25
+log rt: hover 1064 258 opt row1 right arrow
+mouse_move 330 282
+wait_frames 25
+log rt: hover 330 282 opt row2 label
+mouse_move 1064 282
+wait_frames 25
+log rt: hover 1064 282 opt row2 right arrow
+mouse_move 330 306
+wait_frames 25
+log rt: hover 330 306 opt row3 label
+mouse_move 1064 306
+wait_frames 25
+log rt: hover 1064 306 opt row3 right arrow
+mouse_move 330 330
+wait_frames 25
+log rt: hover 330 330 opt row4 label
+mouse_move 1064 330
+wait_frames 25
+log rt: hover 1064 330 opt row4 right arrow
+log rt: click left 1064 258 opt row1 right arrow
+mouse_click left 1064 258
+wait_frames 60
+screenshot rt2_gp_right
+log rt: click left 741 258 opt row1 left arrow
+mouse_click left 741 258
+wait_frames 60
+screenshot rt2_gp_left
+log rt: click left 903 282 opt row2 value text
+mouse_click left 903 282
+wait_frames 60
+screenshot rt2_gp_text
+log bench: done
+wait_frames 20
+quit

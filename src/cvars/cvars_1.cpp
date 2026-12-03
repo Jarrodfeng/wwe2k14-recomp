@@ -53,6 +53,13 @@ REXCVAR_DEFINE_INT32(wwe2k14_bookmark_clip_fps, 0, "wwe2k14",
                      "Session 29: keep the last seconds of the guest output at this rate (640 px wide) for bookmark "
                      "clips (0 = off; each grab is a GPU read-back)");
 
+//@ src/camera_cut_hold.h | - | -
+REXCVAR_DEFINE_BOOL(wwe2k14_fix_camera_cut, true, "wwe2k14",
+                    "S112 CUTGLITCH: in a scene the game runs at 30 fps shown at 60 / 120 (entrances, 30 Years scenes), the "
+                    "camera's in-between frame at a cut (the data stores a cut between two even frames, the odd one halfway) "
+                    "keeps the shot shown last, as the console does. Even frames and matches are never changed. See "
+                    "src/camera_cut_hold.h");
+
 //@ src/cas_launch.h | - | -
 REXCVAR_DEFINE_STRING(wwe2k14_cas_flow_dump, "", "wwe2k14",
                       "S110 CASENTRY (dev): once the Create a Superstar editor holds its flow table (menu holder slot 1), write its raw "
@@ -287,11 +294,6 @@ REXCVAR_DEFINE_DOUBLE(wwe2k14_load_turbo_vblank_hz, 16000.0, "wwe2k14",
 REXCVAR_DEFINE_DOUBLE(wwe2k14_load_turbo_boot_menu_hz, 0.0, "wwe2k14",
                       "Session 95: > 0 = the boot and menu load-turbo windows run the guest vblank at this rate (Hz) instead of 1 kHz (less heat on an iGPU, longer "
                       "boot / menu loads); 0 = 1 kHz as before");
-
-//@ src/logo_import.h | - | -
-REXCVAR_DEFINE_BOOL(wwe2k14_logo_import, false, "wwe2k14",
-                    "Logo importer v0 (Session 18): the open Create-a-Logo editor gets mods\\logos\\import.png (or "
-                    "--wwe2k14_logo_import_file) when armed (setting on / file changed). See src/logo_import.h");
 
 //@ src/lz4_probe.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_lz4_probe, false, "wwe2k14",
@@ -599,7 +601,8 @@ REXCVAR_DEFINE_INT64(wwe2k14_match_go, 0, "wwe2k14",
                      "menu (live: `cvar wwe2k14_match_go N`, a fresh N each match)");
 REXCVAR_DEFINE_STRING(wwe2k14_snapshot_trigger, "", "wwe2k14",
                       "Debug: path of a trigger file; when it appears, its first line names a snapshot of the static "
-                      "data and all 512 MB of physical memory (logs/snap_NNN_NAME_D.bin / _H.bin), then it is deleted. "
+                      "data and the game's heaps: all 512 MB of physical memory and every CYMem heap range outside it "
+                      "(logs/snap_NNN_NAME_D.bin / _H.bin, S113 SNAPVIRT), then it is deleted. "
                       "Empty = off. See src/scenario.h");
 REXCVAR_DEFINE_STRING(wwe2k14_snapshot_now, "", "wwe2k14",
                       "Debug (Session 27.5): set to a NAME (e.g. `cvar wwe2k14_snapshot_now belt_a` in an input "

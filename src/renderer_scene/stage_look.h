@@ -108,6 +108,15 @@ inline bool Entrance(const SceneTables& t) {
   return false;
 }
 
+// S112 STAGEBLACK / TRONTEST (docs\research\s112\STAGEBLACK.md): the look the stage SCREENS take (idle black vs the frame grab, which model draws 805). Entrance() is "some arena set is remapped into the
+// pool", and the game's entrance reset (sub_8233B328 -> sub_827F6508 with -1) never clears set 500, so after an entrance that remaps it the remap stays through the match and Entrance() said "entrance"
+// there: every shown idle screen but 800 was painted black. The scene phase word (kSlPhase row, 0x836F3940 == 1 = the match: the stage-slot draw's read rule) wins; no phase row (an offline record) = Entrance().
+inline bool ScreensEntrance(const SceneTables& t) {
+  for (const StageLookRow& r : t.stage_look)
+    if (r.kind == kSlPhase && r.flags == 1u) return false;
+  return Entrance(t);
+}
+
 // S111 PAGEPOOLS (docs\research\s111\PAGEPOOLS.md): the record's stage-PAGE row (kSlPage), written by the live latch from ITS OWN reads: the page node sub_825BB0E0 runs on the record frame's clock (walk-time),
 // while the light objects ride latch r - 1 (model-class, CUTREACH). nullptr = an older record, or an offline entrance row (frame_rig --look-entrance) that names the page itself: the page then comes from
 // the light objects / those rows as before.

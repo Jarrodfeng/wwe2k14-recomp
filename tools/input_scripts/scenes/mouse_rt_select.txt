@@ -1,0 +1,194 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK: the superstar select screen of PLAY > ONE ON ONE > NORMAL: controller-slot plates (hover / click), the grace click, the COM pick. Question: does a hover walk the controller to a plate, does a click on no plate press A for the slot the mouse's pad sits in, can the second (COM) pick be done with the mouse alone.
+# Every step logs "rt: ..." so the game log's [wwe2k14][mouse] lines can be cut per step. Mouse points are in the game's 1280 x 720 screen.
+# Run: tools\bench\run_list.ps1 -Scripts <this> (frozen save mirrored per run; nothing saved). The route only drives the mouse: where a page needs the pad to get
+# there, it is a pad press with a state wait, so a mouse step that is not taken does not lose the later steps.
+on_fail quit
+log bench: start scene mouse_rt_select
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_play
+press_until_state A menu 7 40 30 5
+press_until_state A menu 2000 40 30 5
+wait_frames 400
+log rt: select screen up
+log_state menu
+log_state screen_mode
+press A
+wait_frames 90
+screenshot rt_sel_0
+log rt: step 1: hover sweep over the plates / panels (top two thirds of the screen), 5 columns x 4 rows
+log rt: sweep select begins
+mouse_move 160 110
+wait_frames 20
+log rt: hover 160 110 select
+mouse_move 400 110
+wait_frames 20
+log rt: hover 400 110 select
+mouse_move 640 110
+wait_frames 20
+log rt: hover 640 110 select
+mouse_move 880 110
+wait_frames 20
+log rt: hover 880 110 select
+mouse_move 1120 110
+wait_frames 20
+log rt: hover 1120 110 select
+mouse_move 160 200
+wait_frames 20
+log rt: hover 160 200 select
+mouse_move 400 200
+wait_frames 20
+log rt: hover 400 200 select
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 select
+mouse_move 880 200
+wait_frames 20
+log rt: hover 880 200 select
+mouse_move 1120 200
+wait_frames 20
+log rt: hover 1120 200 select
+mouse_move 160 290
+wait_frames 20
+log rt: hover 160 290 select
+mouse_move 400 290
+wait_frames 20
+log rt: hover 400 290 select
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 select
+mouse_move 880 290
+wait_frames 20
+log rt: hover 880 290 select
+mouse_move 1120 290
+wait_frames 20
+log rt: hover 1120 290 select
+mouse_move 160 370
+wait_frames 20
+log rt: hover 160 370 select
+mouse_move 400 370
+wait_frames 20
+log rt: hover 400 370 select
+mouse_move 640 370
+wait_frames 20
+log rt: hover 640 370 select
+mouse_move 880 370
+wait_frames 20
+log rt: hover 880 370 select
+mouse_move 1120 370
+wait_frames 20
+log rt: hover 1120 370 select
+log rt: sweep select ends
+screenshot rt_sel_hover_end
+log rt: step 2: grace click on no slot (expect: the A of the slot the mouse pad sits in)
+log rt: click left 640 60 blank top centre
+mouse_click left 640 60
+wait_frames 45
+screenshot rt_sel_grace_1
+log_state menu
+log rt: step 3: hover the grid cells (column c, row r) = (199 + 44.05 (c-1), 409 + 50 r)
+mouse_move 243 409
+wait_frames 20
+log rt: hover 243 409 cell a
+mouse_move 419 459
+wait_frames 20
+log rt: hover 419 459 cell b
+mouse_move 200 610
+wait_frames 20
+log rt: hover 200 610 tab
+screenshot rt_sel_grid_hover
+log rt: step 4: click a cell (the pick for player 1), then the second (COM) pick
+log rt: click left 243 409 cell a
+mouse_click left 243 409
+wait_frames 120
+screenshot rt_sel_pick1
+log rt: sweep after pick 1 begins
+mouse_move 160 110
+wait_frames 20
+log rt: hover 160 110 after pick 1
+mouse_move 400 110
+wait_frames 20
+log rt: hover 400 110 after pick 1
+mouse_move 640 110
+wait_frames 20
+log rt: hover 640 110 after pick 1
+mouse_move 880 110
+wait_frames 20
+log rt: hover 880 110 after pick 1
+mouse_move 1120 110
+wait_frames 20
+log rt: hover 1120 110 after pick 1
+mouse_move 160 200
+wait_frames 20
+log rt: hover 160 200 after pick 1
+mouse_move 400 200
+wait_frames 20
+log rt: hover 400 200 after pick 1
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 after pick 1
+mouse_move 880 200
+wait_frames 20
+log rt: hover 880 200 after pick 1
+mouse_move 1120 200
+wait_frames 20
+log rt: hover 1120 200 after pick 1
+mouse_move 160 290
+wait_frames 20
+log rt: hover 160 290 after pick 1
+mouse_move 400 290
+wait_frames 20
+log rt: hover 400 290 after pick 1
+mouse_move 640 290
+wait_frames 20
+log rt: hover 640 290 after pick 1
+mouse_move 880 290
+wait_frames 20
+log rt: hover 880 290 after pick 1
+mouse_move 1120 290
+wait_frames 20
+log rt: hover 1120 290 after pick 1
+mouse_move 160 370
+wait_frames 20
+log rt: hover 160 370 after pick 1
+mouse_move 400 370
+wait_frames 20
+log rt: hover 400 370 after pick 1
+mouse_move 640 370
+wait_frames 20
+log rt: hover 640 370 after pick 1
+mouse_move 880 370
+wait_frames 20
+log rt: hover 880 370 after pick 1
+mouse_move 1120 370
+wait_frames 20
+log rt: hover 1120 370 after pick 1
+log rt: sweep after pick 1 ends
+screenshot rt_sel_after_pick1
+log rt: click left 640 60 grace click for the COM slot
+mouse_click left 640 60
+wait_frames 120
+screenshot rt_sel_grace_2
+mouse_move 419 459
+wait_frames 20
+log rt: hover 419 459 cell b (COM)
+screenshot rt_sel_com_hover
+log rt: click left 419 459 cell b (COM pick)
+mouse_click left 419 459
+wait_frames 120
+screenshot rt_sel_pick2
+log_state menu
+log rt: step 5: right click (B) and a wheel
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 90
+screenshot rt_sel_right
+mouse_wheel 1
+wait_frames 40
+screenshot rt_sel_wheel
+log bench: done
+wait_frames 20
+quit

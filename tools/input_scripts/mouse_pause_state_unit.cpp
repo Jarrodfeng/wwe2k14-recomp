@@ -220,7 +220,7 @@ static void RunAll() {
     const bool aimed = c.Aim(5, ma::Src::kOs);
     CHECK(!aimed && c.Load() == (ma::Ask{3, 1}), "a hover over a pending click: refused, the click stays (%d %u)",
           c.Load().target, c.Load().act);
-    CHECK(c.ClearIf(ma::Ask{3, 1}), "the game spends the click");
+    CHECK(c.ClearIf(c.Load()), "the game spends the click (the word it read: S114 ARMSERIAL, its serial too)");
     CHECK(c.Aim(5, ma::Src::kOs) && c.Load() == (ma::Ask{5, 0}), "then the hover lands");
     c.Click(2, ma::Src::kOs);
     CHECK(c.Load() == (ma::Ask{2, 1}), "a click replaces a hover");

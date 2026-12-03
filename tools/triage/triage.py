@@ -705,7 +705,9 @@ class CodeIndex:
             return
         sys.path.insert(0, os.path.join(REPO, 'tools', 'q'))
         import qpublish
-        self.db = sqlite3.connect(f'file:{qpublish.newest(INDEX)}?mode=ro', uri=True)      # S110 QREBUILD review: a copy beside a held index.db
+        self.db = qpublish.open_ro(INDEX)      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+        if self.db is None:
+            raise sqlite3.OperationalError('unable to open database file: %s' % INDEX)
         self.funcs = self.db.execute(
             'select addr, name, size, insns, file, line, has_body from funcs order by addr').fetchall()
         self.starts = [f[0] for f in self.funcs]

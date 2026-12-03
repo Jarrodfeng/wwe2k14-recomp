@@ -469,7 +469,8 @@ if(WIN32)
         # Session 67: + the KEYBOARD CONTROLS pad pictures as 102 / 103 (assets/launcher/pad_360*.png, made by
         # tools/launcher/make_pad_png.py from Alphathon's "360 controller.svg", Wikimedia Commons, CC BY-SA 3.0, which
         # Jarrod added). A missing file is left out (the launcher says the picture is missing).
-        set(WWE2K14_LAUNCHER_PNGS "101=wwe2k14_logo.png" "102=pad_360.png" "103=pad_360_parts.png")
+        # S112 MODSHOME: + the MODS tiles' picture as 104 (assets/launcher/mods_tile_bg.jpg, Jarrod's own art; src/launcher/mods_home_core.h).
+        set(WWE2K14_LAUNCHER_PNGS "101=wwe2k14_logo.png" "102=pad_360.png" "103=pad_360_parts.png" "104=mods_tile_bg.jpg")
         set(WWE2K14_LOGO_RC_TEXT "")
         set(WWE2K14_LOGO_RC_DEPENDS "")
         foreach(entry ${WWE2K14_LAUNCHER_PNGS})

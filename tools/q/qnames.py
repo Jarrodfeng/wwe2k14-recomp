@@ -57,11 +57,19 @@ def newest(path):
     return qpublish.newest(path)
 
 
+def open_ro(path):
+    """S112 NEWESTOPEN: an open read-only connection to the newest complete copy of `path` (qpublish.open_ro), None when no copy is on disk"""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import qpublish
+    return qpublish.open_ro(path)
+
+
 def ro(path):
-    path = newest(path)
-    if not os.path.exists(path):
+    con = open_ro(path)
+    if con is None:
         raise NamesError('no index at %s: build it with py tools\\q\\build_index.py' % path)
-    return sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
+    return con
 
 
 class Image:
@@ -228,6 +236,14 @@ def stamp():
     return '%d:%d' % (st.st_size, int(st.st_mtime))
 
 
+try:      # S112 QTIMELOG: a rebuild is noted in the call log (tools/q/qcalllog.py)
+    from qcalllog import timed as _timed
+except ImportError:
+    def _timed(_name):
+        return lambda f: f
+
+
+@_timed('names table')
 def build(verbose=False):
     t0 = time.time()
     con = ro(INDEX_DB)

@@ -1,7 +1,7 @@
 // S111 SHOTDIET: event-triggered screenshots (input script `screenshot_on_cut N PREFIX`). Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause. Header-only, no game / SDK includes (the unit drives it).
 //
 // WHAT: while on, the run writes a picture for the frame BEFORE each camera cut, the cut's own frame, and the frame N distinct frames after it (default 3), and nothing else.
-// THE CUT SIGNAL is the host's own camera test on the scene record (scene_host.cpp: CameraJumped(previous drawn tick's camera, this tick's): the record's cut flag, an eye jump over 200 units, a turn over
+// THE CUT SIGNAL is the host's own camera test on the scene record (scene_host.cpp: CameraJumped(previous drawn tick's camera, this tick's): the record's cut flag, an eye jump over 60 units, a turn over
 // 15 degrees, a zoom over 10 %; the SAME test the tween uses to refuse blending across a cut), not an image difference. It is per drawn tick of the host, so it sees every cut the game hands the renderer.
 // THE PICTURES come from the host thread: with the watch on, SceneHost reads back the presented picture of each drawn tick (one copy in flight; a tick that finds one still in flight is not read, counted
 // by the host's `cut_watch_skipped`, and its cut is carried to the next tick read: CutLatch below) and calls the sink with (guest frame, cut flag, pixels). This machine decides which of them are written.

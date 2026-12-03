@@ -125,9 +125,9 @@
     ShellExecuteW(hwnd_, L"open", exe.wstring().c_str(), args.c_str(), paths_.launcher_dir.wstring().c_str(), SW_SHOWNORMAL);
     asset_viewer_note_.clear();
   }
-  // Session 98 (importer review): the importer edits the "superstars" key of this launcher's settings file. Every frame the file's
-  // time is checked (a stat) and the key read again when it changed; `force` reads it now (before every save and every game launch),
-  // so the launcher never writes or launches with a stale switch. A file mid-write or damaged keeps the current value.
+  // Session 98 (importer review): the importer edits the "superstars" key of this launcher's settings file. It is read again when the
+  // window becomes the active one again (OnFocusBack; S112 FRAMEIOCLEAR: the file was stat'ed every frame) and before every save and every
+  // game launch (`force`), so the launcher never writes or launches with a stale switch. A file mid-write or damaged keeps the current value.
   fs::file_time_type stars_key_time_{};
   void SyncSuperstarsKey(bool force = false) {
     if (settings_path.empty()) return;
@@ -163,49 +163,58 @@
     return t.w;
   }
   void ModsPage() {
-    const float d = Dpi();
-    if (want_mods_tab_ >= 0) s.mods_tab = want_mods_tab_, want_mods_tab_ = -1;
+    // S112 MODSHOME: an automation tab (op tab / mods_tab) opens the category page that holds it.
+    if (want_mods_tab_ >= 0) s.mods_tab = want_mods_tab_, want_mods_tab_ = -1, mods_cat_ = mods_home::TabCategory(s.mods_tab);
     s.mods_tab = std::clamp(s.mods_tab, 0, 4);
-    const ImVec2 row0 = ImGui::GetCursorScreenPos();
-    const float viewer_w = 210 * d, viewer_h = 40 * d;  // the ARENA VIEWER button, right of the tab row
-    const float imp_w = 260 * d;                         // Session 98: SUPERSTAR IMPORTER, left of it
-    Heading("MODS", 1.6f);
-    ImGui::SameLine(0, 28 * d);
-    // Session 101 (lane 285): the headers get the row up to the two buttons at its right end (never under them); more headers than fit
-    // -> arrows (GameTabs).
-    GameTabs(kModsTabs, 5, s.mods_tab, mods_strip_,
-             ImGui::GetContentRegionMax().x - ImGui::GetCursorPosX() - viewer_w - imp_w - 10 * d - 16 * d);
-    if (s.mods_tab == 4) {  // Session 98 (Jarrod: "as simple as an on and off switch, similar to our custom music and Trons")
-      ImGui::SameLine(0, 24 * d);
-      const float right = ImGui::GetContentRegionMax().x - viewer_w - imp_w - 26 * d;
-      const float x = ImGui::GetCursorPosX(), room = right - x;
-      const float w = ToggleRow(room, right, row0.y, viewer_h, d);
-      if (OptionToggle("USE MY SUPERSTARS", s.superstars, true, nullptr, w) && save_settings)
-        SaveSettings(settings_path, s);  // (at once: an open importer shows the same switch)
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(s.superstars ? "On: the superstars you built into the pack are in the game (DOWNLOADED SUPERSTARS)."
-                                       : "Off: the game's own roster only; your pack stays in the mods folder.");
-    } else if (s.mods_tab != 2) {
-      // Trons, titles and music are all read from the mods folder by --wwe2k14_mods: one switch, on each of their
-      // tabs (named for what the tab holds).
-      // Session 75: right-aligned after the four tabs, narrower when the window is (it covered MUSIC at 1264 wide).
-      ImGui::SameLine(0, 24 * d);
-      // Session 98: leaves room for the ARENA VIEWER button at the right end of the row.
-      const float right = ImGui::GetContentRegionMax().x - viewer_w - imp_w - 26 * d;
-      const float x = ImGui::GetCursorPosX(), room = right - x;
-      const float w = ToggleRow(room, right, row0.y, viewer_h, d);  // (too narrow beside the tabs: its own row, below the buttons)
-      OptionToggle(s.mods_tab == 3 ? "USE MY MUSIC" : "USE MY VIDEOS", s.mods, true, nullptr, w);
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(s.mods ? "On: your trons, title reveals and music play in the game (one switch for all)."
-                                 : "Off: every original plays; your files stay in the mods folder.");
+    // S112 MODSHOME: one category's page (ModsPage<Id>, app\mods_home.inc: one per mods_home_core.h LAUNCHER_MODS_CATEGORIES row, or this
+    // launcher does not compile), else the home of category tiles and the ARENA VIEWER.
+    switch (mods_cat_) {
+      LAUNCHER_MODS_CATEGORIES(LAUNCHER_MODS_PAGE_CASE)
+      default:
+        mods_cat_ = -1;
+        ModsHome();
+        break;
     }
-    {
+  }
+
+  // S112 MODSHOME: a category page's head row: < BACK and its name, the TRONS page's two tabs (TRONS, TITLES), its USE MY ... switch,
+  // the SUPERSTARS page's SUPERSTAR IMPORTER at the row's right end. Each page says what its row holds (ModsHead). False when < BACK was
+  // pressed: the home opens and the page draws nothing more this frame.
+  struct ModsHead {
+    bool tabs = false;              // the TRONS / TITLES headers (kModsTabs 0-1, on s.mods_tab)
+    const char* toggle = nullptr;   // its USE MY ... switch, on *value, with the hover text for on / off
+    bool* value = nullptr;
+    const char* tip_on = "";
+    const char* tip_off = "";
+    bool save_now = false;          // the switch is saved at once (USE MY SUPERSTARS: an open importer shows the same switch)
+    bool importer = false;          // Session 98: SUPERSTAR IMPORTER
+  };
+  bool ModsHeadRow(const ModsHead& h) {
+    const float d = Dpi();
+    const ImVec2 row0 = ImGui::GetCursorScreenPos();
+    const float viewer_h = 40 * d;                  // the row's button height
+    const float imp_w = h.importer ? 260 * d : 0;
+    const float right_end = ImGui::GetContentRegionMax().x - (h.importer ? imp_w + 26 * d : 4 * d);
+    if (TitleWithBack(mods_home::Name(mods_cat_))) {
+      OpenModsCategory(-1);
+      return false;
+    }
+    if (h.tabs) {
+      ImGui::SameLine(0, 28 * d);
+      // Session 101 (lane 285): the headers get the row up to its right end; more headers than fit -> arrows (GameTabs).
+      GameTabs(kModsTabs, 2, s.mods_tab, mods_strip_, right_end - ImGui::GetCursorPosX() - 16 * d);
+    }
+    if (h.toggle && h.value) {  // Session 98 (Jarrod: "as simple as an on and off switch, similar to our custom music and Trons")
+      ImGui::SameLine(0, 24 * d);
+      const float x = ImGui::GetCursorPosX(), room = right_end - x;
+      const float w = ToggleRow(room, right_end, row0.y, viewer_h, d);  // (too narrow beside the title: its own row)
+      if (OptionToggle(h.toggle, *h.value, true, nullptr, w) && h.save_now && save_settings) SaveSettings(settings_path, s);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", *h.value ? h.tip_on : h.tip_off);
+    }
+    if (h.importer) {
       const ImVec2 back = ImGui::GetCursorScreenPos();
-      const float bx = ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - viewer_w;
-      if (SlantButton("ARENA VIEWER##mods", ImVec2(bx, row0.y), ImVec2(viewer_w, viewer_h), true, 22 * d))
-        LaunchArenaViewer();
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Preview arenas, wrestlers and your mods in 3D, without starting the game.");
-      if (SlantButton("SUPERSTAR IMPORTER##mods", ImVec2(bx - imp_w - 10 * d, row0.y), ImVec2(imp_w, viewer_h), true, 20 * d))
+      const float bx = ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - imp_w;
+      if (SlantButton("SUPERSTAR IMPORTER##mods", ImVec2(bx, row0.y), ImVec2(imp_w, viewer_h), true, 20 * d))
         LaunchImporter();
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add community characters (.pac / .zip) to the game's roster as new superstars.");
       ImGui::SetCursorScreenPos(back);
@@ -218,11 +227,7 @@
       ImGui::SetCursorScreenPos(cur);
     }
     ImGui::Spacing();
-    if (s.mods_tab == 0) TronsTab();
-    else if (s.mods_tab == 1) TitlesTab();
-    else if (s.mods_tab == 2) LogosTab();
-    else if (s.mods_tab == 3) MusicTab();
-    else SuperstarsTab();
+    return true;
   }
 
   // ---------------- Superstars (Session 98, Jarrod: "a table that lists the superstars added, similar to how the music one is now")
@@ -231,7 +236,6 @@
   // of the pack list at once and marks the pack to rebuild (the importer's BUILD INTO GAME puts the change in the game).
   importer::PackState stars_;
   std::string stars_sig_, stars_err_;
-  std::chrono::steady_clock::time_point stars_checked_{};
   std::vector<ID3D11ShaderResourceView*> stars_tex_;
   int stars_sel_ = -1;
   std::string StarsSig() const {
@@ -244,10 +248,9 @@
     }
     return sig;
   }
-  void RefreshStars(bool force) {
-    const auto now = std::chrono::steady_clock::now();
-    if (!force && now - stars_checked_ < std::chrono::seconds(2)) return;
-    stars_checked_ = now;
+  void RefreshStars(bool force) {  // (S112 FRAMEIOCLEAR) listed once; again after ReadAgain, a build (PollStars), a remove (force); it was every 2 s
+    if (!force && stars_read_) return;
+    stars_read_ = true, stars_fit_read_ = false;  // (the check before PLAY is asked again with it)
     const std::string sig = StarsSig();
     if (!force && sig == stars_sig_) return;
     stars_sig_ = sig;
@@ -325,7 +328,7 @@
       else {
         ImGui::Text("Not seated");
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("%s", importer::screen::NotSeatedWhy(importer::screen::SeatedCount(stars_.stars), stars_seats_).c_str());
+        ImGui::TextWrapped("%s", importer::screen::NotSeatedWhy(importer::screen::SeatedCount(stars_.stars), stars_seats_.seats, int(stars_.stars.size())).c_str());
         ImGui::PopStyleColor();
       }
       ImGui::TextDisabled("Short name: %s", x.short_name.c_str());
@@ -390,21 +393,24 @@
     else ImGui::TextDisabled("%s%s", importer::screen::CountLine(stars_.stars, stars_seats_).c_str(), stars_err_.empty() ? "" : ("; " + stars_err_).c_str());
     if (stars_mig_ == importer::Migration::Kept) ImGui::TextDisabled("%s", importer::screen::MigrationLine(stars_mig_).c_str());  // (while it is pending, the check above says it)
   }
-  int stars_seats_ = 102;  // S110 SEAT-C: SeatCount, and where the old pack's conversion stands (read with the check before PLAY, below)
+  importer::slots::SeatTotal stars_seats_;  // S110 SEAT-C: SeatCount, and where the old pack's conversion stands (read with the check before PLAY, below)
   importer::Migration stars_mig_ = importer::Migration::None;
   // Session 101: the check before PLAY, as this tab shows it: recomputed when the pack folder or the DLC settings changed (it scans the
-  // DLC folder), at most every 2 s.
+  // DLC folder). S112 FRAMEIOCLEAR (the phone's StarsFit rule): asked with the pack's read (RefreshStars; ReadAgain: a page opens, the
+  // window comes back, the game closed) and when a background seat count lands (importer::SeatCountsLanded); it was every 2 s.
   importer::PlayCheck stars_fit_;
   std::string stars_fit_key_, stars_last_;
-  std::chrono::steady_clock::time_point stars_fit_at_{};
   void RefreshStarsFit() {
-    const auto now = std::chrono::steady_clock::now();
-    if (now - stars_fit_at_ < std::chrono::seconds(2)) return;
-    stars_fit_at_ = now;
+    if (stars_fit_read_ && importer::SeatCountsLanded() == stars_seats_landed_) return;
+    stars_fit_read_ = true;
+    stars_seats_landed_ = importer::SeatCountsLanded();  // (before the ask: a count that lands after it moves the number again)
     const std::string key = stars_sig_ + "|" + StarsDlcDir() + "|" + s.dlc_off;
+    // (S112 GAPSEATS review) the build's own seat count on the game files, counted in the background, counted again when the key changes
+    const std::string game = s.game_data_dir.empty() ? PathStr(paths_.game_data) : s.game_data_dir;
+    stars_seats_ = importer::SeatCount(PathStr(paths_.mods), game, StarsDlcDir(), s.dlc_off, key != stars_fit_key_);
     if (key == stars_fit_key_) return;
     stars_fit_key_ = key;
-    stars_seats_ = importer::SeatCount(PathStr(paths_.mods)), stars_mig_ = importer::MigrationState(PathStr(paths_.mods));
+    stars_mig_ = importer::MigrationState(PathStr(paths_.mods));
     stars_fit_ = importer::CheckBeforePlay(PathStr(paths_.mods), StarsDlcDir(), s.dlc_off);
     stars_last_ = stars_fit_.build ? std::string() : importer::LastGameProblem(PathStr(paths_.mods));
   }

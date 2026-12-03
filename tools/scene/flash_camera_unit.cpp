@@ -67,9 +67,10 @@ int main(int argc, char** argv) {
       const std::string p = argv[++i];
       if (p == "screen_1280") fk::g_plant_screen_1280 = true;
       else if (p == "no_char_box") fk::g_plant_no_char_box = true;
+      else if (p == "phase4_depth_only") fk::g_plant_phase4_depth_only = true;
       else return std::fprintf(stderr, "unknown plant %s\n", p.c_str()), 2;
     } else {
-      return std::fprintf(stderr, "usage: flash_camera_unit [--plant screen_1280|no_char_box]\n"), 2;
+      return std::fprintf(stderr, "usage: flash_camera_unit [--plant screen_1280|no_char_box|phase4_depth_only]\n"), 2;
     }
   }
   const float centre[3] = {0.f, 0.f, 3000.f};
@@ -93,7 +94,34 @@ int main(int argc, char** argv) {
   Build(false, 4);
   fk::ReadKeepCam(&Read, kc);
   const float aside[3] = {5000.f, 0.f, 3000.f};
-  Check(fk::GameKeeps(kc, aside) == 1, "keep.phase4", "phase word 4: only the depth is tested");
+  Check(fk::GameKeeps(kc, aside) == 0, "keep.phase4", "GBF-5: phase word 4 keeps the screen test (the game's own rule tests only the depth)");
+  {   // GBF-5, the hook's rule: the thread slot camera (slot 1 here; slot 0 holds no camera, so a wrong slot reads as unread), the item's visible flag cleared only for a refused flash at phase 4
+    constexpr uint32_t kR13 = 0x40005000, kTls = 0x40006000, kJob = 0x40007000, kItem = 0x40008000;
+    Put(kR13, kTls), Put(kTls + fk::kThreadJob, kJob), Put(kJob + fk::kJobSlot, 1), Put(fk::kCamTable + 4, kBlk);
+    const auto word = [](uint32_t a, uint32_t& v) {
+      const auto it = g_words.find(a);
+      if (it == g_words.end()) return false;
+      v = it->second;
+      return true;
+    };
+    const auto store = [](uint32_t a, uint32_t v) { g_words[a] = v; };
+    const auto item = [](const float p[3]) {
+      Put(kItem + fk::kItemVisible, 1);
+      for (uint32_t k = 0; k < 3; ++k) PutF(kItem + fk::kItemPoint + 4 * k, p[k]);
+    };
+    item(aside);
+    const fk::Edge e1 = fk::ApplyEdgeInPhase4(word, store, kR13, kItem);
+    const uint32_t v1 = g_words[kItem + fk::kItemVisible];
+    item(centre);
+    const fk::Edge e2 = fk::ApplyEdgeInPhase4(word, store, kR13, kItem);
+    const uint32_t v2 = g_words[kItem + fk::kItemVisible];
+    Put(fk::kPhaseWord, 0);
+    item(aside);
+    const fk::Edge e3 = fk::ApplyEdgeInPhase4(word, store, kR13, kItem);
+    const uint32_t v3 = g_words[kItem + fk::kItemVisible];
+    Check(e1 == fk::Edge::kRefused && v1 == 0 && e2 == fk::Edge::kKept && v2 == 1 && e3 == fk::Edge::kNotPhase4 && v3 == 1, "edge.hook",
+          "phase 4: off-screen refused (+44 -> 0), on-screen kept; phase 0: untouched (" + std::to_string(int(e1)) + " " + std::to_string(int(e2)) + " " + std::to_string(int(e3)) + ")");
+  }
   Build(false);
   fk::ReadKeepCam(&Read, kc);
   StageFxRow r;

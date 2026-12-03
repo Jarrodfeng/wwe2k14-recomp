@@ -6,6 +6,8 @@
 #include "../thread_name.h"  // S102 H1
 #include <SDL3/SDL.h>
 
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <thread>
@@ -37,6 +39,18 @@ void Init(int argc, char** argv) {
 }
 
 fs::path FilesDir() { return g_files; }
+
+// S113 ANDSTORE: the PC test build keeps the phone's app-folder layout in its files folder; changing it is the phone's only.
+UserFolder GetUserFolder() {
+  UserFolder u;
+  u.root = g_files, u.saves = g_files / ".local" / "share" / "wwe2k14", u.offered = "Download/WWE 2K14 (on the phone)";
+  return u;
+}
+void ChangeUserFolder(const std::string&) {
+  Event e;
+  e.kind = Event::kUserFolder, e.ok = false, e.a = "PC test build: choosing the files folder works on the phone only";
+  Post(std::move(e));
+}
 const char* Name() { return "desktop"; }
 
 std::string DeviceKey() { return "desktop"; }
@@ -109,6 +123,59 @@ void PickAudio(const fs::path& dir, const std::string& stem) {
         }).detach();
       },
       nullptr, nullptr, nullptr, 0, nullptr, stem.empty() || stem[0] == '@');
+}
+// S113 ANDLOGO (MODS > LOGOS), the PC test build: PNGs only (no Android decoder here), each copied as the phone's copyLogos names them:
+// pick<ms>_<kk>.orig.png (the picked file) and pick<ms>_<kk>.png (the picture the game reads).
+void PickLogos(const fs::path& dir) {
+  static fs::path d;
+  d = dir;
+  static const SDL_DialogFileFilter filters[] = {{"PNG pictures", "png"}};
+  SDL_ShowOpenFileDialog(
+      [](void*, const char* const* list, int) {
+        if (!list || !list[0]) return;
+        std::vector<fs::path> files;
+        for (int i = 0; list[i]; ++i) files.push_back(fs::u8path(list[i]));
+        std::thread([files] { wwe2k14::NameThread(L"mob_plat_l");
+          std::error_code ec;
+          fs::create_directories(d, ec);
+          const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::system_clock::now().time_since_epoch()).count();
+          int added = 0;
+          for (size_t k = 0; k < files.size(); ++k) {
+            char base[48];
+            std::snprintf(base, sizeof base, "pick%lld_%02d", ms, int(k + 1));
+            if (fs::copy_file(files[k], d / (std::string(base) + ".orig.png"), fs::copy_options::overwrite_existing, ec) &&
+                fs::copy_file(files[k], d / (std::string(base) + ".png"), fs::copy_options::overwrite_existing, ec))
+              ++added;
+          }
+          Event e;
+          e.kind = Event::kLogosPicked, e.ok = added > 0, e.a = std::to_string(added) + " picture(s) added";
+          Post(std::move(e));
+        }).detach();
+      },
+      nullptr, nullptr, filters, 1, nullptr, true);
+}
+// S114 TRONSPHONE (MODS > TRONS), the PC test build: the phone's copy from SDL's file dialog (the file keeps its name).
+void PickVideo(const fs::path& dir, const std::string& purpose) {
+  static fs::path d;
+  static std::string pu;
+  d = dir, pu = purpose;
+  static const SDL_DialogFileFilter filters[] = {{"Videos", "mp4;mov;mkv;bik2"}};
+  SDL_ShowOpenFileDialog(
+      [](void*, const char* const* list, int) {
+        if (!list || !list[0]) return;
+        const fs::path f = fs::u8path(list[0]);
+        std::thread([f] { wwe2k14::NameThread(L"mob_plat_v");
+          std::error_code ec;
+          fs::create_directories(d, ec);
+          const bool ok = fs::copy_file(f, d / f.filename(), fs::copy_options::overwrite_existing, ec);
+          Event e;
+          e.kind = Event::kVideoPicked, e.ok = ok, e.b = pu;
+          e.a = ok ? U8(f.filename()) : "The video could not be copied: " + ec.message();
+          Post(std::move(e));
+        }).detach();
+      },
+      nullptr, nullptr, filters, 1, nullptr, false);
 }
 void PromptText(const std::string&, const std::string& initial, const std::string& tag) {
   Event e;  // (the phone shows Android's text box; this build answers with "<text> 2" so the rename path can be exercised)

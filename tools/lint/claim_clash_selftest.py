@@ -9,9 +9,14 @@ readers strike only on one function); (3) the old form, "superseded: " written i
 claim's text = still FAIL (one form); (4) an older claim the newer does not replace = pass; (5) a claim of the SAME note = pass; (6) a
 `supersedes` naming no lodged note, (6b) one naming a note with no claim on that function = FAIL; (7) a same-function denial on a shared key =
 FAIL, (7b) when the asserting claim negates too = WARN; (8) two arms of one condition = pass, (8b) "only when" (a guard) against "when" = no line;
+(8c) S114 CLASHLINT, the MODES2 / CELLAUDIT pair on sub_8288FAF8: "Y when c is not X, else Z" against "Z when c is X, Y otherwise" = pass, (8d) the
+same conditional negation with no else / otherwise arm = FAIL, (8e) a plain denial of the same claim = FAIL, (8f) pinned gap: the else form with
+its two arms SWAPPED is not caught (the text cannot compare arms; update this case when the lint learns it);
 (9) pinned gap: a denial with no key ("never called") is not caught (update this case when the lint learns it); (10) on a COPY of the real
 db\claims, a new note that denies / overwrites a lodged [C] claim is caught (the thresholds tuned on the real claims are not blind); (11) the real
-db\claims: DESKROAD's `supersedes` clears its pair with CAALOGO_ALL. Exit 0 PASS. 0 game runs."""
+db\claims: DESKROAD's `supersedes` clears its pair with CAALOGO_ALL; (12*) the ROAD pass on planted roads; (13) the real roads on a copy of the
+three notes the case is about (CARBIND, CLASH_LIVEPAINT, CAALOGO_ALL), never the whole live db\claims: a FAIL any other note lodges does not
+reach it (S114 CLASHLINT: 13b failed on the whole copy when MODES2 / CELLAUDIT clashed). Exit 0 PASS. 0 game runs."""
 import json
 import os
 import shutil
@@ -99,6 +104,21 @@ def main():
                    "s1_B.json": [row(B, "the part entry's +16 is the address of the g_mSpecPowPrm record's word +20 when that record exists and the word is non-zero, so both "
                                         "the skin and the gear read it", fn="0x82BDACC4")]})
     ck("8b \"only when\" is a guard, not \"only\": no line against \"when ... also / both\"", rc == 0 and "claim clash" not in out, out)
+    # S114 CLASHLINT: the two lodged claims on sub_8288FAF8 (MODES2, CELLAUDIT), word for word
+    ca = "the Streak opening page shows, for item c, its selected key when c is the cursor page + 80 and its idle key otherwise, from stack key tables"
+    m2 = ("the Streak opening page draws its 4 items by layout keys: the idle key {0x10009,0x1001B,0x10073,0x1007C}[c] when c is not the cursor page+80, "
+          "else the selected keys {0x10013,0x10055,0x1001C,0x10069}[c] and {0x10022,0x10024,0x10025,0x1002E}[c]")
+    rc, out = run({"s1_A.json": [row(A, ca, fn="0x8288FAF8")], "s1_B.json": [row(B, m2, fn="0x8288FAF8")]})
+    ck("8c \"Y when c is not X, else Z\" against \"Z when c is X, Y otherwise\" (MODES2 / CELLAUDIT) passes", rc == 0 and "claim clash" not in out, out)
+    rc, out = run({"s1_A.json": [row(A, ca, fn="0x8288FAF8")],
+                   "s1_B.json": [row(B, "the Streak opening page shows item c's selected key when c is not the cursor page + 80", fn="0x8288FAF8")]})
+    ck("8d the same conditional negation with no else / otherwise arm still FAILS", rc == 1 and "FAIL claim clash" in out and "denies" in out, out)
+    rc, out = run({"s1_A.json": [row(A, ca, fn="0x8288FAF8")],
+                   "s1_B.json": [row(B, "the selected key is not drawn for the cursor page + 80: every item shows its idle key", fn="0x8288FAF8")]})
+    ck("8e a plain denial of the same claim still FAILS", rc == 1 and "FAIL claim clash" in out and "denies" in out, out)
+    rc, out = run({"s1_A.json": [row(A, ca, fn="0x8288FAF8")],
+                   "s1_B.json": [row(B, "the Streak opening page shows the selected key when c is not the cursor page + 80, else the idle key", fn="0x8288FAF8")]})
+    ck("8f pinned gap: the else form with its arms SWAPPED is NOT caught (update this case when the lint learns it)", rc == 0 and "claim clash" not in out, out)
     rc, out = run({"s1_A.json": [row(A, "the paint's key lookup returns the wrapper of a model's key for paint categories 13 / 14 and is called from two functions", fn="0x822B3868")],
                    "s1_B.json": [row(B, "the paint's key lookup is never called: it has no caller, the two call sites are dead data", fn="0x822B3868")]})
     ck("9 pinned gap: a denial that names no key is NOT caught (update this case when the lint learns it)", rc == 0 and "claim clash" not in out, out)
@@ -144,14 +164,17 @@ def main():
     rc, out = run({"s1_A.json": [row(A, LP_A, fn=EDIT)], "s1_B.json": [row(B, LP_B, fn="0x84A05380")]}, {EDIT: ["editor:create_arena"], "0x84A05380": ["match"]})
     ck("12f two functions far apart (not one 0x10000 block) are not one piece of code: no line", "road mix-up" not in out, out)
     # the real claims: CARBIND took the editor's "live paint" for the match's; CLASH_LIVEPAINT superseded it. Without that supersede the WARN fires.
+    # A copy of the three notes the case is about (CLASH_LIVEPAINT's other supersedes names CAALOGO_ALL): a FAIL another note lodges never reaches it.
     with tempfile.TemporaryDirectory() as d:
-        shutil.copytree(os.path.join(REPO, "db", "claims"), os.path.join(d, "db", "claims"))
+        os.makedirs(os.path.join(d, "db", "claims"))
+        for name in ("s111_CARBIND.json", "s111_CLASH_LIVEPAINT.json", "s111_CAALOGO_ALL.json"):
+            shutil.copy(os.path.join(REPO, "db", "claims", name), os.path.join(d, "db", "claims", name))
         rc1, out1 = run_root(d, ())
         if "ROAD pass skipped" in out1:
             print("SKIP 13 the real roads are not readable here (no index): %s" % out1.splitlines()[0])
         else:
-            ck("13 the real db\\claims: CARBIND's live-paint row is struck by CLASH_LIVEPAINT's supersedes: no road line names CARBIND",
-               not any("road mix-up" in ln and "CARBIND" in ln for ln in out1.splitlines()), out1[-3000:])
+            ck("13 the real claims of CARBIND / CLASH_LIVEPAINT / CAALOGO_ALL: CARBIND's live-paint row is struck by CLASH_LIVEPAINT's supersedes: "
+               "no road line names CARBIND, no FAIL", rc1 == 0 and not any("road mix-up" in ln and "CARBIND" in ln for ln in out1.splitlines()), out1[-3000:])
             p = os.path.join(d, "db", "claims", "s111_CLASH_LIVEPAINT.json")
             with open(p, encoding="utf-8") as f:
                 rows = json.load(f)

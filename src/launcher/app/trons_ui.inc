@@ -162,10 +162,9 @@
   // ---- S110 TRON-B: CUSTOM TRONS (src\tron_slots_ui_core.h decides; this only draws). Only FILLED slots are listed; a name with no video
   // and a video with no name are problems with a one-line fix. The slot's video is assigned through AssignTron like any tron.
   fs::path CustomDir() const { return paths_.mods / "titantron"; }
-  void RefreshCustom(bool force = false) {
-    const auto now = std::chrono::steady_clock::now();
-    if (!force && now - custom_checked_ < std::chrono::seconds(1)) return;
-    custom_checked_ = now;
+  void RefreshCustom(bool force = false) {  // (S112 FRAMEIOCLEAR) read once; again on our own writes (force) and ReadAgain (it was every 1 s)
+    if (!force && custom_read_) return;
+    custom_read_ = true;
     custom_lib_ = wwe2k14::tron_slots_core::ReadSlots(CustomDir());
     custom_model_ = wwe2k14::tron_slots_ui::BuildModel(CustomDir(), custom_lib_);
   }
@@ -178,7 +177,7 @@
   }
   void CustomWarnBik2(const fs::path& f) {
     if (Lower(PathStr(f.extension())) != ".bik2") return;
-    const VideoInfo vi = BinkInfo(f);
+    const VideoInfo vi = BinkInfoOf(f);  // (S112 FRAMEIOCLEAR: the header once per file; it was opened every frame)
     if (vi.ok)
       if (const std::string w = wwe2k14::tron_slots_ui::SheetWarning(".bik2", vi.w, vi.h); !w.empty())
         ImGui::TextColored(ImVec4(1, 0.75f, 0.3f, 1), "%s", w.c_str());
@@ -261,7 +260,7 @@
     Heading(Upper(sl->name).c_str(), 1.25f);
     ImGui::TextDisabled("Custom tron, number %d", tron);
     ImGui::Separator();
-    const fs::path ov = OverrideFor(paths_, tron);
+    const fs::path ov = OverrideOf(tron);
     UpdateThumb(ov);
     ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1), "Plays: %s", PathStr(ov.filename()).c_str());
     if (thumb_) {
@@ -313,7 +312,6 @@
   }
   wwe2k14::tron_slots_core::Library custom_lib_;
   wwe2k14::tron_slots_ui::Model custom_model_;
-  std::chrono::steady_clock::time_point custom_checked_{};
   std::string custom_name_edit_, custom_name_new_;
   int custom_name_for_ = -1, custom_fix_id_ = -1;
   fs::path custom_pending_;
@@ -368,15 +366,15 @@
       Heading(c ? Upper(c->name).c_str() : "TRON", 1.25f);
       if (c) ImGui::Text("Character id %d, kind %s", c->id, c->kind.c_str());
       ImGui::Text("Titantron %d%s%s", tron, c && !c->note.empty() ? " - " : "", c ? c->note.c_str() : "");
-      if (OriginalTronExists(paths_, tron)) {
-        if (orig_tron_ != tron) orig_info_ = OriginalTronInfo(paths_, tron), orig_tron_ = tron;
-        ImGui::TextDisabled("Original: %s, %dx%d, %.2f fps, %.1f s", orig_info_.format.c_str(), orig_info_.w,
-                            orig_info_.h, orig_info_.fps, orig_info_.seconds);
+      const OrigTron orig = OrigOf(tron);  // (S112 FRAMEIOCLEAR: the game files once per tron; they were looked in every frame)
+      if (orig.exists) {
+        ImGui::TextDisabled("Original: %s, %dx%d, %.2f fps, %.1f s", orig.info.format.c_str(), orig.info.w,
+                            orig.info.h, orig.info.fps, orig.info.seconds);
       } else {
         ImGui::TextDisabled("Original: no movies\\titantron\\%d.bik2 in the game files", tron);
       }
       ImGui::Separator();
-      const fs::path ov = OverrideFor(paths_, tron);
+      const fs::path ov = OverrideOf(tron);
       UpdateThumb(ov);
       if (ov.empty()) {
         ImGui::TextUnformatted("Plays: the original tron");
@@ -407,7 +405,7 @@
             ImGui::TextDisabled("(Bink 2: no preview here; it plays in the game)");
           }
         }
-        if (Lower(PathStr(ov.extension())) != ".bik2" && orig_info_.w == 320 && orig_info_.h == 320) BannerPanel(tron);
+        if (Lower(PathStr(ov.extension())) != ".bik2" && orig.info.w == 320 && orig.info.h == 320) BannerPanel(tron);
       }
       ImGui::Spacing();
       if (ImGui::Button("Assign a video...", ImVec2(-1, 0))) {
@@ -424,7 +422,7 @@
       // Session 33's entrance music moved to the MUSIC tab (Session 75, Jarrod: music on its own tab).
       if (c) {
         ImGui::Separator();
-        const fs::path mu = MusicFor(paths_, c->id);
+        const fs::path mu = MusicOf(c->id);
         ImGui::TextDisabled("Entrance music: %s (MUSIC tab)", mu.empty() ? "the original" : PathStr(mu.filename()).c_str());
       }
     }
@@ -486,8 +484,8 @@
 
   // ---------------- Banner ring (Session 18): the strips under a 320x320 tron's big screen
   void BannerPanel(int tron) {
-    if (banner_tron_ != tron || std::chrono::steady_clock::now() - banner_checked_ > std::chrono::seconds(2))
-      banner_ = GetBanner(paths_, tron), banner_tron_ = tron, banner_checked_ = std::chrono::steady_clock::now();
+    if (banner_tron_ != tron)  // (S112 FRAMEIOCLEAR) once per tron; DoBanner and ReadAgain read it again (it was every 2 s)
+      banner_ = GetBanner(paths_, tron), banner_tron_ = tron;
     ImGui::Spacing();
     ImGui::SeparatorText("Banner ring");
     const char* names[] = {"Original (the wrestler's own)", "From my video (a band of it)", "None (black)",
@@ -519,8 +517,7 @@
     if (banner_.mode == BannerMode::kOriginal) {
       int sw = 0, sh = 0;
       const fs::path png = TronCacheDir() / (std::to_string(tron) + ".png");
-      std::error_code ec;
-      if (auto* srv = fs::exists(png, ec) ? StillImage(tron + 200000, png, &sw, &sh) : nullptr)
+      if (auto* srv = There(png) ? StillImage(tron + 200000, png, &sw, &sh) : nullptr)
         dl->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(srv)), ImVec2(a.x, y0),
                      ImVec2(a.x + w, y0 + strip_h * kSheetStrips), ImVec2(0, kSheetBigRows / 320.0f), ImVec2(1, 1));
       else

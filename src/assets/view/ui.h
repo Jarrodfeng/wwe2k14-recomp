@@ -58,6 +58,16 @@ class Ui {
   // events (pause / resume, the surface) before it draws again.
   bool Pump();
   void Draw();
+  // S114 VIEWEROPT (frame_pace.h): when the UI needs a frame drawn: 0 = now (an action ran or a panel changed since the last ask, a
+  // ui_shot waits), > 0 = in that many ms (the ASSETS video slideshow's next picture), < 0 = not by itself. Once per main-loop pass.
+  double FrameDueMs();
+  bool Flinging() const;  // a finger-scroll fling runs (the panels' or the importer's kinetic::WindowScroll): draw every frame
+  // S114 VIEWEROPT review: Dear ImGui still owes a frame: input in its queue (it trickles a press and its release over frames), a window
+  // appearing hidden while it measures its size (a popup, a tooltip, a combo: shown the next frame), a scroll target set for the next Begin.
+  bool NeedsFrame() const;
+  // S112 FRAMEIOCLEAR: the window has the keyboard again (InputSink::OnFocusGained): what the panels show from files another program may
+  // write (the custom characters, USE MY LIGHTING, the importer's built pack and custom trons) is read again at the next draw.
+  void ReadAgain();
   void SetCameraMode(const char* name);  // "ORBIT" / "FREE" / "GAME", for the status line
   void SetFreeCam(Camera* cam, FreeCamCtl* ctl);  // Session 98 (freecam): the FREECAM panel edits these (same thread as the UI)
   void SetPathUi(PathUi* p);                     // Session 98 (camera path): the CAMERA PATH panel's state (ui_path.cpp)

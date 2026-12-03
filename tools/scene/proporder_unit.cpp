@@ -378,6 +378,18 @@ int main(int argc, char** argv) {
     std::printf("chamber re-key: opaque [%s] then [%s]\n", g_opaque.c_str(), s.c_str());
     Check(g_opaque == "ring" && s == "sglass shadow beam pod spot frame Abody Bbody Ahair Aglow Bhair glass light",
           "chamber re-key: the `a` beam (35), the pod glass and the spotlight (36) before the own model (41), the bodies (42) and the hair / props (43); a character's additive piece at its place");
+    // S112 CUTFRONT review: FrontEnd::Record's split (see_through_order.h FirstRekeyed) starts the re-keyed loop at the first item of a list after 36 (the own model, 41): the in-scene 2D rows
+    // (Stage::BeforeRekeyed) then draw after the pod glass and the spotlight (36) and before every 41 / 42 / 43 item. Distance order and a list with no re-keyed item: the whole list first.
+    const auto key10 = [](const Item& i) {
+      rdr_scene::SeeKey k;
+      k.blend = i.blend, k.character = i.character, k.place = i.place, k.place_block = i.place_block, k.late_node = i.late_node;
+      return k;
+    };
+    const size_t at10 = rdr_scene::FirstRekeyed(rdr_scene::SeeOrder::Game, g_sorted, key10);
+    const std::vector<Item> head10(g_sorted.begin(), g_sorted.begin() + std::ptrdiff_t(at10));   // (FirstRekeyed answers at most the list's size)
+    Check(at10 == 5 && at10 < g_sorted.size() && std::strcmp(g_sorted[at10].name, "frame") == 0 && rdr_scene::FirstRekeyed(rdr_scene::SeeOrder::Distance, g_sorted, key10) == g_sorted.size() &&
+              rdr_scene::FirstRekeyed(rdr_scene::SeeOrder::Game, head10, key10) == head10.size(),
+          "chamber re-key: the re-keyed loop starts at the own model (41), after the spotlight (36); Distance order and a list with no re-keyed item split nothing");
   }
 
   if (g_fail) std::printf("FAIL  %d check(s) failed%s\n", g_fail, plant ? " (planted twin: places ignored)" : plant43 ? " (planted twin: list 33 only)" : plant_own ? " (planted twin: own node unplaced)" : plant_body ? " (planted twin: bodies unplaced)" : plant_unplaced ? " (planted twin: unplaced entry keeps its material)" : plant_rekey ? " (planted twin: re-keyed items in the character rank)" : "");

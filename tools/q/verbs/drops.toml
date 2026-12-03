@@ -1,0 +1,13 @@
+name = "drops"
+module = "qdrops"
+errors = ["qdrops.DropsError"]
+
+[[usage]]
+order = 100
+text = '''  drops [WORDS ...] [--log RUN_LOG] [--rebuild] [--limit N] [--json]   the DROP-SITE INDEX: every place OUR renderer refuses / drops / leaves unread what the game asked to draw (a
+                                 MarkUnread / *Refusal / draw_shortfall call, an unread / refused / skipped counter, a "not replicated" comment), with its function, condition,
+                                 the game functions its comments cite (db name, unit, system, purpose), the counter and the census text; --log lists the non-zero ones of a run log (tools/q/qdrops.py)'''
+
+[[route]]
+order = 100
+text = '''- something the game draws is missing / "X isn't drawn", which of our code refuses it, and what counts it: drops WORDS (e.g. drops crowd single), drops --log RUN_LOG'''

@@ -22,6 +22,8 @@
 // --wwe2k14_letter_ui_dump: per panel, at each screen entry / tab change / when the cvar is turned on: its layout entry, side, bar group element, the bar node's children
 // and the sources the table resolved to.
 // The top row's page text comes from ONE optional provider (g_page_info), null today.
+// S112 ABCSCREENS: on the list-only screen (screen + 48428 == 1, every picker opened through sub_82832D38) the one panel gets the List box (letter_ui_core.h
+// ListBox / BoxLayout list_*), left of the centred, selected row, anchored on the list bar's name (list_anchor).
 #pragma once
 
 #include <rex/cvar.h>
@@ -200,11 +202,13 @@ inline void DumpElem(uint8_t* base, const char* tag, uint32_t idx, uint32_t el) 
 inline void DumpPanel(uint8_t* base, const Slot& s, int k, uint32_t entry, bool has_vs, uint32_t tab, const Elems& e, const BarRef& bar, uint32_t slot_word, bool list_mode,
                       const uint32_t src[kParts], uint32_t anchor, const std::string& box_base) {
   const uint32_t attire = seats::U32(base, s.panel + kPanelAttireSlot);
-  const int expect = BarSlotFor(s.side, list_mode);
+  // the GAME's side byte (the entry row's +2), not s.side: the List box is placed with side 0 whatever the row says, and the bar slot follows the row's own side
+  const int row_side = int(seats::P(base, entry + 12 + 24 * uint32_t(k))[2]);
+  const int expect = BarSlotFor(row_side, list_mode);
   REXLOG_INFO("[wwe2k14][letter_ui] panel k={} {:08X} slot {} entry {} side {} kind {} vs {} size {} tab {} | bar: group {} (table word {}) slot word {} (expected {}{}) element {:08X} #{} '{}' item {:08X} children "
               "[{:08X} x{}] = #{}..#{} | attire slot word {} | layout gen {}",
-              k, s.panel, seats::U32(base, s.panel + kPanelIndex), (entry - kPanelTable) / kEntrySize, s.side, int(seats::P(base, entry + 12 + 24 * uint32_t(k))[0]), has_vs ? 1 : 0,
-              s.box == Box::Regular ? "regular" : s.box == Box::Small ? "small" : "none", tab, bar.group, seats::U32(base, kBarTable + 8 * seats::U32(base, s.panel + kPanelIndex) + 4), slot_word,
+              k, s.panel, seats::U32(base, s.panel + kPanelIndex), (entry - kPanelTable) / kEntrySize, row_side, int(seats::P(base, entry + 12 + 24 * uint32_t(k))[0]), has_vs ? 1 : 0,
+              s.box == Box::Regular ? "regular" : s.box == Box::Small ? "small" : s.box == Box::List ? "list" : "none", tab, bar.group, seats::U32(base, kBarTable + 8 * seats::U32(base, s.panel + kPanelIndex) + 4), slot_word,
               expect, std::string(slot_word == uint32_t(expect) ? " = as the side says" : " MISMATCH") + (bar.elem && NameOfElem(base, bar.elem).rfind("CharSet_", 0) == 0 ? "" : " NAME-MISMATCH (not CharSet_)") +
                   " [table entry words " + std::to_string(seats::U32(base, kBarTable + 8 * seats::U32(base, s.panel + kPanelIndex))) + ", " +
                   std::to_string(seats::U32(base, kBarTable + 8 * seats::U32(base, s.panel + kPanelIndex) + 4)) + "]",
@@ -247,7 +251,8 @@ inline void OnTick(PPCContext& ctx, uint8_t* base, uint32_t panel) {
     rows[i].side = r[2];
   }
   const bool has_vs = seats::U32(base, entry + 8) != 0xFFFFFFFFu;
-  const Box box = SizeFor(rows, k, has_vs);
+  const bool list_mode = seats::U32(base, g.screen + kScreenList) == 1;  // the list-only screen (S112 ABCSCREENS): its one panel gets the List box
+  const Box box = list_mode ? ListBox(rows, k) : SizeFor(rows, k, has_vs);
   if (box == Box::None) return deactivate_panel(panel);
 
   const BoxLayout& L = CurLayout();
@@ -280,7 +285,7 @@ inline void OnTick(PPCContext& ctx, uint8_t* base, uint32_t panel) {
     const uint32_t a = FindIn(base, bar.first, bar.count, name);
     return a ? a : FindIn(base, e.arr, e.count, name);
   };
-  const uint32_t anchor = FindIn(base, bar.first, bar.count, L.anchor);
+  const uint32_t anchor = list_mode ? FindIn(base, bar.first, bar.count, L.list_anchor) : FindIn(base, bar.first, bar.count, L.anchor);
   uint32_t src[kParts] = {};
   const std::vector<std::string> bases = SplitList(L.box_src);
   const int bi = FirstResolving(bases, [&](const std::string& b) { return find(b + "_L") && find(b + "_C") && find(b + "_R"); });
@@ -294,7 +299,7 @@ inline void OnTick(PPCContext& ctx, uint8_t* base, uint32_t panel) {
   src[kT1] = src[kT2] = find(L.src_text);
   const bool pills = L.use_pills != 0.0f;
   if (pills) src[kPl] = find(L.pill_l), src[kPr] = find(L.pill_r);
-  s.panel = panel, s.side = rows[k].side, s.box = box;
+  s.panel = panel, s.side = list_mode ? 0 : rows[k].side, s.box = box;  // the List box is always on the left
   if (dump && (!s.dumped || s.dump_tab != g.tab)) {
     DumpPanel(base, s, k, entry, has_vs, g.tab, e, bar, slot_word, seats::U32(base, g.screen + kScreenList) == 1, src, anchor, box_base);
     s.dumped = true, s.dump_tab = g.tab, s.log_world = true;
@@ -334,7 +339,8 @@ inline void OnTick(PPCContext& ctx, uint8_t* base, uint32_t panel) {
   g_anchor[k].store(s.has_row2 ? anchor : 0, std::memory_order_relaxed);
   g_bar[k].store(s.has_row2 ? bar.elem : 0, std::memory_order_relaxed);
   if (!g_logged_first.exchange(true))
-    REXLOG_INFO("[wwe2k14][letter_ui] first strip: panel {:08X} k={} box {} tab {} letters {} current '{}' bar group {} slot {} (box art '{}')", panel, k, box == Box::Regular ? "regular" : "small", g.tab,
+    REXLOG_INFO("[wwe2k14][letter_ui] first strip: panel {:08X} k={} box {} tab {} letters {} current '{}' bar group {} slot {} (box art '{}')", panel, k,
+                box == Box::Regular ? "regular" : box == Box::List ? "list" : "small", g.tab,
                 pl.present.size(), pl.cur ? pl.cur : '?', bar.group, bar.slot, box_base);
 }
 

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../launcher/disc_image.h"  // launcher::GameFiles
+#include "attire_card.h"  // S112 ATTCORE: AttireList (attire_set.h) + the attire rules (at file scope: library_attires.h is a unity include)
 #include "slot_retire.h"  // S105 IMP: importer::slots::NeverUsedFirst / MergeRetired
 
 namespace importer {
@@ -58,15 +59,26 @@ struct Superstar {
   int src_bank = -1;          // S110 BANKID: his entrance wrestler's bank WORD (PRO +580), filled by BuildPack (PatchChEtc); not saved
   bool copy_ratings = true;    // true = the base's 14 ratings; false = every rating 75 (an average default)
   std::string source_pac;      // the community pac (a .pac file; ExtractSource for zip members)
+  // S112 ATTCORE: his attires (attire_set.h; the card and his file: library_attires.h). Empty = his one ring attire (source_pac), as before. Else row 0
+  // is source_pac (its ring is source_pac whatever row 0 says) with its entrance pac, rows 1.. the added attires; the game offers at most 10.
+  AttireList attires;
   std::vector<uint8_t> render_rgba[3];  // SSFA, SSFB, SSFC as the UI made them (RGBA8); empty = copy the base's renders
   int render_w[3] = {0, 0, 0}, render_h[3] = {0, 0, 0};
 };
 // S110 SEAT-A: NOT a cap on the library any more (it holds any number of cards); kept for the launchers that still print it. The number of
-// seats a library can fill is SeatCount(mods_dir) below.
+// seats a library can fill is SeatCount below.
 inline constexpr int kMaxStars = 103;
-// The seats the frame offers (superstars.txt of <mods>\superstars\frame\: one `seat` line each); before a frame is built: 102 (397..499
-// minus 399). Cards past the seats are stored unseated (`seat none`) until a seat is free.
-int SeatCount(const std::string& mods_dir);
+// S112 GAPSEATS review: the seats a library can fill (slots::SeatTotal, slots::ChooseSeats). On the game files (`game_root`: the folder or disc image
+// the build reads) it is the build's own count (397..499 and the gap ids FreeSlots offers, the bank trim); without them the last built frame's seat
+// lines; without either 102, the estimate (the gap seats are counted once the game files are read). Cards past the seats are stored unseated.
+// SeatCountNow counts at once (it reads the game's pacs: seconds); SeatCount is for a screen: it answers at once from the last count for the same
+// inputs (the frame / 102 while one runs) and counts in the background when the inputs change or `recount` is set.
+slots::SeatTotal SeatCountNow(const std::string& mods_dir, const std::string& game_root, const std::string& dlc_dir, const std::string& dlc_off = "");
+slots::SeatTotal SeatCount(const std::string& mods_dir, const std::string& game_root, const std::string& dlc_dir, const std::string& dlc_off = "",
+                           bool recount = false);
+// S112 LAUNCHOPT review: how many of SeatCount's background counts have landed (any inputs). A screen asks SeatCount again when this
+// number moves (one atomic read a frame) instead of on a clock.
+uint64_t SeatCountsLanded();
 // S110 SEAT-C: where the old pack's conversion to the library stands, read from disk (no state of our own): Pending = an old pack (pack.json /
 // pack6\) is still in place, the next build converts it (it wins over a library already there: an interrupted conversion continues); Kept =
 // converted, the old pack is kept in legacy.old\ until the first build after the game said "in N" on the library (migrate::RemoveHolds).
@@ -151,7 +163,8 @@ std::string FileHoldsSource(const std::string& source_pac, bool own, const std::
 bool BuildPack(const std::string& mods_dir, const launcher::GameFiles& game, const std::string& dlc_dir, const PackState& st,
                std::function<void(float, const char*)> progress, std::string& err, const std::string& dlc_off = "");
 // 397..499 minus kReservedSlots and the ids any pack in the DLC folder uses (catalog entries' characters, chNNN_dlcPP pacs; switched
-// off or not). Our own pack's slots are NOT removed (the UI knows its own characters; a rebuild reuses them).
+// off or not), then (S112 GAPSEATS) the game's unused gap ids (gap_seats.h) that this player's files do not use, ascending; none without the
+// game files. Our own pack's slots are NOT removed (the UI knows its own characters; a rebuild reuses them).
 std::vector<int> FreeSlots(const launcher::GameFiles& game, const std::string& dlc_dir);
 
 // For tests / the UI's log: what the last BuildPack did, one line per step.

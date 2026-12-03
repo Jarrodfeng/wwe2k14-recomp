@@ -53,6 +53,14 @@ def is_fresh(tsv, stamp):
     return os.path.exists(tsv) and read_stamp(tsv) == stamp
 
 
+try:      # S112 QTIMELOG: a rebuild is noted in the call log (tools/q/qcalllog.py)
+    from qcalllog import timed as _timed
+except ImportError:
+    def _timed(_name):
+        return lambda f: f
+
+
+@_timed('feed table')
 def build_real(root, tsv):
     """run `q feed` (qfeedkey.py) of this checkout, writing the table to `tsv`; -> (ok, why)"""
     tmp = tsv + '.tmp'
@@ -85,8 +93,17 @@ def ensure(root, tsv=None, builder=None, files=None, builders=BUILDERS, log=None
     return tsv, secs
 
 
-def default_feed(root):
-    """the table the field join reads: this checkout's own, made fresh; if that cannot be made, the main checkout's copy"""
+def default_feed(root, log=None):
+    """the table the field join reads: this checkout's own. S112 QLOOKFAST (2026-12-03): a reader never rebuilds a table that EXISTS (the
+    stamp holds a digest of every src file, so after any merge each q look / q ours for paid a 16 s inline rebuild; the S112 store rule: readers
+    read, `qrefresh` rebuilds detached): a stale table is used with one warning. Only a MISSING one (out\\ is scratch) is built here; if that
+    fails, the main checkout's copy."""
+    tsv = os.path.join(root, 'out', 'feed', 'feed_keyed.tsv')
+    if os.path.exists(tsv):
+        if not is_fresh(tsv, current_stamp(root)):
+            (log or (lambda s: print(s, file=sys.stderr)))('qfeedensure: the feed table is stale (src changed since it was built); read as it '
+                                                          'stands. Rebuild: py -I tools\\q\\qrefresh.py --only feed (or qfeedensure.py)')
+        return tsv
     own, _s = ensure(root)
     if os.path.exists(own):
         return own
@@ -95,3 +112,17 @@ def default_feed(root):
         return os.path.join(qgamediff.main_root(), 'out', 'feed', 'feed_keyed.tsv')
     except Exception:     # noqa: BLE001
         return own
+
+
+def state(root):
+    """-> ('fresh' | 'stale' | 'missing', why): qrefresh's check (S112 QLOOKFAST)"""
+    tsv = os.path.join(root, 'out', 'feed', 'feed_keyed.tsv')
+    if not os.path.exists(tsv):
+        return 'missing', 'no out\\feed\\feed_keyed.tsv'
+    return ('fresh', 'stamp matches') if is_fresh(tsv, current_stamp(root)) else ('stale', 'a src file or a feed builder changed (the stamp)')
+
+
+if __name__ == '__main__':      # qrefresh's builder: make this checkout's table fresh
+    _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    _p, _secs = ensure(_root)
+    sys.exit(0 if os.path.exists(_p) and is_fresh(_p, current_stamp(_root)) else 1)

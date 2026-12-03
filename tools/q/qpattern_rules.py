@@ -90,10 +90,10 @@ DTOR_KINDS = ('deleting_dtor', 'deleting_dtor_inline', 'deleting_dtor_sized', 'd
 
 
 def ro(path):
-    path = path and qnames.newest(path)
-    if not path or not os.path.exists(path):
+    con = path and qnames.open_ro(path)      # S112 NEWESTOPEN
+    if con is None or not path:
         raise qnames.NamesError('no file %s' % path)
-    return sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
+    return con
 
 
 def base(t):

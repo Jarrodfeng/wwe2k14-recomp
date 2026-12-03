@@ -13,26 +13,26 @@
 #ifndef MOUSE_CAA_PURE
 namespace wwe2k14::mouse_caa {
 
-inline std::atomic<int32_t>& WheelNotches() {
-  static std::atomic<int32_t> n{0};
+// The notches still to press (+ = DOWN) with who turned the wheel: ONE mouse_ask word with its serial (S114 ARMCORES review).
+inline mouse_ask::CountCell& WheelNotches() {
+  static mouse_ask::CountCell n;
   return n;
 }
 
 // Game thread, at the fill of the screen's mixin (mouse_press Step shape): one press per fill while notches remain.
 inline uint32_t WheelStep(uint32_t mixin, bool& done) {
-  std::atomic<int32_t>& n = WheelNotches();
+  mouse_ask::CountCell& n = WheelNotches();
   if (!IsLive(Frame()) || mixin != G().mixin.load() || Word(mixin + mouse_press::kPressWord)) {
-    n = 0;
+    WheelDrop(n, n.Load());
     done = true;
     return 0;
   }
-  const int32_t k = n.load();
-  if (!k) {
+  const int dir = n.SpendOne();  // exactly the notch taken from the word (one load-and-exchange)
+  if (!dir) {
     done = true;
     return 0;
   }
-  n.fetch_add(k > 0 ? -1 : 1);
-  return k > 0 ? kPressDown : kPressUp;
+  return dir > 0 ? kPressDown : kPressUp;
 }
 
 // UI thread: the wheel (detents > 0 = DOWN). True when the live screen is a part list / stage picker (the wheel is taken).
@@ -40,14 +40,12 @@ inline bool OnWheel(int detents) {
   State& s = G();
   if (!IsLive(Frame())) return false;
   if (!detents) return true;
-  s.click = false;  // a click still waiting would be stepped by the wheel's arm
-  ResetWalk(s);
+  // a click still waiting is dropped (the wheel's arm replaces its step; a later move onto its row must not revive it: mouse_caa
+  // Aim keeps a waiting click while a step is live on the mixin). The UI thread's own word: the steps only spend it.
+  s.ask.Clear();
   const uint32_t m = s.mixin.load();
   const bool armed = mouse_press::Live(m) && mouse_press::P().step.load() == &WheelStep;  // the last wheel still steps
-  std::atomic<int32_t>& n = WheelNotches();
-  int32_t left = n.load();
-  while (!n.compare_exchange_weak(left, WheelAfter(left, armed, detents))) {
-  }
+  WheelTurn(WheelNotches(), armed, detents, mouse_script::ArmedBy());
   mouse_press::Arm(m, &WheelStep);
   return true;
 }

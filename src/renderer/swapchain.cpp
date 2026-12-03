@@ -226,7 +226,7 @@ void Swapchain::ReleaseExclusive(VkSwapchainKHR swapchain) {
 
 // The swapchain's pass: the whole panel cleared (CLEAR), or S102 G1 lever 2 (DONT_CARE; compatible with the cleared one, so framebuffers and pipelines are
 // shared; the caller clears the bars itself, present_clear.h). The no-clear pass is made only when asked (render_pass_noclear()).
-VkRenderPass Swapchain::MakePass(VkAttachmentLoadOp load, VkImageLayout final_layout) {
+VkRenderPass Swapchain::MakePass(VkAttachmentLoadOp load, VkImageLayout final_layout, int transfer_dep) {
   VkAttachmentDescription attachment{};
   attachment.format = format_;
   attachment.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -255,7 +255,7 @@ VkRenderPass Swapchain::MakePass(VkAttachmentLoadOp load, VkImageLayout final_la
   pass_info.pSubpasses = &subpass;
   pass_info.dependencyCount = 1;
   pass_info.pDependencies = dependencies;
-  if (final_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {  // S102 G2: the capped picture is read by the blit (and by ReadLast) right after the pass
+  if (transfer_dep < 0 ? final_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : transfer_dep != 0) {  // S102 G2: the capped picture is read by the blit (and by ReadLast) right after the pass
     dependencies[1].srcSubpass = 0;
     dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -682,6 +682,7 @@ bool Swapchain::Acquire(VkSemaphore available, uint32_t& image_index) {
   }
   // Lane 235: the window's surface lifecycle (Android background / foreground, a lost surface). Without a `current` source the one
   // window never changes (PC), so only a lost surface can lead to a re-create there.
+  last_acquire_result_ = VK_NOT_READY;  // S114 MALIDIAG: no acquire call yet this frame
   void* current = window_.current ? window_.current(window_.current_user) : window_.window;
   switch (life_.Decide(current)) {
     case SurfaceLifecycle::Action::kSkip:
@@ -731,6 +732,7 @@ bool Swapchain::Acquire(VkSemaphore available, uint32_t& image_index) {
     if (!Build()) return false;
   }
   VkResult result = vkAcquireNextImageKHR(device_->device(), swapchain_, UINT64_MAX, available, VK_NULL_HANDLE, &image_index);
+  last_acquire_result_ = int(result);  // S114 MALIDIAG
   if (result == VK_ERROR_SURFACE_LOST_KHR) {  // lane 235: a new surface, not a stall
     life_.Lost();
     return false;
@@ -767,6 +769,7 @@ bool Swapchain::Present(uint32_t image_index, VkSemaphore finished, uint64_t des
   times.pTimes = &time;
   if (desired_ns && device_->caps().display_timing) info.pNext = &times;
   const VkResult result = vkQueuePresentKHR(device_->queue(), &info);
+  last_present_result_ = int(result);  // S114 MALIDIAG
   if (result == VK_ERROR_SURFACE_LOST_KHR) life_.Lost();  // lane 235: the next Acquire makes a new surface
   else if (excl_.NeedsRebuild(int(result))) {  // S102 G2b: exclusivity lost at the present: rebuild on the normal path, one line on the transition, never a crash
     stale_ = true;

@@ -11,6 +11,7 @@ What is checked: every ```current / ```new / ```file block (named `site N <path>
 of 9+ consecutive entries of a game table (the table check needs the player's index; missing = said once, the listing check still runs).
 Stdlib only; 0 game runs."""
 import os
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +50,9 @@ def check_note(note_text, sites, note_rel, use_index=True):
             scan_text("site %r edit %d, ```new block" % (s["path"], k), s["path"], new)
         if s["file"] is not None:
             scan_text("site %r, ```file block" % s["path"], s["path"], s["file"].rstrip("\n"))
+        if s.get("staged_data"):   # S113 NOTEFILES: a staged new file is committed like a ```file block
+            scan_text("site %r, staged file %s" % (s["path"], s.get("staged_src", "")), s["path"],
+                      s["staged_data"].decode("utf-8", "replace").replace("\r\n", "\n").rstrip("\n"))
     # the whole note (prose, claims, proof, every block again at its own note lines)
     for line, kind, msg in gl.scan(note_rel, note_text.replace("\r\n", "\n"), set(range(1, note_text.count("\n") + 2)), index, allow):
         probs.append("the note itself (%s), note line %d: [%s] %s" % (note_rel, line, kind, msg))
@@ -74,6 +78,9 @@ def main(argv=None):
     except (OSError, ns.NoteError) as e:
         print("note_copy: cannot read the note: %s" % e)
         return 2
+    # S113 NOTEFILES review: staged files are committed like ```file blocks: read them from the staging folder of the checkout the note lives in
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(args[0])), capture_output=True, text=True)
+    ns.load_staged(sites, ns.stage_dir_for(args[0], top.stdout.strip() if top.returncode == 0 else os.getcwd()))
     probs, notice = check_note(text, sites, os.path.basename(args[0]), use_index)
     if notice:
         print("note_copy: " + notice)

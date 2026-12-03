@@ -25,10 +25,7 @@
   // main menu, Bryan's entrance and the match, and switches the fast clears on and off through the entrances. The zip
   // gets the anatomy files too; tools\native\laptop_breakdown.py reads it.
   static constexpr const char* kPerfRoute = "perf_test.txt";
-  bool PerfTestAvailable() const {
-    std::error_code ec;
-    return fs::exists(paths_.game_exe.parent_path() / kPerfRoute, ec);
-  }
+  bool PerfTestAvailable() { return Ship().perf; }  // (S112 FRAMEIOCLEAR: looked at once until ReadAgain; it was every frame)
   void StartPerfTest() {
     if (game_proc_) return Status("Close the game first");
     perf_runs_ = {{2, "LOW preset (native renderer)", kPerfRoute}, {1, "light renderer", kPerfRoute}};
@@ -176,7 +173,7 @@
     if (ec) dir = LocalDataDir() / "reports", fs::create_directories(dir, ec);
     return dir;
   }
-  bool BenchAvailable() const { return gd_.ok && launcher::bench::MissingFiles(paths_.game_exe.parent_path()).empty(); }
+  bool BenchAvailable() { return gd_.ok && Ship().bench; }  // (S112 FRAMEIOCLEAR: looked at once until ReadAgain; it was every frame)
   void StartBench() {
     if (game_proc_) return Status("Close the game first");
     const fs::path root = LocalDataDir() / "bench";
@@ -308,11 +305,7 @@
   static constexpr const char* kCheckDir = "xdet";
   bool check_running_ = false, want_check_popup_ = false;
   fs::path check_run_dir_, check_zip_;
-  bool CheckAvailable() const {
-    std::error_code ec;
-    const fs::path dir = paths_.game_exe.parent_path() / kCheckDir;
-    return fs::exists(dir / "xdet_check.rec", ec) && fs::exists(dir / "check_route.txt", ec);
-  }
+  bool CheckAvailable() { return Ship().check; }  // (S112 FRAMEIOCLEAR: looked at once until ReadAgain; it was every frame)
   void StartCheck() {
     if (game_proc_) return Status("Close the game first");
     const fs::path root = LocalDataDir() / "xdet_check";

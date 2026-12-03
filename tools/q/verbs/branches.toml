@@ -1,0 +1,14 @@
+name = "branches"
+module = "qbranches"
+errors = ["qbranches.BranchesError"]
+
+[[usage]]
+order = 101
+text = '''  branches sub_X [sub_Y ..] [--unit ID] [--json]   what a function DOES, one row per effect with its condition path, read mechanically off the blind listing [C tool]: call sub_X(args) /
+                                   vcall slot N on OBJ / store [obj+OFF] = value / return / switch / select (a phi of constants, each value with its edge's condition; only
+                                   when every edge is read exactly), `(+m earlier exits)` = earlier returns / gotos that can skip the row, the
+                                   data tables it mentions with their first words (code pointers named); the store out\harness\index\branches.s1.json (render100*), else read live (tools/q/qbranches.py)'''
+
+[[route]]
+order = 101
+text = '''- what a game function does under which condition (the calls, stores, returns, tables on each branch), without reading the listing: branches sub_X'''

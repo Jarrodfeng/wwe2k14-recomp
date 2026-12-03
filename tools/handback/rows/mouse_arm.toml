@@ -1,5 +1,5 @@
 name = "mouse_arm"
 order = 385
-reads = '''src\mouse_*.h every armed mouse state is one mouse_ask word carrying who armed it (no separate stamp, no raw armed field, no literal source) and no step clears a word whole after reading its source (S111 ARMSRC2 / ARMATOMIC; planted twins)'''
+reads = '''src\mouse_*.h, src\mouse_rules\*_sdk.h (the family hooks, S114 CLEANUP) and src\touch_*.h: every armed mouse state is one mouse_ask word carrying who armed it (no separate stamp, no raw armed field, no literal source) and no step clears a word whole after reading its source (S111 ARMSRC2 / ARMATOMIC); in the family hooks, touch files and the judged cores (CROSS_CORES) no std::atomic crosses from a UI-thread function to a game-thread one (found by what the code does, not by a name list: S114 ARMSERIAL; the game thread followed across files by namespace, an install-time table no arm: S114 ARMCORES); planted twins'''
 script = 'tools/lint/mouse_arm_lint.py'
 gate = "mouse_arm_gate:gate"

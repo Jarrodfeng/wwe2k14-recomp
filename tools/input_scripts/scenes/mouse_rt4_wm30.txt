@@ -1,0 +1,41 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 4: 30 Years. Pass 3 clicked the locked cards first and the strip scrolled, so card 0's click landed on a locked card and the match list never opened.
+# This route clicks card 0 FIRST (the match list opens), then the list's cards, then B back to the strip and clicks a locked card (the game refuses it).
+# Question: does a click on card 0 open the era's match list, does a click on a match-list card walk and A it, and is a locked card refused.
+on_fail quit
+log bench: start scene mouse_rt4_wm30
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_wm30
+wait_frames 200
+mouse_move 406 282
+wait_frames 25
+log rt: hover 406 282 card 0 (expect nothing)
+log rt: click left 406 282 card 0
+mouse_click left 406 282
+wait_frames 400
+screenshot rt4_wm_list
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match list (expect nothing)
+log rt: click left 640 300 match list centre
+mouse_click left 640 300
+wait_frames 400
+screenshot rt4_wm_list_click1
+log rt: click left 640 500 match list lower
+mouse_click left 640 500
+wait_frames 400
+screenshot rt4_wm_list_click2
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 300
+screenshot rt4_wm_back
+log rt: click left 940 282 card 2 (locked)
+mouse_click left 940 282
+wait_frames 200
+screenshot rt4_wm_locked
+log bench: done
+wait_frames 20
+quit

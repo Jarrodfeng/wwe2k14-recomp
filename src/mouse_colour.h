@@ -9,7 +9,8 @@
 //     setAxes / commit = a request the game thread carries out at its next fill of P+28 (it needs the guest context).
 //   Game thread, at the fill of P+28 (mouse_creation::OnFill -> OnFillGame): Sync (the page's mode, whether the open is still the
 //     armed action), then the request: slot 46 axis 0, slot 46 axis 1, slot 44 (+ page+1484 = 1 on CAS), and for a commit the
-//     game's A as a mixin press one fill LATER (the CAS update consumes +1484 before the A lands; the same on Threads).
+//     game's A as a mixin press one fill LATER (the CAS update consumes +1484 before the A lands; the same on Threads), armed with the
+//     source of the click that asked the commit (Req::scripted; S114 SCRIPTSTAND: the press sink's script stand-down reads it).
 // Any press in the fill's tick wins: the press word is not 0 (the player's, or the mouse's own A / B of this fill): the request
 // is dropped. A request made for another colour page, or while no colour page is up, is dropped too.
 // The origin of the circle's travel (S111 FIXCOLOUR): [page+1284] is an element INDEX of the layout [page+656] (the colour page's
@@ -150,6 +151,7 @@ inline Geo GeoOf(uint32_t P, cf::OriginCache& cache) {
 // A request for the game thread (setAxes and / or commit), made under the lock.
 struct Req {
   bool pending = false, setAxes = false, commit = false;
+  bool scripted = false;  // the commit's click was a script's (cf::Act::scripted): its A is armed with that source
   uint32_t page = 0;
   int32_t vx = 0, vy = 0;
   uint64_t stamp = 0;
@@ -203,7 +205,7 @@ inline void Carry(uint32_t P, const cf::Act& a) {
     if (!r.pending || r.page != P) r = Req{};
     r.pending = true, r.page = P;
     if (a.setAxes) r.setAxes = true, r.vx = a.vx, r.vy = a.vy;
-    if (a.commit) r.commit = true;
+    if (a.commit) r.commit = true, r.scripted = a.scripted;
     r.stamp = g_guest_frame.load(std::memory_order_relaxed);
   }
 }
@@ -283,7 +285,7 @@ inline bool OnLeftClick(float ux, float uy) {
   const bool idle = !s.picker.Picking();
   const bool strip = s.picker.field == cf::Field::kOther;  // as Sync read it just above
   const int cell = in && strip ? PaletteCell(P, ux, uy) : -1;
-  const cf::Act a = s.picker.OnLeftClick(cf::SquareHas(in, s.picker.field, cell >= 0), vx, vy);
+  const cf::Act a = s.picker.OnLeftClick(cf::SquareHas(in, s.picker.field, cell >= 0), vx, vy, mouse_script::Scripted());
   if (idle && s.picker.Picking()) {
     REXLOG_INFO("[wwe2k14][mouse] colour page {:08X}: pick started at ({:.0f}, {:.0f}) = values ({}, {}), {}; origin ({:.1f}, {:.1f}) "
                 "from the {}",
@@ -344,7 +346,7 @@ inline void OnFillGame(uint32_t m, uint32_t pad, PPCContext& ctx, uint8_t* base)
       return;
     }
   }
-  if (q.commit) mouse_press::Arm(m, &AStep);  // the A one fill after the axes
+  if (q.commit) mouse_press::Arm(m, &AStep, q.scripted);  // the A one fill after the axes, with its click's source (not the last arm's)
 }
 
 }  // namespace wwe2k14::mouse_colour

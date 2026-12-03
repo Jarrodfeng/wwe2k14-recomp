@@ -44,7 +44,9 @@
 
   void GoPage(int page) {
     s.page = page;
+    ReadAgain();  // (S112 FRAMEIOCLEAR) a page opens: what it shows from disk is read again at its draw
     if (page == 0) play_view_ = 0;  // PLAY always opens its home screen
+    if (page == 1) mods_cat_ = -1;  // S112 MODSHOME: MODS always opens its home (the category tiles)
   }
 
   // The red band (Session 31, Jarrod: full height, "definitely most finished looking", over the floating panel): from

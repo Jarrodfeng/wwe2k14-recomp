@@ -14,7 +14,7 @@
 //                 Otherwise the video fills the whole frame. A Bink 2 mod is played by the game's own decoder: the viewer has
 //                 none, so it shows a black sheet.
 //   assign        copy to <mods>\titantron\NNN.<ext> via NNN.<ext>.part, remove the tron's other replacements, rename
-//                 (src\launcher\launcher_core.h AssignTron: mirrored here, the launcher's header is Win32 + json)
+//                 (src\tron_files_core.h Assign: the one rule, the PC launcher's AssignTron and the phone's MODS > TRONS call it too)
 //   Attire textures / signage: the game reads NO mod files for them (src\mods.h and its users read only titantron\, music\,
 //   lighting\, logos\import.png), so the viewer lists them as "not supported by the game yet".
 // The mods are additive (CLAUDE.md): everything is read from the mods folder, only while the toggle is on; the game's files and the
@@ -24,6 +24,7 @@
 #pragma once
 
 #include "../thread_name.h"  // S102 H1
+#include "../tron_files_core.h"  // S114 TRONSPHONE review: Assign, a tron replacement's files (one rule with both launchers)
 #include "../tron_sheet_core.h"  // S110 TRONSHEET: the sheet's sizes (kSheetSize, ...), the shim's and the store's
 #include "../tron_slots_core.h"  // S110 TRONSLOT: kTronExts, the one tron extension list (the game's, the launcher's)
 #include "../tron_slots_ui_core.h"  // S110 TRON-B: the custom-tron screens' decisions (launcher, importer form, these commands)
@@ -300,38 +301,21 @@ inline std::string DirSig() {
 }
 
 // ---------------------------------------------------------------- add / remove
-// Mirror of the launcher's AssignTron (launcher_core.h): copies `src` to <mods>\titantron\NNN.<ext>, removes the tron's other
-// replacements. Returns "" or the reason. The game's own files are never touched.
+// Copies `src` to <mods>\titantron\NNN.<ext> and removes the tron's other replacements: src\tron_files_core.h Assign, the one rule (S114
+// TRONSPHONE review: this was a mirror of the PC launcher's AssignTron; both launchers call Assign now). The viewer's own refusals stay
+// here (no mods folder, a number the game cannot read, the mod's own file picked again). Returns "" or the reason. The game's own files are
+// never touched.
 inline std::string AssignTron(int tron, const fs::path& src, bool stacked_alpha = false) {
-  std::error_code ec;
   if (Cfg().dir.empty()) return "no mods folder";
   if (tron < 0 || tron > kMaxTron) return "tron numbers are 0-9999 (the game reads at most 4 digits)";
-  if (!fs::is_regular_file(src, ec)) return "file not found: " + U8(src);
-  std::string ext = Lower(U8(src.extension()));
-  if (ext != ".bik2" && (stacked_alpha || IsStackedAlpha(src))) ext = ".alpha" + ext;
-  if (ExtRank(ext) < 0) return "use a .mp4, .mov, .mkv or .bik2 file";
-  const fs::path dir = TronDir();
-  fs::create_directories(dir, ec);
-  const fs::path dst = dir / fs::u8path(std::to_string(tron) + ext);
-  const fs::path tmp = dir / fs::u8path(std::to_string(tron) + ext + ".part");
-  ec.clear();
-  if (fs::exists(dst, ec) && !ec) {
-    std::error_code e2;
-    if (fs::equivalent(src, dst, e2) && !e2) return "that file is already the mod";
+  if (const std::string ext = wwe2k14::tron_files::AssignedExt(src, stacked_alpha); !ext.empty()) {
+    const fs::path dst = TronDir() / fs::u8path(std::to_string(tron) + ext);
+    std::error_code ec, e2;
+    if (fs::exists(dst, ec) && !ec && fs::equivalent(src, dst, e2) && !e2) return "that file is already the mod";
   }
-  fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-  if (ec) return "copy failed: " + ec.message();
-  for (const char* e : kTronExts) {
-    if (ext == e) continue;
-    fs::remove(dir / fs::u8path(std::to_string(tron) + e), ec);
-  }
-  fs::rename(tmp, dst, ec);
-  if (ec) {
-    fs::remove(tmp, ec);
-    return "rename failed: " + ec.message();
-  }
-  Reindex();
-  return "";
+  const std::string err = wwe2k14::tron_files::Assign(TronDir(), tron, src, stacked_alpha);
+  if (err.empty()) Reindex();
+  return err;
 }
 // S110 TRON-B: custom trons (src\tron_slots_ui_core.h decides: the same rule as the launcher's TRONS tab). Each returns "" or the reason.
 inline std::string CustomAdd(const fs::path& src, const std::string& name, int* id) {

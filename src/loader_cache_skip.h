@@ -6,6 +6,7 @@
 #include "loader_cache_skip_pred.h"
 #ifndef WWE2K14_LCS_UNIT  // the unit (tools/tests/loader_cache_skip_test.cpp) stubs the SDK and runs this hook itself
 #include "load_probe.h"  // SafeRead32
+REX_EXTERN(sub_82C54580);  // the cache's move of a request's buffer into a cache record (r3 = cache object, r4 = request)
 #endif
 
 REXCVAR_DECLARE(bool, wwe2k14_loader_cache_copy);
@@ -36,8 +37,17 @@ REX_HOOK_RAW(sub_82C54DE0) {
   bool log;
   if (!CacheInsertSkips(f140, f116)) {  // the MOVE path: the game's own code (no copy, no allocation)
     __imp__sub_82C54DE0(ctx, base);
-    if (ctx.r3.u32 != 1)  // the size gate refused: nothing moved
-      return;
+    if (ctx.r3.u32 != 1) {  // the size gate refused (the loader heap is not bigger than the file): nothing moved
+      // S113 LOADBIG: on the console the gate never met a loader-allocated buffer (the loader heap could not hold one that big); ours
+      // came from an overflow heap (cpu_heap_overflow::Retry). Its owner is a cache record, as for every loader buffer: the game's own
+      // move (sub_82C54580) makes it one. Any other refusal is left as the game left it.
+      uint32_t buf = 0, word = 0;
+      if (!(SafeRead32(req + 96, &buf) && buf > 4 && SafeRead32(buf - 4, &word) && MovesPastSizeGate(word))) return;
+      ctx.r3.u64 = r3in;
+      ctx.r4.u64 = req;
+      sub_82C54580(ctx, base);
+      ctx.r3.u64 = 1;  // the game's "moved" (its only caller discards r3)
+    }
     log = NoteMove();
   } else {
     log = NoteSkip();

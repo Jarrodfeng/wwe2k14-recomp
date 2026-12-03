@@ -38,6 +38,7 @@
 #include "../renderer_scene/picture_resolver.h"   // S103 PN4: HostOptions::picture over the stream-free picture source (header-only)
 #include "../renderer_scene/ui_file_index.h"       // S103 PN4: the player's own menu pacs as a file index (the source's join)
 #include "../start_settings.h"                     // S103 SPB: ApplyStartSettings, the settings both start paths apply (replaces HN B1's direct call of scene_start_switches.h)
+#include "../present_safe.h"                       // S114 MALIDIAG: the present-safe flag (the boot check's band-aid)
 #include "../case/case_info.h"                     // S103 SPB (SP2 M5): the bug button's case zip device / render block
 #include "../scene_live/picture_global.h"          // S103 PN4: the process-wide PictureSource the game's feeders (picture_tap.h) fill
 #define WWE2K14_READBACK_CORE_ONLY   // S103 RBC: the counters only (the lock body and its cvar live in d3d_textures.h's TU)
@@ -229,6 +230,8 @@ HostOptions BuildOptions() {
   }
   o.game_root_fn = []() -> std::string { return wwe2k14::rdr_reader::g_crowd_game_root; };
   o.log = &HostLog;
+  o.present_safe_path = wwe2k14::present_safe::FlagPath();   // S114 MALIDIAG: Android only ("" elsewhere: no flag is written)
+  o.present_safe_active = wwe2k14::present_safe::g_active;   // set by ApplyAtStart in OnPreSetup
 #if !WWE2K14_STREAM()   // the cvar is defined only in the OFF build (line 68); an ON build compiles this unit for its syntax check only
   o.scene2d = REXCVAR_GET(wwe2k14_rdr_scene2d);   // S103 SCS   // START-ONLY(OFF): the cvar exists only in the OFF build (host_start.cpp); the host is OFF-only and the stream build has no scene2d host option
   rdr_adapter::stage_view::g_host_enabled.store(REXCVAR_GET(wwe2k14_rdr_stage_view), std::memory_order_relaxed);   // S103 SVO: the guest thread stamps the records (live_scene.cpp) from this; set before the first frame   // START-ONLY(OFF): a tool view, cvar defined only in the OFF build (host_start.cpp); the ON build never carries kSceneStagePlaying by design (stage_view.h (g_host_enabled))

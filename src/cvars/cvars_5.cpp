@@ -200,6 +200,13 @@ REXCVAR_DEFINE_BOOL(wwe2k14_loader_cache_hits, false, "wwe2k14",
                     "TEST ONLY (S110 CACHEHIT, for A / B runs): true = the game's own name-keyed loader RAM-cache hit (a bound seat then shows "
                     "its previous occupant's picture); false (default) = every read goes through the pac list");
 
+//@ src/logo_slots.h | - | -
+REXCVAR_DEFINE_INT32(wwe2k14_logo_slots, 100, "wwe2k14",
+                     "S113 LOGOSLOTS: 100 (default) = 100 Create-a-Logo slots (needs --wwe2k14_mem_unbound, default on; the game backs a "
+                     "smaller logo file up once, to <user data>\\logo_backups, before it first writes it grown); 20 (the console's) or any "
+                     "other value = keep 20, for tests. A logo file on disk with more than 20 slots always gives 100, whatever this says "
+                     "(the game never reads a file bigger than its buffer). Decided once at the first use and fixed for the run");
+
 //@ src/lzx_probe.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_native_lzx_verify, false, "wwe2k14",
                     "Run both LZX decoders, compare, keep the game's output; log [wwe2k14][native_lzx] mismatches and "
@@ -266,6 +273,12 @@ REXCVAR_DEFINE_INT32(wwe2k14_idle_poll_after, 100, "wwe2k14",
 REXCVAR_DEFINE_STRING(wwe2k14_precompile, "", "wwe2k14",
                       "Session 70: the precompile - every stored pipeline made before the game is played, progress "
                       "written to this file (JSON), then quit. The launcher runs it. See src/precompile.h");
+
+//@ src/prop_census_cvars.h | - | -
+REXCVAR_DEFINE_BOOL(wwe2k14_prop_census, false, "wwe2k14",
+                    "S112 PLATEEVID (dev / test only): log one [scene][prop_draw] line per entrance (event) prop draw (prop id, PACH, entry, mesh, the texture slot -> key -> image with the "
+                    "plate hash, blend / alpha test / depth state, list and position, UV range, instances, the key's TEXDUMP file) the first time each prop / entry / mesh / pass is drawn and "
+                    "on change (at most 8 a key, 400 a run). Default off: no work at all");
 
 //@ src/renderer_adapter/reader.h | - | WWE2K14_STREAM()
 #if WWE2K14_STREAM()

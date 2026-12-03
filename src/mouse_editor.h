@@ -13,7 +13,7 @@
 // column +36 / row +20 is the cell under the pointer (index = row x 10 + column); a click then waits until the page has copied that
 // index (page+1024 palette, +1020 preset, +1028 third strip; sub_833D5AE0 / sub_833D3A30 / sub_833D3AB0) and sends A into page+28.
 //   A SLIDER is a value, not a selection: a click sets slider k through the page's own setter slot 48 sub_833D1C20(page, k, value),
-// called on the game thread from the same fill (OnFillGame, given the hook's ctx / base). The value is the inverse of the game's
+// called on the game thread from the same fill (SliderStep, a mouse_press CtxStep given the hook's ctx / base). The value is the inverse of the game's
 // layout arithmetic (sub_833D1A28: a slider's bar is 122 layout units over max - min), clamped to page+1320+4k (min) .. page+1312+4k
 // (max). Slider k = row - [page+1008] (rows [page+1008] .. [page+1012]); its bar is the element [page+1268+4k].
 // NOT COVERED: the 2-D colour cursor (slot 46 sub_833B57C0; its colour path is known: the page's slot 79 sub_833B5248 writes the
@@ -196,6 +196,7 @@ inline int SliderValue(const Box& r, float ux, int vmin, int vmax) {
 #include "frame_stats.h"
 #include "guest_call.h"
 #include "input_script.h"
+#include "mouse_ask.h"  // S114 ARMCORES: the aim and the slider set, each one word with who armed it
 #include "mouse_hit.h"
 #include "mouse_layout.h"
 #include "mouse_press.h"
@@ -221,14 +222,11 @@ inline uint32_t ThreadsPage() {
   return 0;
 }
 
-// The draw place an element is entered from: the record node's, or (an element in a child group) that group's.
+// The draw place an element is entered from: the record node's, or the child group's that holds it (S114 PLACEBOX: the core's
+// mouse_layout::PlaceBelow, which also goes down nested groups and skips a hidden one).
 inline mouse_layout::Place PlaceOf(uint32_t X, uint32_t rec, uint32_t e) {
-  const mouse_layout::Place c = mouse_layout::EnterNode(mouse_layout::Root(), rec);
-  const uint32_t kids = rec ? Rd(rec + mouse_layout::kNodeChildren) : 0;
-  const uint32_t n = rec ? Rd(rec + mouse_layout::kNodeChildCount) : 0;
   (void)X;
-  if (kids && e >= kids && e < kids + mouse_layout::kElemStride * n) return c;
-  return mouse_layout::GroupHolding(c, rec, e);
+  return mouse_layout::PlaceBelow(mouse_layout::EnterNode(mouse_layout::Root(), rec), rec, e);
 }
 inline Box BoxOfElement(uint32_t P, uint32_t e) {
   Box b;
@@ -238,30 +236,35 @@ inline Box BoxOfElement(uint32_t P, uint32_t e) {
   return Box{r.x0, r.y0, r.x1, r.y1, r.set};
 }
 
-// The one aim of the armed steps (UI thread writes, game thread reads).
+// The one aim of the armed steps (UI thread writes, game thread reads): ONE mouse_ask word, key = the page, target = the row / cell
+// and the mode (AimTarget), act 1 = a click (S114 ARMCORES: four atomics before, a step could read one arm's cell with another's
+// mode or click). The steps only read it (each fill), never drop it: the press word's own serial ends a walk (mouse_press).
 struct Aim {
-  std::atomic<uint32_t> page{0};
-  std::atomic<int> want{-1};
-  std::atomic<int> mode{0};
-  std::atomic<bool> click{false};
+  mouse_ask::KeyedCell aim;
 };
 inline Aim& A() {
   static Aim a;
   return a;
 }
+inline int AimTarget(int want, Open mode) { return (want & 0xFF) | (int(mode) << 8); }  // (rows and cells < 256, modes < 8: 15 bits)
+inline int WantOf(const mouse_ask::Keyed& a) { return a.target < 0 ? -1 : a.target & 0xFF; }
+inline Open ModeOf(const mouse_ask::Keyed& a) { return a.target < 0 ? Open::kNone : Open(a.target >> 8); }
 
 inline uint32_t RowStep(uint32_t m, bool& done) {
-  return RowBits(Rd, m, A().want.load(), A().click.load(), done);
+  const mouse_ask::Keyed a = A().aim.Load();  // the row and the click, one load
+  return RowBits(Rd, m, WantOf(a), a.act != 0, done);
 }
 inline uint32_t AcceptStep(uint32_t m, bool& done) {
-  return AcceptBits(Rd, m, Open(A().mode.load()), A().want.load(), done);
+  const mouse_ask::Keyed a = A().aim.Load();
+  return AcceptBits(Rd, m, ModeOf(a), WantOf(a), done);
 }
 inline uint32_t ChildStep(uint32_t m, bool& done) {
   (void)m;
-  const uint32_t page = A().page.load();
+  const mouse_ask::Keyed a = A().aim.Load();  // the page, the cell, the mode and the click, one load
+  const uint32_t page = a.key;
   bool at = false;
-  const uint32_t bits = ChildBits(Rd, page, Open(A().mode.load()), A().want.load(), at, done);
-  if (at && A().click.load()) mouse_press::Arm(page + kPageMixin, &AcceptStep);  // the page's A, once it holds this cell
+  const uint32_t bits = ChildBits(Rd, page, ModeOf(a), WantOf(a), at, done);
+  if (at && a.act) mouse_press::Arm(page + kPageMixin, &AcceptStep);  // the page's A, once it holds this cell
   return bits;
 }
 
@@ -308,17 +311,34 @@ inline int PaletteCellAt(uint32_t P, float ux, float uy) {
   return CellAt(cells, kPaletteCells, ux, uy);
 }
 
-// A pending slider set (UI thread arms, the game thread's fill of the page mixin runs it once).
+// A pending slider set (UI thread arms, SliderStep at the fill of the page mixin runs it once): ONE mouse_ask word, target = the
+// value, act = slider k + 1 (S114 ARMCORES: page / k / value / stamp / pending were five atomics, so a fill could set one click's
+// slider to another's value and its expiry store could drop a click stored meanwhile). The page is the armed mixin's (P + 28), the
+// expiry the press arm's (mouse_press kExpireFrames, the old stamp's window), and the set is spent only while it is the word read.
 struct SetReq {
-  std::atomic<uint32_t> page{0};
-  std::atomic<int> k{0};
-  std::atomic<int> value{0};
-  std::atomic<uint64_t> stamp{0};
-  std::atomic<bool> pending{false};
+  mouse_ask::AskCell set;
 };
 inline SetReq& S() {
   static SetReq s;
   return s;
+}
+
+// Game thread (mouse_press::CtxStep at the fill of the page mixin P + 28 for the mouse's pad): the slider set a click asked, once,
+// then the row walk (RowStep).
+inline uint32_t SliderStep(PPCContext& ctx, uint8_t* base, uint32_t m, bool& done) {
+  const uint32_t page = m - kPageMixin;
+  SetReq& s = S();
+  if (const mouse_ask::Ask v = s.set.Load(); v.select() && s.set.ClearIf(v)) {  // (a set stored since: its own arm runs it)
+    const int k = int(v.act) - 1;
+    // The page is still a colour page with no sub-mode open and k is still one of its sliders (a page freed and another class built
+    // at the same address must not get this call: sub_833D1C20 is called directly, it is slot 48 of the colour classes only).
+    if (IsColourClass(Rd(page)) && OpenMode(Rd, page) == Open::kNone &&
+        SliderOfRow(Rd, page, int(Rd(page + kSliderFirstRow)) + k) == k) {
+      scene_director::Caller call(ctx, base);
+      call(__imp__sub_833D1C20, {page, uint64_t(uint32_t(k)), uint64_t(uint32_t(v.target))});  // vslot 48: store + redraw
+    }
+  }
+  return RowStep(m, done);
 }
 
 // UI thread. `click` false = hover. Returns true when the point is on something of the editor (the caller stops there).
@@ -326,13 +346,16 @@ inline bool OnPage(uint32_t P, float ux, float uy, bool click) {
   if (!P) return false;
   const Open mode = OpenMode(Rd, P);
   Aim& a = A();
-  if (!click && HoverWaits(a.click.load(), mouse_press::Live(P + kPageMixin), mouse_press::Live(Rd(P + kChildPtr)))) return true;
+  // (a click's A, or a slider set, still to be made: the click wins)
+  const bool click_aimed = a.aim.Load().act != 0 || S().set.Load().select();
+  if (!click && HoverWaits(click_aimed, mouse_press::Live(P + kPageMixin), mouse_press::Live(Rd(P + kChildPtr)))) return true;
   if (mode == Open::kPalette && Rd(P + kChildPtr)) {
     const int cell = PaletteCellAt(P, ux, uy);
     if (cell < 0) return false;
     static bool said = false;
     NoteOnce(said, "the child mixin at [page+1536] is assumed ticked while its mode is open", P);
-    a.page = P, a.want = cell, a.mode = int(mode), a.click = click;
+    a.aim.Click(mouse_ask::Keyed{P, AimTarget(cell, mode), uint16_t(click ? 1 : 0)}, mouse_script::ArmedBy());  // one store
+    S().set.Clear();  // this arm replaces any SliderStep: a set it did not run is dropped, never left to hold hovers (HoverWaits)
     mouse_press::Arm(Rd(P + kChildPtr), &ChildStep);
     return true;
   }
@@ -340,38 +363,19 @@ inline bool OnPage(uint32_t P, float ux, float uy, bool click) {
   int k = 0, row = -1, value = 0;
   const bool slider = SliderAt(P, ux, uy, k, row, value);  // the only rows with a known rect (the header's NOT COVERED)
   if (!slider || row < 0) return false;
-  if (slider && click) {
-    SetReq& s = S();
-    s.page = P, s.k = k, s.value = value, s.stamp = g_guest_frame.load(std::memory_order_relaxed);
-    s.pending = true;
+  // a slider's click sets the value (SliderStep, then the row follows); a hover only walks the row
+  a.aim.Click(mouse_ask::Keyed{P, AimTarget(row, Open::kNone), 0}, mouse_script::ArmedBy());
+  if (click) {
+    S().set.Click(mouse_ask::Ask{value, uint32_t(k + 1)}, mouse_script::ArmedBy());  // the slider and its value: one store
+    mouse_press::Arm(P + kPageMixin, &SliderStep);
+  } else {
+    S().set.Clear();  // (as the palette's arm: the set rides only its own SliderStep arm)
+    mouse_press::Arm(P + kPageMixin, &RowStep);
   }
-  a.page = P, a.want = row, a.mode = 0, a.click = click && !slider;  // a slider's click sets the value; the row only follows
-  mouse_press::Arm(P + kPageMixin, &RowStep);
   return true;
 }
 inline bool OnMove(float ux, float uy) { return OnPage(ThreadsPage(), ux, uy, false); }
 inline bool OnClick(float ux, float uy) { return OnPage(ThreadsPage(), ux, uy, true); }
-
-// Game thread, after the fill of mixin `m` for pad `pad` (mouse_press.h's hook passes its ctx / base): the slider set, once.
-inline void OnFillGame(uint32_t m, uint32_t pad, PPCContext& ctx, uint8_t* base) {
-  SetReq& s = S();
-  if (!s.pending.load(std::memory_order_acquire)) return;
-  const uint32_t page = s.page.load();
-  if (m != page + kPageMixin || pad != uint32_t(g_mouse_user.load(std::memory_order_relaxed))) return;
-  if (g_guest_frame.load(std::memory_order_relaxed) > s.stamp.load() + mouse_press::kExpireFrames) {
-    s.pending = false;  // armed long ago: never fires on a later visit
-    return;
-  }
-  if (!s.pending.exchange(false)) return;
-  // The page is still a colour page with no sub-mode open and k is still one of its sliders (a page freed and another class built
-  // at the same address must not get this call: sub_833D1C20 is called directly, it is slot 48 of the colour classes only).
-  const int k = s.k.load();
-  if (!IsColourClass(Rd(page)) || OpenMode(Rd, page) != Open::kNone ||
-      SliderOfRow(Rd, page, int(Rd(page + kSliderFirstRow)) + k) != k)
-    return;
-  scene_director::Caller call(ctx, base);
-  call(__imp__sub_833D1C20, {page, uint64_t(uint32_t(k)), uint64_t(uint32_t(s.value.load()))});  // vslot 48: store + redraw
-}
 
 }  // namespace wwe2k14::mouse_editor
 #endif  // WWE_MOUSE_EDITOR_PURE

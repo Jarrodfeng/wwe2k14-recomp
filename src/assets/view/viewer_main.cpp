@@ -35,6 +35,7 @@
 #include "../stage_media.h"
 #include "camera.h"
 #include "freecam.h"
+#include "frame_pace.h"  // S114 VIEWEROPT: draw only when something changes
 #include "json_lite.h"
 #include "light_cmds.h"
 #include "lightmatch_plant.h"  // S101 lane33 (test-only fault switch of the light-match gate)
@@ -149,6 +150,7 @@ struct Viewer : InputSink {
   }
   // timing
   double frame_ms = 0, last_shot_ms = 0;
+  FramePace pace;  // S114 VIEWEROPT (frame_pace.h): the windowed loop's draw / sleep rule
   // Session 97 (motions): the skeletons of the shown models (parallel to the renderer's models), the motion packs read so
   // far, the chosen motion and its pose settings.
   std::vector<std::vector<assets::Bone>> model_bones;
@@ -498,8 +500,9 @@ struct Viewer : InputSink {
       // ask again only when the cursor or the camera moved, or (for animation) every 0.15 s while playing / 0.6 s otherwise
       const double now = NowMs();
       const bool changed = px != last_hover_x || py != last_hover_y || std::memcmp(&cam, &last_hover_cam, sizeof cam) != 0;
-      if (now - last_hover_ms > 70 && (changed || now - last_hover_ms > (playing ? 150 : 600))) {
-        r.RequestHover(px, py);
+      // (S114 VIEWEROPT: the timed re-ask only while the scene moves by itself: a still scene keeps its answer)
+      if (now - last_hover_ms > 70 && (changed || (FramePace::Moving(Pace(false)) && now - last_hover_ms > (playing ? 150 : 600)))) {
+        r.RequestHover(px, py);  // (S114 VIEWEROPT: the loop draws until the answer is back: Renderer::HoverPending)
         last_hover_ms = now, last_hover_x = px, last_hover_y = py, last_hover_cam = cam;
       }
     }
@@ -1025,6 +1028,37 @@ struct Viewer : InputSink {
       if (ent.t >= ent.tl.total) ent.t = ent.tl.total, ent.playing = false;
       ApplyEntrance();
     }
+  }
+  // S114 VIEWEROPT (frame_pace.h): what moves the picture this pass. take = consume the one-shot reports (the tron's "new picture", the
+  // highlight's change: the main loop's one ask per pass); PickTick asks without it.
+  PaceSources Pace(bool take = true) {
+    PaceSources s;
+    s.job = job.Active();
+    s.path = pu.playing;
+    s.entrance = ent.active && ent.playing;
+    if (playing) {
+      s.motion = have_motion && pose_motion && cur_motion.length > 0;
+      for (auto& a : actors)
+        if (!a->entrance && a->have_motion && a->pose_motion && a->motion.length > 0) s.motion = true;
+    }
+    s.free_cam = FreeMoving(cam, fc);
+    s.pad_poll = cam.free && !cam.use_vp;
+    s.fling = ui.Flinging();
+    s.tron_playing = tron.ShowsVideo() && (ent.active ? ent.playing : tron.play);
+    s.tron_frame = take && tron.TakeFresh();
+    s.ui_needs = ui.NeedsFrame();
+    s.unshown = !r.Shown();
+    s.hover = r.HoverPending() && !s.unshown;  // (no picture shown: the retry pace, not every pass)
+    s.highlight = take && r.TakeHighlightChange();
+    return s;
+  }
+  // After the main loop slept: the per-frame clocks start again, so the first moving frame does not step by the sleep (Tick and PathTick
+  // clamp it to 0.1 s; that would still be a visible jump; FreeTick steps by its own frame-time average, restarted: RestartFreeClock).
+  // TronTick keeps its clock: a playing video wakes the loop every few ms, and an idle one has no picture to move.
+  void AfterSleep() {
+    last_tick_ms = 0;
+    path_last = std::chrono::steady_clock::now();
+    RestartFreeClock(fc_last, path_last);  // (frame_pace.h: FreeTick's frame-time average restarts, never sinks over idle passes)
   }
 
   // ---- Session 98: scenes (actors on spots) ----
@@ -4022,6 +4056,7 @@ struct Viewer : InputSink {
   }
   // ---- InputSink (platform.h): the window's events. Session 98 phone port: the former WndProc's cases, unchanged in what they do. ----
   bool UiFirst(const void* native, intptr_t& out) override {
+    pace.Poke();  // S114 VIEWEROPT: any window event: this pass and the next draw (frame_pace.h)
     if (!ui.Ready()) return false;  // Session 98: the UI sees every message first; it swallows mouse / keys it wants
     if (plat && std::string(plat->Name()) == "win32") {
       const NativeMsg& m = *static_cast<const NativeMsg*>(native);
@@ -4102,6 +4137,7 @@ struct Viewer : InputSink {
     else if (wp == key::kEscape) quit = true;
   }
   void OnFocusLost() override { EndLook(); fc.keys = FreeKeys(); }
+  void OnFocusGained() override { ui.ReadAgain(); }  // S112 FRAMEIOCLEAR: what the panels read from files is read again (Ui::ReadAgain)
   void OnCaptureLost() override { EndLook(); }
   // ---- Session 98 phone port (stage C): touch (platform_sdl.cpp's gestures; moves in dp). The same directions as the mouse: one finger
   // turns like the mouse look (free) / the left-button orbit drag (orbit); two fingers move the camera with the picture (pan) and
@@ -4356,6 +4392,7 @@ int main(int argc_in, char** argv_in) {
 
   Mailbox mb;
   PipeServer ps(mb, v.pipe_name);
+  mb.SetWake([&v] { if (v.plat) v.plat->Wake(); });  // S114 VIEWEROPT: a command ends Platform::WaitEvents at once
 #ifdef _WIN32
   (void)pipe_given, (void)pipe_token;
   if (!exit_after) {
@@ -4394,8 +4431,8 @@ int main(int argc_in, char** argv_in) {
 
   while (!v.quit) {
     if (v.plat) {
-      v.plat->Pump(v);
-      mb.Pump([&](const std::string& l) { return v.Execute(l); });
+      v.plat->Pump(v);  // (S114 VIEWEROPT: every window event pokes v.pace: Viewer::UiFirst)
+      if (mb.Pump([&](const std::string& l) { return v.Execute(l); }) > 0) v.pace.Poke();  // (a command: draw what it changed)
       if (v.quit) break;
       v.UpdateTitle();
       if (!v.job.Active()) v.Tick();  // (a running render sets the clock itself)
@@ -4411,6 +4448,17 @@ int main(int argc_in, char** argv_in) {
       // (the phone's file picker covered the app: paused, surface gone) skips this frame's draw: the next pass pumps the platform's
       // events first, so the draw never runs on a surface Android took away meanwhile.
       if (!v.job.Active() && v.ui.Pump()) continue;
+      // S114 VIEWEROPT (frame_pace.h): draw only when the picture can change; otherwise sleep until a window event, a pipe command
+      // (Mailbox::SetWake), the UI's due frame or the sources' poll time, then start the per-frame clocks again (Viewer::AfterSleep).
+      {
+        const PaceSources src = v.Pace();
+        const double due = v.ui.FrameDueMs(), now = NowMs();
+        if (!v.pace.ShouldDraw(src, due, now)) {
+          v.plat->WaitEvents(v.pace.WaitMs(src, due, now));
+          v.AfterSleep();
+          continue;
+        }
+      }
       v.ImporterFrame();            // Session 98 (Superstar Importer): the model framed into the preview rectangle
       v.MatchLightsFollowCamera();  // Session 98 (match light): after the path preview moved the camera
       v.r.DrawFrame(v.cam);

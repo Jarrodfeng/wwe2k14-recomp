@@ -19,9 +19,12 @@ if ($SaveZip) {
     & "$Jdk\bin\java.exe" -cp $obj SaveZipTest "$root\out\launcher_mobile\savezip_work"
     exit $LASTEXITCODE
 }
-& "$Jdk\bin\javac.exe" -encoding UTF-8 -d $obj "$java\TouchPad.java" "$PSScriptRoot\touch_preview\TouchPreview.java"
+# S114 PADSIZE: + the per-control size (TouchSizeSlider.java) and its checks (TouchSizeTest.java), run after the preview's.
+& "$Jdk\bin\javac.exe" -encoding UTF-8 -d $obj "$java\TouchPad.java" "$java\TouchSizeSlider.java" "$PSScriptRoot\touch_preview\TouchPreview.java" "$PSScriptRoot\touch_preview\TouchSizeTest.java"
 if ($LASTEXITCODE -ne 0) { "javac failed"; exit 1 }
 $a = @('-cp', $obj, 'TouchPreview', $out, "$Width", "$Height", "$Size", "$Opacity")
 if ($Background) { $a += $Background }
 & "$Jdk\bin\java.exe" @a
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& "$Jdk\bin\java.exe" -cp $obj TouchSizeTest "$Width" "$Height" "$Size"
 exit $LASTEXITCODE

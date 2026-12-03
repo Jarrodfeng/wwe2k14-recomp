@@ -1,0 +1,218 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 6: CAS OTHER tab: ATTRIBUTES (y 275) and HIT POINT RATIO (y 299) pages: rows and arrows. Pad RB x3 from the template pick.
+on_fail quit
+log bench: start scene mouse_rt7_caw
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press A
+wait_frames 150
+press_until_state A seq 76 5 120
+wait_frames 900
+mouse_move 300 178
+wait_frames 25
+log rt: hover 300 178 template SUPERSTAR
+wait_frames 20
+log rt: click left 300 178 template SUPERSTAR
+mouse_click left 300 178
+wait_frames 400
+press RB
+wait_frames 150
+press RB
+wait_frames 150
+press RB
+wait_frames 200
+screenshot rt7_other
+mouse_move 300 275
+wait_frames 25
+log rt: hover 300 275 ATTRIBUTES
+mouse_move 300 275
+wait_frames 25
+log rt: hover 300 275 ATTRIBUTES
+wait_frames 20
+log rt: click left 300 275 ATTRIBUTES
+mouse_click left 300 275
+wait_frames 400
+screenshot rt7_attributes
+mouse_move 300 120
+wait_frames 18
+log rt: hover 300 120 attributes rows
+mouse_move 450 120
+wait_frames 18
+log rt: hover 450 120 attributes rows
+mouse_move 300 150
+wait_frames 18
+log rt: hover 300 150 attributes rows
+mouse_move 450 150
+wait_frames 18
+log rt: hover 450 150 attributes rows
+mouse_move 300 180
+wait_frames 18
+log rt: hover 300 180 attributes rows
+mouse_move 450 180
+wait_frames 18
+log rt: hover 450 180 attributes rows
+mouse_move 300 210
+wait_frames 18
+log rt: hover 300 210 attributes rows
+mouse_move 450 210
+wait_frames 18
+log rt: hover 450 210 attributes rows
+mouse_move 300 240
+wait_frames 18
+log rt: hover 300 240 attributes rows
+mouse_move 450 240
+wait_frames 18
+log rt: hover 450 240 attributes rows
+mouse_move 300 270
+wait_frames 18
+log rt: hover 300 270 attributes rows
+mouse_move 450 270
+wait_frames 18
+log rt: hover 450 270 attributes rows
+mouse_move 300 300
+wait_frames 18
+log rt: hover 300 300 attributes rows
+mouse_move 450 300
+wait_frames 18
+log rt: hover 450 300 attributes rows
+mouse_move 300 330
+wait_frames 18
+log rt: hover 300 330 attributes rows
+mouse_move 450 330
+wait_frames 18
+log rt: hover 450 330 attributes rows
+mouse_move 300 360
+wait_frames 18
+log rt: hover 300 360 attributes rows
+mouse_move 450 360
+wait_frames 18
+log rt: hover 450 360 attributes rows
+mouse_move 300 390
+wait_frames 18
+log rt: hover 300 390 attributes rows
+mouse_move 450 390
+wait_frames 18
+log rt: hover 450 390 attributes rows
+mouse_move 500 150
+wait_frames 25
+log rt: hover 500 150 attributes row 0 x sweep
+mouse_move 600 150
+wait_frames 25
+log rt: hover 600 150 attributes row 0 x sweep
+mouse_move 700 150
+wait_frames 25
+log rt: hover 700 150 attributes row 0 x sweep
+mouse_move 800 150
+wait_frames 25
+log rt: hover 800 150 attributes row 0 x sweep
+mouse_move 900 150
+wait_frames 25
+log rt: hover 900 150 attributes row 0 x sweep
+screenshot rt7_attr_hover
+mouse_move 700 150
+wait_frames 25
+log rt: hover 700 150 attributes row0 centre
+wait_frames 20
+log rt: click left 700 150 attributes row0 centre
+mouse_click left 700 150
+wait_frames 150
+screenshot rt7_attr_c1
+mouse_move 700 180
+wait_frames 25
+log rt: hover 700 180 attributes row1 centre
+wait_frames 20
+log rt: click left 700 180 attributes row1 centre
+mouse_click left 700 180
+wait_frames 150
+screenshot rt7_attr_c2
+press B
+wait_frames 250
+screenshot rt7_back_other
+mouse_move 300 299
+wait_frames 25
+log rt: hover 300 299 HIT POINT RATIO
+mouse_move 300 299
+wait_frames 25
+log rt: hover 300 299 HIT POINT RATIO
+wait_frames 20
+log rt: click left 300 299 HIT POINT RATIO
+mouse_click left 300 299
+wait_frames 400
+screenshot rt7_hp
+mouse_move 300 120
+wait_frames 18
+log rt: hover 300 120 hp rows
+mouse_move 450 120
+wait_frames 18
+log rt: hover 450 120 hp rows
+mouse_move 700 120
+wait_frames 18
+log rt: hover 700 120 hp rows
+mouse_move 300 150
+wait_frames 18
+log rt: hover 300 150 hp rows
+mouse_move 450 150
+wait_frames 18
+log rt: hover 450 150 hp rows
+mouse_move 700 150
+wait_frames 18
+log rt: hover 700 150 hp rows
+mouse_move 300 180
+wait_frames 18
+log rt: hover 300 180 hp rows
+mouse_move 450 180
+wait_frames 18
+log rt: hover 450 180 hp rows
+mouse_move 700 180
+wait_frames 18
+log rt: hover 700 180 hp rows
+mouse_move 300 210
+wait_frames 18
+log rt: hover 300 210 hp rows
+mouse_move 450 210
+wait_frames 18
+log rt: hover 450 210 hp rows
+mouse_move 700 210
+wait_frames 18
+log rt: hover 700 210 hp rows
+mouse_move 300 240
+wait_frames 18
+log rt: hover 300 240 hp rows
+mouse_move 450 240
+wait_frames 18
+log rt: hover 450 240 hp rows
+mouse_move 700 240
+wait_frames 18
+log rt: hover 700 240 hp rows
+mouse_move 300 270
+wait_frames 18
+log rt: hover 300 270 hp rows
+mouse_move 450 270
+wait_frames 18
+log rt: hover 450 270 hp rows
+mouse_move 700 270
+wait_frames 18
+log rt: hover 700 270 hp rows
+mouse_move 300 300
+wait_frames 18
+log rt: hover 300 300 hp rows
+mouse_move 450 300
+wait_frames 18
+log rt: hover 450 300 hp rows
+mouse_move 700 300
+wait_frames 18
+log rt: hover 700 300 hp rows
+mouse_move 700 150
+wait_frames 25
+log rt: hover 700 150 hp row0 centre
+wait_frames 20
+log rt: click left 700 150 hp row0 centre
+mouse_click left 700 150
+wait_frames 150
+screenshot rt7_hp_c1
+log bench: done
+wait_frames 20
+quit

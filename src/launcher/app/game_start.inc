@@ -25,7 +25,7 @@
   }
 
   void StartGame(const Command& cmd_in, const std::string& ok_msg) {
-    const Command cmd = WithSettingsFile(cmd_in);
+    Command cmd = WithSettingsFile(cmd_in);  // (LogoSlotsForRun sets its logo slot count just before the start)
     if (game_proc_ || precompile_proc_ || (cmd.exe == paths_.game_exe.wstring() && GameRunning())) {
       Status("The game is already running");
       return;
@@ -42,12 +42,12 @@
     if (StarsBeforeStart(cmd, ok_msg)) return;
     // Session 70: the precompile first, when this build / card / driver / pipeline settings have not had one.
     if (cmd.exe == paths_.game_exe.wstring() && s.precompile && !s.harness && perf_step_ < 0 && bench_step_ < 0 /* S102 U4 */ && !check_running_ && !diag_running_ &&
-        !importing_ &&
         !precompile_skip_once_ && PrecompileKey() != ReadPrecompileStamp()) {
       StartPrecompile(cmd, ok_msg);
       return;
     }
     precompile_skip_once_ = false;
+    const std::string logo_note = LogoSlotsForRun(cmd);  // S113 LOGOSLOTS-F: the run's logo slot count (the one-time backup first)
     HANDLE h = nullptr;
     const std::string err = StartProcess(cmd, &h);
     if (!err.empty()) {
@@ -60,7 +60,7 @@
       stars_in_start_ = cmd.display.find("--wwe2k14_mods_superstars=true") != std::string::npos;  // (review N4)
     }
     else CloseHandle(h);
-    Status(ok_msg);
+    Status(logo_note.empty() ? ok_msg : ok_msg + ". " + logo_note);
     if (save_settings) SaveSettingsSynced();
     if (cmd.exe == paths_.game_exe.wstring()) {  // what the in-game GRAPHICS screen may change (ReloadGraphicsSettings)
       launch_graphics_.upscale = s.upscale, launch_graphics_.resolution = s.resolution;
@@ -122,6 +122,7 @@
                           " --window_activate_when_shown=false --window_show_behind=true" +
                           " --wwe2k14_perf_report=false --wwe2k14_discord=false";
     c.args += Widen(f), c.display += f;
+    LogoSlotsForRun(c);  // S113 LOGOSLOTS-F (logged; the play after it says it again)
     HANDLE h = nullptr;
     if (const std::string err = StartProcess(c, &h); !err.empty()) {
       Log("precompile: could not start (" + err + "); starting the game without it");
@@ -245,21 +246,21 @@
   Command stars_next_;
   std::string stars_next_msg_, stars_ok_for_, stars_why_, stars_fail_;
   bool want_stars_popup_ = false, stars_in_start_ = false;
-  stars_start::Then stars_then_ = stars_start::Then::kPlay;  // S110 HELPERSTART: the start the build is for (StartAfterStars asks it again)
   std::string StarsDlcDir() const { return s.dlc ? PathStr(paths_.dlc) : std::string(); }  // (DlcFlags' rule: off = no folder)
   // true = this start waits (a build runs, then the same start again: StartAfterStars; or a build already runs: said); false = start now.
-  // S110 HELPERSTART: PLAY and the logo import both come here (`then` = which one), just before their process starts, so every start that
-  // loads the save gets the superstars pack in a state the game takes in (the decision: src\launcher\stars_start.h, its unit
-  // tools\launcher\s110_tests\run_stars_start.py). Build previews does not (review F-3: the tron export never reaches the save, stars_start.h).
-  bool StarsBeforeStart(const Command& cmd, const std::string& ok_msg, stars_start::Then then = stars_start::Then::kPlay) {
+  // PLAY comes here just before its process starts, so a start that loads the save gets the superstars pack in a state the game takes in
+  // (the decision: src\launcher\stars_start.h, its unit tools\launcher\s110_tests\run_stars_start.py; S113 LOGOWRITE deleted the logo
+  // import's game run, the other start S110 HELPERSTART sent here). Build previews does not (review F-3: the tron export never reaches the
+  // save, stars_start.h).
+  bool StarsBeforeStart(const Command& cmd, const std::string& ok_msg) {
     stars_start::Ask a;
     a.build_running = stars_job_ != nullptr;
     a.game_exe = cmd.exe == paths_.game_exe.wstring();
     a.stars_flag = stars_start::HasStarsFlag(cmd.display);
     a.built_for_this = cmd.display == stars_ok_for_;  // (built for this start)
-    // (review S2) the precompile's exclusions: a test run (harness, performance test, determinism check, diagnostic run, logo
-    // import) never waits on a build - it would abort the test and start an orphan game run later
-    a.test_run = s.harness || perf_step_ >= 0 || bench_step_ >= 0 /* S102 U4 */ || check_running_ || diag_running_ || importing_;
+    // (review S2) the precompile's exclusions: a test run (harness, performance test, determinism check, diagnostic run) never waits
+    // on a build - it would abort the test and start an orphan game run later
+    a.test_run = s.harness || perf_step_ >= 0 || bench_step_ >= 0 /* S102 U4 */ || check_running_ || diag_running_;
     const std::string mods = PathStr(paths_.mods);
     importer::PlayCheck c;
     importer::PackState st;
@@ -269,13 +270,12 @@
       return c.build && importer::LoadPack(mods, st, err);
     });
     if (step == stars_start::Step::kWait) {
-      if (then == stars_start::Then::kLogoImport) logo_result_ = stars_start::WaitText(then);
-      Status(stars_start::WaitText(then));
+      Status(stars_start::kWaitText);
       return true;
     }
     if (step == stars_start::Step::kStart) return false;
     Log("superstars: " + c.why + " Building the pack before the game starts (" + std::to_string(st.stars.size()) + " superstar(s))");
-    stars_next_ = cmd, stars_next_msg_ = ok_msg, stars_why_ = c.why, stars_fail_.clear(), stars_then_ = then;
+    stars_next_ = cmd, stars_next_msg_ = ok_msg, stars_why_ = c.why, stars_fail_.clear();
     auto j = stars_job_ = std::make_shared<StarsJob>();
     const std::string game = s.game_data_dir.empty() ? PathStr(paths_.game_data) : s.game_data_dir, dlc = StarsDlcDir(), off = s.dlc_off;
     std::thread([j, st, mods, game, dlc, off] { wwe2k14::NameThread(L"lnch_import");
@@ -313,12 +313,10 @@
     }
     const bool ok = stars_job_->state == 2;
     stars_job_.reset();
-    stars_sig_.clear();  // (MODS > SUPERSTARS reads the pack again)
+    stars_sig_.clear(), stars_read_ = false;  // (MODS > SUPERSTARS reads the pack again)
     if (!ok) {
       stars_fail_ = err.empty() ? std::string("the build stopped") : err;
       Log("superstars: the build failed: " + stars_fail_);
-      if (stars_then_ == stars_start::Then::kLogoImport)  // S110 HELPERSTART: said on the logo page too (nothing was backed up or written)
-        logo_result_ = "Your superstars could not be built into the game: " + stars_fail_ + ". " + stars_start::FailText(stars_then_);
       want_stars_popup_ = true;
       return;
     }
@@ -347,14 +345,6 @@
     return c;
   }
   void StartAfterStars() {
-    // S110 HELPERSTART: the logo import is asked again from its start (the same command: stars_ok_for_ lets the step through). Its re-ask
-    // starts or stops at once (no precompile after it, unlike PLAY's), so the memo ends with it (review): a re-ask that stopped before its
-    // start (the game opened meanwhile, the backup failed) must not let a later start of the same command past the check.
-    if (stars_then_ == stars_start::Then::kLogoImport) {
-      StartLogoImport();
-      stars_ok_for_.clear();
-      return;
-    }
     StartGame(stars_next_, stars_next_msg_);
     if (direct_after_precompile_ && game_proc_) {  // a direct / quick start: hidden with the game, as after the precompile
       direct_after_precompile_ = false;
@@ -368,7 +358,7 @@
     if (!BeginGameModal("stars", "YOUR SUPERSTARS", 640 * Dpi())) return;
     if (stars_job_) {
       ImGui::TextWrapped("%s Building your superstars into the game from your own files %s...", stars_why_.c_str(),
-                         stars_start::BeforeText(stars_then_));
+                         stars_start::kBeforeText);
       ImGui::Dummy(ImVec2(0, 8 * Dpi()));
       std::string ph;
       {
@@ -379,14 +369,9 @@
       ImGui::Dummy(ImVec2(0, 12 * Dpi()));
     } else if (!stars_fail_.empty()) {
       ImGui::TextWrapped("Your superstars could not be built into the game: %s.", stars_fail_.c_str());
-      ImGui::TextWrapped("%s", stars_start::FailText(stars_then_));
+      ImGui::TextWrapped("%s", stars_start::kFailText);
       ImGui::Dummy(ImVec2(0, 12 * Dpi()));
-      if (!stars_start::OffersWithout(stars_then_)) {  // S110 HELPERSTART: a helper run without the pack meets the save's notice: no start
-        if (ModalMainButton("OK")) {
-          stars_fail_.clear();
-          ImGui::CloseCurrentPopup();
-        }
-      } else if (ModalMainButton("PLAY WITHOUT THEM")) {
+      if (ModalMainButton("PLAY WITHOUT THEM")) {
         stars_fail_.clear();
         stars_next_ = WithoutStars(stars_next_);  // (review S1: the old pack must not load either)
         ImGui::CloseCurrentPopup();
@@ -445,17 +430,14 @@
   bool launch_graphics_set_ = false;
   bool launch_ramp_camera_ = false;  // S111 RAMPMENU: RAMP CAMERA as the game was started with it (ReloadGraphicsSettings)
 
-  // Once per frame: the game (or a logo import) finished?
+  // Once per frame: the game finished?
   void PollGame() {
     if (!game_proc_ || WaitForSingleObject(game_proc_, 0) != WAIT_OBJECT_0) return;
     DWORD code = 0;
     GetExitCodeProcess(game_proc_, &code);
     CloseHandle(game_proc_);
     game_proc_ = nullptr;
-    if (importing_) {
-      FinishLogoImport(code);
-      return;
-    }
+    ReadAgain();  // (S112 FRAMEIOCLEAR) the game may have written the save (logos), the tron previews, the superstars pack's verdict
     ReloadGraphicsSettings();
     last_exit_ = ExitCodeText(code) + " at " + NowStamp("%Y-%m-%d %H:%M");  // Session 58: for Report a problem
     if (bench_step_ >= 0) return BenchRunEnded(code);  // S102 U4: a benchmark scene's game closed

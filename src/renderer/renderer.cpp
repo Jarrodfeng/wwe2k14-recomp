@@ -100,4 +100,5 @@ constexpr uint64_t kMaxStagedBytes = 256ull << 20;
 #include "renderer_parts/render.inc"  // split: render
 #include "renderer_parts/gpu_time.inc"  // split: gpu_time
 #include "renderer_parts/readback.inc"  // split: readback
+#include "renderer_parts/present_probe.inc"  // S114 MALIDIAG: the boot picture check's copies (present_probe.h)
 }  // namespace rdr

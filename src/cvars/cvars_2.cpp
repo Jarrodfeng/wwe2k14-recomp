@@ -264,6 +264,12 @@ REXCVAR_DEFINE_STRING(wwe2k14_matte, "", "wwe2k14",
                       "Matte passes with every screenshot (Session 16): 'depth' = the frame's depth buffer (dump + "
                       "near / far; tools/matte/depth.py makes the 16-bit PNG). Empty = off. See src/matte.h");
 
+//@ src/mem_unbound.h | - | -
+REXCVAR_DEFINE_BOOL(wwe2k14_mem_unbound, true, "wwe2k14",
+                    "S113: the game's memory is no longer the console's 512 MB: the CPU heap block lives in guest virtual memory, a "
+                    "full CPU heap or GPU window is served from overflow room instead of failing, and the GPU pool takes the physical "
+                    "memory the block gave back; off: the console layout (the backup; --wwe2k14_mem_plan still applies)");
+
 //@ src/mods.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_mods, false, "wwe2k14",
                     "Mods folder: a titantron in <mods>\\titantron\\NNN.bik2 replaces movies\\titantron\\NNN.bik2 "

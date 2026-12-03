@@ -34,7 +34,9 @@
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 
+#include "guest_read.h"    // GuestWordReadableFast (OnTitle's reads, any thread)
 #include "input_script.h"  // g_title_pad_filter, g_mouse_user
+#include "keyboard_title.h"  // S114 STARTP1: the order rule, pure (unit: tools\input_scripts\mouse_frontend_b_unit.cpp)
 
 REXCVAR_DECLARE(bool, wwe2k14_keyboard_own_player);
 REXCVAR_DECLARE(int32_t, wwe2k14_keyboard_test_pads);
@@ -58,7 +60,10 @@ inline std::atomic<bool> g_keyboard_first{false};  // the keyboard pressed Start
 inline std::atomic<uint32_t> g_order_generation{0};  // +1 on every change of g_keyboard_first
 inline std::atomic<int> g_keyboard_user{-1};         // the keyboard's guest user, -1 = none
 
+// Through the guest page check (an unreadable word reads 0, so OnTitle answers no): since S114 STARTP1 OnTitle runs on the UI
+// thread too (the mouse's title click, TitleStart), where the sequence object it follows may be freed under it.
 inline uint32_t Read32(uint32_t a) {
+  if (!a || (a & 3) || !GuestWordReadableFast(a)) return 0;
   return rex::memory::load_and_swap<uint32_t>(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(a));
 }
 
@@ -100,7 +105,7 @@ class Assignment final : public rex::input::DeviceAssignment {
       if (!device.synthetic) {
         // As SlotAssignment: by ordinal, so unplugging pad one does not promote pad two. Keyboard first: one up (a
         // fourth pad has no player then).
-        const uint32_t user = device.ordinal + (keyboard && first ? 1u : 0u);
+        const uint32_t user = uint32_t(keyboard_title::PadUser(int(device.ordinal), keyboard != nullptr, first));
         if (user < kMaxGuestUsers) {
           users_[user].push_back(device.id);
           pad_on[user] = true;
@@ -115,19 +120,8 @@ class Assignment final : public rex::input::DeviceAssignment {
     for (int i = 0; i < pretend; ++i)
       if (!pad_on[i]) pad_on[i] = true, ++pads;
 
-    int slot = -1;
-    if (keyboard) {
-      if (pads == 0 || first) {
-        slot = 0;
-      } else if (slot_ >= 0 && !pad_on[slot_]) {
-        slot = slot_;
-      } else {
-        for (uint32_t i = 0; i < kMaxGuestUsers && slot < 0; ++i)
-          if (!pad_on[i]) slot = int(i);
-        if (slot < 0) slot = 0;  // four pads: share P1
-      }
-      users_[slot].push_back(keyboard->id);
-    }
+    const int slot = keyboard_title::Slot(keyboard != nullptr, pads, first, slot_, pad_on.data(), int(kMaxGuestUsers));
+    if (keyboard) users_[slot].push_back(keyboard->id);
     if (slot != slot_ || pads != pads_ || first != first_) {
       if (slot >= 0)
         REXLOG_INFO("[wwe2k14] keyboard player: P{} ({} controller(s){}{}{})", slot + 1, pads,
@@ -141,7 +135,7 @@ class Assignment final : public rex::input::DeviceAssignment {
     pads_ = pads;
     first_ = first;
     g_keyboard_user = slot;
-    g_mouse_user = slot > 0 ? slot : 0;
+    g_mouse_user = keyboard_title::MouseUser(slot);
   }
 
   mutable std::mutex mutex_;
@@ -153,18 +147,29 @@ class Assignment final : public rex::input::DeviceAssignment {
   mutable bool first_ = false;
 };
 
-// Game thread, every player's controller read (input_script.h): on the title, a Start / A press from the keyboard
-// while it is not P1 puts it first; from a pad while the keyboard is first, the pads first again.
+// The title rule (header; keyboard_title::Flips): `user` pressed Start or A on the title. A press from the keyboard while it is not P1
+// puts it first; from a pad while the keyboard is first, the pads first again. The next input read assigns the new order
+// (DevicesForUser). True = the press flips the order (here, or the other thread's press did meanwhile); `was_first` = the order before. Game thread (TitlePadFilter) or UI thread (S114 STARTP1: the
+// mouse's title click, src\mouse_rules\frontend_b_sdk.h TitleClick: the mouse is the keyboard's player, its click the keyboard's Start).
+inline bool TitleStart(uint32_t user, bool& was_first) {
+  bool first = g_keyboard_first.load();
+  was_first = first;
+  if (!keyboard_title::Flips(user, g_keyboard_user.load(), REXCVAR_GET(wwe2k14_keyboard_own_player), first, true, kMaxGuestUsers) ||
+      !OnTitle())
+    return false;
+  // A lost compare-exchange means the other thread's press flipped it meanwhile: a bool has two values, so the order this press
+  // asks for holds already (one flip for both), and the press is still hidden / taken as the one that asked for it (returning
+  // false there let the keyboard's Start through as P2 while the click's flip won).
+  if (g_keyboard_first.compare_exchange_strong(first, !first)) ++g_order_generation;
+  return true;
+}
+
+// Game thread, every player's controller read (input_script.h): the title rule on a Start / A press; the press that flipped the
+// order is hidden from that one read, so the game sees it on P1 from the next.
 inline void TitlePadFilter(uint32_t user, rex::input::X_INPUT_STATE* state) {
   if (!(state->gamepad.buttons & (kPadStart | kPadA))) return;
-  if (user == 0 || user >= kMaxGuestUsers) return;  // player 1 pressed: it is the profile already
-  const int keyboard = g_keyboard_user.load();
-  if (keyboard < 0 || !REXCVAR_GET(wwe2k14_keyboard_own_player)) return;
-  const bool first = g_keyboard_first.load();
-  if (!first && int(user) != keyboard) return;  // a second pad: ReXGlue's order, as before
-  if (!OnTitle()) return;
-  g_keyboard_first = !first;
-  ++g_order_generation;
+  bool first = false;
+  if (!TitleStart(user, first)) return;
   const bool start = state->gamepad.buttons & kPadStart;
   state->gamepad.buttons = uint16_t(state->gamepad.buttons & ~(kPadStart | kPadA));
   REXLOG_INFO("[wwe2k14] keyboard player: {} pressed {} on the title screen (as P{}): {} first",

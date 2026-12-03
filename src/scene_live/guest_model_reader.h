@@ -35,6 +35,7 @@
 #include "guest_model_floats.h"   // S111 GUESTHAIR: a part's float parameter rows (read in the byte pass)
 #include "guest_model_mat.h"      // S111 EYECUBE: the texture-name table and the record words (read in the byte pass)
 #include "safe_guest_pages.h"   // S108 RDS: LineCopy (the layout pass's line copy)
+#include "guest_model_span.h"   // S113 OURCAPS: the part / override counts against the guest memory they name (no cap of ours)
 #include "skin_data.h"   // S103 WC R3: kSkinData* (the +220 data object, shared)
 
 namespace rdr_scene::live::guest_model {
@@ -52,8 +53,15 @@ inline constexpr uint32_t kOffPartTags = 368, kOffDimPred = 620;   // S111 LAYER
 // S105 A5c (docs\research\s105\A5c.md items 1-2 [C]): the CAW model's logo callback. sub_822E6DE8 stores the callback sub_822E6CC8 at [model+324] and the editor object E at [model+328]; the model draw sub_82C04DF0 calls it at
 // 0x82C09810; it reads composer = [E+2608], buf = [composer+100], set = [composer+116+4*buf], arr = [set+4] and binds the picture of arr+0 at fetch slot 7 and of arr+8 at slot 4 (each entry: word 0 = the registry handle, word 1).
 inline constexpr uint32_t kOffLogoCb = 324, kOffLogoArg = 328, kEditComposer = 2608, kCompBuf = 100, kCompLogoSet = 116, kLogoCb = 0x822E6CC8u, kLogoSetArr = 4, kLogoEntry = 8;
+// S114 LOGOLAYER (docs\research\s114\LOGOLAYER.md): the model's registry switch. The model draw sub_82C04DF0 takes each part's effect from the model's +392 registry (in the CAW editor EDIT/CSS, the
+// logo rows that sample slots 7 / 4) only while [m+604] != 0; else from +396 ([m+608] and [m+612] set) or +384 (no logo row); a non-zero per-thread selector word (sub_82BCC5E8) picks +388 before
+// any of them (not modelled by ChooseCharEffectTable). The editor's character build sub_822E7570 sets it only while a logo page is open; the logo layers keep the
+// last logo-page stamp after that (the stamp sub_822F6DB8 clears them only on a logo page), so the switch, not the callback, says whether they are drawn.
+inline constexpr uint32_t kOffEditSwitch = 604;
 inline constexpr uint32_t kDescStride = 184, kDescVertices = 0, kDescPalCount = 8, kDescPal = 12, kDescExtraIndex = 96, kDescEffect = 124, kDescParamCount = 148, kDescParams = 152;
-inline constexpr uint32_t kMaxParts = 64, kMaxVertices = 1u << 20, kMaxStride = 256, kMaxVertexBytes = 32u << 20, kMaxIndices = 1u << 20, kMaxNodes = 20, kMaxOverrides = 64, kNameBytes = 16, kOvDump = 12;
+// S113 OURCAPS: no part / vertex / index / override cap of ours (were 64 / 1M / 32 MB / 1M / 64): those counts are the game's words, bounded by the guest memory and the header sizes they name
+// (guest_model_span.h, ReadPartLayout). kMaxNodes is the GAME's format (the mesh record holds 20 palette words, +0x0C..+0x5B); kMaxStride the decoder's vertex (DecodeVertices: 64 dwords).
+inline constexpr uint32_t kMaxStride = 256, kMaxNodes = 20, kNameBytes = 16, kOvDump = 12;
 inline constexpr uint32_t kParamSampler = 15;
 // S110 WHITEFACE: NOT a limit. The parameter walk only SCANS (each parameter is read, tested for being a sampler and kept or dropped; S111 UNIFY2: every sampler is kept, the old 6 is gone), so the game's own count `pc` needs no cap
 // of ours. This is a guard against a GARBAGE count read from freed / reused guest memory (no real part has more than 68): a count above it is an unreadable parameter list, counted in param_unreadable.
@@ -65,6 +73,7 @@ inline constexpr uint32_t kParamCountGarbage = 4096;
 //   7 no endian swap of the vertex dwords   8 the index is read little-endian   9 the palette is not read (every slot is its own node)   10 F is not read (a stride-only decode: Why::Ok whatever F says)
 //   11 the override block is never matched (the model's own key always wins)   12 the Planner ignores the unlock log (a changed buffer is not re-read)   13 the Planner reads a named model too (the filter)
 // S105 A5c, test only: 1 = the callback word is not checked (any model's [m+328] is followed); 2 = the composer's buffer index is not bounded (buf >= 2 is read); 3 = a logo key whose word 0 is 0 is accepted.
+// S114 LOGOLAYER, test only: 5 = the registry switch [m+604] is not read (the old rule: the callback alone draws the logo layers).
 inline int g_gm_logo_plant = 0;
 inline int g_gm_plant = 0;   // 14 (WC R3): the [m+824] == 0 path is not taken (a model whose descriptors live in the data object is NoDesc again)
                              // 17 (S110 WHITEFACE): the old all-or-nothing guard `pc <= 64` is back (a part with 68 parameters keeps no sampler: the white face)
@@ -176,7 +185,8 @@ struct PartRead {
   bool Ok() const { return why == Why::Ok; }
 };
 
-// S105 A5c: the two logo pictures of a CAW model (index 0 = entry 0 "logo", bound at fetch slot 7; index 1 = entry 1 "logo2", slot 4). `has` = the model's [m+324] is the callback and the words read.
+// S105 A5c: the two logo pictures of a CAW model (index 0 = entry 0 "logo", bound at fetch slot 7; index 1 = entry 1 "logo2", slot 4). `has` = the model's [m+324] is the callback, its registry switch
+// [m+604] is on (S114 LOGOLAYER: the game draws the logo rows only then) and the words read.
 struct LogoRead {
   bool has = false;
   uint32_t key[2] = {}, key1[2] = {};   // the registry handle (word 0) and word 1 of each entry
@@ -290,10 +300,11 @@ inline void ReadPartLayout(detail::Rd<M>& rd, uint32_t model, uint32_t p, uint32
   if (!rd.Word(hdr0 + 24, r.vdata) || !rd.Word(hdr0 + 28, bytes_raw)) { r.why = Why::Unreadable; return; }
   if (g_gm_plant != 2) r.vdata &= ~3u;
   const uint32_t bytes = (g_gm_plant == 3) ? bytes_raw : (bytes_raw & 0x03FFFFFCu);
-  if (vcount == 0 || vcount > kMaxVertices || stride < 4 || stride > kMaxStride || (stride & 3)) { r.why = Why::BadSize; return; }
+  if (vcount == 0 || stride < 4 || stride > kMaxStride || (stride & 3)) { r.why = Why::BadSize; return; }
   const uint64_t need = uint64_t(vcount) * stride;
   // the header's size is the buffer the game made for exactly vcount * stride (sub_82BD7790 -> sub_82CACD88(stride * count)); a slack over a page is another buffer: refuse (bit 28 left in the size is plant 3)
-  if (need > kMaxVertexBytes || need > bytes || bytes - need > 4096 || !r.vdata) { r.why = Why::BadSize; return; }
+  // S113 OURCAPS: `need <= bytes` is the bound (the game's own header size word, masked to 26 bits above); no vertex-byte cap of ours
+  if (need > bytes || bytes - need > 4096 || !r.vdata) { r.why = Why::BadSize; return; }
   // the declaration: F decides every field; the stride must be exactly what F makes (an F the decoder does not know, or one that disagrees with the stride, is refused: never a guess)
   r.vflags = F;
   if (g_gm_plant != 10) {
@@ -364,7 +375,7 @@ inline void ReadPartLayout(detail::Rd<M>& rd, uint32_t model, uint32_t p, uint32
     r.flags |= kPartN1;
   }
   const uint64_t total = uint64_t(r.n0) + r.n1;
-  if (!r.idata || total == 0 || total > kMaxIndices || total * 2 > ibytes) { r.why = Why::BadIndexBuffer; return; }
+  if (!r.idata || total == 0 || total * 2 > ibytes) { r.why = Why::BadIndexBuffer; return; }   // (n0 / n1 are the game's 16-bit halves: no index cap of ours, S113 OURCAPS)
 }
 
 // Reads the bytes of one part whose layout was read (the memory is read here, now: never cached by address across calls).
@@ -429,12 +440,21 @@ inline ModelRead ReadModelLayout(const M& m, uint32_t model) {
     out.parts_mismatch = true;
     if (data_parts < parts) parts = data_parts;
   }
-  if (parts == 0 || parts > kMaxParts) return out.why = Why::NoParts, out;
+  if (parts == 0) return out.why = Why::NoParts, out;
   if (!rd.Word(model + kOffRangeTwo, range_two) || !rd.Word(model + kOffExtra, extra)) return out.why = Why::Unreadable, out;
+  const auto get = [&rd](uint32_t a, uint32_t n, uint8_t* d) { return rd.Get(a, n, d); };   // S113 OURCAPS: a checked read that leaves the layout key alone (guest_model_span.h)
+  {   // S113 OURCAPS: the part count against the guest memory its per-part arrays fill (the last entry of each must be readable), never a part cap of ours (was 64)
+    const PartArray arrays[] = {{desc_base, kDescStride, 4}, {ArrayBase(get, model + kOffVB), 4, 4}, {ArrayBase(get, model + kOffStride), 8, 8}, {ArrayBase(get, model + kOffIB), 4, 4},
+                                {ArrayBase(get, model + kOffN0), 2, 2}, {range_two ? ArrayBase(get, model + kOffN1) : 0u, 2, 2}};
+    if (!PartArraysReach(get, parts, arrays, uint32_t(sizeof arrays / sizeof arrays[0]))) return out.why = Why::NoParts, out;
+  }
   rd.Word(model + kOffTexCount, tex_count), rd.Word(model + kOffTexKeys, tex_keys);   // (a model without a texture table has no pictures: not an error)
   {   // S105 A5c: the logo callback of a CAW model (item 1 hook check: [m+324] == the callback, buf < 2, readable words, key word 0 != 0, the game binds slot 4 only inside slot 7's resolve, sub_822E6CC8 +50: review F4)
-    uint32_t cb = 0, arg = 0, comp = 0, buf = 0, set = 0, arr = 0;
-    if (rd.Word(model + kOffLogoCb, cb) && (cb == kLogoCb || g_gm_logo_plant == 1) && rd.Word(model + kOffLogoArg, arg) && arg && rd.Word(arg + kEditComposer, comp) && comp && rd.Word(comp + kCompBuf, buf) &&
+      // S114 LOGOLAYER: and the registry switch [m+604] on (kOffEditSwitch). The editor installs the callback on every frame (the draw node sub_822E6DE8), so the callback alone kept the last
+      // logo-page picture on the body after the player left the page or removed the item. The switch is read after the callback check: a model without the callback reads the words it read before.
+    uint32_t cb = 0, arg = 0, comp = 0, buf = 0, set = 0, arr = 0, sw = 0;
+    if (rd.Word(model + kOffLogoCb, cb) && (cb == kLogoCb || g_gm_logo_plant == 1) && rd.Word(model + kOffEditSwitch, sw) && (sw != 0 || g_gm_logo_plant == 5) && rd.Word(model + kOffLogoArg, arg) && arg &&
+        rd.Word(arg + kEditComposer, comp) && comp && rd.Word(comp + kCompBuf, buf) &&
         (buf < 2 || g_gm_logo_plant == 2) && rd.Word(comp + kCompLogoSet + 4 * buf, set) && set && rd.Word(set + kLogoSetArr, arr) && arr) {
       uint32_t k[2], k1[2];
       if (rd.Word(arr, k[0]) && rd.Word(arr + 4, k1[0]) && rd.Word(arr + kLogoEntry, k[1]) && rd.Word(arr + kLogoEntry + 4, k1[1]) && (k[0] != 0 || g_gm_logo_plant == 3)) {
@@ -445,7 +465,8 @@ inline ModelRead ReadModelLayout(const M& m, uint32_t model) {
   }
   if (rd.Word(model + kOffOverride, ov) && ov) {
     rd.Word(ov + kOvArray, ov_entries), rd.Word(ov + kOvCount, ov_count);
-    if (ov_count > kMaxOverrides) ov_entries = 0, ov_count = 0;
+    const PartArray entries[] = {{ov_entries, 20, 4}};   // S113 OURCAPS: the entry array must reach its count's last entry (was a 64-entry cap)
+    if (ov_count && ov_entries && !PartArraysReach(get, ov_count, entries, 1)) ov_entries = 0, ov_count = 0;
     out.ov_entries = ov_count;
     out.ov_array = ov_entries, out.ov_count = ov_count;   // CTX2: ReadModelBytes dumps the entries (the words-only pass stays as cheap as before)
   }

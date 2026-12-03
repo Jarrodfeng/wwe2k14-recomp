@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "gap_seats.h"  // S112 GAPSEATS review: kSeatsMost counts the gap ids
+
 namespace importer::slots {
 
 // The retired list after a manifest write: the old list + every slot in `old_slots` that the new list no longer holds (removed, or
@@ -37,6 +39,36 @@ inline std::vector<int> NeverUsedFirst(const std::vector<int>& free_slots, const
   v.insert(v.end(), mid.begin(), mid.end());
   v.insert(v.end(), late.begin(), late.end());
   return v;
+}
+
+// S112 SEATCAP (docs\research\s112\SEATCAP.md): how many characters a build may seat as residents. While they fit, every one; with more
+// characters than seats, all seats but kGuestSeats, which stay free so the game binds the rest of the library a page at a time (src\seat_bind_core.h
+// Catalog::Bindable = the frame's seats minus the residents: with none left there is no page, and nobody past the residents ever reaches the game).
+// kGuestSeats = 41 (Jarrod's call, 2026-12-03, DECISIONS: "We should have a FSR higher number, some players already have close to 150 mods"):
+// the select screen's largest hold, a Royal Rumble's 40 picks (src\seat_bind_core.h ScreenHeld), + 1 seat for the page being browsed, so an
+// all-library Rumble fits and pages stay large; 61 seats stay resident. (S112 SEATCAP first landed 7 = 6 participants + 1.)
+inline constexpr int kGuestSeats = 41;
+inline int ResidentSeats(int characters, int seats) {
+  if (seats <= 0) return 0;
+  return characters <= seats ? seats : std::max(0, seats - kGuestSeats);
+}
+
+// S112 SEATCAP review: how many MORE characters a screen may seat now (the importer screen's SLOT list and its bulk add): the residents the build
+// keeps for `characters` (ResidentSeats) minus the `seated` ones; 0 = a new seat would only be taken back by the next build.
+inline int OpenSeats(int characters, int seated, int seats) { return std::max(0, ResidentSeats(characters, seats) - seated); }
+
+// S112 GAPSEATS review: how many seats a library can fill (importer_core.h SeatCount), and whether that is only the estimate: no game files read
+// and no frame built, so the gap seats are not counted yet. kSeatsNoFiles = 397..499 minus 399; kSeatsMost = that + every gap id (gap_seats.h).
+inline constexpr int kSeatsNoFiles = 102, kSeatsMost = kSeatsNoFiles + gap_seats::kGapCount;
+struct SeatTotal {
+  int seats = kSeatsNoFiles;
+  bool estimate = true;
+};
+// `offered` = the build's own count on the game files (-1 = they were not read), `frame_seats` = the last built frame's seat lines (-1 = none).
+inline SeatTotal ChooseSeats(int offered, int frame_seats) {
+  if (offered >= 0) return {offered, false};
+  if (frame_seats >= 0) return {frame_seats, false};
+  return {};
 }
 
 }  // namespace importer::slots

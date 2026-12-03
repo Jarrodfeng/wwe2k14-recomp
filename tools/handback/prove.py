@@ -125,6 +125,9 @@ def parse_proof(text):
             continue
         short = rest if rest == 'compile' else None
         line = SHORTHAND_COMPILE % (' ' + base if base else '') if rest == 'compile' else rest
+        # S112 SEATCAP: a BUILD line is a barrier by itself (the exe line below it ran 0.8 s into a 5.4 s build: "not recognized"); a note that
+        # forgets `serial:` on its build step can no longer race its own test
+        serial = serial or bool(BUILD_LINE.search(line))
         cmds.append(Cmd(raw, line, serial, timeout, no, short, expect))
     return cmds, base, bad
 
@@ -150,6 +153,17 @@ def kill_tree(p):
         p.kill()
 
 
+BUILD_LINE = re.compile(r'(?:^|[\s\\/])[\w-]*build[\w-]*\.ps1\b', re.I)   # tools\x\build_y.ps1 / build.ps1 / fast_build.ps1: a build step = a barrier
+_REL_EXE = re.compile(r'^(?![A-Za-z]:|[.&\\/"\'])[\w.-]+[\\/][^\s"\']*\.exe(?=\s|$)', re.I)
+
+
+def ps_line(line):
+    """S112 (CUTFRONT, LADDERBELT: the same false FAIL twice): PowerShell reads a line that starts with a RELATIVE exe path (`out\\tools\\x.exe ...`)
+    as a module name ("The module 'out' could not be loaded"); the call operator and `.\\` run it. An absolute path, `.\\x`, `& x` or a plain
+    command is left as written."""
+    return '& .\\' + line if _REL_EXE.match(line) else line
+
+
 def run_one(c, idx, outdir, root, shell):
     slug = re.sub(r'[^A-Za-z0-9]+', '_', c.line)[:40].strip('_') or 'cmd'
     c.log = os.path.join(outdir, '%02d_%s.txt' % (idx, slug))
@@ -157,7 +171,7 @@ def run_one(c, idx, outdir, root, shell):
     t0 = time.time()
     with open(c.log, 'wb') as f:
         try:
-            p = subprocess.Popen([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', c.line], cwd=root, stdin=subprocess.DEVNULL,
+            p = subprocess.Popen([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps_line(c.line)], cwd=root, stdin=subprocess.DEVNULL,
                                  stdout=f, stderr=subprocess.STDOUT, env=env)
         except OSError as e:
             f.write(('could not start: %r\n' % e).encode())

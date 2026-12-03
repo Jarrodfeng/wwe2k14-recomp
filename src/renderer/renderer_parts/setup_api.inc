@@ -208,6 +208,12 @@ void Renderer::Impl::Shutdown() {
     allocator.Free(item.second.memory);
   }
   readback_staging.clear();
+  if (probe_buffer) {  // S114 MALIDIAG
+    vkDestroyBuffer(dev, probe_buffer, nullptr);
+    allocator.Free(probe_memory);
+    probe_buffer = VK_NULL_HANDLE;
+  }
+  ReleaseProbeTwin();   // S114 MALIDIAG: a check's twin whose frame was never collected (the device is idle here)
   for (auto& item : pipelines) vkDestroyPipeline(dev, item.second.pipeline, nullptr);
   for (auto& item : framebuffers) vkDestroyFramebuffer(dev, item.second, nullptr);
   for (auto& item : render_passes) vkDestroyRenderPass(dev, item.second, nullptr);

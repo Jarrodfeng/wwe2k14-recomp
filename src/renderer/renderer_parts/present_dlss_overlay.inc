@@ -188,23 +188,29 @@ bool Renderer::Impl::RecordPresent(VkCommandBuffer cmd, const PresentOp& present
     static bool said = false;
     if (!said) said = true, Log("[rdr] present without the full-panel clear: %d bar rectangle(s) cleared", bar_count);
   }
-  if (pipeline) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-  if (pipeline) { dyn::Applied dl; dyn::Counts dn; DynApply(cmd, dl, state, present_class, dn); DynNote(dn, present_class); }   // S111 DYNSTATE
-  VkRect2D scissor{{0, 0}, swapchain.extent()};
-  vkCmdSetViewport(cmd, 0, 1, &viewport);
-  vkCmdSetScissor(cmd, 0, 1, &scissor);
-  vkCmdSetDepthBias(cmd, 0, 0, 0);
-  const float blend[4] = {0, 0, 0, 0};
-  vkCmdSetBlendConstants(cmd, blend);
-  vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
-  vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
-  vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+  // S114 MALIDIAG: the picture's draw is one lambda, so the boot picture check's twin (present_probe.inc RecordProbeTwin) records exactly this draw into a pass of
+  // its own. `note`: the format-caps count (once, for the real pass).
   const uint32_t offsets[2] = {uint32_t(constants_offset), uint32_t(constants_offset)};
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &set, 0, nullptr);
-  if (pipeline) vkCmdDraw(cmd, 3, 1, 0, 0);
+  const auto draw_picture = [&](bool note) {
+    if (pipeline) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    if (pipeline) { dyn::Applied dl; dyn::Counts dn; DynApply(cmd, dl, state, present_class, dn); if (note) DynNote(dn, present_class); }   // S111 DYNSTATE
+    VkRect2D scissor{{0, 0}, swapchain.extent()};
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdSetDepthBias(cmd, 0, 0, 0);
+    const float blend[4] = {0, 0, 0, 0};
+    vkCmdSetBlendConstants(cmd, blend);
+    vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+    vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+    vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &set, 0, nullptr);
+    if (pipeline) vkCmdDraw(cmd, 3, 1, 0, 0);
+  };
+  draw_picture(true);
   if (overlay && !overlay->draws.empty()) RecordOverlay(cmd, slot, ring_base, present_class);  // settings parity S11
   vkCmdEndRenderPass(cmd);  // (S102 G2: the capped picture's blit is recorded by the step loop, after a stamp of its own)
+  if (probe.armed) RecordProbeTwin(cmd, noclear && pipeline != VK_NULL_HANDLE, [&] { draw_picture(false); });   // S114 MALIDIAG: the boot picture check (present_probe.h): the same draw into an image of ours
   return true;
 }
 

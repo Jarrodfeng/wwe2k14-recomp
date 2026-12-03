@@ -1,0 +1,86 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 6: DAMAGE page (a 2-row UI list at y 340..364 + 24 k): the value rows at their real y: arrows 756 / 984 (ARROWX: the DAMAGE page's glyph centres; MATCH RULES' are 740 / 1064), text 903.
+on_fail quit
+log bench: start scene mouse_rt7_options
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_options
+wait_frames 90
+press_until_state DOWN cursor 2 8 30 5 if_needed
+press_until_state A menu 20 8 60 5
+wait_frames 90
+press_until_state DOWN cursor 1 8 30 5 if_needed
+press_until_state A menu !=20 8 60 5
+wait_frames 150
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 BALANCING
+wait_frames 20
+log rt: click left 220 484 BALANCING
+mouse_click left 220 484
+wait_frames 250
+mouse_move 220 484
+wait_frames 25
+log rt: hover 220 484 DAMAGE
+wait_frames 20
+log rt: click left 220 484 DAMAGE
+mouse_click left 220 484
+wait_frames 300
+screenshot rt7_damage
+mouse_move 330 352
+wait_frames 25
+log rt: hover 330 352 row0 label
+mouse_move 756352
+wait_frames 25
+log rt: hover 756352 row0 left
+mouse_move 984352
+wait_frames 25
+log rt: hover 984352 row0 right
+mouse_move 330 376
+wait_frames 25
+log rt: hover 330 376 row1 label
+mouse_move 984352
+wait_frames 25
+log rt: hover 984352 row0 right arrow
+wait_frames 20
+log rt: click left 984352 row0 right arrow
+mouse_click left 984352
+wait_frames 60
+screenshot rt7_r0_right
+mouse_move 756352
+wait_frames 25
+log rt: hover 756352 row0 left arrow
+wait_frames 20
+log rt: click left 756352 row0 left arrow
+mouse_click left 756352
+wait_frames 60
+screenshot rt7_r0_left
+mouse_move 903 376
+wait_frames 25
+log rt: hover 903 376 row1 value text (select only)
+wait_frames 20
+log rt: click left 903 376 row1 value text (select only)
+mouse_click left 903 376
+wait_frames 60
+screenshot rt7_r1_text
+mouse_move 984376
+wait_frames 25
+log rt: hover 984376 row1 right arrow
+wait_frames 20
+log rt: click left 984376 row1 right arrow
+mouse_click left 984376
+wait_frames 60
+screenshot rt7_r1_right
+mouse_move 756376
+wait_frames 25
+log rt: hover 756376 row1 left arrow
+wait_frames 20
+log rt: click left 756376 row1 left arrow
+mouse_click left 756376
+wait_frames 60
+screenshot rt7_r1_left
+log bench: done
+wait_frames 20
+quit

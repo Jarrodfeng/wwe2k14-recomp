@@ -10,6 +10,7 @@
 #include "counts.h"  // S102 M1
 #include "outside.h"  // S102 G5
 #include "overlay.h"
+#include "present_probe.h"  // S114 MALIDIAG (std only)
 
 namespace rdr {
 
@@ -203,6 +204,13 @@ class Renderer {
   bool ReadPresent(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height);
   // S103 SHOT (review F3): true when the image is live, single-sampled and 8 bits a channel (RGBA8 / BGRA8): the only formats whose read-back is the picture as shown (16F is scaled by its own peak, RGB10A2 is refused).
   bool ImageIs8Bit(ImageId image) const;
+  // S114 MALIDIAG (present_probe.h): the boot picture check. ArmPresentProbe asks the NEXT RenderFrame that records a present to copy, after its present pass, the
+  // present source's centre pixel and (box_x, box_y) (the source's desc pixels) and the swapchain image's centre into a small host-visible buffer; false while a
+  // check is armed or not taken yet. TakePresentProbe (render thread, never waits) hands the reading back once that frame's slot fence was waited.
+  bool ArmPresentProbe(uint32_t box_x, uint32_t box_y);
+  bool TakePresentProbe(present_probe::Reading& out);
+  present_probe::DeviceFacts ProbeFacts() const;   // the device name, driver, vendor, Vulkan version, dynamic-state mask, and the present's clear lever now
+  void SetPresentNoClear(bool noclear);            // S114 MALIDIAG band-aid (boot_probe.h): RendererOptions::present_noclear, live from the next present. Render thread.
   float render_scale() const;   // S105 A1: the scale kUsageScaled images are multiplied by (fixed at Init)
   struct LiveImageInfo { uint32_t id = 0, width = 0, height = 0, format = 0; bool scaled = false; };
   std::vector<LiveImageInfo> LiveImageInfos() const;   // S105 A1 (test use): every live image with its real size and kUsageScaled flag (the units assert that only screen images are scaled)

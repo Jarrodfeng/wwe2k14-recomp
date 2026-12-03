@@ -207,6 +207,13 @@ int main() {
     };
     auto a0 = mlauncher::GameArgs(s, c);
     Check("music off: no mods flags", !has(a0, "--wwe2k14_mods=true") && count(a0, "--wwe2k14_mods_dir=") == 0);
+    // S113 LOGOSLOTS-F: every start carries the logo slot setting, once (the game's 20 by default, 100 when picked)
+    Check("logo slots: --wwe2k14_logo_slots=100 by default, once", has(a0, "--wwe2k14_logo_slots=100") && count(a0, "--wwe2k14_logo_slots=") == 1);
+    {
+      mlauncher::Settings s100;
+      s100.logo_slots = 20;  // (a hand-edited settings file: read as it is; PrepareLogoSlotsRun still floors it at the file's count)
+      Check("  --wwe2k14_logo_slots=20 from a hand-edited 20", has(mlauncher::GameArgs(s100, c), "--wwe2k14_logo_slots=20"));
+    }
     s.music = true;
     c.music_dir = "/files/mods";
     auto a1 = mlauncher::GameArgs(s, c);

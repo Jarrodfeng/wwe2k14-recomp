@@ -14,6 +14,8 @@ import android.app.ApplicationExitInfo;
 import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,6 +23,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.util.Log;
+import android.webkit.MimeTypeMap;
 import android.widget.EditText;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -54,6 +57,30 @@ public class LauncherActivity extends SDLActivity {
     // songs) and a text typed in a dialog (EV_TEXT: a = the text, b = the tag the native side gave; ok = false: cancelled).
     static final int EV_SONGS_ADDED = 11, EV_TEXT = 12;
     private static final int REQ_SONGS = 7107;
+    // S113 ANDSTORE: where the player's own files live (UserFolder.java). EV_USER_FOLDER ends a change (ok = it changed, a = what happened,
+    // "" = cancelled); REQ_FOLDER = the folder picker, REQ_STORAGE = Android 9 / 10's storage permission question.
+    static final int EV_USER_FOLDER = 13;
+    private static final int REQ_FOLDER = 7108, REQ_STORAGE = 7109;
+    // S113 ANDLOGO: pictures picked for MODS > LOGOS, copied into the launcher's staging folder (EV_LOGOS_PICKED: a = what happened; ok = at
+    // least one). = mobile_platform.h Event::kLogosPicked (tools\tests\logo_phone_test.cpp checks the number).
+    static final int EV_LOGOS_PICKED = 14;
+    private static final int REQ_LOGOS = 7110;
+    // S114 TRONSPHONE: one video picked for MODS > TRONS, copied into the launcher's staging folder (EV_VIDEO_PICKED: ok = copied, a = the
+    // copy's file name or why not, b = the purpose the launcher gave). = mobile_platform.h Event::kVideoPicked.
+    static final int EV_VIDEO_PICKED = 15;
+    private static final int REQ_VIDEO = 7111;
+    private static final String[] VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".bik2"};  // the files the game plays as a tron (src\tron_slots_core.h kTronExts)
+    private String pendingLogoDir;  // the staging folder of the picture picker that is open
+    private String pendingFolder;  // the shared folder waiting for All files access
+    private boolean askedAccess;   // the system's All files access screen (or Android 9 / 10's question) is open for pendingFolder
+    // (review) the activity has paused since the access screen was asked for: only the onResume after that is the way back from it. The
+    // folder picker's answer (onActivityResult) is delivered just before an onResume of its own, which must not read "not allowed".
+    private boolean leftForAccess;
+    private long moveSaidAt;       // when the last progress line of a move was sent (the move's thread only)
+    // S113 ANDSTORE review: copies into the player's folder still running (ADD DLC, songs, IMPORT SAVE: each on its own thread, into a
+    // folder the native side named before). A move waits for them (startMove); the native side keeps those buttons off while a move runs.
+    // A guard: the structural form is one writer lane for the player's folder that resolves the folder when it runs.
+    private static final java.util.concurrent.atomic.AtomicInteger copiesRunning = new java.util.concurrent.atomic.AtomicInteger();
     private static final String[] SONG_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".wma", ".aac", ".ogg", ".opus", ".oga", ".mp4"};  // = audio_import::kExts
     // What the audio picker is for (lane 297): "@library" / "@new" = several files, each keeps its name; digits = one file saved as <id>.<ext> (a wrestler's theme).
     // The whole value travels back in the answer (EV_SONGS_ADDED's b), so the launcher knows the purpose even if it was recreated meanwhile.
@@ -90,14 +117,21 @@ public class LauncherActivity extends SDLActivity {
             pendingDir = savedInstanceState.getString("pendingDir");
             String st = savedInstanceState.getString("pendingStem");
             if (st != null) pendingStem = st;
+            pendingFolder = savedInstanceState.getString("pendingFolder");  // S113 ANDSTORE
+            askedAccess = savedInstanceState.getBoolean("askedAccess");
+            leftForAccess = askedAccess;  // (a rebuilt activity was away)
         }
         super.onCreate(savedInstanceState);
+        HighRefresh.ask(this, "launcher");  // S112 SCROLLFEEL: the screen's fastest mode for the launcher window (OPPO holds 60 otherwise)
         // Back = the launcher's own page back (the main page leaves the app). Android 13+ with predictive back
         // (the manifest opts in) sends it here; older versions send the Back key to SDL, which the native side reads.
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback = () -> event(EV_BACK, true, null, null);
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
+        // S113 ANDSTORE: a move of the player's files that an app kill interrupted is finished now (the launcher shows "moving" meanwhile).
+        String unfinished = UserFolder.moving(this);
+        if (unfinished != null) startMove(unfinished.equals(UserFolder.APP) ? null : new File(unfinished), true);
     }
 
     // Session 95 (LADDER): the folder a picker is for (DLC, saves, drivers) is kept when Android recreates this activity while the
@@ -107,6 +141,8 @@ public class LauncherActivity extends SDLActivity {
         super.onSaveInstanceState(out);
         if (pendingDir != null) out.putString("pendingDir", pendingDir);
         out.putString("pendingStem", pendingStem);
+        if (pendingFolder != null) out.putString("pendingFolder", pendingFolder);  // S113 ANDSTORE
+        out.putBoolean("askedAccess", askedAccess);
     }
 
     @Override
@@ -148,12 +184,15 @@ public class LauncherActivity extends SDLActivity {
         }
     }
 
-    private boolean gameProcessAlive() {
+    private boolean gameProcessAlive() { return processAlive(":game"); }
+
+    // Is this app's process with that name ending (":game", ":viewer") alive.
+    private boolean processAlive(String suffix) {
         ActivityManager am = getSystemService(ActivityManager.class);
         List<ActivityManager.RunningAppProcessInfo> running = am != null ? am.getRunningAppProcesses() : null;
         if (running == null) return false;
         for (ActivityManager.RunningAppProcessInfo p : running)
-            if (p.processName != null && p.processName.endsWith(":game")) return true;
+            if (p.processName != null && p.processName.endsWith(suffix)) return true;
         return false;
     }
 
@@ -338,6 +377,78 @@ public class LauncherActivity extends SDLActivity {
         });
     }
 
+    /**
+     * S113 ANDLOGO: pick pictures for LOGOS (the MODS page), several at once. Each is copied into dir twice (copyLogos): its own bytes as
+     * pick<ms>_<kk>.orig.<ext> (kept later in the player's folder as 2K14_LOGO<N>.<ext>) and, decoded by Android, as pick<ms>_<kk>.png, the
+     * picture the launcher writes into the save (src\launcher\logo_write.h). The answer is EV_LOGOS_PICKED.
+     */
+    public void jPickLogos(String dir) {
+        runOnUiThread(() -> {
+            pendingLogoDir = dir;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(i, REQ_LOGOS);
+        });
+    }
+
+    /**
+     * S114 TRONSPHONE: pick one video for MODS > TRONS (a superstar's tron, a new custom tron). It is copied into dir under its own name
+     * (the launcher then moves it into the mods folder's titantron folder); the answer is EV_VIDEO_PICKED. purpose is the launcher's tag,
+     * carried back unchanged (kept in pendingStem, which survives a rebuilt activity).
+     */
+    public void jPickVideo(String dir, String purpose) {
+        runOnUiThread(() -> {
+            pendingDir = dir;
+            pendingStem = purpose == null ? "" : purpose;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"video/*", "application/octet-stream"});
+            startActivityForResult(i, REQ_VIDEO);
+        });
+    }
+
+    /** S114 TRONSPHONE: copies the picked video into dir (jPickVideo), through a ".part" renamed when whole. */
+    private void copyVideo(Uri u, File dir, String purpose) {
+        try {
+            String name = displayName(u).replaceAll("[\\\\/:*?\"<>|]", "_").replaceAll("^\\.+", "");
+            String lower = name.toLowerCase(Locale.ROOT);
+            boolean known = false;
+            for (String e : VIDEO_EXTS) if (lower.endsWith(e)) known = true;
+            if (!known) {  // a name with no video extension (some apps give none): its type says which
+                String type = getContentResolver().getType(u);
+                String ext = type == null ? null : MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+                if ("video/quicktime".equals(type)) ext = "mov";
+                if (ext != null && (ext.equals("mp4") || ext.equals("mov") || ext.equals("mkv"))) { name = name + "." + ext; known = true; }
+            }
+            if (!known) {
+                event(EV_VIDEO_PICKED, false, name + " is not a video the game plays (MP4, MOV, MKV or BIK2)", purpose);
+                return;
+            }
+            dir.mkdirs();
+            long need = sizeOf(u);
+            if (need > 0 && dir.getUsableSpace() < need + (64L << 20)) {
+                event(EV_VIDEO_PICKED, false, "Not enough free storage for this video: it needs " + (need >> 20) + " MB and the phone has "
+                        + (dir.getUsableSpace() >> 20) + " MB free.", purpose);
+                return;
+            }
+            File out = new File(dir, name), part = new File(dir, name + ".part");
+            try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(part)) {
+                if (in == null) throw new java.io.IOException("cannot read");
+                byte[] buf = new byte[1 << 20];
+                for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+            }
+            out.delete();
+            if (!part.renameTo(out)) {
+                part.delete();
+                event(EV_VIDEO_PICKED, false, "The video could not be saved", purpose);
+                return;
+            }
+            event(EV_VIDEO_PICKED, true, name, purpose);
+        } catch (Throwable t) {  // never an uncaught exception on the copy thread (a vanished file, a full phone ...)
+            Log.w(TAG, "launcher: video copy failed", t);
+            event(EV_VIDEO_PICKED, false, "The video could not be copied: " + t.getMessage(), purpose);
+        }
+    }
+
     /** Lane 286: a one-line text box (renaming a song). The answer is EV_TEXT with the same tag. */
     public void jPromptText(String title, String initial, String tag) {
         runOnUiThread(() -> {
@@ -414,6 +525,86 @@ public class LauncherActivity extends SDLActivity {
         event(EV_SONGS_ADDED, copied > 0, msg, purpose);  // ok = something was copied (the rest is in the message)
     }
 
+    /** S113 ANDLOGO: copies the picked pictures into dir (jPickLogos). Each file through a ".part" first, renamed when whole. */
+    private void copyLogos(ArrayList<Uri> uris, File dir) {
+        try {
+            copyLogosImpl(uris, dir);
+        } catch (Throwable t) {  // never an uncaught exception on the copy thread (a vanished file, a picture too big to decode ...)
+            Log.w(TAG, "launcher: logo copy crashed", t);
+            event(EV_LOGOS_PICKED, false, "The pictures could not be copied: " + t, null);
+        }
+    }
+
+    private void copyLogosImpl(ArrayList<Uri> uris, File dir) {
+        dir.mkdirs();
+        long need = 0;
+        for (Uri u : uris) need += sizeOf(u);
+        if (need > 0 && dir.getUsableSpace() < 2 * need + (64L << 20)) {
+            event(EV_LOGOS_PICKED, false, "Not enough free storage for these pictures: the phone has " + (dir.getUsableSpace() >> 20)
+                    + " MB free.", null);
+            return;
+        }
+        final long stamp = System.currentTimeMillis();
+        int added = 0, notPicture = 0, failedCount = 0;
+        String failed = null;
+        for (int k = 0; k < uris.size(); k++) {
+            Uri u = uris.get(k);
+            String name = displayName(u);
+            String ext = extOf(name);
+            if (ext.length() < 2 || ext.length() > 6) {  // no extension in the name: the type's
+                String mime = getContentResolver().getType(u);
+                String e = mime == null ? null : MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                ext = e == null ? ".img" : "." + e.toLowerCase(Locale.ROOT);
+            }
+            String base = String.format(Locale.ROOT, "pick%d_%02d", stamp, k + 1);
+            File orig = new File(dir, base + ".orig" + ext), png = new File(dir, base + ".png"), part = new File(dir, base + ".part");
+            try {
+                try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(part)) {
+                    if (in == null) throw new java.io.IOException("cannot read");
+                    byte[] buf = new byte[1 << 20];
+                    for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                }
+                if (!part.renameTo(orig)) throw new java.io.IOException("cannot rename");
+                // The picture the game reads: Android's decoder (JPEG, PNG, WebP, HEIF, GIF, BMP ...), under 2048 px a side, as a PNG.
+                // (S113 ANDLOGO review) ImageDecoder (API 28, the app's minimum), not BitmapFactory: it turns the picture upright by its
+                // EXIF orientation. A phone camera's JPEG is stored sideways with an orientation tag, which BitmapFactory ignores.
+                Bitmap bm;
+                try {
+                    bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(orig), (decoder, info, source) -> {
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);  // (compress reads the pixels back)
+                        int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight()), sample = 1;
+                        while (big / (sample * 2) >= 1024) sample *= 2;
+                        decoder.setTargetSampleSize(sample);
+                    });
+                } catch (ImageDecoder.DecodeException notDecodable) {  // not a picture this phone can open
+                    bm = null;
+                }
+                if (bm == null) {
+                    orig.delete();
+                    notPicture++;
+                    continue;
+                }
+                try (OutputStream o = new FileOutputStream(part)) {
+                    if (!bm.compress(Bitmap.CompressFormat.PNG, 100, o)) throw new java.io.IOException("cannot write the PNG");
+                } finally {
+                    bm.recycle();
+                }
+                if (!part.renameTo(png)) throw new java.io.IOException("cannot rename");
+                added++;
+            } catch (Exception e) {
+                Log.w(TAG, "launcher: logo copy failed for " + u, e);
+                part.delete();
+                orig.delete();
+                png.delete();
+                if (failed == null) failed = name;
+                failedCount++;
+            }
+        }
+        String msg = added + " picture(s) added" + (notPicture > 0 ? ", " + notPicture + " not a picture the phone can open" : "")
+                + (failed != null ? ", " + (failedCount > 1 ? failed + " and " + (failedCount - 1) + " more" : failed) + " failed" : "");
+        event(EV_LOGOS_PICKED, added > 0, msg, null);
+    }
+
     public void jShare(String[] paths) {
         runOnUiThread(() -> {
             ArrayList<Uri> uris = new ArrayList<>();
@@ -469,6 +660,126 @@ public class LauncherActivity extends SDLActivity {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(i, REQ_TRONZIP);
         });
+    }
+
+    // ------------------------------------------------------------------ S113 ANDSTORE: the player's files folder (UserFolder.java decides)
+
+    /** state, the folder of mods / dlc / game, the save folder, the shared folder offered first (mobile_platform.h GetUserFolder). */
+    public String[] jUserFolder() {
+        return new String[] {UserFolder.state(this), UserFolder.root(this).getAbsolutePath(), UserFolder.saves(this).getAbsolutePath(),
+                UserFolder.defaultDir().getAbsolutePath()};
+    }
+
+    /** how: "download" (Download/WWE 2K14), "pick" (the system's folder picker), "app" (back into the app's own folder). Ends with EV_USER_FOLDER. */
+    public void jChangeUserFolder(String how) {
+        runOnUiThread(() -> {
+            if ("app".equals(how)) {
+                startMove(null, false);
+                return;
+            }
+            if ("download".equals(how)) {
+                withAccess(UserFolder.defaultDir());
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
+                            "primary:" + android.os.Environment.DIRECTORY_DOWNLOADS));
+            try {
+                startActivityForResult(i, REQ_FOLDER);
+            } catch (Exception e) {
+                Log.w(TAG, "launcher: no folder picker", e);
+                event(EV_USER_FOLDER, false, "This phone has no folder picker: use the Download folder instead.", null);
+            }
+        });
+    }
+
+    // A shared folder needs All files access (Android 11+: the system's own screen; 9 / 10: the storage permission question). The answer
+    // comes back through onResume / onRequestPermissionsResult (afterAccess).
+    private void withAccess(File dir) {
+        if (UserFolder.allowed(this)) {
+            startMove(dir, false);
+            return;
+        }
+        pendingFolder = dir.getAbsolutePath();
+        askedAccess = true;
+        leftForAccess = false;
+        if (Build.VERSION.SDK_INT >= 30) {
+            event(EV_MESSAGE, true, "Allow All files access for WWE 2K14, then come back", null);
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                } catch (Exception e2) {
+                    Log.w(TAG, "launcher: no All files access screen", e2);
+                    askedAccess = false;
+                    pendingFolder = null;
+                    event(EV_USER_FOLDER, false, "This phone has no All files access screen: your files stay where they are.", null);
+                }
+            }
+        } else {
+            requestPermissions(new String[] {android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_STORAGE);
+        }
+    }
+
+    private void afterAccess() {
+        if (!askedAccess) return;
+        askedAccess = false;
+        leftForAccess = false;
+        String dir = pendingFolder;
+        pendingFolder = null;
+        if (dir == null) return;
+        if (UserFolder.allowed(this)) startMove(new File(dir), false);
+        else event(EV_USER_FOLDER, false, "All files access was not allowed: your files stay where they are.", null);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (askedAccess) leftForAccess = true;  // (review) the access screen took the front
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (Build.VERSION.SDK_INT >= 30 && leftForAccess) afterAccess();  // back from the All files access screen
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode != REQ_STORAGE) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);  // SDL's own requests
+            return;
+        }
+        afterAccess();
+    }
+
+    // The move on its own thread (a copy can take minutes): a progress line every 2 s, then EV_USER_FOLDER. resume = finishing one an app
+    // kill interrupted.
+    private void startMove(File target, boolean resume) {
+        // (review) Nothing else may write the player's folder while it moves: a copy still running would land half in the old place, the
+        // game or the Superstar Importer (its own processes) would write into the old folder. (A resume runs at process start: none run.)
+        String busy = resume ? null
+                : copiesRunning.get() > 0 ? "Files are still being copied in (DLC, songs or a save): move your files when that is done."
+                : processAlive(":game") ? "The game is still running: close it, then move your files."
+                : processAlive(":viewer") ? "The Arena Viewer / Superstar Importer is still open: close it, then move your files." : null;
+        if (busy != null) {
+            event(EV_USER_FOLDER, false, busy, null);
+            return;
+        }
+        event(EV_MESSAGE, true, resume ? "Finishing the move of your files..." : "Moving your files...", null);
+        new Thread(() -> {
+            UserFolder.Result r = UserFolder.move(this, target, resume, (done, total) -> {
+                long now = System.currentTimeMillis();
+                if (now - moveSaidAt < 2000) return;
+                moveSaidAt = now;
+                event(EV_MESSAGE, true, "Moving your files: " + (done >> 20) + " of " + (total >> 20) + " MB", null);
+            });
+            Log.i(TAG, "launcher: user folder " + (r.ok ? "changed" : "unchanged") + ": " + r.message);
+            event(EV_USER_FOLDER, r.ok, r.message, null);
+        }, "wwe2k14-user-folder").start();
     }
 
     /** GET the address (GitHub's latest release) on a thread; the body and the HTTP status go back as EV_UPDATE. */
@@ -718,7 +1029,14 @@ public class LauncherActivity extends SDLActivity {
                 else if (data.getData() != null) uris.add(data.getData());
                 final String dir = pendingDir;
                 event(EV_MESSAGE, true, "Copying " + uris.size() + " file(s)...", null);
-                new Thread(() -> copyDlc(uris, new File(dir)), "wwe2k14-dlc").start();
+                copiesRunning.incrementAndGet();  // S113 ANDSTORE review: a move waits for it
+                new Thread(() -> {
+                    try {
+                        copyDlc(uris, new File(dir));
+                    } finally {
+                        copiesRunning.decrementAndGet();
+                    }
+                }, "wwe2k14-dlc").start();
                 return;
             }
             case REQ_EXPORT: {
@@ -740,6 +1058,7 @@ public class LauncherActivity extends SDLActivity {
                 if (!ok || data.getData() == null) return;
                 final Uri uri = data.getData();
                 final File dir = new File(pendingDir);
+                copiesRunning.incrementAndGet();  // S113 ANDSTORE review: a move waits for it
                 new Thread(() -> {
                     try (InputStream in = getContentResolver().openInputStream(uri)) {
                         int n = SaveZip.importTo(in, dir);
@@ -747,6 +1066,8 @@ public class LauncherActivity extends SDLActivity {
                     } catch (Exception e) {
                         Log.w(TAG, "launcher: import failed", e);
                         event(EV_SAVES_IMPORTED, false, "Import failed: " + e.getMessage(), null);
+                    } finally {
+                        copiesRunning.decrementAndGet();
                     }
                 }, "wwe2k14-import").start();
                 return;
@@ -781,13 +1102,63 @@ public class LauncherActivity extends SDLActivity {
                 final String dir = pendingDir, purpose = pendingStem;
                 if (dir == null) return;
                 event(EV_MESSAGE, true, "Copying " + uris.size() + " song(s)...", null);
-                new Thread(() -> copySongs(uris, new File(dir), purpose), "wwe2k14-songs").start();
+                copiesRunning.incrementAndGet();  // S113 ANDSTORE review: a move waits for it
+                new Thread(() -> {
+                    try {
+                        copySongs(uris, new File(dir), purpose);
+                    } finally {
+                        copiesRunning.decrementAndGet();
+                    }
+                }, "wwe2k14-songs").start();
+                return;
+            }
+            case REQ_LOGOS: {  // S113 ANDLOGO (MODS > LOGOS)
+                if (!ok) return;
+                ArrayList<Uri> uris = new ArrayList<>();
+                if (data.getClipData() != null)
+                    for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+                else if (data.getData() != null) uris.add(data.getData());
+                final String dir = pendingLogoDir;
+                if (uris.isEmpty() || dir == null) return;
+                event(EV_MESSAGE, true, "Copying " + uris.size() + " picture(s)...", null);
+                new Thread(() -> copyLogos(uris, new File(dir)), "wwe2k14-logos").start();  // (into the app's own folder: no move waits for it)
+                return;
+            }
+            case REQ_VIDEO: {  // S114 TRONSPHONE (MODS > TRONS)
+                final String dir = pendingDir, purpose = pendingStem;
+                if (!ok || data.getData() == null || dir == null) {
+                    event(EV_VIDEO_PICKED, false, "", purpose);  // (cancelled: the launcher says nothing)
+                    return;
+                }
+                final Uri uri = data.getData();
+                event(EV_MESSAGE, true, "Copying the video...", null);
+                copiesRunning.incrementAndGet();  // (into the player's files folder, beside titantron: a move of that folder waits for it)
+                new Thread(() -> {
+                    try {
+                        copyVideo(uri, new File(dir), purpose);
+                    } finally {
+                        copiesRunning.decrementAndGet();
+                    }
+                }, "wwe2k14-video").start();
                 return;
             }
             case REQ_TRONZIP: {  // Session 98 (IMPORT TRON PREVIEWS)
                 if (!ok || data.getData() == null) return;
                 final Uri uri = data.getData();
                 event(EV_TRONZIP_PICKED, true, uri.toString(), displayName(uri));
+                return;
+            }
+            case REQ_FOLDER: {  // S113 ANDSTORE: the folder picker's answer
+                if (!ok || data.getData() == null) {
+                    event(EV_USER_FOLDER, false, "", null);
+                    return;
+                }
+                File dir = UserFolder.fromTree(this, data.getData());
+                if (dir == null) {
+                    event(EV_USER_FOLDER, false, "That place has no folder the game can use: choose one on the phone's storage or its SD card.", null);
+                    return;
+                }
+                withAccess(UserFolder.rootFor(dir));  // (S113 review, decision 6) a WWE 2K14 folder of ours inside the picked one
                 return;
             }
             default:

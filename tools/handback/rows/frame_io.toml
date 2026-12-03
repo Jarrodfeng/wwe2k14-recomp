@@ -1,0 +1,4 @@
+name = "frame_io"
+order = 172
+reads = '''the launchers' and the viewer's per-frame draw paths (src\launcher_mobile, src\launcher, src\assets\view and what they include): disk work without an event / stamp guard'''
+script = 'tools/lint/frame_io_lint.py'

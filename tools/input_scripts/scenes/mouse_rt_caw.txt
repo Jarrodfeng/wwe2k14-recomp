@@ -1,0 +1,340 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK: CREATIONS > SUPERSTAR > NEW: the template grid, then the editor tabs (value pages). Question: do cells / arrows / rows of the grid and of each tab take hover and click and how does the walk end.
+# Every step logs "rt: ..." so the game log's [wwe2k14][mouse] lines can be cut per step. Mouse points are in the game's 1280 x 720 screen.
+# Run: tools\bench\run_list.ps1 -Scripts <this> (frozen save mirrored per run; nothing saved). The route only drives the mouse: where a page needs the pad to get
+# there, it is a pad press with a state wait, so a mouse step that is not taken does not lose the later steps.
+on_fail quit
+log bench: start scene mouse_rt_caw
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press A
+wait_frames 150
+press_until_state A seq 76 5 120
+wait_frames 900
+log rt: caw template grid up
+screenshot rt_caw_grid
+log rt: step 1: the grid: hover cells (the grid sits over the lower half), click one (the pick)
+log rt: sweep caw grid begins
+mouse_move 199 409
+wait_frames 20
+log rt: hover 199 409 caw grid
+mouse_move 330 409
+wait_frames 20
+log rt: hover 330 409 caw grid
+mouse_move 460 409
+wait_frames 20
+log rt: hover 460 409 caw grid
+mouse_move 590 409
+wait_frames 20
+log rt: hover 590 409 caw grid
+mouse_move 720 409
+wait_frames 20
+log rt: hover 720 409 caw grid
+mouse_move 850 409
+wait_frames 20
+log rt: hover 850 409 caw grid
+mouse_move 980 409
+wait_frames 20
+log rt: hover 980 409 caw grid
+mouse_move 199 459
+wait_frames 20
+log rt: hover 199 459 caw grid
+mouse_move 330 459
+wait_frames 20
+log rt: hover 330 459 caw grid
+mouse_move 460 459
+wait_frames 20
+log rt: hover 460 459 caw grid
+mouse_move 590 459
+wait_frames 20
+log rt: hover 590 459 caw grid
+mouse_move 720 459
+wait_frames 20
+log rt: hover 720 459 caw grid
+mouse_move 850 459
+wait_frames 20
+log rt: hover 850 459 caw grid
+mouse_move 980 459
+wait_frames 20
+log rt: hover 980 459 caw grid
+mouse_move 199 509
+wait_frames 20
+log rt: hover 199 509 caw grid
+mouse_move 330 509
+wait_frames 20
+log rt: hover 330 509 caw grid
+mouse_move 460 509
+wait_frames 20
+log rt: hover 460 509 caw grid
+mouse_move 590 509
+wait_frames 20
+log rt: hover 590 509 caw grid
+mouse_move 720 509
+wait_frames 20
+log rt: hover 720 509 caw grid
+mouse_move 850 509
+wait_frames 20
+log rt: hover 850 509 caw grid
+mouse_move 980 509
+wait_frames 20
+log rt: hover 980 509 caw grid
+mouse_move 199 559
+wait_frames 20
+log rt: hover 199 559 caw grid
+mouse_move 330 559
+wait_frames 20
+log rt: hover 330 559 caw grid
+mouse_move 460 559
+wait_frames 20
+log rt: hover 460 559 caw grid
+mouse_move 590 559
+wait_frames 20
+log rt: hover 590 559 caw grid
+mouse_move 720 559
+wait_frames 20
+log rt: hover 720 559 caw grid
+mouse_move 850 559
+wait_frames 20
+log rt: hover 850 559 caw grid
+mouse_move 980 559
+wait_frames 20
+log rt: hover 980 559 caw grid
+log rt: sweep caw grid ends
+screenshot rt_caw_grid_hover
+log rt: click left 330 409 grid cell (2, 0)
+mouse_click left 330 409
+wait_frames 120
+screenshot rt_caw_grid_click1
+wait_frames 300
+screenshot rt_caw_after_pick
+log rt: step 2: tab 1 value page: rows (guess x 400..900, y 200..560), click row, click arrows
+log rt: tab 0
+log rt: sweep caw tab0 begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 caw tab0
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 caw tab0
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 caw tab0
+mouse_move 300 270
+wait_frames 20
+log rt: hover 300 270 caw tab0
+mouse_move 640 270
+wait_frames 20
+log rt: hover 640 270 caw tab0
+mouse_move 980 270
+wait_frames 20
+log rt: hover 980 270 caw tab0
+mouse_move 300 340
+wait_frames 20
+log rt: hover 300 340 caw tab0
+mouse_move 640 340
+wait_frames 20
+log rt: hover 640 340 caw tab0
+mouse_move 980 340
+wait_frames 20
+log rt: hover 980 340 caw tab0
+mouse_move 300 410
+wait_frames 20
+log rt: hover 300 410 caw tab0
+mouse_move 640 410
+wait_frames 20
+log rt: hover 640 410 caw tab0
+mouse_move 980 410
+wait_frames 20
+log rt: hover 980 410 caw tab0
+mouse_move 300 480
+wait_frames 20
+log rt: hover 300 480 caw tab0
+mouse_move 640 480
+wait_frames 20
+log rt: hover 640 480 caw tab0
+mouse_move 980 480
+wait_frames 20
+log rt: hover 980 480 caw tab0
+mouse_move 300 550
+wait_frames 20
+log rt: hover 300 550 caw tab0
+mouse_move 640 550
+wait_frames 20
+log rt: hover 640 550 caw tab0
+mouse_move 980 550
+wait_frames 20
+log rt: hover 980 550 caw tab0
+log rt: sweep caw tab0 ends
+screenshot rt_caw_tab0_hover
+log rt: click left 640 340 tab0 row centre
+mouse_click left 640 340
+wait_frames 60
+screenshot rt_caw_tab0_c1
+log rt: click left 1000 340 tab0 right-of-row
+mouse_click left 1000 340
+wait_frames 60
+screenshot rt_caw_tab0_c2
+log rt: click left 300 340 tab0 left-of-row
+mouse_click left 300 340
+wait_frames 60
+screenshot rt_caw_tab0_c3
+press RB
+wait_frames 120
+log rt: tab 1
+log rt: sweep caw tab1 begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 caw tab1
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 caw tab1
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 caw tab1
+mouse_move 300 270
+wait_frames 20
+log rt: hover 300 270 caw tab1
+mouse_move 640 270
+wait_frames 20
+log rt: hover 640 270 caw tab1
+mouse_move 980 270
+wait_frames 20
+log rt: hover 980 270 caw tab1
+mouse_move 300 340
+wait_frames 20
+log rt: hover 300 340 caw tab1
+mouse_move 640 340
+wait_frames 20
+log rt: hover 640 340 caw tab1
+mouse_move 980 340
+wait_frames 20
+log rt: hover 980 340 caw tab1
+mouse_move 300 410
+wait_frames 20
+log rt: hover 300 410 caw tab1
+mouse_move 640 410
+wait_frames 20
+log rt: hover 640 410 caw tab1
+mouse_move 980 410
+wait_frames 20
+log rt: hover 980 410 caw tab1
+mouse_move 300 480
+wait_frames 20
+log rt: hover 300 480 caw tab1
+mouse_move 640 480
+wait_frames 20
+log rt: hover 640 480 caw tab1
+mouse_move 980 480
+wait_frames 20
+log rt: hover 980 480 caw tab1
+mouse_move 300 550
+wait_frames 20
+log rt: hover 300 550 caw tab1
+mouse_move 640 550
+wait_frames 20
+log rt: hover 640 550 caw tab1
+mouse_move 980 550
+wait_frames 20
+log rt: hover 980 550 caw tab1
+log rt: sweep caw tab1 ends
+screenshot rt_caw_tab1_hover
+log rt: click left 640 340 tab1 row centre
+mouse_click left 640 340
+wait_frames 60
+screenshot rt_caw_tab1_c1
+log rt: click left 1000 340 tab1 right-of-row
+mouse_click left 1000 340
+wait_frames 60
+screenshot rt_caw_tab1_c2
+log rt: click left 300 340 tab1 left-of-row
+mouse_click left 300 340
+wait_frames 60
+screenshot rt_caw_tab1_c3
+press RB
+wait_frames 120
+log rt: tab 2
+log rt: sweep caw tab2 begins
+mouse_move 300 200
+wait_frames 20
+log rt: hover 300 200 caw tab2
+mouse_move 640 200
+wait_frames 20
+log rt: hover 640 200 caw tab2
+mouse_move 980 200
+wait_frames 20
+log rt: hover 980 200 caw tab2
+mouse_move 300 270
+wait_frames 20
+log rt: hover 300 270 caw tab2
+mouse_move 640 270
+wait_frames 20
+log rt: hover 640 270 caw tab2
+mouse_move 980 270
+wait_frames 20
+log rt: hover 980 270 caw tab2
+mouse_move 300 340
+wait_frames 20
+log rt: hover 300 340 caw tab2
+mouse_move 640 340
+wait_frames 20
+log rt: hover 640 340 caw tab2
+mouse_move 980 340
+wait_frames 20
+log rt: hover 980 340 caw tab2
+mouse_move 300 410
+wait_frames 20
+log rt: hover 300 410 caw tab2
+mouse_move 640 410
+wait_frames 20
+log rt: hover 640 410 caw tab2
+mouse_move 980 410
+wait_frames 20
+log rt: hover 980 410 caw tab2
+mouse_move 300 480
+wait_frames 20
+log rt: hover 300 480 caw tab2
+mouse_move 640 480
+wait_frames 20
+log rt: hover 640 480 caw tab2
+mouse_move 980 480
+wait_frames 20
+log rt: hover 980 480 caw tab2
+mouse_move 300 550
+wait_frames 20
+log rt: hover 300 550 caw tab2
+mouse_move 640 550
+wait_frames 20
+log rt: hover 640 550 caw tab2
+mouse_move 980 550
+wait_frames 20
+log rt: hover 980 550 caw tab2
+log rt: sweep caw tab2 ends
+screenshot rt_caw_tab2_hover
+log rt: click left 640 340 tab2 row centre
+mouse_click left 640 340
+wait_frames 60
+screenshot rt_caw_tab2_c1
+log rt: click left 1000 340 tab2 right-of-row
+mouse_click left 1000 340
+wait_frames 60
+screenshot rt_caw_tab2_c2
+log rt: click left 300 340 tab2 left-of-row
+mouse_click left 300 340
+wait_frames 60
+screenshot rt_caw_tab2_c3
+press RB
+wait_frames 120
+log rt: step 3: wheel and right click
+mouse_wheel 2
+wait_frames 40
+screenshot rt_caw_wheel
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 120
+screenshot rt_caw_right
+log bench: done
+wait_frames 20
+quit

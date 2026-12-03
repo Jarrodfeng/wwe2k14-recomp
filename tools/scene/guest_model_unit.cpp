@@ -1242,7 +1242,7 @@ struct LogoWorld {
   uint32_t id7 = 0, id4 = 0, idD = 0, E = 0, comp = 0, model = 0;
   uint32_t hdr7 = 0;
   static constexpr uint32_t kBgra = 0xC14u;
-  explicit LogoWorld(bool callback, uint32_t buf = 0, int32_t diffuse_t = 0, bool with_logo_keys = true) {
+  explicit LogoWorld(bool callback, uint32_t buf = 0, int32_t diffuse_t = 0, bool with_logo_keys = true, bool switch_on = true) {
     w.phys.b.assign(0x200000, 0);
     Born(true, kCreatorLoader, 0x82BAA6C0u);
     id7 = Add8888(w, Phys::kBase, 256, 256, 0, kBgra, false, 31, pat7);
@@ -1265,6 +1265,7 @@ struct LogoWorld {
     w.m.put32(comp + 100, buf), w.m.put32(comp + 116, set0), w.m.put32(comp + 120, set1), w.m.put32(comp + 124, set0);   // (+124: what an unbounded buf = 2 would read)
     w.m.put32(E + 2608, comp);
     w.m.put32(model + 324, callback ? gm::kLogoCb : 0u), w.m.put32(model + 328, E);
+    w.m.put32(model + gm::kOffEditSwitch, switch_on ? 1u : 0u);   // S114 LOGOLAYER: the registry switch (on while a logo page is open)
   }
   gm::ModelRead Read() { return gm::ReadModel(w.m, model); }
   const auto Phys_() const { return [this](uint32_t a, uint32_t n, uint8_t* d) { return w.phys.read(a, n, d); }; }
@@ -1346,6 +1347,36 @@ static void CheckLogo() {
     LogoWorld z(true, 0, 0, false);   // both keys 0
     gm::ModelRead rz = z.Read();
     Check(!rz.logo.has, "A5c (b): a logo set whose keys are 0 is refused");
+  }
+  // (e) S114 LOGOLAYER: the logo pictures take part only while the model's registry switch [m+604] is on (sub_82C04DF0 +0xBB4: the +392 registry, EDIT/CSS, the logo rows, only then). A model with the
+  // callback whose layers still hold the last logo-page picture but whose switch is off (a character built outside the logo pages, sub_822E7570) reads no logo words and builds no logo pictures; the
+  // same model with the switch on reads both keys, and each flip moves the layout key, so the Planner reads the model again. Plant 80 = the switch is not read (the old rule).
+  {
+    LogoWorld lw(true, 0, 0, true, false);
+    gm::ModelRead r = lw.Read();
+    gm::TexResolver res;
+    lw.Settle(res, r, 100);
+    GuestModelTables g;
+    gm::BlobSender bs;
+    gm::AppendModelRows(r, g, bs, 100);
+    SceneTables t;
+    t.guest_models = g;
+    guestmodel::Store logo_store;
+    logo_store.Absorb(t);
+    assets::Model lmdl;
+    guestmodel::BuildStats st;
+    const bool built = guestmodel::BuildModel(t, logo_store, lw.model, lmdl, st);
+    const bool hidden = built && r.parts_ok == 1 && !r.logo.has && r.logo_state[0] == kGtMissing && r.logo_state[1] == kGtMissing && g.parts.size() == 1 && !g.parts[0].logo7_tex &&
+                        !g.parts[0].logo4_tex && !lmdl.meshes.empty() && lmdl.meshes[0].material >= 0 && lmdl.materials[size_t(lmdl.meshes[0].material)].logo7 < 0 &&
+                        lmdl.materials[size_t(lmdl.meshes[0].material)].logo4 < 0 && st.logo_parts == 0;
+    Check(hidden, "LOGOLAYER (e): a model with the logo callback but the switch [m+604] off reads no logo words and builds no logo pictures (the left-over logo layer is not drawn)");
+    lw.w.m.put32(lw.model + gm::kOffEditSwitch, 1);
+    const gm::ModelRead on = lw.Read();
+    Check(on.logo.has && on.logo.key[0] == lw.id7 && on.logo.key[1] == lw.id4 && on.layout_key != r.layout_key,
+          "LOGOLAYER (e): the same model with the switch on reads both logo keys, and the flip moves the layout key (the Planner reads it again)");
+    lw.w.m.put32(lw.model + gm::kOffEditSwitch, 0);
+    const gm::ModelRead back = lw.Read();
+    Check(!back.logo.has && back.layout_key == r.layout_key, "LOGOLAYER (e): the switch back off drops the logo words again (the layout key is the switch-off model's)");
   }
   // (c) bool 150 follows kGmDiffuseT0: the part's diffuse sampler is texture index 0 -> the flag -> the material -> bit 22 of Bools word 4 (Bools[1].x); index 1 -> no flag, the bit stays off
   {
@@ -2543,6 +2574,7 @@ int main(int argc, char** argv) {
   if (plant >= 31 && plant <= 35) gm::g_gm_tex_plant = plant;               // 34 (CTX2): allow_8888 off; 35: the 8888 in-place refresh off (frozen pictures)
   if (plant == 78) gm::g_gm_tex_plant = 39;                                  // S111 KEYFRESH: a failed first read erases its record and leaves its watch behind (the old rule)
   if (plant == 79) gm::g_gm_tex_plant = 40;                                  // S111 KEYFRESH: an entry's old header stays watched when its header changes (the old rule)
+  if (plant == 80) gm::g_gm_logo_plant = 5;                                  // S114 LOGOLAYER: the registry switch [m+604] is not read (the callback alone draws the logo layers)
   CheckForged();
   CheckVariants();
   CheckOracle();

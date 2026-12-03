@@ -5,7 +5,9 @@ r"""q vtable: the slots of a vtable (a table of code addresses) and the reverse 
 
 ADDR is the first slot (offset +0 of the table). The table is read from the game image (out/harness/index/image.bin, the
 initial values of read-only data) word by word and ends at the first word that is not the start of a function of the q
-index (the index's `funcs`; the same set `q fn` uses for "data words pointing at it"). Each slot shows: index (and byte
+index (the index's `funcs`; the same set `q fn` uses for "data words pointing at it"), or (S114 LODGE) at the next vtable
+START above it, the rule of tools/q/vtcut.py that `q class` and the field index use (an RTTI vtable, or an address a lis pair
+builds whose word is a function: the next class's table, e.g. a mixin's table runs into its object's). Each slot shows: index (and byte
 offset), the address of the data word, the target function, its db name (db/*.json, if any), and a one-line summary of
 `q decomp --fields` (reads / writes / calls and the first fields; built and cached by qdecomp).
 --of FUNC: the data words that point at FUNC (the index's `ptrs`), each placed in its table. A table is the RTTI vtable
@@ -17,6 +19,7 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 import struct
 import sys
 
@@ -62,11 +65,29 @@ def is_func(con, a, cache={}):
     return cache[key]
 
 
-def read_table(con, img, base, limit=MAX_SLOTS):
-    """-> [(slot, word_addr, target)] from base to the first non-function word."""
+def next_start(con, img, base):
+    """S114 LODGE: the first vtable start above base within MAX_SLOTS words (tools/q/vtcut.py's rule: an RTTI vtable, or a lis-pair immediate
+    of the q index whose word is a function), or None (none there, or an index without those tables)"""
+    hi = base + 4 * MAX_SLOTS
+    out = []
+    try:
+        r = con.execute('SELECT MIN(vt) FROM rtti_vtable WHERE vt > ? AND vt < ?', (base, hi)).fetchone()
+        if r and r[0] is not None:
+            out.append(r[0])
+        for (v,) in con.execute('SELECT DISTINCT value FROM imms WHERE value > ? AND value < ? ORDER BY value', (base, min(hi, out[0] if out else hi))):
+            if is_func(con, img.word(v)):
+                out.append(v)
+                break
+    except sqlite3.OperationalError:
+        return None
+    return min(out) if out else None
+
+
+def read_table(con, img, base, limit=MAX_SLOTS, end=None):
+    """-> [(slot, word_addr, target)] from base to the first non-function word, or to `end` (next_start: the next vtable's start)."""
     out = []
     a = base
-    while len(out) < limit:
+    while len(out) < limit and (end is None or a < end):
         w = img.word(a)
         if not is_func(con, w):
             break
@@ -106,7 +127,8 @@ def fname(con, a):
 
 def slots_of(con, img, base, nslots, only, summary):
     names = db_names()
-    tbl = read_table(con, img, base)
+    end = next_start(con, img, base)
+    tbl = read_table(con, img, base, end=end)
     if not tbl:
         w = img.word(base)
         raise VtError(f'0x{base:08X}: the word there is {"unreadable" if w is None else "0x%08X" % w}, not a function start: '
@@ -125,7 +147,12 @@ def slots_of(con, img, base, nslots, only, summary):
         rows.append({'slot': slot, 'offset': slot * 4, 'word': f'0x{at:08X}', 'target': fname(con, tgt),
                      'target_addr': f'0x{tgt:08X}', 'db_name': names.get(tgt),
                      'summary': sums.get(tgt) if summary else None})
-    return {'vtable': f'0x{base:08X}', 'table_slots': total, 'shown': len(rows), 'slots': rows}
+    return {'vtable': f'0x{base:08X}', 'table_slots': total, 'shown': len(rows), 'slots': rows, 'ends': ends_text(base, total, end)}
+
+
+def ends_text(base, total, end):
+    """where the table was cut, for the header line"""
+    return f'ends at the next vtable start 0x{end:08X}' if end is not None and base + 4 * total >= end else 'ends at the first non-function word'
 
 
 def has_tables(con):
@@ -192,7 +219,7 @@ def main(argv, con, resolve):
         if a.json:
             print(json.dumps(r, indent=1))
             return 0
-        print(f'vtable {r["vtable"]}: {r["table_slots"]} slots; showing {len(r["slots"])}')
+        print(f'vtable {r["vtable"]}: {r["table_slots"]} slots ({r.get("ends", "ends at the first non-function word")}); showing {len(r["slots"])}')
         for s in r['slots']:
             print(f'  slot {s["slot"]:>3} (+{s["offset"]:<4}) {s["target"]}' + (f' [{s["db_name"]}]' if s['db_name'] else '') + f'  {s["first"]}')
         return 0
@@ -202,7 +229,7 @@ def main(argv, con, resolve):
     if a.json:
         print(json.dumps(r, indent=1))
         return 0
-    print(f'vtable {r["vtable"]}: {r["table_slots"]} slots (ends at the first non-function word); showing {r["shown"]}')
+    print(f'vtable {r["vtable"]}: {r["table_slots"]} slots ({r["ends"]}); showing {r["shown"]}')
     for s in r['slots']:
         print(f'  slot {s["slot"]:>3} (+{s["offset"]:<4}) word {s["word"]}  -> {s["target"]}' + (f'  [{s["db_name"]}]' if s['db_name'] else ''))
         if s['summary']:

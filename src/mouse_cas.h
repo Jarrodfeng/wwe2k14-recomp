@@ -5,6 +5,9 @@
 // Arm) presses UP / DOWN each tick the game fills that mixin until the row P+48 is the one under the pointer, then A on a click.
 // Row rects: the page's own layout (mouse_cas_core RowAt). The mouse stands down while a cas_driver owner (go-to / pick / row verb) presses.
 // A point on no row of a settled list page is not taken: the listener's other handlers see it as before this lane.
+// S114 ARMCORES: the row and the click are ONE mouse_ask word (they were separate atomics: a step could read a hover's older row
+// with a new click's flag and press A on the wrong row, and its `click = false` could drop a click stored meanwhile); the step's move
+// count is the game thread's own, started over when the word's serial changes; the hover memory is the UI thread's own.
 // Out of scope (own rect readers): the tab bar (LB / RB, and its LB / RB indicators), the part edit page, parts panel, colour picker,
 // OTHER tab, slider / EDIT LAYERS overlays.
 #pragma once
@@ -16,6 +19,8 @@
 #include <cstdint>
 
 #include "cas_driver.h"
+#include "mouse_ask.h"  // the row and the click with who armed them, one word with its serial
+#include "mouse_script_core.h"  // ArmedBy
 #include "mouse_cas_core.h"
 #include "mouse_cas_tabs.h"  // S111 FIXCAS: the tab dots' span, named in a missed click's log line
 #include "mouse_press.h"
@@ -30,11 +35,14 @@ static_assert(core::kUp == mouse_press::kUp && core::kDown == mouse_press::kDown
               core::kLb == mouse_press::kLb && core::kRb == mouse_press::kRb);
 
 struct Ask {
-  std::atomic<int> row{-1};        // the row the pointer is on (the step's target)
-  std::atomic<bool> click{false};  // a click is pending: press A once there
-  std::atomic<int> hover{-1};      // the row the last move armed (a move within one row arms once) ...
-  std::atomic<uint32_t> hover_page{0};  // ... on this page (a row of the page a click opened is a new row)
-  std::atomic<int> moves{0};       // UP / DOWN presses the armed step has sent (core::kMaxMoves ends it)
+  // UI thread -> game thread: the row the pointer is on (the step's target) and act 1 = a click (press A once there), one word.
+  mouse_ask::AskCell ask;
+  // UI thread: the row the last move armed (a move within one row arms once) on this page (a row of the page a click opened is new).
+  int hover = -1;
+  uint32_t hover_page = 0;
+  // Game thread: the UP / DOWN presses sent for the ask whose serial is `walk` (core::kMaxMoves ends it; a new ask starts over).
+  uint16_t walk = 0;
+  int moves = 0;
 };
 inline Ask& A() {
   static Ask a;
@@ -56,8 +64,11 @@ inline uint32_t ListStep(uint32_t mixin, bool& done) {
     done = true;
     return 0;
   }
-  if (core::Word(mixin + mouse_press::kPressWord)) {  // the player's own press in this tick wins (S111 WIRE): the ask ends
-    A().click = false;
+  Ask& a = A();
+  const mouse_ask::Ask k = a.ask.Load();  // the row, the click and who armed them, one load
+  if (k.serial != a.walk) a.walk = k.serial, a.moves = 0;
+  if (core::Word(mixin + mouse_press::kPressWord)) {  // the player's own press in this tick wins (S111 WIRE): the ask ends (as read)
+    a.ask.ClearIf(k);
     done = true;
     return 0;
   }
@@ -66,9 +77,8 @@ inline uint32_t ListStep(uint32_t mixin, bool& done) {
     done = true;
     return 0;
   }
-  Ask& a = A();
-  const uint32_t bits = core::ListPressOf(mixin, a.row.load(), a.click.load(), a.moves.load(), done);
-  if (bits == core::kUp || bits == core::kDown) a.moves.fetch_add(1);
+  const uint32_t bits = core::ListPressOf(mixin, k.target, k.select(), a.moves, done);
+  if (bits == core::kUp || bits == core::kDown) ++a.moves;
   return bits;
 }
 
@@ -112,9 +122,10 @@ inline bool OnMove(float ux, float uy) {
     a.hover = -1;
     return false;
   }
-  if (row == a.hover.load() && P == a.hover_page.load()) return true;
-  if (a.click.load() && mouse_press::Live(P + core::kPMixin)) return true;  // a pending click wins while its step can still spend it
-  a.hover_page = P, a.hover = row, a.row = row, a.click = false, a.moves = 0;
+  if (row == a.hover && P == a.hover_page) return true;
+  if (a.ask.Load().select() && mouse_press::Live(P + core::kPMixin)) return true;  // a pending click wins while its step can spend it
+  a.hover_page = P, a.hover = row;
+  a.ask.Click(mouse_ask::Ask{row, 0}, mouse_script::ArmedBy());  // the row as a hover (it replaces a click no step can spend any more)
   mouse_press::Arm(P + core::kPMixin, &ListStep);
   LogAsk("hover", ux, uy, row);
   return true;
@@ -129,7 +140,8 @@ inline bool OnClick(float ux, float uy) {
     LogAsk("click", ux, uy, -1);
     return false;
   }
-  a.hover_page = P, a.hover = row, a.row = row, a.moves = 0, a.click = true;
+  a.hover_page = P, a.hover = row;
+  a.ask.Click(row, mouse_script::ArmedBy());  // the row and its A, one store
   mouse_press::Arm(P + core::kPMixin, &ListStep);
   LogAsk("click", ux, uy, row);
   return true;

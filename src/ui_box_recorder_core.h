@@ -88,6 +88,31 @@ inline Box ToScreen(const Box& b, const Transform& t) {
   return r;
 }
 
+// S114 RECORDER: the box of the points one vertex mapping left (n x / y pairs). The 2D objects' shared mapping (slot +140,
+// sub_82BCAB78) maps each corner of a drawn quad by the object's matrix +96 (times its parent's at +160), then by the global 2D
+// transform: the points are already in the 1280 x 720 screen, turn and scale applied. Not set when a point is not finite, or the
+// box is empty or larger than kMaxExtent.
+inline Box PointsBox(const float* xy, int n) {
+  Box b;
+  for (int i = 0; i < n; ++i) {
+    const float x = xy[2 * i], y = xy[2 * i + 1];
+    if (!std::isfinite(x) || !std::isfinite(y)) return Box{};
+    if (!b.set) {
+      b = Box{x, y, x, y, true};
+      continue;
+    }
+    b.x0 = std::min(b.x0, x), b.y0 = std::min(b.y0, y), b.x1 = std::max(b.x1, x), b.y1 = std::max(b.y1, y);
+  }
+  b.set = b.set && b.x1 > b.x0 && b.y1 > b.y0 && b.x1 - b.x0 < kMaxExtent && b.y1 - b.y0 < kMaxExtent;
+  return b;
+}
+
+// The screen box of one drawn element: a leaf of kinds 5..8 (`quads`) keeps the union of the quads its objects' draws mapped
+// (already screen units: PointsBox); the other kinds the union of their setter boxes (layout units) through the 2D transform.
+inline Box DrawnScreenBox(bool quads, const Box& setter_box, const Box& quad_box, const Transform& t) {
+  return quads ? quad_box : ToScreen(setter_box, t);
+}
+
 // One drawn element: its layout (the draw's r3), its index in the layout's element array, the record keys of the outermost
 // and the innermost record node being drawn (-1 when none), its item kind, and its box in the 1280 x 720 screen.
 struct Drawn {

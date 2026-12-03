@@ -2,7 +2,7 @@
 # loaded in the match). Use with --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_skip_entrances=true
 # --wwe2k14_snapshot_trigger=PATH; this script writes nothing itself: create PATH (first line = the snapshot NAME) once
 # the log says "snap: in match". Waits 1,800 match frames for it, then quits. Snapshots: logs/snap_NNN_NAME_D.bin /
-# _H.bin (512 MB, game memory: stays under out\). on_fail quit.
+# _H.bin (512 MB plus every CYMem heap range outside the physical view, game memory: stays under out\). on_fail quit.
 on_fail quit
 log snap: start
 wait_file SaveData.Dat 36000

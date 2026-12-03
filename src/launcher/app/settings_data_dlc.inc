@@ -23,7 +23,8 @@
     ImGui::TextColored(gd_.ok ? kGood : kBad, "%s", gd_.message.c_str());
     if (!wizard && gd_.ok) {
       RefreshLogos(false);
-      if (logo_.save_exists) ImGui::TextColored(kGood, "Save found (%d of 20 logo slots used).", kLogoSlots - logo_.Free());
+      if (logo_.save_exists)
+        ImGui::TextColored(kGood, "Save found (%d of %d logo slots used).", int(logo_.slots.size()) - logo_.Free(), int(logo_.slots.size()));
       else ImGui::TextColored(kWarn, "No save yet: the game makes one the first time you play.");
     }
   }
@@ -57,19 +58,16 @@
                                                    "ESPA\xC3\x91" "OL", "ITALIANO"};
 
   // ---------------- DLC (Session 32; Jarrod: in Settings -> GAME, beside the game files)
-  // The packs in the DLC folder (dlc_catalog.h Scan), refreshed at most every `max_age_s` seconds or when the folder
-  // changes. Scanning reads each pack's catalog and checks its listed files: a few hundred file checks.
+  // The packs in the DLC folder (dlc_catalog.h Scan), read once and again when the folder changes, on Look again / a new folder (`force`)
+  // and after ReadAgain (a page opens, the window comes back, the game closed; S112 FRAMEIOCLEAR: it was every 10 / 30 s while a page
+  // drew). Scanning reads each pack's catalog and checks its listed files: a few hundred file checks.
   std::vector<wwe2k14::dlc::Pack> dlc_packs_;
   fs::path dlc_scanned_;
-  std::chrono::steady_clock::time_point dlc_checked_{};
   bool dlc_folder_exists_ = false;
 
-  void RefreshDlc(int max_age_s) {
-    const auto now = std::chrono::steady_clock::now();
-    if (dlc_scanned_ == paths_.dlc && dlc_checked_.time_since_epoch().count() &&
-        now - dlc_checked_ < std::chrono::seconds(max_age_s))
-      return;
-    dlc_checked_ = now, dlc_scanned_ = paths_.dlc;
+  void RefreshDlc(bool force = false) {
+    if (!force && dlc_read_ && dlc_scanned_ == paths_.dlc) return;
+    dlc_read_ = true, dlc_scanned_ = paths_.dlc;
     std::error_code ec;
     dlc_folder_exists_ = fs::is_directory(paths_.dlc, ec);
     try {
@@ -162,7 +160,7 @@
   }
   // The text for Report a problem: pack names and states only (never files).
   std::string DlcReportText() {
-    RefreshDlc(0);
+    RefreshDlc(true);
     std::string t = std::string("DLC: ") + (s.dlc ? "on" : "off") + ", folder " + PathStr(paths_.dlc) +
                     (dlc_folder_exists_ ? "" : " (not there)") + ", " + std::to_string(dlc_packs_.size()) + " pack(s)\n";
     for (const auto& p : dlc_packs_)
@@ -173,7 +171,7 @@
 
   void DlcSection() {
     const float d = Dpi();
-    RefreshDlc(10);  // and at once on Look again / a new folder
+    RefreshDlc();  // and at once on Look again / a new folder
     OptionToggle("USE MY DLC", s.dlc, true,
                  "Your own downloadable content, read straight from your files (nothing is copied or changed): the "
                  "packages as copied from your console's drive, or packs you extracted (one folder each, with "
@@ -181,14 +179,14 @@
     std::string shown = s.dlc_dir.empty() ? PathStr(paths_.dlc) : s.dlc_dir;
     ImGui::SetNextItemWidth(-230 * d);
     if (ImGui::InputTextWithHint("##dlc", "e.g. D:\\Games\\WWE2K14\\dlc", &shown, ImGuiInputTextFlags_EnterReturnsTrue))
-      s.dlc_dir = shown, Reload(), RefreshDlc(0);
+      s.dlc_dir = shown, Reload(), RefreshDlc(true);
     ImGui::SameLine();
     if (ImGui::Button("Folder...##dlc", ImVec2(110 * d, 0)))
-      if (auto f = PickFolder(hwnd_, L"Pick the folder with your DLC packs")) s.dlc_dir = PathStr(*f), Reload(), RefreshDlc(0);
+      if (auto f = PickFolder(hwnd_, L"Pick the folder with your DLC packs")) s.dlc_dir = PathStr(*f), Reload(), RefreshDlc(true);
     ImGui::SameLine();
-    if (ImGui::Button("Look again", ImVec2(-1, 0))) RefreshDlc(0);
+    if (ImGui::Button("Look again", ImVec2(-1, 0))) RefreshDlc(true);
     if (!s.dlc_dir.empty()) {
-      if (ImGui::SmallButton("Use the usual folder")) s.dlc_dir.clear(), Reload(), RefreshDlc(0);
+      if (ImGui::SmallButton("Use the usual folder")) s.dlc_dir.clear(), Reload(), RefreshDlc(true);
       ImGui::SameLine();
       ImGui::TextDisabled("(dlc next to your game files)");
     }

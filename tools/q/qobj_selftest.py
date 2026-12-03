@@ -110,6 +110,13 @@ def real():
     check('real 0x82037A18 exits 0 with the class, the constructor\'s db name and the global', rc == 0 and 'smart_menu_ctor' in s and '0x8392945C' in s
           and 'q class 0x82037A74: 4 slots' in s, s[:300])
     check('real 0x82037A18: the layout and the claims sections are filled', '== layout (q struct)' in s and 'SmartMenu' in s and 'names 0x8283FE70' in s, '')
+    import qfact
+    fn, close = qobj.pages_one_connection()      # S112 QOBJFAST: one connect for all addresses, the answers of qfact.documented_in
+    addrs = (0x8283FE70, 0x82037A74, 0x8392945C, 0x82037A18, 0x82000001)
+    same = all(fn(a) == qfact.documented_in(a) for a in addrs)
+    close()
+    check('real pages_one_connection: the same rows as qfact.documented_in, address by address', same, '')
+    twin('real pages_one_connection: no address has a page', not any(qfact.documented_in(a) for a in addrs))
 
 
 def main():

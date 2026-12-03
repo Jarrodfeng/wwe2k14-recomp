@@ -242,7 +242,7 @@ def ours_model(read, plant_parse=None):
     term), hooks {id: stage}, push [member], late_bodies bool, gm_preds frozenset"""
     probs = []
     m = {'phases': [], 'order_opaque': False, 'turns': [], 'turn_of': {}, 'classes': [], 'ranks': [], 'rank_else': None, 'place_ranks': set(), 'late_cat': None,
-         'hooks': {}, 'push': [], 'late_bodies': False, 'gm_preds': frozenset()}
+         'hooks': {}, 'push': [], 'late_bodies': False, 'gm_preds': frozenset(), 'rekeyed_rank': None}
     rec = read(RECORD)
     body = body_of(rec, r'^bool FrontEnd::Record\(') if rec else None
     if not body:
@@ -258,6 +258,8 @@ def ours_model(read, plant_parse=None):
                 tok = 'OPAQUE'
             elif re.search(r'for \(const Item& it : blended\) emit\(it\)', code):
                 tok = 'BLENDED'
+            elif re.search(r'for \(const Item& it : rekeyed\) emit\(it\)', code):
+                tok = 'REKEYED'   # S112 CUTFRONT: the blended list's re-keyed rank, drawn in its own loop after Stage::BeforeRekeyed
             elif re.search(r'post_pass_->Record\(', code):
                 tok = 'POST'
             elif re.search(r'DrawFlashesAfterPost\(', code) and not (re.search(r'\bg_plant_', code) and not re.search(r'!g_plant_', code)):
@@ -314,6 +316,8 @@ def ours_model(read, plant_parse=None):
         sb = body_of(code_only(see), r'inline bool SeeThroughBefore\(') or ''
         m['place_ranks'], pp = X.place_ranks(sb, code_only(see))   # S111 REKEYORDER2: (ra == 1 || ra == kRankRekeyed)
         probs += pp
+        rr = re.search(r'inline constexpr int kRankRekeyed = (\d+);', code_only(see))   # S112 CUTFRONT: the rank FrontEnd::Record's `rekeyed` loop draws
+        m['rekeyed_rank'] = int(rr.group(1)) if rr else None
         if any(X.PLACE_LATE in p.split('+') for p, _ in m['ranks']):
             lt = read(DRAW_LISTS)
             m['late_cat'], lp = X.late_list_cat(code_only(lt) if lt else '')
@@ -394,7 +398,8 @@ def ours_key(m, f, scene='default'):
             return None, 'blended list (rank not read)'
         idx = [m['classes'].index(r) for r in rows]
         sub = 'G' if rk in m['place_ranks'] else (min(idx), max(idx))
-        return (ph.index('BLENDED'), rk, sub), f'blended list rank {rk}' + (' (the game\'s list order, by place)' if sub == 'G' else f', record row {"+".join(rows)}')
+        late = rk == m.get('rekeyed_rank') and 'REKEYED' in ph   # S112 CUTFRONT: the re-keyed rank's own loop, after Stage::BeforeRekeyed
+        return (ph.index('REKEYED' if late else 'BLENDED'), rk, sub), f'blended list rank {rk}' + (' after Stage::BeforeRekeyed' if late else '') + (' (the game\'s list order, by place)' if sub == 'G' else f', record row {"+".join(rows)}')
     if kind == 'hook':
         st = m['hooks'].get(f.ours[1])
         if st is None or st not in ph:
@@ -531,10 +536,38 @@ def first_text(r):
     return side(r['game'], r['a'], r['b']), side(r['ours'], r['a'], r['b'])
 
 
+# S112 SHAPE-TIMING: a report's words -> the families they name (a family's own name parts and its `why` text; no hand list), most shared words first
+FAM_STOP = {'the', 'and', 'own', 'every', 'other', 'its', 'their', 'with', 'one', 'for', 'flag', 'bit', 'group', 'slot', 'row', 'mark', 'last', 'drawn', 'set',
+            'object', 'node', 'pass', 'key', 'category', 'cat', 'doc', 'name', 'below', 'recorded', 'walk', 'opaque', 'blended', 'effect'}
+MAX_WORD_FAMS = 3
+
+
+def stem(w):
+    w = w.lower().strip("'")
+    if w.endswith('ies') and len(w) > 4:
+        return w[:-3] + 'y'
+    if re.search(r'(?:sh|ch|x|ss)es$', w):
+        return w[:-2]
+    if w.endswith('s') and not re.search(r'(?:ss|as|us|is)$', w) and len(w) > 3:
+        return w[:-1]
+    return w
+
+
+def fam_vocab(f):
+    return {stem(w) for w in re.findall(r"[A-Za-z']{3,}", f.name.replace('_', ' ') + ' ' + (f.why or ''))} - FAM_STOP
+
+
+def families_for(words, fams=None):
+    ws = {stem(w) for w in words} - FAM_STOP
+    hits = [(-len(fam_vocab(f) & ws), i, f.name) for i, f in enumerate(fams or FAMILIES) if fam_vocab(f) & ws]
+    return [n for _k, _i, n in sorted(hits)[:MAX_WORD_FAMS]]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='q draworder', description=__doc__.split('\n')[0])
     ap.add_argument('--flag', nargs='*', default=None, help='only these verdicts (DIFF / UNSETTLED / OK)')
     ap.add_argument('--fam', default=None, help='only pairs with this family')
+    ap.add_argument('--words', nargs='+', default=None, help='only pairs with a family these words name (families_for: its name and why text; q brief RE_ORDER)')
     ap.add_argument('--ref', default=None, help='our code at this git ref (the doc stays the working tree\'s)')
     ap.add_argument('--families', action='store_true', help='each family: game category / state, our list / place')
     ap.add_argument('--arena', type=int, default=None, help='beside each DIFF row: can the two families overlap on screen in this arena (q overlap; unknown where a family has no file geometry)')
@@ -548,6 +581,11 @@ def main(argv=None):
     rows = res['rows']
     if a.fam:
         rows = [r for r in rows if a.fam in (r['a'], r['b'])]
+    if a.words:   # S112 SHAPE-TIMING: the pairs with a family the report's words name
+        word_fams = families_for(a.words)
+        rows = [r for r in rows if r['a'] in word_fams or r['b'] in word_fams]
+        if not a.json:
+            print(f"draworder --words: families {', '.join(word_fams) or 'none'} (their name and why text share a word with the report)")
     counts = {}
     for r in rows:
         counts[r['order']] = counts.get(r['order'], 0) + 1

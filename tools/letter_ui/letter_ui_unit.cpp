@@ -40,7 +40,7 @@ static Entry Make(std::initializer_list<std::pair<int, int>> rows, bool vs) {
   e.vs = vs;
   return e;
 }
-static const char* Name(lu::Box b) { return b == lu::Box::Regular ? "Regular" : b == lu::Box::Small ? "Small" : "None"; }
+static const char* Name(lu::Box b) { return b == lu::Box::Regular ? "Regular" : b == lu::Box::Small ? "Small" : b == lu::Box::List ? "List" : "None"; }
 static void Expect(const char* what, const Entry& e, int k, lu::Box want) {
   const lu::Box got = lu::SizeFor(e.rows, k, e.vs);
   Check(got == want, std::string("SizeFor ") + what + " row " + std::to_string(k) + ": want " + Name(want) + " got " + Name(got));
@@ -327,6 +327,32 @@ static void EvenCapCases() {
   Check(lu::PlaceBar(lu::PlaceBox(old, lu::Box::Regular, true, 0, 0), att, old, 0).refused, "the old two-row height 64 at an even scale is refused");
 }
 
+// S112 ABCSCREENS: the list-only screen's panel (entry 16: one centre row) gets the List box, LEFT of the selected row, whatever its side byte.
+static void ListCases() {
+  const Entry list = Make({{0, 1}}, false);
+  Check(lu::ListBox(list.rows, 0) == lu::Box::List, "ListBox: the list-only screen's centre row gets the List box");
+  Check(lu::ListBox(list.rows, 1) == lu::Box::None && lu::ListBox(list.rows, 6) == lu::Box::None, "ListBox: an empty row or an index out of range gets none");
+  const Entry ref = Make({{1, 1}}, false);
+  Check(lu::ListBox(ref.rows, 0) == lu::Box::None, "ListBox: a referee / manager row gets none");
+  lu::BoxLayout d;
+  lu::PieceSizes att;
+  att.lw = att.rw = 32, att.cw = 192, att.h = 32;
+  for (int side : {0, 1, 2}) {
+    const lu::Placed p = lu::PlaceBox(d, lu::Box::List, false, side, 2.0f);
+    const std::string w = "List box side " + std::to_string(side) + ": ";
+    Check(Near(p.cx, -d.list_cx) && Near(p.cy, d.list_cy) && Near(p.w, d.list_w) && Near(p.h, d.list_h), w + "centre and size from the table, on the LEFT whatever the side byte");
+    Check(AbsX(320, p.x0()) >= 0 && p.x0() + p.w <= -256, w + "between the screen's left edge and the selected row's frame (512 wide, centred on the bar at x 320)");
+    Check(Near(p.ul_y - p.row2_y, d.small_ul_dy) && Near(p.ul_x, p.text_x + 2.0f) && Near(p.text_x, p.cx) && Near(p.row_scale2, d.small_scale), w + "text centred, the Small box's scale and line");
+    Check(!lu::PlaceBar(p, att, d, 0).refused, w + "the box fits its two even caps and a middle");
+  }
+  Check(lu::StripRow2(L("ABQRS"), 'R', lu::Box::List, d.dim) == lu::StripRow2(L("ABQRS"), 'R', lu::Box::Small, d.dim), "the List box shows what the Small box shows (LT current RT)");
+  lu::BoxLayout o;
+  std::string err;
+  Check(lu::ParseLayout("list_cx=250,list_cy=-5,list_w=60,list_h=24,list_anchor=font001_ovr", o, &err) == 5 && err.empty() && Near(o.list_cx, 250) && Near(o.list_cy, -5) &&
+            o.list_anchor == "font001_ovr",
+        "the List box's numbers and anchor can be overridden for a run");
+}
+
 int main() {
   SizeCases();
   StripCases();
@@ -336,6 +362,7 @@ int main() {
   UnderlineCases();
   PlaceCases();
   EvenCapCases();
+  ListCases();
   std::printf("%d checks, %d failed\n", g_checks, g_fail);
   std::printf("%s letter_ui_unit\n", g_fail ? "FAIL" : "PASS");
   return g_fail ? 1 : 0;

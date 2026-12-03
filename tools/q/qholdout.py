@@ -75,7 +75,32 @@ def chunk_excluded(file, text):
     for m in re.finditer(r'^note: (\S+)', str(text), re.M):
         if stem_of(m.group(1)) in ex:
             return True
-    return False
+    return bool(_cite_rx(frozenset(ex)).search(str(text)))
+
+
+_CITE = {}
+
+
+def _cite_rx(ex):
+    """S112 guard rail 1: a page / db row / summary chunk that CITES an excluded note (its path, STEM.md, or the bare stem when it is
+    5+ characters and so cannot be an ordinary word) is excluded too, so a hit-rate run counts only answers the new mapping produced."""
+    rx = _CITE.get(ex)
+    if rx is None:
+        longs = sorted((s for s in ex if len(s) >= 5 and not s.isdigit()), key=len, reverse=True)
+        alls = sorted(ex, key=len, reverse=True)
+        parts = []
+        if alls:
+            parts.append(r'(?:[\\/](?:%s)(?:\.md)?(?![\w-]))|(?:(?<![\w-])(?:%s)\.md)' % ('|'.join(map(re.escape, alls)), '|'.join(map(re.escape, alls))))
+        if longs:
+            parts.append(r'(?<![\w-])(?:%s)(?![\w-])' % '|'.join(map(re.escape, longs)))
+        # S112 22:3x: a short stem (RLV, A2, DTP) leaked: ring.md cites "RLV row 12". Short stems with a capital letter match as a whole
+        # case-sensitive token too; that over-hides a little (an "A2" grid cell), which only makes a hit-rate run harder, never easier.
+        shorts = sorted((s for s in ex if len(s) < 5 and re.search(r'[A-Z]', s)), key=len, reverse=True)
+        if shorts:
+            parts.append(r'(?<![\w-])(?:%s)(?![\w-])' % '|'.join(map(re.escape, shorts)))
+        rx = re.compile('|'.join(parts) if parts else r'(?!x)x')
+        _CITE[ex] = rx
+    return rx
 
 
 def selftest():
@@ -103,6 +128,11 @@ def selftest():
                 and chunk_excluded('db/other.json', '0x1 [x] c\nnote: docs/renderer/AAA.md (t)') and not chunk_excluded('db/claims/s111_CCC.json', 'note: docs/x/CCC.md')
                 and not chunk_excluded('db/x/s111_BBB.json', '')):
             fails.append('chunk_excluded')
+        os.environ[ENV] = 'FIXSTORY,S-2'
+        if not (chunk_excluded('docs/systems/x.md', 'the gate (FIXSTORY, review)') and chunk_excluded('docs/systems/x.md', 'see s101/S-2.md')
+                and chunk_excluded('docs/systems/x.md', 'an S-2 row') and not chunk_excluded('docs/systems/x.md', 'FIXSTORY2 says')
+                and not chunk_excluded('docs/systems/x.md', 'an s-2 row')):
+            fails.append('citation of an excluded note (S112)')
     finally:
         os.environ.pop(ENV, None)
         if old is not None:

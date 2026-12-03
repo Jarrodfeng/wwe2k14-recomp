@@ -40,9 +40,8 @@ PLANTS = {
     'a test run builds (review S2 dropped)': (' || a.built_for_this || a.test_run)', ' || a.built_for_this)'),
     'built-for-this ignored (a build loop)': (' || a.built_for_this || a.test_run', ' || a.test_run'),
     'the check read before the filters': ('  if (a.build_running) return Step::kWait;', '  const bool need = check();\n  if (a.build_running) return Step::kWait;'),
-    'a helper offered PLAY WITHOUT THEM': ('return t == Then::kPlay; }', 'return true; }'),
-    "PLAY's wait line changed": ('default: return "Your superstars are being built into the game: the game starts when that is done";',
-                                 'default: return "Your superstars are being built into the game";'),
+    "PLAY's wait line changed": ('kWaitText = "Your superstars are being built into the game: the game starts when that is done";',
+                                 'kWaitText = "Your superstars are being built into the game";'),
 }
 bad_count = 0
 for name, (old, new) in PLANTS.items():

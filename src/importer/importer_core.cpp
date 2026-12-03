@@ -14,15 +14,18 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <atomic>
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <thread>
 
 #include "../assets/char_mods.h"
 #include "../dlc_catalog.h"
 #include "../tron_slots_core.h"  // S110 TRONSLOT: the custom tron numbers
 #include "../xctd_file.h"
 #include "asset_ids.h"  // S110 BANKID: every asset number of an import (his entrance bank, victory, plate) is asked there
+#include "gap_seats.h"  // S112 GAPSEATS: the game's unused gap ids, the second set of seats (after 397..499)
 #include "bc3.h"
 #include "enex_rows.h"  // S110 ENEX: the DLC pac's per-character entrance rows (/ENEX/BIN, /ENEX/LSD)
 #include "entrance_fx.h"  // S110 ENTFX: the entrance's scene objects / particles (gm, prtcls pacs)
@@ -31,6 +34,7 @@
 #include "../seat_bind_core.h"  // S110 LIBSIZE-2: the migration's check re-targets the reference identity's rows to the old pack's seat (RetargetCard / RetargetName)
 #include "pack_fit.h"  // Session 101: the game's DLC view + the "does the pack fit" rule (shared with src\dlc.h and the launchers)
 #include "pack_io.h"
+#include "attire_save.h"  // S112 ATTCORE review: his file keeps what his attire rows replaced (ModelOf undoes them; library_file.h)
 #include "screen_text.h"  // S110 SEAT-C: LastGameProblem's sentences
 #include "pack_entry.h"  // S110: the pack's one type-21 catalog entry + its bundle records
 #include "slot_retire.h"  // S105 IMP: retired slots (a new import never inherits a save's old row)
@@ -834,8 +838,63 @@ static std::set<int> UsedByPacks(const std::string& dlc_dir) {
   return used;
 }
 
+// S112 GAPSEATS (docs\research\s112\GAPSEATS.md): the gap ids (gap_seats.h) THIS player's files use, so never a seat: a gap id whose chEtc PRO row
+// is a character (not blank) in the disc's or any pack's chEtc, or that is a music id (a character's PRO music word +576 / +592, or a value of the
+// /ENEX/LSD music list 2 of the disc's or a pack's DLC pac): the game asks Play_MUS_<id> for a seat's character and src\superstars.h RemapMusic
+// would take that theme over. Every gap id when the disc's chEtc cannot be read (no game files: no gap seat is offered).
+static std::set<int> GapBlocked(const launcher::GameFiles& game_in, const std::string& dlc_dir) {
+  std::set<int> out;
+  launcher::GameFiles game;
+  game.SetRoot(game_in.root());
+  auto disc = [&](const std::string& rel, Bytes& d) {
+    d.clear();
+    if (!game.image_error().empty() || !game.Exists(rel) || !game.Stream(rel, [&](const uint8_t* p, size_t n) { d.insert(d.end(), p, p + n); })) return false;
+    d = Unxctd(std::move(d));
+    return !d.empty();
+  };
+  auto rows = [&](const Bytes& d) {  // a chEtc pac's PRO rows (asset_ids.h AddRosterIds' blank-row rule)
+    io::Pac p;
+    std::string e;
+    std::vector<io::Leaf> lv;
+    io::Entry* pro = nullptr;
+    if (!io::ReadPac(d, p, e) || !(pro = p.Find("CHAR", "PRO ")) || !io::ReadPach(io::Decode(pro->blob), lv)) return false;
+    for (const io::Leaf& l : lv) {
+      const Bytes r = io::Decode(l.raw);
+      if (r.size() < 604) continue;
+      if (io::L16(&r[580]) == l.id && io::L16(&r[576]) == 255) continue;  // a blank row: carries nothing
+      out.insert(int(l.id));
+      out.insert(int(io::L16(&r[576])));
+      out.insert(int(io::L16(&r[592])));
+    }
+    return true;
+  };
+  auto music = [&](const Bytes& d) {  // /ENEX/LSD list 2 (s16 music id per 8-byte record), as UsedByPacks reads it
+    io::Pac p;
+    std::string e;
+    std::vector<io::Leaf> lists;
+    io::Entry* lsd = nullptr;
+    if (!io::ReadPac(d, p, e) || !(lsd = p.Find("ENEX", "LSD ")) || !io::ReadPach(io::Decode(lsd->blob), lists)) return;
+    for (const io::Leaf& l : lists) {
+      if (l.id != 2) continue;
+      const Bytes m = io::Decode(l.raw);
+      const size_t n = m.size() >= 2 ? io::L16(&m[0]) : 0;
+      for (size_t i = 0; i < n && 2 + 8 * (i + 1) <= m.size(); ++i) out.insert(int(int16_t(io::L16(&m[2 + 8 * i]))));
+    }
+  };
+  Bytes d;
+  if (!disc("pac\\ch\\chEtc.pac", d) || !rows(d)) {
+    for (int g : gap_seats::All()) out.insert(g);
+    return out;
+  }
+  if (disc("pac\\DLC.pac", d)) music(d);
+  for (const RealPack& rp : RealPacks(dlc_dir, {})) {  // (every ready pack, on or off, as UsedByPacks)
+    if (rp.Read("pac\\ch\\chEtc_dlc" + rp.Pp() + ".pac", d)) rows(d);
+    if (rp.Read("pac\\DLC_dlc" + rp.Pp() + ".pac", d)) music(d);
+  }
+  return out;
+}
+
 static std::vector<int> FreeSlotsImpl(const launcher::GameFiles& game, const std::string& dlc_dir) {
-  (void)game;
   // Session 101 (lane 199): the ids the real 2K14 packs use in 397..499 are never handed out, whether or not THIS player has those
   // packs (399: pack 4's "SuperStar Pack" entry, docs\systems\dlc.md item 0). Before, a player without pack 4 got 399 for his third
   // import; adding pack 4 later made every rebuild fail ("slot 399 is not free").
@@ -844,6 +903,11 @@ static std::vector<int> FreeSlotsImpl(const launcher::GameFiles& game, const std
   std::vector<int> out;
   for (int id = kFirstSlot; id <= kLastSlot; ++id)
     if (!used.count(id)) out.push_back(id);
+  // S112 GAPSEATS: then the game's unused gap ids (gap_seats.h), ascending, minus the ones this player's files use (GapBlocked); src\seat_gaps.h
+  // makes the game load a gap id the frame offers as a seat
+  const std::set<int> blocked = GapBlocked(game, dlc_dir);
+  for (int id : gap_seats::All())
+    if (!used.count(id) && !blocked.count(id)) out.push_back(id);
   return out;
 }
 
@@ -895,7 +959,11 @@ static bool CardsNeedBuild(const fs::path& root, const std::map<std::string, sc:
     if (!lib::InstanceFilesThere(root, c)) return true;     // (review: a missing rows.bin / pac = the game holds him: make him again)
     if (lib::SourceChanged(root, c)) return true;            // (review: his source replaced under the same name)
   }
-  return false;
+  // (S112 SEATCAP review) more residents than the build keeps (slots::ResidentSeats): a library built before that rule (every seat a resident, nothing
+  // else to make) builds again, or the launchers never run the build that frees the page seats and nobody past the residents reaches the game
+  int seated = 0;
+  for (const auto& [k, c] : cards) seated += c.seat >= 0 ? 1 : 0;
+  return seated > slots::ResidentSeats(int(cards.size()), int(f.seats.size()));
 }
 
 // portraits = false (review N3): the list without the PNG portraits, for the check before every PLAY (cheap).
@@ -936,6 +1004,28 @@ static bool SavePackImpl(const std::string& mods_dir, PackState& st, std::string
 //   * each seated card whose files were not made for his seat / bank / the frame gets his folder written (lib::Instantiate), nobody else.
 // An old pack (pack.json + pack6\) migrates on the way: the frame is built aside, every card is read back and compared with the old pack
 // (migrate::Verify), and only then is the old pack moved aside and the frame put in place.
+// S112 GAPSEATS review: the seats a build offers, in its order (the one rule: BuildPackImpl builds the frame from it, SeatCount counts it): FreeSlots
+// (397..499 minus 399 and the ids real packs use, then the gap ids this player's files do not use); a reserved id (399: pack 4's bundle entry) only
+// for a character already on it while no pack in the DLC folder uses it, as the old build kept him there (S110 SEAT-A review: never handed to a new
+// import or a mover); 397..499 first, then the gaps (gap_seats.h SortSeats: a frame built before keeps every seat's place and rank); every seat takes
+// its own entrance bank number (frame::Plan), so gap seats past the free numbers are left out (TrimToBanks: `cut` of them), never a refused build.
+// `b` = a Builder with game, packs and top set.
+static std::vector<int> OfferedSeats(Builder& b, const launcher::GameFiles& game, const std::string& dlc_dir, const std::vector<Superstar>& stars,
+                                     std::set<int>& reserved_kept, size_t& cut, size_t& banks) {
+  std::vector<int> seats = FreeSlots(game, dlc_dir);
+  reserved_kept.clear();
+  const std::set<int> pack_used = UsedByPacks(dlc_dir);
+  for (int r : kReservedSlots)
+    for (const Superstar& s : stars)
+      if (s.slot == r && !pack_used.count(r) && reserved_kept.insert(r).second) seats.push_back(r);
+  gap_seats::SortSeats(seats);
+  std::set<int> used_banks;
+  size_t names = 0;
+  banks = frame::FreeBanks(b, used_banks, names).size();
+  cut = gap_seats::TrimToBanks(seats, banks);
+  return seats;
+}
+
 static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles& game_in, const std::string& dlc_dir, const PackState& st_in,
                std::function<void(float, const char*)> progress, std::string& err, const std::string& dlc_off) {
   std::lock_guard lock(g_log_mutex);
@@ -1074,18 +1164,14 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
     if (c.inst.valid && c.seat >= 0) built_before.push_back(c.seat);  // (S110 LIBSIZE-2: inst is the reference identity for every card: the seat he holds)
   if (legacy)
     for (const auto& kv : migrate::LegacyBuilt(root).music) built_before.push_back(kv.first);  // (the old pack's slots: a removed one is retired)
-  // ---- the seats: 397..499 minus 399 minus the ids real packs use; the frame offers exactly these
-  want.seats = FreeSlots(game_in, dlc_dir);
-  // (S110 SEAT-A review) a reserved id (399: pack 4's bundle entry) is a seat ONLY for a character already on it while no pack in the DLC folder
-  // uses it, as the old build kept him there (the reservation is for new imports); it is never handed to a new import or a mover (`order`)
+  // ---- the seats the frame offers: exactly OfferedSeats (the rule SeatCount counts with); `reserved_kept` = 399 kept for the character on it
   std::set<int> reserved_kept;
   {
-    const std::set<int> pack_used = UsedByPacks(dlc_dir);
-    for (int r : kReservedSlots)
-      for (const Superstar& s : st.stars)
-        if (s.slot == r && !pack_used.count(r) && reserved_kept.insert(r).second) want.seats.push_back(r);
+    size_t cut = 0, banks = 0;
+    want.seats = OfferedSeats(b, game_in, dlc_dir, st.stars, reserved_kept, cut, banks);
+    if (cut)
+      b.Log(std::to_string(cut) + " gap seat(s) left out: " + std::to_string(banks) + " entrance bank numbers are free for " + std::to_string(want.seats.size() + cut) + " seats");
   }
-  std::sort(want.seats.begin(), want.seats.end());
   if (want.seats.empty()) return err = "no seat is free: your DLC packs use every id 397..499", false;
   {
     // Session 101 (lane 199; review S5): a character whose seat is not one of these (a pack added since uses it, it is used twice, it is 399 or
@@ -1107,17 +1193,20 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
       if (!reserved_kept.count(s)) handed.push_back(s);
     const std::vector<int> order = importer::slots::NeverUsedFirst(handed, retired, built_before);
     const std::set<int> seat_set(want.seats.begin(), want.seats.end());
+    // S112 SEATCAP: with more characters than seats, kGuestSeats seats stay free for the game's library pages (slot_retire.h ResidentSeats); the
+    // characters keep their seats in list order, a new one gets a seat only while the residents are under that count
+    const size_t resident_max = size_t(importer::slots::ResidentSeats(int(st.stars.size()), int(want.seats.size())));
     std::set<int> kept;
     std::vector<size_t> move;
     for (size_t i = 0; i < st.stars.size(); ++i) {
       const int slot = st.stars[i].slot;
-      if (slot >= 0 && seat_set.count(slot) && kept.insert(slot).second) continue;
+      if (slot >= 0 && seat_set.count(slot) && kept.size() < resident_max && kept.insert(slot).second) continue;
       move.push_back(i);
     }
     for (size_t i : move) {
       int to = -1;
       for (int f : order)  // (never a seat another character keeps or was just given)
-        if (!kept.count(f)) {
+        if (kept.size() < resident_max && !kept.count(f)) {
           to = f;
           break;
         }
@@ -1130,7 +1219,9 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
         b.Log(s.name + " had no seat: now seat " + std::to_string(to));
       } else {
         if (s.slot >= 0) {
-          g_moves.push_back(s.name + " has no seat now (all " + std::to_string(want.seats.size()) + " are taken): kept in your library until one is free.");
+          g_moves.push_back(s.name + " has no seat now (" + std::to_string(st.stars.size()) + " superstars, " + std::to_string(want.seats.size()) + " seats, " +
+                            std::to_string(importer::slots::kGuestSeats) + " of them kept for the library's pages): in the game, DOWNLOADED SUPERSTARS shows "
+                            "the library a page at a time (LB / RB turn the page).");
           b.warnings.push_back(g_moves.back());
         }
         b.Log(s.name + ": no free seat, stored without one");
@@ -1188,7 +1279,8 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
     }
     const bool ok = fresh && lib::InOneForm(c) && c.inst.frame_sig == want.sig && (c.seat < 0 || want.bank.count(c.seat)) &&
                     lib::InstanceFilesThere(root, c) &&  // (review: a folder whose rows.bin / pac went missing is made again)
-                    !lib::SourceChanged(root, c);        // (review: a source replaced under the same name: size / time differ)
+                    !lib::SourceChanged(root, c) &&      // (review: a source replaced under the same name: size / time differ)
+                    !lib::AttireRowsChanged(c, s);       // (S112 ATTCORE review: the same for a pac of one of his attire rows)
     if (!ok) todo.push_back(i);
   }
   // ---- free space: the sources and the renders of each card to make, and the frame's copies
@@ -1197,7 +1289,10 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
     std::error_code e3;
     for (size_t i : todo) {  // (a card whose file is made: his source's size + the renders; a card made again for a new frame writes a few KB)
       const sc::Card& c = cards.at(st.stars[i].key);
-      if (!c.inst.valid || !lib::InstanceFilesThere(root, c)) need += fs::file_size(U8Path(st.stars[i].source_pac), e3) * (e3 ? 0 : 1) + (4ull << 20);
+      if (!c.inst.valid || !lib::InstanceFilesThere(root, c)) {
+        need += fs::file_size(U8Path(st.stars[i].source_pac), e3) * (e3 ? 0 : 1) + (4ull << 20);
+        for (const std::string& p : lib::RowFiles(st.stars[i])) need += fs::file_size(U8Path(p), e3) * (e3 ? 0 : 1);  // (S112 ATTCORE review: his rows' pacs)
+      }
     }
     if (!fresh) need += 64ull << 20;
     need += need / 10;
@@ -1275,13 +1370,14 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
       lib::SetExtra(c, "built_on", v);
     }
     lib::StampFile(c, plan.model_sig, plan.sig);  // `file_form 2`, `file_sig`, `model_sig` (Publish puts his own file as his source and drops source_stat)
+    lib::SetExtra(c, "attire_stat", lib::AttireStat(s));  // S112 ATTCORE review: his rows' pacs as they are now ("" = none: the line goes)
     if (!lib::WriteStage(root, c.key, rows, plan.stale ? &pac : nullptr, why)) return fail(s.name + ": " + why);
     c.inst = inst;
     if (const std::string w = lib::CheckInstance(lib::StageDir(root, c.key), plan.stale ? Under(lib::StageDir(root, c.key), lib::CharRel()) : lib::CharFile(root, c.key), plan.stale, c); !w.empty())
       return fail(s.name + ": " + w);
     // (S110 LIBSIZE-2 review) his new file, read back, holds his source whole: after Publish it is his only copy (his source becomes his own file, the sources\ copy goes)
     if (plan.stale)
-      if (const std::string w = lib::HoldsSource(U8Path(s.source_pac), plan.own, Under(lib::StageDir(root, c.key), lib::CharRel())); !w.empty())
+      if (const std::string w = lib::HoldsSource(U8Path(s.source_pac), plan.own, Under(lib::StageDir(root, c.key), lib::CharRel())); !w.empty())  // (S112 ATTCORE review: ModelOf undoes his attire rows)
         return fail(s.name + ": his new file does not hold his source: " + w);
     made.push_back({std::move(c), inst});
     s.slot = card_slot;
@@ -1331,11 +1427,14 @@ static bool BuildPackImpl(const std::string& mods_dir, const launcher::GameFiles
       // (S110 LIBSIZE-2 review) only a file a card named when this build began goes: a file no card ever named (a pick the importer has not added to its list yet;
       // on a phone its only copy) is not the build's to delete
       std::set<std::string> named, was_named;
-      for (const auto& [k, c] : after)
-        if (!c.source.empty()) named.insert(norm(lib::SourceOf(root, c)));
+      // (S112 ATTCORE review) his attire rows' pacs count as named too: a row's pac stays while a row names it, and goes with its row
+      auto names = [&](const sc::Card& c, std::set<std::string>& into) {
+        if (!c.source.empty()) into.insert(norm(lib::SourceOf(root, c)));
+        for (const std::string& p : lib::RowFilesOfCard(root, c)) into.insert(norm(U8Path(p)));
+      };
+      for (const auto& [k, c] : after) names(c, named);
       for (const std::map<std::string, sc::Card>* m : {&before, &cards})
-        for (const auto& [k, c] : *m)
-          if (!c.source.empty()) was_named.insert(norm(lib::SourceOf(root, c)));
+        for (const auto& [k, c] : *m) names(c, was_named);
       std::vector<fs::path> gone;
       for (const auto& f : fs::directory_iterator(root / "sources", ec))
         if (f.is_regular_file(ec) && was_named.count(norm(f.path())) && !named.count(norm(f.path()))) gone.push_back(f.path());
@@ -1419,13 +1518,71 @@ std::vector<int> RetiredSlots(const std::string& mods_dir) {  // S105 IMP
   }
   return {};
 }
-int SeatCount(const std::string& mods_dir) {
+// S112 GAPSEATS review: the last built frame's seat lines; -1 = no frame
+static int FrameSeats(const std::string& mods_dir) {
   try {
     frame::Info f;
     if (!mods_dir.empty() && frame::ReadInfo(U8Path(mods_dir) / "superstars", f)) return int(f.seats.size());
   } catch (...) {
   }
-  return kLastSlot - kFirstSlot + 1 - int(sizeof kReservedSlots / sizeof kReservedSlots[0]);  // (no frame built yet: 397..499 minus 399)
+  return -1;
+}
+// The build's own count on the game files (OfferedSeats over the packs the game gets); -1 = they cannot be read (no root, no disc chEtc: FreeSlots
+// would offer no gap seat, so the count would not be the build's)
+static int OfferedCount(const std::string& mods_dir, const std::string& game_root, const std::string& dlc_dir, const std::string& dlc_off) {
+  if (game_root.empty() || mods_dir.empty()) return -1;
+  try {
+    Builder b;
+    std::vector<std::string> log;
+    b.log = &log;
+    b.game.SetRoot(U8Path(game_root));
+    if (!b.game.image_error().empty() || !b.game.Exists("pac\\ch\\chEtc.pac")) return -1;
+    b.packs = RealPacks(dlc_dir, U8Path(mods_dir) / "superstars", dlc_off);
+    for (const RealPack& p : b.packs)
+      if (p.Roster()) b.top = &p;
+    PackState st;
+    std::string err;
+    if (!LoadPack(mods_dir, st, err)) st = PackState();  // (unreadable: no character keeps the reserved id)
+    std::set<int> kept;
+    size_t cut = 0, banks = 0;
+    return int(OfferedSeats(b, b.game, dlc_dir, st.stars, kept, cut, banks).size());
+  } catch (...) {
+    return -1;
+  }
+}
+slots::SeatTotal SeatCountNow(const std::string& mods_dir, const std::string& game_root, const std::string& dlc_dir, const std::string& dlc_off) {
+  return slots::ChooseSeats(OfferedCount(mods_dir, game_root, dlc_dir, dlc_off), FrameSeats(mods_dir));
+}
+static std::atomic<uint64_t> g_seat_counts_landed{0};  // S112 LAUNCHOPT review: SeatCountsLanded
+uint64_t SeatCountsLanded() { return g_seat_counts_landed.load(); }
+slots::SeatTotal SeatCount(const std::string& mods_dir, const std::string& game_root, const std::string& dlc_dir, const std::string& dlc_off, bool recount) {
+  if (game_root.empty()) return SeatCountNow(mods_dir, game_root, dlc_dir, dlc_off);  // (no game files: the frame or 102, read at once)
+  struct Cache {
+    std::mutex m;
+    std::string key;
+    uint64_t gen = 0;
+    bool known = false;
+    slots::SeatTotal have;
+  };
+  static Cache& c = *new Cache;  // (never destroyed: a count still running when the program ends writes into it)
+  const std::string key = mods_dir + '\n' + game_root + '\n' + dlc_dir + '\n' + dlc_off;
+  uint64_t gen = 0;
+  {
+    std::lock_guard<std::mutex> l(c.m);
+    if (key == c.key && !recount) {
+      if (c.known) return c.have;
+      gen = 0;  // (a count for these inputs is running: the frame / 102 until it lands)
+    } else {
+      c.key = key, c.known = false, gen = ++c.gen;
+    }
+  }
+  if (gen)
+    std::thread([gen, mods_dir, game_root, dlc_dir, dlc_off] {  // (c: a static, not captured)
+      const slots::SeatTotal t = SeatCountNow(mods_dir, game_root, dlc_dir, dlc_off);
+      std::lock_guard<std::mutex> l(c.m);
+      if (c.gen == gen) c.have = t, c.known = true, ++g_seat_counts_landed;  // (a screen asks again: SeatCountsLanded)
+    }).detach();
+  return slots::ChooseSeats(-1, FrameSeats(mods_dir));
 }
 Migration MigrationState(const std::string& mods_dir) {
   try {

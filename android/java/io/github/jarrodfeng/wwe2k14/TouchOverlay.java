@@ -68,8 +68,10 @@ public class TouchOverlay extends View implements InputManager.InputDeviceListen
     private final boolean vibrate, standalone;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final CanvasPainter painter = new CanvasPainter();
-    private boolean shown, active, hold;  // hold: hidden only for the music picker, the virtual pad stays attached (neutral)
+    private boolean shown, active, hold;  // hold: hidden only for the music picker or the menu touch (S114 PADVIS), the virtual pad stays attached (neutral)
     private EditListener editListener;
+    // S114 PADVIS: the corner icon (src/touch_padvis.h decides what shows); null in the standalone editor. GameActivity adds it above this view.
+    private final PadToggle toggle;
 
     public TouchOverlay(Context context, int mode, int size, int opacity, boolean vibrate) {
         this(context, mode, size, opacity, vibrate, false);
@@ -83,6 +85,7 @@ public class TouchOverlay extends View implements InputManager.InputDeviceListen
         this.opacity = opacity;
         this.vibrate = vibrate;
         this.standalone = standalone;
+        toggle = standalone ? null : new PadToggle(context, this::onToggleTap);
         pad.setLayoutText(readLayout(context));
         setFocusable(false);
         setVisibility(GONE);  // updateShown shows it when wanted
@@ -139,6 +142,16 @@ public class TouchOverlay extends View implements InputManager.InputDeviceListen
 
     /** True while the controls are on the screen (the game's Back menu offers moving them only then). */
     public boolean controlsShown() { return shown && !portrait; }
+
+    /** S114 PADVIS: the corner icon's view (GameActivity adds it over this one); null in the standalone editor. */
+    public View toggle() { return toggle; }
+
+    // The icon was tapped: the game library flips the pad for the menus / the pause, then the pass shows or holds it.
+    private void onToggleTap() {
+        PadToggle.poll(true);
+        if (vibrate) buzz();
+        updateShown();
+    }
     public boolean editing() { return pad.editing(); }
 
     /** The edit mode: drags move the controls; nothing reaches the game until it ends. */
@@ -204,19 +217,30 @@ public class TouchOverlay extends View implements InputManager.InputDeviceListen
     private void updateShown() {
         // (Kept on the screen while editing, even if a controller connects meanwhile.)
         boolean want = standalone || pad.editing() || mode == MODE_ALWAYS || (mode == MODE_AUTO && !(controllerConnected() && padOpened()));
+        // S114 PADVIS: the menu touch (src/touch_padvis.h) hides the controls on the menus until the corner icon brings them back, keeps them
+        // in a match and in the pause (the icon hides them there). Hidden that way the virtual pad stays attached and neutral, as for the
+        // music picker below (a touch-only phone's only pad).
+        final boolean base = want;
+        final int vis = standalone || pad.editing() ? PadToggle.PAD : PadToggle.poll(false);
+        boolean menuHide = false;
+        if (want && (vis & PadToggle.PAD) == 0) {
+            want = false;
+            menuHide = true;
+        }
         // Lane 292: the music picker takes the touches. Lane 297b: the virtual pad stays attached meanwhile (on a touch-only phone it is the
         // only pad: detaching it reads as "controller disconnected"); the picker's PadGate zeroes what the guest sees, we send neutral.
         final boolean possible = !standalone && pickerPossible();
+        final boolean pickerUp = possible && !pad.editing() && pickerOpen();
         boolean pickerHide = false;
-        if (possible && want && !pad.editing() && pickerOpen()) {
+        if (want && pickerUp) {
             want = false;
             pickerHide = true;
         }
-        if (!standalone && mode != MODE_OFF && (possible || mode == MODE_AUTO)) {
-            // Automatic mode: the native pad count changes without any Android event, look again in a second. Lane 297b: the picker opens /
-            // closes without one, so the quick 250 ms look only while the game has custom music on.
+        if (!standalone && mode != MODE_OFF) {
+            // Automatic mode: the native pad count changes without any Android event. Lane 297b: the picker opens / closes without one.
+            // S114 PADVIS: the game's menus / match / pause change without one too: look again every 200 ms.
             handler.removeCallbacks(recheck);
-            handler.postDelayed(recheck, possible ? 250 : 1000);
+            handler.postDelayed(recheck, 200);
         }
         if (want != shown) {
             shown = want;
@@ -225,12 +249,18 @@ public class TouchOverlay extends View implements InputManager.InputDeviceListen
             if (!shown) pad.cancel();
             updateExclusion();  // Session 100: Back from the edges whenever the controls are not on the screen
         }
-        if (pickerHide != hold) {
-            hold = pickerHide;
+        final boolean holdNow = pickerHide || menuHide;
+        if (holdNow != hold) {
+            hold = holdNow;
             if (hold) pad.cancel();
         }
         syncActive();
         if (hold) sendPad();  // a neutral state
+        // S114 PADVIS: the corner icon (only where the controls could show at all: not with a real controller, not over the music picker, not
+        // while editing), clear of the controls while they are drawn; and the game library told whether they are on the screen.
+        if (toggle != null)
+            toggle.update(base && !pad.editing() && !pickerUp && (vis & PadToggle.ICON) != 0, shown && !portrait ? pad.boxes() : null);
+        if (!standalone) PadToggle.padOnScreen(shown && !portrait);
     }
 
     // Attach / remove the game's virtual pad to match; retried every second until the game's input is up.

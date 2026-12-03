@@ -94,12 +94,12 @@ struct PictureObs {
 };
 
 // S103 D5: a single person (the sign / foam-hand holder, sub_8276E7B0): what the game would draw, read at the latch (crowd_latch_reader.h ReadSingles). hidden = SingleHide (0 = drawn by the gates read);
-// world_kind 1 stored matrix / 2 manager table / 3 not replicated (sub_82C334A8: c is not valid); c = the 12 floats of the world as the stands' members carry them; palette = nodes x 16 floats after the bone's RotY.
+// world_kind 1 stored matrix / 2 manager table / 3 the angles at e+80 with the table's row 3 (sub_82C334A8; S112 ERFRONT, single_world_angles.h); c = the 12 floats of the world as the stands' members carry them; palette = nodes x 16 floats after the bone's RotY.
 // S103 C1 (R15): kShLod is no longer made by the reader (an index 20..59 holder is drawn as the LOD idx / 20 body of type idx % 20); kept for the presence rule's tests. kShForward = the entity's node count / bone table
 // forwards along [x+220] to an object that is NOT a CSkinModel (vtable 0x8206AF90): its getter is another class's slot +8 / +12, not read (unread). kShScreen = the game's own screen test sub_8276E2C0 hides it (not drawn).
 enum SingleHide : uint8_t { kShNone = 0, kShFlags = 1, kShNoEntity = 2, kShNoNodes = 3, kShLod = 4, kShForward = 5, kShScreen = 6 };
 // S103 C1: why an object of the node's list is `unread` (LatchSnapshot::unread_by; the census line names each). hole = a refused read (soft hole); forward = kShForward; no_nodes = node count <= 0 / too large;
-// world3 = the world comes from sub_82C334A8 (not replicated); bind = the pose chain could not be read (ReadSingleSkin); screen = the screen test could not be run (no draw-thread camera known);
+// world3 = (no longer made: S112 ERFRONT reads sub_82C334A8's world; kept for the census and the planted twin); bind = the pose chain could not be read (ReadSingleSkin); screen = the screen test could not be run (no draw-thread camera known);
 // floor_lod = a seat group whose node LOD gives no group (lod >= 3); other = any other class / an unreadable seat group (count cap, null elements, bad type).
 enum UnreadWhy : uint32_t { kUrHole = 0, kUrForward, kUrNoNodes, kUrWorld3, kUrBind, kUrScreen, kUrFloorLod, kUrOther, kUrCount };
 inline constexpr uint32_t kScreenCamUnknown = 0xFFFFFFFFu;   // LatchSnapshot::screen_cam: the draw thread's camera was not noted

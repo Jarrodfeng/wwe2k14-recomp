@@ -1,0 +1,7 @@
+# tools\lint\frame_io_lint.py: OPEN finds (S112 FRAMEIOLINT). Real disk work on a per-frame draw that no lane has removed yet. Not
+# exceptions: each line is debt. A line names a program and one call edge `Caller>Callee` (or `Function>fs::call` for a disk call in the
+# function itself, or one function that holds its own clock); every finding whose chain holds it prints as OPEN and does not fail the
+# lint. A line no finding uses fails it (fixed: delete the line). A new finding fails it until it is fixed or written here with its reason.
+# program | edge | what it does (FRAME = every drawn frame, TIMER = again on a clock while the page draws)
+
+# (none open: S112 FRAMEIOCLEAR cleared the 29 lines FRAMEIOLINT listed; docs\research\s112\FRAMEIOCLEAR.md)

@@ -371,6 +371,71 @@ static std::vector<std::string> CompareModels(const Lib& m0, const std::string& 
 
 // ---------------------------------------------------------------- the cases
 
+// (S112 ATTCORE review) his attires: a build writes exactly the card's CURRENT rows. His own file is his source after the first build, so a row removed
+// later must leave it (and his own model under a row's name come back); a row's pac stays in sources\ while a row names it, goes after.
+// --attire-cases (game files + one community pac; no reference pack).
+static void AttireCases(const Env& env) {
+  std::printf("attires (S112 ATTCORE):\n");
+  std::string pacA, e;
+  const std::string mA = FreshMods(env, "lib_attires", &pacA);
+  std::error_code eA;
+  const fs::path keep = fs::u8path(env.mods_root) / "lib_attires_source.pac";
+  fs::copy_file(fs::u8path(pacA), keep, fs::copy_options::overwrite_existing, eA);
+  io::Pac sp;
+  std::string pe;
+  const bool src_ok = io::ReadPac(UnxctdFile(fs::u8path(pacA)), sp, pe);
+  // his rows' pacs: his own pac with every model byte at +100 changed (another model's bytes, so a row left in his file is seen)
+  auto variant = [&](uint8_t x, const fs::path& to) {
+    io::Pac p = sp;
+    if (io::Dir* d = p.FindDir("EMD "))
+      for (io::Entry& y : d->ents)
+        if (y.alias < 0 && y.blob.size() > 100) y.blob[100] ^= x;
+    const Bytes b = io::WritePac(p);
+    std::ofstream(to, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
+    return !b.empty();
+  };
+  const fs::path r1 = Root(mA) / "sources" / "row one.pac", e0 = Root(mA) / "sources" / "entrance zero.pac";
+  const bool rows_ok = src_ok && variant(0x11, r1) && variant(0x22, e0);
+  Say(rows_ok, "attires: his source and the two row pacs (" + pe + ")");
+  importer::PackState sA;
+  sA.stars.push_back(MakeStar(pacA, 397, "Attires"));
+  sA.stars[0].attires.resize(2);
+  sA.stars[0].attires[0].ring = pacA, sA.stars[0].attires[0].entrance = Slash(e0);
+  sA.stars[0].attires[1].ring = Slash(r1);
+  const bool b1 = rows_ok && Build(env, mA, sA, env.dlc, "");
+  importer::PackState lA;
+  importer::LoadPack(mA, lA, e);
+  const std::string kA = lA.stars.empty() ? std::string() : lA.stars[0].key;
+  const fs::path file = Root(mA) / "library" / kA / "pac" / "ch" / ("ch" + std::to_string(sc::kRefSeat) + ".pac");
+  const Lib l1 = ReadLib(mA, kA);
+  Bytes row1, ent0, src_ring;
+  const bool has_row = l1.ok && BlobOf(l1.pac, "EMD ", "00049712", row1) && !row1.empty();
+  Say(b1 && has_row && l1.ok && DirOf(l1.pac, "ATSV") && !fs::exists(fs::u8path(pacA)) && fs::is_regular_file(r1) && fs::is_regular_file(e0) &&
+          lA.stars.size() == 1 && lA.stars[0].attires.size() == 2 && !lA.stars[0].attires[0].entrance.empty(),
+      "attires: built with a second attire and an entrance pac (his file keeps what they replaced); his card reads them back; their pacs stay in sources\\ "
+      "(his main source goes)");
+  const std::string held1 = importer::FileHoldsSource(Slash(keep), false, Slash(file));
+  Say(b1 && held1.empty(), "attires: his file, its rows undone, holds his source whole (" + held1 + ")");
+  // a row's pac replaced under the same name (his card unchanged): his file is made again with the new bytes
+  const bool rb = b1 && variant(0x33, r1) && Build(env, mA, lA, env.dlc, "");
+  const Lib l1b = ReadLib(mA, kA);
+  Bytes row1b;
+  Say(rb && l1b.ok && BlobOf(l1b.pac, "EMD ", "00049712", row1b) && !row1b.empty() && row1b != row1,
+      "attires: a row's pac replaced under the same name makes his file again (its new model is in it)");
+  // the rows removed: his file is made again from his own file (his source now) and must hold no row any more
+  if (!lA.stars.empty()) lA.stars[0].attires.clear();
+  const bool b2 = b1 && Build(env, mA, lA, env.dlc, "");
+  const Lib l2 = ReadLib(mA, kA);
+  const std::string held2 = importer::FileHoldsSource(Slash(keep), false, Slash(file));
+  Bytes left;
+  const bool row_left = l2.ok && BlobOf(l2.pac, "EMD ", "00049712", left) && left == row1;
+  Say(b2 && l2.ok && !DirOf(l2.pac, "ATSV") && held2.empty() && !row_left,
+      "attires removed: his file holds his source and nothing of a row (only the base's alias rows beside it) (" + held2 + ")");
+  Say(b2 && !fs::exists(r1) && !fs::exists(e0), "attires removed: their pacs in sources\\ go with them");
+  fs::remove(keep, eA);
+  fs::remove_all(fs::u8path(mA), eA);
+}
+
 static void LibraryCases(const Env& env) {
   std::printf("library + frame (S110 SEAT-A):\n");
   const fs::path refp = Root(env.ref) / "pack6" / "pac";
@@ -568,7 +633,12 @@ static void LibraryCases(const Env& env) {
       for (const auto& r : b.rows) rows.insert(r.ch);
     const std::vector<int> seats = importer::FreeSlots(env.gf, env.dlc);
     Say(cw.empty() && info.entries.size() == 1 && info.entries[0].type == 21 && rows == std::set<int>(seats.begin(), seats.end()) && fr.seats == seats &&
-            int(fr.seats.size()) == importer::SeatCount(mods),
+              [&] {  // S112 GAPSEATS review: the count on the game files is the build's own; without them, the frame's
+                const auto u = env.gf.root().u8string();
+                const importer::slots::SeatTotal exact = importer::SeatCountNow(mods, std::string(u.begin(), u.end()), env.dlc, "");
+                const importer::slots::SeatTotal framed = importer::SeatCountNow(mods, "", "", "");
+                return exact.seats == int(fr.seats.size()) && !exact.estimate && framed.seats == int(fr.seats.size()) && !framed.estimate;
+              }(),
         "frame: the catalog parses like the game's and holds one type-21 entry with a bundle row for each of the " + std::to_string(seats.size()) +
             " seats (= FreeSlots = SeatCount); 399 is not one" + (cw.empty() ? "" : ": " + cw));
     bool nothing = true;
@@ -622,7 +692,8 @@ static void LibraryCases(const Env& env) {
     std::set<int> used;
     std::set<std::string> keys;
     for (const auto& s : lp.stars) (s.slot >= 0 ? seated : none)++, used.insert(s.slot), keys.insert(s.key);
-    Say(ok && lp.stars.size() == 500 && seated == int(seats.size()) && none == 500 - int(seats.size()) && keys.size() == 500 && !lp.needs_build,
+    const int residents = importer::slots::ResidentSeats(500, int(seats.size()));  // (S112 SEATCAP: all seats but kGuestSeats = 41, which the game's pages use)
+    Say(ok && lp.stars.size() == 500 && seated == residents && none == 500 - residents && keys.size() == 500 && !lp.needs_build,
         "500-card library builds: " + std::to_string(seated) + " seated, " + std::to_string(none) + " seat none, 500 distinct keys, nothing left to build (save " +
             std::to_string(t_save).substr(0, 5) + " s, build " + std::to_string(t_full).substr(0, 5) + " s)");
     // (S110 SEAT3-R) EVERY card is made: a seated one for his seat, a library character (`seat none`) for the REFERENCE seat = the frame's lowest seat, with that

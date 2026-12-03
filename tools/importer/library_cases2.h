@@ -314,7 +314,41 @@ static void FitCasesLib(const Env& env, const std::string& stfs_dir) {
     importer::LoadPack(mo, bo, e);
     int none = 0;
     for (const auto& s : bo.stars) none += s.slot < 0;
-    Say(oko && bo.stars.size() == seats.size() + 3 && none == 3 && importer::LastBuildMoves().empty(), "F: " + std::to_string(seats.size() + 3) + " characters on " + std::to_string(seats.size()) + " seats: built, 3 stored without a seat, no error");
+    // (S112 SEATCAP) past the seats, kGuestSeats (41) of them stay free for the game's library pages: the last kGuestSeats seated characters (list order) lose theirs and are told
+    const size_t page_seats = size_t(importer::slots::kGuestSeats);
+    const std::vector<std::string> said_over = importer::LastBuildMoves();
+    bool told_pages = said_over.size() == page_seats;
+    for (const std::string& m : said_over) told_pages = told_pages && m.find("DOWNLOADED SUPERSTARS") != std::string::npos;
+    Say(oko && bo.stars.size() == seats.size() + 3 && none == int(3 + page_seats) && told_pages,
+        "F: " + std::to_string(seats.size() + 3) + " characters on " + std::to_string(seats.size()) + " seats: built, " + std::to_string(3 + page_seats) +
+            " stored without a seat (" + std::to_string(page_seats) + " seats kept for the game's pages), each one that lost a seat told, no error");
+    {  // (S112 SEATCAP review) a library built BEFORE the rule (every seat a resident, the rest unseated, every card made) must build again before PLAY:
+       // the reporter's own library has nothing left to make, so without this its needs_build stays false and the launchers never run the fixed build
+      importer::PackState old = bo;
+      std::set<int> used;
+      for (const auto& s : old.stars)
+        if (s.slot >= 0) used.insert(s.slot);
+      size_t at = 0;
+      for (auto& s : old.stars)
+        if (s.slot < 0) {
+          while (at < seats.size() && used.count(seats[at])) ++at;
+          if (at == seats.size()) break;
+          s.slot = seats[at], used.insert(seats[at]);
+        }
+      importer::PackState back;
+      const bool saved = importer::SavePack(mo, old, e) && importer::LoadPack(mo, back, e);
+      int seated_old = 0;
+      for (const auto& s : back.stars) seated_old += s.slot >= 0;
+      Say(!bo.needs_build && saved && seated_old == int(seats.size()) && back.needs_build && importer::CheckBeforePlay(mo, dlc, "").build,
+          "F (review): a library built before SEATCAP (all " + std::to_string(seats.size()) + " seats residents) needs a build: PLAY runs it");
+      const bool okb = Build(env, mo, back, dlc, "");
+      importer::PackState again;
+      importer::LoadPack(mo, again, e);
+      int seated_new = 0;
+      for (const auto& s : again.stars) seated_new += s.slot >= 0;
+      Say(okb && seated_new == int(seats.size()) - importer::slots::kGuestSeats && !again.needs_build && !importer::CheckBeforePlay(mo, dlc, "").build,
+          "F (review): built once more, " + std::to_string(seated_new) + " residents and nothing left to build (no build loop)");
+    }
     {  // (S110 SEAT-A review, K) an UNSEATED card whose base wrestler comes with DLC the game does not get never blocks a build
       for (auto& s : bo.stars)
         if (s.slot < 0) {

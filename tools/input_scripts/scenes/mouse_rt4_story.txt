@@ -1,0 +1,82 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 4: Create a Story. Pad A x4 to the moment LIST (pass 3's mouse clicks on the calendar left it unchanged: no row logged), then the mouse on the moment list's
+# ADD row, the SCENE / MATCH tiles (tile pictures, SCENE left, y about 493 in the game screen) and the MATCH page. Question: do the moment list row and the tiles take hover / click,
+# does a MATCH click open the match page, and do its rows / the participant grid take the mouse.
+on_fail quit
+log bench: start scene mouse_rt4_story
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press_until_state DOWN cursor 5 12 30 5 if_needed
+press A
+wait_frames 200
+press A
+wait_frames 500
+press A
+wait_frames 500
+press A
+wait_frames 500
+log rt: on the moment list (pad)
+mouse_move 170 176
+wait_frames 25
+log rt: hover 170 176 ADD row
+mouse_move 300 300
+wait_frames 25
+log rt: hover 300 300 list body
+mouse_move 170 176
+wait_frames 25
+log rt: click left 170 176 ADD row
+mouse_click left 170 176
+wait_frames 400
+screenshot rt4_after_add
+log rt: moment type tiles
+mouse_move 624 493
+wait_frames 25
+log rt: hover 624 493 SCENE tile
+mouse_move 978 493
+wait_frames 25
+log rt: hover 978 493 MATCH tile
+log rt: click left 978 493 MATCH tile
+mouse_click left 978 493
+wait_frames 500
+screenshot rt4_match_page
+mouse_move 640 200
+wait_frames 25
+log rt: hover 640 200 match page
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 match page
+mouse_move 640 400
+wait_frames 25
+log rt: hover 640 400 match page
+mouse_move 640 500
+wait_frames 25
+log rt: hover 640 500 match page
+mouse_move 300 300
+wait_frames 25
+log rt: hover 300 300 match page
+mouse_move 960 300
+wait_frames 25
+log rt: hover 960 300 match page
+log rt: click left 640 300 match page centre
+mouse_click left 640 300
+wait_frames 400
+screenshot rt4_match_click
+mouse_move 400 300
+wait_frames 25
+log rt: hover 400 300 after click
+mouse_move 800 300
+wait_frames 25
+log rt: hover 800 300 after click
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 after click
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt4_back
+log bench: done
+wait_frames 20
+quit

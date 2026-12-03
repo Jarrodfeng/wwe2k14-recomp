@@ -247,7 +247,20 @@ class Renderer {
   void RequestHover(int x, int y) { hover_req_ = true, hover_x_ = x, hover_y_ = y; }
   void ClearHover() { hover_req_ = false, hover_hit_ = PickHit(); DropPendingReadbacks(); }
   PickHit HoverHit() const { return hover_hit_; }
-  void SetHighlight(const PickHit& hover, const PickHit& sel) { hl_hover_ = hover, hl_sel_ = sel; }
+  void SetHighlight(const PickHit& hover, const PickHit& sel) {
+    if (hover != hl_hover_ || sel != hl_sel_) hl_changed_ = true;
+    hl_hover_ = hover, hl_sel_ = sel;
+  }
+  // S114 VIEWEROPT review (frame_pace.h, the windowed loop's draw rule): HoverPending = the hover answer is still owed (asked, or its 1x1
+  // readback not back yet: the loop draws until it is); TakeHighlightChange = the highlight changed since the last call (draw it once);
+  // Shown = the last DrawFrame put a picture on the screen (false: no surface / swap chain yet, one just rebuilt, a lost device).
+  bool HoverPending() const { return hover_req_ || ReadbackPending(); }
+  bool TakeHighlightChange() {
+    const bool c = hl_changed_;
+    hl_changed_ = false;
+    return c;
+  }
+  bool Shown() const { return shown_; }
 
   // Union of all models' bounds (with offsets); valid when HasModel().
   bool HasModel() const { return !models_.empty(); }
@@ -281,6 +294,7 @@ class Renderer {
   virtual bool UpdateTexture(GpuModel& g, size_t slot, int w, int h, const uint8_t* rgba) = 0;  // an R8G8B8A8 live texture
   virtual void DropSpriteTextures() = 0;
   virtual void DropPendingReadbacks() {}
+  virtual bool ReadbackPending() const { return false; }  // a hover readback is in flight (HoverPending)
   // PickAt after its checks: the ID pass at w x h and the id at (x, y).
   virtual PickHit PickRead(const Camera& cam, int w, int h, int x, int y, std::string& err) = 0;
   virtual bool LiveScreenReady() const { return false; }  // the big screen's copy of last frame's scene colour exists
@@ -347,6 +361,7 @@ class Renderer {
   int hover_x_ = 0, hover_y_ = 0;
   std::map<std::pair<int, int>, std::vector<std::pair<int, std::array<float, 4>>>> replay_;  // Session 98 (replay S3): (model, mesh) -> slots
   PickHit hover_hit_, hl_hover_, hl_sel_;
+  bool hl_changed_ = false, shown_ = true;  // S114 VIEWEROPT review: TakeHighlightChange, Shown (each backend's DrawFrame sets shown_)
   int cull_mode_ = 1;  // Session 98 (stage fix): see SetCullMode
   std::vector<GpuModel> models_;
   uint32_t models_gen_ = 0;

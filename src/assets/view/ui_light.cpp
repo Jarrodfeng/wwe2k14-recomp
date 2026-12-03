@@ -239,12 +239,15 @@ void LightingPanel(const std::function<std::string(const std::string&)>& exec, s
   ImGui::EndChild();
 }
 
-// USE MY LIGHTING: whether the game uses the saved lighting mods (the launcher's "lighting" key -> --wwe2k14_mods_lighting). Read
-// again once a second (the launcher may change the file too); a click writes the key at once.
+// USE MY LIGHTING: whether the game uses the saved lighting mods (the launcher's "lighting" key -> --wwe2k14_mods_lighting). Read once
+// and again after LightingReadAgain (S112 FRAMEIOCLEAR: the window has the keyboard again; it was read once a second); a click writes the
+// key at once.
+namespace {
+bool g_lighting_on = false, g_lighting_read = false;
+}  // namespace
+void LightingReadAgain() { g_lighting_read = false; }
 void UseMyLighting() {
-  static bool on = false, have = false;
   static std::string err;
-  static std::chrono::steady_clock::time_point last{};
   const std::string& file = LauncherSettingsFile();
   if (file.empty()) {
 #if defined(_WIN32)
@@ -253,18 +256,17 @@ void UseMyLighting() {
 #endif
     return;
   }
-  const auto now = std::chrono::steady_clock::now();
-  if (!have || now - last > std::chrono::seconds(1)) {
+  if (!g_lighting_read) {
+    g_lighting_read = true;
     bool v = false;
-    if (ReadBoolSetting(file, "lighting", v)) on = v, have = true;
-    last = now;
+    if (ReadBoolSetting(file, "lighting", v)) g_lighting_on = v;
   }
-  bool want = on;
+  bool want = g_lighting_on;
   if (ImGui::Checkbox("USE MY LIGHTING IN THE GAME", &want)) {
-    if (WriteBoolSetting(file, "lighting", want, err)) on = want, err.clear(), last = now;
+    if (WriteBoolSetting(file, "lighting", want, err)) g_lighting_on = want, err.clear();
   }
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip(on ? "On: the light colours you saved for arenas and entrances are used in the game (separate from USE MY VIDEOS)."
+    ImGui::SetTooltip(g_lighting_on ? "On: the light colours you saved for arenas and entrances are used in the game (separate from USE MY VIDEOS)."
                          : "Off: every original light is used in the game; your files stay in the mods folder.");
   if (!err.empty()) ImGui::TextColored(ImVec4(1, 0.5f, 0.45f, 1), "Not saved: %s", err.c_str());
   ImGui::Separator();

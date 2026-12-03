@@ -24,7 +24,7 @@
 
 namespace wwe2k14::letter_ui {
 
-enum class Box { None, Small, Regular };
+enum class Box { None, Small, Regular, List };
 
 // One row of a panel-layout table entry (src\letter_ui.h reads them from 0x82036A10 + 156 e + 12 + 24 k: kind byte +0, side byte +2).
 struct PanelRow {
@@ -41,6 +41,10 @@ inline Box SizeFor(const PanelRow rows[6], int k, bool has_vs) {
     if (rows[i].kind == 0 && rows[i].side == rows[k].side) ++same;
   return (has_vs && same == 1 && rows[k].side != 1) ? Box::Regular : Box::Small;
 }
+
+// S112 ABCSCREENS: the list-only screen (every picker opened through sub_82832D38, Create a Moveset's superstar picker among them) uses panel-layout entry 16:
+// one centre row (kind 0, side 1). Its panel gets the List box, LEFT of the centred, selected row (the owner's place, 2026-12-03), whatever the side byte says.
+inline Box ListBox(const PanelRow rows[6], int k) { return (k < 0 || k > 5 || rows[k].kind != 0) ? Box::None : Box::List; }
 
 // ---------------------------------------------------------------------------------------------------------------- the panel's name bar
 // [C] sub_828595C0 (called from sub_8282EB20 with the row's side byte) stores, per side, the element index of the bar inside the panel's group at panel +37020:
@@ -169,6 +173,13 @@ struct BoxLayout {
   float small_h = 24;    // Small box height: the even-cap rule above (was 30 [measured run 12: ul_h 93 / 50 x 16])
   float small_cx = 147;  // Small: box centre, outward [measured run 12: 605 vs group x 458]
   float small_cy = 0;    // Small: level with the bar [measured run 12]
+  // The List box (the list-only screen, layout record 146 of p13/7000): the selected row is a 512-wide frame centred on the bar (single_waku01, file #1183), so the
+  // box sits outside the frame's left end (-256) and inside the screen (the bar's centre is x 320 of 640 [L: the list bar's children sit at that row's offsets]).
+  std::string list_anchor = "font002_name";  // the list bar's (CharSet_02CC) child after which the strip is drawn: the selected NAME [file #143; L drawn while a row is selected]
+  float list_w = 58;     // the Small box's size and content ("LT X RT")
+  float list_h = 24;
+  float list_cx = 289;   // LEFT of the bar's centre: the box spans -318 .. -260 (x 2 .. 60 of 640) [guess: tune with --wwe2k14_letter_ui_layout]
+  float list_cy = 0;     // level with the selected row [guess]
 
   // Text: centred in the box (text x = box centre), absolute scale.
   float text_scale = 1.035f;   // [measured run 13: font002_name 0.9 x row2_scale 1.15]
@@ -213,6 +224,7 @@ inline int ParseLayout(const std::string& spec, BoxLayout& L, std::string* err =
   static const NumKey nums[] = {
       {"reg_w", &BoxLayout::reg_w}, {"reg_h", &BoxLayout::reg_h}, {"reg_h2", &BoxLayout::reg_h2}, {"reg_cx", &BoxLayout::reg_cx}, {"reg_cy", &BoxLayout::reg_cy},
       {"small_w", &BoxLayout::small_w}, {"small_h", &BoxLayout::small_h}, {"small_cx", &BoxLayout::small_cx}, {"small_cy", &BoxLayout::small_cy},
+      {"list_w", &BoxLayout::list_w}, {"list_h", &BoxLayout::list_h}, {"list_cx", &BoxLayout::list_cx}, {"list_cy", &BoxLayout::list_cy},
       {"text_scale", &BoxLayout::text_scale}, {"text_dy", &BoxLayout::text_dy}, {"row_dy", &BoxLayout::row_dy}, {"row1_scale", &BoxLayout::row1_scale},
       {"small_scale", &BoxLayout::small_scale}, {"small_ul_dy", &BoxLayout::small_ul_dy}, {"mid_min", &BoxLayout::mid_min}, {"ul_w", &BoxLayout::ul_w}, {"ul_h", &BoxLayout::ul_h}, {"ul_dy", &BoxLayout::ul_dy}, {"ul_r", &BoxLayout::ul_r},
       {"ul_g", &BoxLayout::ul_g}, {"ul_b", &BoxLayout::ul_b}, {"ul_a", &BoxLayout::ul_a}, {"adv_icon", &BoxLayout::adv_icon}, {"adv_space", &BoxLayout::adv_space},
@@ -220,7 +232,7 @@ inline int ParseLayout(const std::string& spec, BoxLayout& L, std::string* err =
       {"cap_sx", &BoxLayout::cap_sx}, {"cap_keep_shape", &BoxLayout::cap_keep_shape}, {"c_overlap", &BoxLayout::c_overlap}, {"flip_slant", &BoxLayout::flip_slant}, {"use_pills", &BoxLayout::use_pills},
       {"pill_dx", &BoxLayout::pill_dx}, {"pill_scale", &BoxLayout::pill_scale}};
   static const StrKey strs[] = {{"anchor", &BoxLayout::anchor}, {"box_src", &BoxLayout::box_src}, {"src_text", &BoxLayout::src_text}, {"src_ul", &BoxLayout::src_ul},
-                                {"pill_l", &BoxLayout::pill_l}, {"pill_r", &BoxLayout::pill_r}, {"dim", &BoxLayout::dim}};
+                                {"pill_l", &BoxLayout::pill_l}, {"pill_r", &BoxLayout::pill_r}, {"dim", &BoxLayout::dim}, {"list_anchor", &BoxLayout::list_anchor}};
   auto trim = [](std::string s) {
     size_t a = 0, b = s.size();
     while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '"')) ++a;
@@ -350,6 +362,13 @@ inline Placed PlaceBox(const BoxLayout& L, Box box, bool has_top_row, int side, 
     p.row2_y = has_top_row ? p.cy + L.row_dy : p.cy + L.text_dy;
     p.row_scale1 = L.row1_scale;
     p.row_scale2 = L.text_scale;
+  } else if (box == Box::List) {  // always LEFT of the selected row, whatever the side byte (entry 16's row is a centre row)
+    p.w = L.list_w;
+    p.h = L.list_h;
+    p.cx = -L.list_cx;
+    p.cy = L.list_cy;
+    p.row2_y = p.cy + L.text_dy;
+    p.row_scale2 = L.small_scale;
   } else {
     p.w = L.small_w;
     p.h = L.small_h;
@@ -361,6 +380,7 @@ inline Placed PlaceBox(const BoxLayout& L, Box box, bool has_top_row, int side, 
   p.text_x = p.cx;
   p.ul_x = p.text_x + cur_dx;
   p.ul_y = p.row2_y + (box == Box::Small ? L.small_ul_dy : L.ul_dy);
+  if (box == Box::List) p.ul_y = p.row2_y + L.small_ul_dy;  // the List box is as high as the Small one
   p.pill_lx = p.cx - p.w / 2 + L.pill_dx;
   p.pill_rx = p.cx + p.w / 2 - L.pill_dx;
   return p;

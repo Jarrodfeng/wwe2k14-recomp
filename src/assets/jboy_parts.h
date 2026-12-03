@@ -58,8 +58,8 @@ inline bool Parse(const Bytes& blob, Parts& out, std::string& err) {
   auto ok = [&](uint64_t off, uint64_t len) { return off <= n && len <= n - off; };
   auto u32 = [&](uint64_t off) { return ok(off, 4) ? Be32(b + off) : 0u; };
   const uint32_t nmesh = u32(0x10), mesh_tab = u32(0x14), nnode = u32(0x18), node_tab = u32(0x20);
-  if (nmesh > 512 || !ok(mesh_tab, uint64_t(nmesh) * 0xB8)) return err = "mesh table out of range", false;
-  if (nnode > 4096 || !ok(node_tab, uint64_t(nnode) * 80)) return err = "node table out of range", false;
+  if (!ok(mesh_tab, uint64_t(nmesh) * 0xB8)) return err = "mesh table out of range", false;   // S113 OURCAPS: bounded by the body (ok), no count of ours (was 512 / 4096)
+  if (!ok(node_tab, uint64_t(nnode) * 80)) return err = "node table out of range", false;
   out.node_count = nnode;
   for (uint32_t i = 0; i < nnode; ++i) out.node_names.push_back(CStr(b + node_tab + 80ull * i, 16));
   for (uint32_t mi = 0; mi < nmesh; ++mi) {
@@ -72,7 +72,7 @@ inline bool Parse(const Bytes& blob, Parts& out, std::string& err) {
     p.effect = CStr(b + rec + 0x7C, 16);
     const uint32_t N = p.vertices, s0 = u32(rec + 0x68), s1 = u32(rec + 0x6C), s2 = u32(rec + 0x70), s3 = u32(rec + 0x74), ib = u32(rec + 0x9C);
     const uint64_t s0d = uint64_t(s0) + 4;
-    bool tiles = N > 0 && N <= 400000 && s0d + uint64_t(N) * 28 == s1;
+    bool tiles = N > 0 && s0d + uint64_t(N) * 28 == s1;   // (S113 OURCAPS: no vertex cap of ours)
     const uint64_t d1 = s2 > s1 ? s2 - s1 : 0, d2 = s3 > s2 ? s3 - s2 : 0, d3 = ib > s3 ? ib - s3 : 0;
     if (N) {
       p.stride[1] = uint32_t(d1 / N), p.stride[2] = uint32_t(d2 / N), p.stride[3] = uint32_t(d3 / N);
@@ -82,11 +82,11 @@ inline bool Parse(const Bytes& blob, Parts& out, std::string& err) {
       if (p.stride[3] != 0 && p.stride[3] != 12) tiles = false;
     }
     p.tiles = tiles;
-    bool good = N > 0 && N <= 400000 && ok(s0d, uint64_t(N) * 28) && ok(s1, d1) && ok(s2, d2) && ok(s3, d3) && ok(ib, 12);
+    bool good = N > 0 && ok(s0d, uint64_t(N) * 28) && ok(s1, d1) && ok(s2, d2) && ok(s3, d3) && ok(ib, 12);
     if (good) {
       p.s[0] = b + s0d, p.s[1] = b + s1, p.s[2] = b + s2, p.s[3] = b + s3;
       const uint32_t first_ptr = u32(ib + 8);
-      if (first_ptr < ib + 12 || (first_ptr - ib) % 12 != 0 || (first_ptr - ib) / 12 > 64 || !ok(ib, first_ptr - ib)) good = false;
+      if (first_ptr < ib + 12 || (first_ptr - ib) % 12 != 0 || !ok(ib, first_ptr - ib)) good = false;   // (S113 OURCAPS review: bounded by the body, no 64-group cap of ours)
       else {
         const uint32_t ng = (first_ptr - ib) / 12;
         for (uint32_t g = 0; g < ng && good; ++g) {

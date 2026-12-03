@@ -36,7 +36,7 @@ import qholdout  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 INDEX = os.path.join(ROOT, 'out', 'harness', 'index', 'fact.db')
-VERSION = 3   # S111 LODGE: kind 'claim' (db/claims/*.json)
+VERSION = 12   # S112 FACTINCR: the sources table + codekey meta (the incremental update, tools/q/qfactincr.py); S111 LODGE: kind 'claim' (db/claims/*.json); S112: kinds 'field' (db/fields/*.json), 'read' (read.s2.db), 'drop' (drops.s1.json, tools/q/qdrops.py), 'diff' (gamediff.s1.json, tools/q/qlookdiff.py), 'gate' (gates.s1.json, tools/q/qgates.py), 'branch' (branches.s1.json, tools/q/qbranches.py), 'create' (creates.s1.json, tools/q/qcreatescale.py) and 'clock' (clocks.s1.json, tools/q/qclocks.py)
 
 
 def use_root(root):
@@ -44,6 +44,8 @@ def use_root(root):
     global ROOT, INDEX
     ROOT = os.path.abspath(root)
     INDEX = os.path.join(ROOT, 'out', 'harness', 'index', 'fact.db')
+    import qdrops
+    qdrops.use_root(root)
 
 # kind, glob (relative to ROOT), weight
 SOURCES = (
@@ -53,6 +55,14 @@ SOURCES = (
     ('db', os.path.join('db', '*.json'), 0.7),
     ('claim', os.path.join('db', 'claims', '*.json'), 0.7),   # S111 LODGE: one chunk per lodged claim row (claim_chunks)
     ('seam', os.path.join('db', 'seams', '*.json'), 0.9),     # S111 SEAM: one chunk per seam entry (tools/q/qseam.py fact_chunk)
+    ('field', os.path.join('db', 'fields', '*.json'), 0.8),   # S112: one chunk per labelled field of a field sheet (tools/q/qfieldrules.py --store)
+    ('read', os.path.join('out', 'harness', 'index', 'read.s2.db'), 0.6),   # S112: the model readings (q read): each unit's best reading, function names, facts
+    ('drop', os.path.join('out', 'harness', 'index', 'drops.s1.json'), 0.9),   # S112 DROPS: one chunk per place our renderer refuses / drops / leaves unread what the game asked to draw (tools/q/qdrops.py; rebuilt by source_files)
+    ('diff', os.path.join('out', 'harness', 'index', 'gamediff.s1.json'), 0.9),   # S112 SHAPE-LOOK: one chunk per q gamediff lead row (DIFFERS / UNREAD / MISSING: where our draw departs from the game's); the cache as it stands, never rebuilt here (tools/q/qlookdiff.py)
+    ('gate', os.path.join('out', 'harness', 'index', 'gates.s1.json'), 0.9),   # S112 SHAPE-ONLYIN: one chunk per game branch on the match settings G (tools/q/qgates.py; built only by qgates.py --build)
+    ('branch', os.path.join('out', 'harness', 'index', 'branches.s1.json'), 0.9),   # S112 BRANCHES: one chunk per function, its effects with their condition paths [C tool] (tools/q/qbranches.py; built only by `qbranches.py --pass render100`)
+    ('create', os.path.join('out', 'harness', 'index', 'creates.s1.json'), 0.9),   # S112 SHAPE-CREATE: one chunk per model create, its create-record scale against ours (tools/q/qcreatescale.py; built only by `q createscale --build`)
+    ('clock', os.path.join('out', 'harness', 'index', 'clocks.s1.json'), 0.9),   # S112 SHAPE-TIMING: one chunk per place our scene code picks a record value's period (latch r - 1 / own latch r) or keeps a private clock (tools/q/qclocks.py; built only by `q clocks` / qrefresh)
     ('session', 'SESSION*_SUMMARY.md', 0.35),
 )
 WEIGHT = {k: w for k, _, w in SOURCES}
@@ -84,21 +94,92 @@ def _addrs(text):
 def source_files():
     files = []
     for kind, pat, _ in SOURCES:
+        if kind == 'branch':    # S112 BRANCHES: never built here (a ~2 min pass; q fact runs in the 15 s pack hook): the store there is, a stale / missing one said in one line
+            import qbranches
+            w = qbranches.store_warning(os.path.join(ROOT, pat))
+            if w:
+                print(f'q fact: WARNING {w}', file=sys.stderr)
+        if kind == 'create':    # S112 SHAPE-CREATE review: never built here either (q createscale --build / qrefresh): the store there is, a stale / missing one said in one line
+            import qcreatescale
+            w = qcreatescale.store_warning(os.path.join(ROOT, pat), ROOT)
+            if w:
+                print(f'q fact: WARNING {w}', file=sys.stderr)
+        if kind == 'drop':      # S112 FACTINCR: the store rule (as clocks): an existing drops store is read as it stands (one stale line; qrefresh rebuilds it detached); only a MISSING one is built here
+            import qdrops
+            try:
+                qdrops.use_root(ROOT)
+                sp = qdrops.index_path()
+                if not os.path.exists(sp):
+                    qdrops.ensure()
+                else:
+                    with open(sp, encoding='utf-8') as f:
+                        stale = json.load(f).get('sig') != qdrops.signature(qdrops.source_files())
+                    if stale:
+                        print('q fact: WARNING drop rows read from a stale drops.s1.json: a scanned source changed (py tools\\q\\q.py drops --rebuild, or qrefresh)', file=sys.stderr)
+            except Exception as e:   # noqa: BLE001 - the library still answers without the drop sites
+                print(f'q fact: WARNING drop-site index not made ({e!r})', file=sys.stderr)
+        if kind == 'clock':     # S112 SHAPE-TIMING review: never built here (q clocks --rebuild / qrefresh): the store there is, a stale / missing one said in one line
+            import qclocks
+            try:
+                qclocks.use_root(ROOT)
+                w = qclocks.store_warning(os.path.join(ROOT, pat), ROOT)
+            except Exception as e:   # noqa: BLE001 - a reader never fails on the check
+                w = f'clock-site store not checked ({e!r})'
+            if w:
+                print(f'q fact: WARNING {w}', file=sys.stderr)
         for p in sorted(glob.glob(os.path.join(ROOT, pat))):
             if os.path.isfile(p) and not os.path.basename(p).startswith('_template'):
                 files.append((kind, p))
     return files
 
 
-def signature(files):
+def code_key():
+    """the code half of the signature: a change here rebuilds the whole index, never an incremental update (S112 FACTINCR)"""
     import qcodestamp   # S111 TOOLBATCH1 (qcache_lint): keyed on the code that builds fact.db too
-    h = hashlib.sha1((str(VERSION) + qcodestamp.stamp('qfact.py', 'qfactkey.py')).encode())
-    for kind, p in files:
+    # S112 FACTINCR review: and on every module whose chunk code index_source / read_chunks run (an unchanged source keeps its rows across updates, so
+    # a change in that code must rebuild; qfactincr_selftest case j checks this list against their imports)
+    return str(VERSION) + qcodestamp.stamp('qfact.py', 'qfactkey.py', 'qlookdiff.py', 'qfactincr.py', 'qseam.py', 'qdrops.py', 'qbranches.py',
+                                           'qgates.py', 'qcreatescale.py', 'qclocks.py', 'qreadbest.py')
+
+
+def deps(kind, p):
+    """S112 FACTINCR review: the other files a source's rows are read from, folded into its fingerprint so a change there re-chunks it: read_chunks
+    joins units.s1.db beside the read store; the look-diff rows (qlookdiff.fact_chunks) join qdrops.Join's game names (units.s1.db, read.s2.db of
+    qdrops.idx_dir, db\\*.json). Not folded: a claims row's note title (claim_chunks reads the note's `# ` line); a retitled note shows in its
+    claim rows when its claims file is lodged again or the index is rebuilt in full."""
+    if kind == 'read':
+        return [os.path.join(os.path.dirname(p), 'units.s1.db')]
+    if kind == 'diff':
+        import qdrops
+        d = qdrops.idx_dir()
+        return [os.path.join(d, 'units.s1.db'), os.path.join(d, 'read.s2.db')] + sorted(glob.glob(os.path.join(qdrops.ROOT, 'db', '*.json')))
+    return []
+
+
+def fingerprint(p, kind=None):
+    """a source file's size and mtime, then those of its deps (None: unreadable); the per-source key of the incremental update, and what
+    signature() folds in"""
+    try:
+        st = os.stat(p)
+    except OSError:
+        return None
+    fp = f'{st.st_size}|{st.st_mtime_ns}'
+    for q in deps(kind, p):
         try:
-            st = os.stat(p)
+            s = os.stat(q)
+            fp += f';{s.st_size}|{s.st_mtime_ns}'
         except OSError:
+            fp += ';-'
+    return fp
+
+
+def signature(files):
+    h = hashlib.sha1(code_key().encode())
+    for kind, p in files:
+        fp = fingerprint(p, kind)
+        if fp is None:
             continue
-        h.update(f'{kind}|{os.path.relpath(p, ROOT)}|{st.st_size}|{st.st_mtime_ns}\n'.encode('utf-8', 'replace'))
+        h.update(f'{kind}|{os.path.relpath(p, ROOT)}|{fp}\n'.encode('utf-8', 'replace'))
     return h.hexdigest()
 
 
@@ -212,12 +293,182 @@ def claim_chunks(path):
     return out
 
 
+def read_chunks(path):
+    """S112: [(heading, line, [lines])] from the model readings store (read.s2.db, `q read`): one chunk per unit with its BEST reading
+    (tools/q/qreadbest.py, the rule q read uses) and the unit's functions (so an address search finds it), one per stored function name,
+    one per stored fact. Before S112 the RENDER100 purpose layer was searchable only through q read, never through q fact."""
+    import qreadbest
+    try:
+        c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        c.row_factory = sqlite3.Row
+        best = qreadbest.best_rows(c)
+    except (sqlite3.Error, OSError) as e:
+        print(f'q fact: WARNING cannot read {path} ({e}): left out of the index', file=sys.stderr)
+        return []
+    funcs = {}
+    try:
+        u = sqlite3.connect('file:%s?mode=ro' % os.path.join(os.path.dirname(path), 'units.s1.db'), uri=True)
+        for f, uid in u.execute('select func, unit_id from units'):
+            funcs.setdefault(uid, []).append(f)
+        u.close()
+    except sqlite3.Error:
+        pass
+    out = []
+    for uid, r in sorted(best.items()):
+        fs = sorted(funcs.get(uid, []))
+        body = [f'unit {uid} [{r.get("system") or "?"}, {r.get("confidence") or "?"}, {r.get("model") or "?"}] {r.get("purpose") or ""}']
+        if r.get('because'):
+            body.append(f'because: {r["because"]}')
+        if r.get('missing'):
+            body.append(f'missing: {r["missing"]}')
+        if fs:
+            body.append('functions: ' + ' '.join('0x%08X' % f for f in fs[:24]) + (f' (+{len(fs) - 24} more)' if len(fs) > 24 else ''))
+        out.append((f'unit {uid} reading', 0, body))
+    try:
+        for row in c.execute('select func, name, evidence, confidence, unit_id, verdict, v_note from name_read'):
+            if row['verdict'] == 'refuted':
+                continue
+            body = [f'0x{row["func"]:08X} {row["name"]} [read {row["confidence"] or "?"}{", " + row["verdict"] if row["verdict"] else ""}] unit {row["unit_id"]}',
+                    f'evidence: {row["evidence"] or ""}'] + ([f'verdict: {row["v_note"]}'] if row['v_note'] else [])
+            out.append((f'0x{row["func"]:08X} {row["name"]} (read name)', 0, body))
+        for row in c.execute('select text, unit_id, confidence, system from fact_read'):
+            fs = sorted(funcs.get(row['unit_id'], []))
+            body = [f'unit {row["unit_id"]} [{row["system"] or "?"}, {row["confidence"] or "?"}] {row["text"]}']
+            if fs:
+                body.append('functions: ' + ' '.join('0x%08X' % f for f in fs[:12]) + (f' (+{len(fs) - 12} more)' if len(fs) > 12 else ''))
+            out.append((f'unit {row["unit_id"]} fact (read)', 0, body))
+    except sqlite3.Error:
+        pass
+    c.close()
+    return out
+
+
+def field_chunks(path):
+    """S112: [(heading, line, [lines])] per labelled field of db/fields/<family>.json (tools/q/qfieldrules.py --store): the object, the offset,
+    the label and who gave it (`rule:<name>` or `reader`), then every function that uses the field with the use (so an address search finds it)."""
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            d = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f'q fact: WARNING cannot parse {os.path.relpath(path, ROOT)} ({e}): left out of the index', file=sys.stderr)
+        return []
+    fam = d.get('family', {}).get('name', os.path.splitext(os.path.basename(path))[0]) if isinstance(d, dict) else '?'
+    out = []
+    for k, r in enumerate(d.get('fields', []) if isinstance(d, dict) else []):
+        if not isinstance(r, dict):
+            continue
+        obj, off = r.get('obj', '?'), r.get('off', '?')
+        body = [f'{obj} +{off} [{r.get("by", "?")}, label L] {r.get("label", "")}']   # S112 rule: a label is an interpretation [L]; the uses are [C tool]
+        uses = r.get('uses', [])
+        body += [f'- [C tool] {u.get("fn", "?")}+{str(u.get("at", "?")).lstrip("+")} {u.get("cat", "")}: {u.get("text", "")}'
+                 + (f' when {u["when"]}' if u.get('when') else '') for u in uses[:12]]
+        if len(uses) > 12:
+            body.append(f'- (+{len(uses) - 12} more uses)')
+        body.append(f'family: {fam}')
+        out.append((f'{obj} +{off} field [{r.get("by", "?")}]', k + 1, body))
+    for t in (d.get('tables', []) if isinstance(d, dict) else []):     # mechanical: a code-pointer table and where each row's slots land
+        if not isinstance(t, dict):
+            continue
+        for row in t.get('rows', []):
+            slots = '; '.join('slot %s -> %s' % (s.get('slot'), ', '.join('%s %s' % (x.get('vt'), x.get('fn')) for x in s.get('resolved', [])) or '?')
+                              for s in row.get('slots', []))
+            body = [f'[C tool] table {t.get("addr")} row {row.get("i")}: words {" ".join(map(str, row.get("words", [])))} -> {row.get("fn")}'
+                    + (f'; {slots}' if slots else ''), f'read by: {", ".join(map(str, t.get("read_by", [])))}', f'family: {fam}']
+            out.append((f'table {t.get("addr")} row {row.get("i")} [sheet]', 0, body))
+    for s in (d.get('switches', []) if isinstance(d, dict) else []):
+        if isinstance(s, dict):
+            cases = ', '.join('%s -> %s' % kv for kv in list((s.get('cases') or {}).items())[:16])
+            out.append((f'switch {s.get("fn")}+{s.get("at")} on {s.get("field")} [sheet]', 0,
+                        [f'{s.get("fn")}+{s.get("at")} switches on {s.get("field")}: {cases}', f'family: {fam}']))
+    return out
+
+
 CONF_RANK = {'high': 3, 'medium': 2, 'low': 1, 'unknown': 0}
+
+
+def index_source(con, kind, p, add):
+    """S112 FACTINCR: the chunks (and the names / mentions rows) of ONE source file, through add(kind, rel, heading, line, body_lines) -> text; the full build and
+    the incremental update (qfactincr.py) both go through here, so a source gives the same rows either way."""
+    rel = os.path.relpath(p, ROOT)
+    if kind == 'seam':
+        import qseam
+        heading, body = qseam.fact_chunk(p)
+        if body:
+            add(kind, rel, heading, 1, body)
+        return
+    if kind == 'db':
+        for heading, line, body, e in db_chunks(p):
+            add(kind, rel, heading, line, body)
+            try:
+                a = int(str(e['address']), 16)
+            except ValueError:   # a free-text address ('camera +288 / +292'): this entry has no names row, the entries after it still do
+                continue
+            con.execute('INSERT INTO names VALUES (?,?,?,?,?,?)',
+                        (a, e.get('name'), e.get('confidence'), e.get('system'), os.path.basename(p),
+                         CONF_RANK.get(e.get('confidence'), 0) + (0 if os.path.basename(p) == 'bulk_sonnet.json' else 10)))
+        return
+    if kind == 'claim':
+        for heading, line, body in claim_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'field':
+        for heading, line, body in field_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'read':
+        for heading, line, body in read_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'drop':
+        import qdrops
+        for heading, line, body in qdrops.fact_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'branch':
+        import qbranches
+        for heading, line, body in qbranches.fact_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'diff':
+        import qlookdiff
+        for heading, line, body in qlookdiff.fact_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'gate':
+        import qgates
+        for heading, line, body in qgates.fact_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'create':
+        import qcreatescale
+        for heading, line, body in qcreatescale.fact_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    if kind == 'clock':
+        import qclocks
+        for heading, line, body in qclocks.fact_chunks(p):
+            add(kind, rel, heading, line, body)
+        return
+    try:
+        with open(p, encoding='utf-8', errors='replace') as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return
+    for heading, line, body in md_chunks(lines, session=(kind == 'session')):
+        text = add(kind, rel, heading, line, body)
+        if kind in DOC_KINDS:
+            seen = set()
+            for k, bl in enumerate(body):
+                for a in _addrs(bl):
+                    if a not in seen:
+                        seen.add(a)
+                        con.execute('INSERT INTO mentions VALUES (?,?,?,?,?)', (a, kind, rel, heading, line + k))
 
 
 def _fill(con, files, sig):
     con.executescript('''
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE sources(kind TEXT, file TEXT, fp TEXT, PRIMARY KEY(kind, file));
         CREATE TABLE chunks(id INTEGER PRIMARY KEY, kind TEXT, file TEXT, heading TEXT, line INTEGER, text TEXT);
         CREATE VIRTUAL TABLE fts USING fts5(heading, body, content='', tokenize='unicode61');
         CREATE TABLE names(addr INTEGER, name TEXT, confidence TEXT, system TEXT, file TEXT, rank INTEGER);
@@ -239,42 +490,10 @@ def _fill(con, files, sig):
         return text
 
     for kind, p in files:
-        rel = os.path.relpath(p, ROOT)
-        if kind == 'seam':
-            import qseam
-            heading, body = qseam.fact_chunk(p)
-            if body:
-                add(kind, rel, heading, 1, body)
-            continue
-        if kind == 'db':
-            for heading, line, body, e in db_chunks(p):
-                add(kind, rel, heading, line, body)
-                try:
-                    a = int(str(e['address']), 16)
-                except ValueError:
-                    continue
-                con.execute('INSERT INTO names VALUES (?,?,?,?,?,?)',
-                            (a, e.get('name'), e.get('confidence'), e.get('system'), os.path.basename(p),
-                             CONF_RANK.get(e.get('confidence'), 0) + (0 if os.path.basename(p) == 'bulk_sonnet.json' else 10)))
-            continue
-        if kind == 'claim':
-            for heading, line, body in claim_chunks(p):
-                add(kind, rel, heading, line, body)
-            continue
-        try:
-            with open(p, encoding='utf-8', errors='replace') as f:
-                lines = f.read().splitlines()
-        except OSError:
-            continue
-        for heading, line, body in md_chunks(lines, session=(kind == 'session')):
-            text = add(kind, rel, heading, line, body)
-            if kind in DOC_KINDS:
-                seen = set()
-                for k, bl in enumerate(body):
-                    for a in _addrs(bl):
-                        if a not in seen:
-                            seen.add(a)
-                            con.execute('INSERT INTO mentions VALUES (?,?,?,?,?)', (a, kind, rel, heading, line + k))
+        fp = fingerprint(p, kind)   # FACTINCR review: stat BEFORE the read, so a write during the read is a change at the next call (not a new fp beside the old rows)
+        index_source(con, kind, p, add)
+        con.execute('INSERT OR REPLACE INTO sources VALUES (?,?,?)', (kind, os.path.relpath(p, ROOT), fp))
+    con.execute('INSERT INTO meta VALUES (?,?)', ('codekey', code_key()))
     con.execute('INSERT INTO meta VALUES (?,?)', ('signature', sig))
     con.execute('INSERT INTO meta VALUES (?,?)', ('built', time.strftime('%Y-%m-%d %H:%M:%S')))
     con.execute('INSERT INTO meta VALUES (?,?)', ('counts', json.dumps(n_by_kind)))
@@ -289,6 +508,14 @@ def _tmps(path):
     return glob.glob(glob.escape(path) + '.*.tmp')
 
 
+try:      # S112 QTIMELOG: a rebuild is noted in the call log (tools/q/qcalllog.py)
+    from qcalllog import timed as _timed
+except ImportError:
+    def _timed(_name):
+        return lambda f: f
+
+
+@_timed('fact library index')
 def build(path=INDEX, files=None, sig=None):
     """Build into a per-process tmp and put it in place. -> (seconds, the path to read). S110 QREBUILD: when another process holds `path` open
     (Windows refuses the replace), the new file waits beside it as `<path>.pending-*` (qpublish.publish) and connect() reads it from there until it can
@@ -328,28 +555,88 @@ def _open(path):
     return con
 
 
+OPEN_ROUNDS = 5     # S112 FACTOPEN: rounds over the complete copies on disk before a reader gives up (a short sleep between rounds, never a spin)
+
+
+def _open_newest(first=None):
+    """S112 FACTOPEN: -> (con, the path opened) on a complete library index that exists, or (None, why) when none could be opened.
+    The name qpublish.newest or build's publish hands back can be renamed over fact.db (another reader's newest promotes it) or removed (another
+    build's publish, or a fact.db written after it) before this process opens it; sqlite's mode=ro open of the gone name raised 'unable to open
+    database file' and q fact failed while other lanes rebuilt. Every name qpublish.copies lists holds a whole index (fact.db is only ever replaced
+    whole; a pending copy is a finished build), so the next one is a good answer. Once open, the handle (Windows: no FILE_SHARE_DELETE) keeps the
+    file from being renamed or removed under the first query. Each round re-lists the disk; no copy on disk at all -> (None, ...) at once (no index yet).
+    A name that is gone when its open fails means the list is stale (it may have been promoted over fact.db, which is now newer than the rest of the
+    list): the round ends and the disk is listed again, newest first, rather than walking on to an older copy (S112 FACTOPEN review)."""
+    why = 'no library index on disk'
+    for k in range(OPEN_ROUNDS):
+        names = list(dict.fromkeys(([first] if first and k == 0 else []) + qpublish.copies(INDEX)))
+        if not any(os.path.exists(p) for p in names):
+            return None, why
+        for p in names:
+            con = None
+            try:
+                con = _open(p)
+                con.execute("SELECT value FROM meta WHERE key = 'signature'").fetchone()
+                return con, p
+            except sqlite3.Error as e:
+                why = f'{os.path.basename(p)}: {e}'
+                if con is not None:
+                    con.close()
+                if not os.path.exists(p):
+                    break
+        if k + 1 < OPEN_ROUNDS:
+            time.sleep(0.05 * (k + 1))
+    return None, why
+
+
+def _rebuilding_now():
+    """another process's build tmp younger than TMP_YOUNG_S (a tmp that vanishes while it is looked at is a build that just ended: not counted)"""
+    mine = f'{INDEX}.{os.getpid()}.tmp'
+    for t in _tmps(INDEX):
+        try:
+            if t != mine and time.time() - os.path.getmtime(t) < TMP_YOUNG_S:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def connect(rebuild=False):
     """The index, rebuilt first when a source changed. -> (con, {'rebuilt_s': seconds or None, 'note': str or None}). S110 QREBUILD: the index read is
-    the newest complete one (qpublish.newest: a copy a build left beside a held fact.db counts), so a held file costs one rebuild, never one per call."""
+    the newest complete one (qpublish.newest: a copy a build left beside a held fact.db counts), so a held file costs one rebuild, never one per call.
+    S112 FACTOPEN: every open goes through _open_newest, so a copy renamed or removed by a concurrent build or reader is never the reader's failure."""
     files = source_files()
     sig = signature(files)
-    cur = qpublish.newest(INDEX)
-    if os.path.exists(cur) and not rebuild:
+    con, opened = (None, None) if rebuild else _open_newest()
+    incr = None
+    if con is not None:
         try:
-            con = _open(cur)
             row = con.execute("SELECT value FROM meta WHERE key = 'signature'").fetchone()
             if row and row[0] == sig:
                 return con, {'rebuilt_s': None, 'note': None}
             # another process is rebuilding right now: answer from the old index rather than build in parallel
-            mine = f'{INDEX}.{os.getpid()}.tmp'
-            if any(t != mine and time.time() - os.path.getmtime(t) < TMP_YOUNG_S for t in _tmps(INDEX)):
+            if _rebuilding_now():
                 return con, {'rebuilt_s': None, 'note': '(stale) another process is rebuilding the library index'}
-            con.close()
+            import qfactincr   # S112 FACTINCR: the same code, only the changed sources re-chunked
+            incr = qfactincr.old_fingerprints(con)
         except (sqlite3.Error, OSError):
             pass
-    took, served = build(INDEX, files, sig)
-    note = None if served == INDEX else '(fact.db is held open by another process: the new index waits beside it and is read from there)'
-    return _open(served), {'rebuilt_s': took, 'note': note}
+        con.close()
+    took = served = None
+    if incr is not None:
+        try:
+            import qfactincr
+            took, served = qfactincr.update(sys.modules[__name__], opened, files, sig)
+        except (sqlite3.Error, OSError, ValueError) as e:   # the full build below is always the answer when an update cannot be made
+            print(f'q fact: incremental update failed ({e!r}); rebuilding in full', file=sys.stderr)
+            took = served = None
+    if served is None:
+        took, served = build(INDEX, files, sig)
+    con, opened = _open_newest(served)
+    if con is None:
+        raise sqlite3.OperationalError(f'the library index was rebuilt but no complete copy could be opened ({opened})')
+    note = None if opened == INDEX else '(fact.db is held open by another process: the new index waits beside it and is read from there)'
+    return con, {'rebuilt_s': took, 'note': note}
 
 
 # ---------------------------------------------------------------- query
@@ -401,7 +688,7 @@ def search(con, words, limit=8, kind=None):
         low = (r['heading'] + '\n' + r['text']).lower()
         if mode != 'all':   # partial: how many words the section has counts first
             s *= 1 + sum(1 for p in set(plain) if p in low)
-        if r['kind'] not in ('db', 'claim'):   # (db entries and claim rows are short: bm25 already favours them)
+        if r['kind'] not in ('db', 'claim', 'field', 'read', 'drop', 'diff', 'branch'):   # (db entries, claim rows, field labels, readings, drop sites, look-diff rows and branch rows are short: bm25 already favours them)
             if phrase and re.search(re.escape(phrase).replace(r'\ ', r'[\s_-]+'), low):
                 s *= 2.0        # the words side by side ("cap swap", "soft-particle"): the section is about that
             last = r['heading'].rsplit(' > ', 1)[-1]
@@ -449,7 +736,7 @@ def _hit(con, r, score, plain, max_lines=4, width=200):
     lines = r['text'].splitlines()
     body = lines[1:] if lines and HEAD_RE.match(lines[0]) else lines
     ranked = sorted(((_matches(x, plain), i) for i, x in enumerate(body) if x.strip()), key=lambda t: (-t[0], t[1]))
-    if r['kind'] in ('db', 'claim'):   # a db entry: always its name line and summary, then the matching evidence lines (a claim: claim + evidence)
+    if r['kind'] in ('db', 'claim', 'field', 'drop', 'diff', 'branch'):   # a db entry: always its name line and summary, then the matching evidence lines (a claim: claim + evidence; a field: label + first use; a drop site: where + condition; a look diff: the pair + the game unit; a branch chunk: heading + first rows)
         pick = sorted({0, 1} | {i for n, i in ranked[:max_lines] if n > 0 and i > 1})[:max_lines + 1]
         pick = [i for i in pick if i < len(body)]
     else:
@@ -537,6 +824,10 @@ def main(argv=None):
         print(json.dumps(r, indent=1))
     else:
         print_result(r, info)
+        if args.kind and not r['hits'] and not con.execute('SELECT 1 FROM chunks WHERE kind = ? LIMIT 1', (args.kind,)).fetchone():
+            # S112 SHAPE-LOOK review: "no match" from an index that holds no chunk of the kind is not an answer (a worktree has no out\ caches)
+            pat = next(p for k, p, _w in SOURCES if k == args.kind)
+            print(f'(the index holds no {args.kind} chunk: its source {os.path.join(ROOT, pat)} matched no file or no row; nothing was searched)')
         if len(r['hits']) < r.get('n_matches', 0):
             import qtotals      # S111 SILENTCUT: a list cut at --limit says how many of how many, and the call for the rest
             print(qtotals.cut_line(len(r['hits']), r['n_matches'], ['fact'] + list(sys.argv[1:] if argv is None else argv)))

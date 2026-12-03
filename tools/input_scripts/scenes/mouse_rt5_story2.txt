@@ -1,0 +1,76 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 5: Create a Story's MATCH setup page (5 rows: MATCH TYPE, COMPETITORS, MATCH CONDITIONS, WIN CONDITIONS, ACCEPT; x about 557, y 483 + 24.5 k read from pass 4's shot).
+# Pad A x4 to the moment list, mouse ADD, mouse MATCH tile (both worked in pass 4), then hover the five rows, click COMPETITORS (the participant grid) and probe the page it opens.
+on_fail quit
+log bench: start scene mouse_rt5_story2
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press_until_state DOWN cursor 5 12 30 5 if_needed
+press A
+wait_frames 200
+press A
+wait_frames 500
+press A
+wait_frames 500
+press A
+wait_frames 500
+log rt: on the moment list (pad)
+log rt: click left 170 176 ADD row
+mouse_move 170 176
+wait_frames 25
+mouse_click left 170 176
+wait_frames 400
+log rt: click left 978 493 MATCH tile
+mouse_move 978 493
+wait_frames 25
+mouse_click left 978 493
+wait_frames 500
+screenshot rt5_match_page
+log rt: match page rows
+mouse_move 557 483
+wait_frames 25
+log rt: hover 557 483 MATCH TYPE
+mouse_move 557 507
+wait_frames 25
+log rt: hover 557 507 COMPETITORS
+mouse_move 557 532
+wait_frames 25
+log rt: hover 557 532 MATCH CONDITIONS
+mouse_move 557 556
+wait_frames 25
+log rt: hover 557 556 WIN CONDITIONS
+mouse_move 557 580
+wait_frames 25
+log rt: hover 557 580 ACCEPT
+mouse_move 557 507
+wait_frames 25
+log rt: click left 557 507 COMPETITORS
+mouse_click left 557 507
+wait_frames 500
+screenshot rt5_competitors
+mouse_move 400 300
+wait_frames 25
+log rt: hover 400 300 competitors page
+mouse_move 640 300
+wait_frames 25
+log rt: hover 640 300 competitors page
+mouse_move 880 300
+wait_frames 25
+log rt: hover 880 300 competitors page
+mouse_move 640 450
+wait_frames 25
+log rt: hover 640 450 competitors page
+log rt: click left 640 300 competitors page
+mouse_click left 640 300
+wait_frames 300
+screenshot rt5_competitors_click
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt5_back
+log bench: done
+wait_frames 20
+quit

@@ -822,9 +822,31 @@ static void LatchTests(crowd::Contributor& c, int p) {
       for (uint32_t q = 0; q < 16; ++q) s6.F(fm::M + 64 * (2 * (1 + 722) + 1) + 4 * q, 500.f + float(q));
       s = rd(s6);
       Check(s.size() == 1 && s[0].world_kind == 2 && s[0].c[0] == 500.f && s[0].c[3] == 500.f + 12.f, "latch.single_table_world");
-      H8(s6, kElt + 25, 200);
-      s = rd(s6);
-      Check(s.size() == 1 && s[0].world_kind == 3 && s[0].hidden == 0, "latch.single_world_unsupported");
+      {   // S112 ERFRONT: byte elt+25 >= 128 (the seat text's (w) weapon holders: every entry of the table 0x835E4BF0 has 0xFF there): sub_82C334A8's world, rows 0..2 from the angles at elt+80
+          // (sub_82C330D8), row 3 = the table matrix's row 3 (0x8276E8D0-0x8276E978)
+        H8(s6, kElt + 25, 200);
+        const float ax = 0.3f, ay = 0.5f, az = 0.7f;
+        s6.F(kElt + 80, ax), s6.F(kElt + 84, ay), s6.F(kElt + 88, az);
+        for (uint32_t q = 12; q < 16; ++q) s6.F(fm::M + 64 * (2 * (1 + 722) + 1) + 4 * q, 100.f + float(q));   // row 3 = the base fixture's position (the fixture camera shows it)
+        for (uint32_t q = 12; q < 16; ++q) s6.F(kMat + 4 * q, 200.f + float(q));   // (review) the stored matrix [e+152] gets another row 3, so a reader taking row 3 from it fails (twin single_angles_row3_stored)
+        s = rd(s6);
+        bool ok3 = s.size() == 1 && s[0].world_kind == 3 && s[0].hidden == 0;
+        if (ok3) {   // independent oracle in double: the game's row-vector matrix is the transpose of the column form C = Rz(az) Ry(ay) Rx(ax), so c[r * 4 + k] = W[k][r] = C[r][k]
+          const double cx = std::cos(double(ax)), sx = std::sin(double(ax)), cy = std::cos(double(ay)), sy = std::sin(double(ay)), cz = std::cos(double(az)), sz = std::sin(double(az));
+          const double Rx[3][3] = {{1, 0, 0}, {0, cx, -sx}, {0, sx, cx}}, Ry[3][3] = {{cy, 0, sy}, {0, 1, 0}, {-sy, 0, cy}}, Rz[3][3] = {{cz, -sz, 0}, {sz, cz, 0}, {0, 0, 1}};
+          double A[3][3] = {}, C[3][3] = {};
+          for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+              for (int q = 0; q < 3; ++q) A[i][j] += Rz[i][q] * Ry[q][j];
+          for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+              for (int q = 0; q < 3; ++q) C[i][j] += A[i][q] * Rx[q][j];
+          for (int r = 0; ok3 && r < 3; ++r)
+            for (int k = 0; ok3 && k < 3; ++k) ok3 = std::fabs(double(s[0].c[r * 4 + k]) - C[r][k]) < 1e-5;
+          ok3 = ok3 && s[0].c[3] == 112.f && s[0].c[7] == 113.f && s[0].c[11] == 114.f;
+        }
+        Check(ok3, "latch.single_world_angles", s.empty() ? std::string("none") : "kind " + std::to_string(int(s[0].world_kind)) + " hidden " + std::to_string(int(s[0].hidden)));
+      }
       Forge s7 = sf;
       s7.U(fm::M + 0, 1);      // M[0] != 0 -> z = 0: the other buffer
       for (uint32_t n = 0; n < 3; ++n)
@@ -1622,6 +1644,20 @@ static void LatchTests(crowd::Contributor& c, int p) {
             gt::Shape sh3 = sh2;   // a 4x256 BC1 strip (512 B payload) on a 4096-block pitch: its two tile rows are 1 MB apart (top 1,056,408 B)
             sh3.tiled = true, sh3.width = 4, sh3.height = 256, sh3.pitch_blocks = 4096;
             Check(gt::ReadMip0(sh3, cnt, b2, 4096) == gt::Why::Size && huge_reads == 0, "latch.picture_huge_pitch_tiled_refused", "reads " + std::to_string(huge_reads));
+            {   // S113 OURCAPS review: the source range is checked against physical memory (PhysRangeOk) BEFORE the picture's arrays are sized: a picture whose source runs past the 512 MB
+                // costs no allocation and no read (the caps of 4 MB / 8 MB that kept such a host allocation small are gone; a reader that accepts the range must not be asked)
+              int edge_reads = 0;
+              const auto any = [&](uint32_t, uint32_t, uint8_t*) { ++edge_reads; return true; };
+              gt::Shape se = sl;   // the linear 64x128 BC1 above (8192 B source) ...
+              se.base = 0x1FFFF000u;   // ... 4 KB before the end of physical memory
+              std::vector<uint8_t> be;
+              const bool lin = gt::ReadMip0(se, any, be, 4096) == gt::Why::Memory && edge_reads == 0 && be.empty();
+              gt::Shape st = se;
+              st.tiled = true;   // the same picture tiled (8192 B padded rectangle)
+              std::vector<uint8_t> bt;
+              const bool til = gt::ReadMip0(st, any, bt, 4096) == gt::Why::Memory && edge_reads == 0 && bt.empty();
+              Check(lin && til, "latch.picture_phys_range_before_alloc", "linear " + std::to_string(lin) + " tiled " + std::to_string(til) + " reads " + std::to_string(edge_reads));
+            }
             {   // review 5: wide, short TILED textures under the 4096 payload cap are legitimate (the padded rectangle bounds the extent, not payload + a row of padding)
               bool sweep = true;
               std::string bad;

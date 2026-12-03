@@ -10,6 +10,11 @@ screen (qscreens_src: atlas list pages and nodes, qmenu_lodge, screens_extra.tom
   each unit with its stored purpose (qreadbest.best_row; the role purpose where there is one).
 A unit is listed for a screen when it passes at least one of the screen's ids; units that match the most of the screen's texts come first (`--all` = every unit, default 6).
 `--missing`: the screens with no text id or no unit, and the units of the `menus` page that no screen reaches. Ends with a totals line. `--rebuild` rebuilds the ids table.
+
+S114 LODGE: `--vt 0xVT|sub_CTOR` prints the class's entry first (the input-class view, tools\q\qscreens_classes.py: verdict, rule rows,
+notes, claims, screens; a cache rebuilt by itself when its inputs change), then the class table's lines; `--classes [--verdict RX]` the
+census of every input class from that view, `--classes --rebuild` rebuilds it now; `--store` with no file prints the store's rules and
+answer format (qscreens_store.STORE_HELP).
 """
 import argparse
 import bisect
@@ -144,12 +149,22 @@ def main(argv):
     ap.add_argument('--vt')
     ap.add_argument('--lbrb', action='store_true')      # LBRBTABS: with --mouse, the LB / RB input-mixin class census
     ap.add_argument('--sheet')                          # SCREENJOIN2: with --input, one sheet per screen into this folder (qscreens_store.write_sheets)
-    ap.add_argument('--store')                          # SCREENJOIN2: a reader's answer file into db\screens\input.json (qscreens_store.store_main)
+    ap.add_argument('--store', nargs='?', const='')     # SCREENJOIN2: a reader's answer file into db\screens\input_screens.json (qscreens_store.store_main);
+                                                        # S114 LODGE: no file = print the rules and the answer format
+    ap.add_argument('--classes', action='store_true')   # S114 LODGE: the class store's census (qscreens_classes); with --rebuild: rebuild it
+    ap.add_argument('--verdict')                        # S114 LODGE: with --classes, the verdicts to list (a regex)
     ap.add_argument('--into')                           # SCREENJOIN2 review: with --store, the store file to write instead (a pilot's own copy, until audited)
     a, rest = ap.parse_known_args(argv)
     if rest:
         raise ScreensError('q screens: unknown argument %s (screens [--screen RX] [--missing] [--all] [--rebuild] [--json])' % ' '.join(rest))
     rx = re.compile(a.screen or a.input, re.I) if (a.screen or a.input) else None
+    if a.store == '' or a.classes:                      # S114 LODGE: the store's help; the class census / rebuild
+        if a.classes:
+            import qscreens_classes
+            return qscreens_classes.main_classes(a)
+        import qscreens_store
+        print(qscreens_store.STORE_HELP)
+        return 0
     if a.store:                                         # SCREENJOIN2: parse, refuse, write the store; no index needed
         import qscreens_store
         return qscreens_store.store_main(a.store, a.into)
@@ -173,7 +188,7 @@ def main(argv):
     c = qread.open_ro()
     try:
         if a.input is not None or a.unit or a.vt:
-            import qscreens_store                       # SCREENJOIN2: the stored answers (db\screens\input.json) first, the unit join (qscreens_input) for the rest
+            import qscreens_store                       # SCREENJOIN2: the stored answers (db\screens\input_screens.json) first, the unit join (qscreens_input) for the rest
             return qscreens_store.run(joined, units, c, rx, a)
         if a.mouse:
             import qscreens_mouse

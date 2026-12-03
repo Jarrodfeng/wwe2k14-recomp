@@ -254,6 +254,67 @@ concept ArmsWithoutSource = requires(C c, V v) { c.Click(v); } || requires(C c, 
 static_assert(!ArmsWithoutSource<ma::AskCell, ma::Ask>, "an AskCell arm must take its source as its own argument");
 static_assert(!ArmsWithoutSource<ma::KeyedCell, ma::Keyed>, "a KeyedCell arm must take its source as its own argument");
 
+// S114 ARMSERIAL: a step loads a word, the UI thread stores an IDENTICAL arm (the same key clicked again: "ll" typed, the same wheel
+// turn again), then the step drops the word it read: the new arm must stand. `Ask` / `Count` are the cells under test; the planted
+// twin (`no_serial`) is the ARMATOMIC cell, whose drop compares the value only.
+template <class Ask, class Count>
+static void SerialCases(const char* label) {
+  {
+    Ask c;
+    c.Click(7, ma::Src::kOs);
+    const ma::Ask read = c.Load();  // the step's one load
+    c.Click(7, ma::Src::kOs);        // the same key clicked again
+    CHECK(!c.ClearIf(read) && c.Load().target == 7 && c.Load().select(),
+          "%s: ask: an identical click stored after the step's load survives the drop of the word read", label);
+    CHECK(c.ClearIf(c.Load()) && c.Load().target == -1, "%s: ask: ... and the next step spends it", label);
+    c.Aim(3, ma::Src::kOs);
+    const ma::Ask hover = c.Load();
+    c.Aim(3, ma::Src::kOs);  // a hover onto the same row again (it re-arms the walk)
+    CHECK(!c.ClearIf(hover) && c.Load().target == 3, "%s: ask: an identical hover since stands", label);
+    c.Clear();
+    const ma::Ask empty = c.Load();
+    CHECK(c.ClearIf(empty) && c.Load().target == -1, "%s: ask: an empty word read is dropped as read (its serial kept)", label);
+  }
+  {
+    Count w;
+    w.Set(1, ma::Src::kOs);
+    const ma::Count read = w.Load();
+    w.Set(1, ma::Src::kOs);  // a second right click's back before the step's drop
+    CHECK(!w.ClearIf(read) && w.Load().n == 1, "%s: count: an identical back stored after the load survives the drop", label);
+    w.Clear();
+    w.Add(2, ma::Src::kOs, -4, 4);
+    const ma::Count two = w.Load();
+    w.SpendOne(), w.Add(1, ma::Src::kOs, -4, 4);  // a notch spent, then one more notch: the same 2
+    CHECK(!w.ClearIf(two) && w.Load().n == 2, "%s: count: a notch added back to the same count stands", label);
+    w.Turn(-1, ma::Src::kOs, -4, 4);
+    CHECK(w.Load().n == -1, "%s: count: a turn the other way starts over (%d)", label, w.Load().n);
+    w.Turn(-2, ma::Src::kOs, -4, 4);
+    CHECK(w.Load().n == -3, "%s: count: a turn the same way adds", label);
+    w.Turn(1, ma::Src::kScript, -4, 4);
+    CHECK(w.Load().n == 1 && w.Load().scripted(), "%s: count: another source's turn replaces the leftover", label);
+    // A wheel event under one detent (mouse_menu.h Listener::OnMouseWheel: scroll_y / kScrollPerDetent rounds to 0, a touchpad's
+    // small scroll) is no turn the other way: the lines still pending stay (the CONTROLS page's old rule: only an opposite sign
+    // starts over).
+    w.Turn(0, ma::Src::kScript, -4, 4);
+    CHECK(w.Load().n == 1, "%s: count: a turn of no notch keeps the lines still pending (%d)", label, w.Load().n);
+    w.Turn(0, ma::Src::kScript, -4, 4), w.Turn(-1, ma::Src::kScript, -4, 4);
+    CHECK(w.Load().n == -1, "%s: count: ... and a turn the other way after it still starts over (%d)", label, w.Load().n);
+  }
+}
+// The planted twin: the ARMATOMIC cells (no serial): the drop compares the value, so an identical arm since is dropped with it.
+struct NoSerialAsk : ma::AskCell {
+  bool ClearIf(const ma::Ask& seen) {
+    const ma::Ask now = Load();
+    return now == seen && ma::AskCell::ClearIf(now);
+  }
+};
+struct NoSerialCount : ma::CountCell {
+  bool ClearIf(const ma::Count& seen) {
+    const ma::Count now = Load();
+    return now == seen && ma::CountCell::ClearIf(now);
+  }
+};
+
 // Each word keeps its value and its source together: every field through a store and a load, the hover / click rule, the counts.
 static void CellCases() {
   {
@@ -261,11 +322,14 @@ static void CellCases() {
     c.Click(5, ma::Src::kScript, 0x10);
     CHECK(c.Load() == (ma::Ask{5, 0x10, ma::Src::kScript}), "ask: target, act and source through one word");
     CHECK(!c.Aim(2, ma::Src::kOs) && c.Load().scripted(), "ask: a hover over a pending click is refused, the click keeps its source");
-    CHECK(c.ClearIf(ma::Ask{5, 0x10, ma::Src::kScript}) && c.Load() == ma::Ask{}, "ask: the step spends the click it read");
+    const ma::Ask read = c.Load();
+    CHECK(c.ClearIf(read) && c.Load() == ma::Ask{}, "ask: the step spends the click it read");
     CHECK(c.Aim(ma::RowCol(3, 22), ma::Src::kOs) && ma::RowOf(c.Load().target) == 3 && ma::ColOf(c.Load().target) == 22 &&
               !c.Load().scripted() && !c.Load().select(),
           "ask: a grid cell (row 3, column 22) as one target");
-    CHECK(!c.ClearIf(ma::Ask{ma::RowCol(3, 22), 0, ma::Src::kScript}), "ask: a drop of the same target with another source fails");
+    ma::Ask other = c.Load();
+    other.src = ma::Src::kScript;
+    CHECK(!c.ClearIf(other), "ask: a drop of the same target with another source fails");
   }
   {
     ma::KeyedCell k;
@@ -288,6 +352,7 @@ static void CellCases() {
     w.Set(1, ma::Src::kOs);
     CHECK(w.Take() == (ma::Count{1, ma::Src::kOs}) && w.Load() == ma::Count{}, "count: a back taken once");
   }
+  SerialCases<ma::AskCell, ma::CountCell>("real");
   {  // no script: the step keeps what the OS mouse armed
     ma::AskCell c;
     c.Click(4, ma::Src::kOs);
@@ -383,11 +448,14 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) plant = argv[++i];
   if (!plant.empty()) {
-    if (plant != "global_unblock" && plant != "scripted_passes_mnk" && plant != "process_wide_flag" && plant != "clear_after_read") {
+    if (plant != "global_unblock" && plant != "scripted_passes_mnk" && plant != "process_wide_flag" && plant != "clear_after_read" &&
+        plant != "no_serial") {
       std::printf("unknown plant %s\n", plant.c_str());
       return 2;
     }
-    if (plant == "process_wide_flag")
+    if (plant == "no_serial")
+      SerialCases<NoSerialAsk, NoSerialCount>(plant.c_str());
+    else if (plant == "process_wide_flag")
       ArmCases(ProcessWideFlag(), plant.c_str());
     else if (plant == "clear_after_read")
       GroupCases<ClearAfterRead>(plant.c_str());
@@ -407,9 +475,11 @@ int main(int argc, char** argv) {
   GroupCases<RealDrop>("real");
   const int real_fails = g_fail;
   int blind = 0;
-  for (const char* name : {"global_unblock", "scripted_passes_mnk", "process_wide_flag", "clear_after_read"}) {
+  for (const char* name : {"global_unblock", "scripted_passes_mnk", "process_wide_flag", "clear_after_read", "no_serial"}) {
     g_fail = 0;
-    if (std::strcmp(name, "process_wide_flag") == 0)
+    if (std::strcmp(name, "no_serial") == 0)
+      SerialCases<NoSerialAsk, NoSerialCount>(name);
+    else if (std::strcmp(name, "process_wide_flag") == 0)
       ArmCases(ProcessWideFlag(), name);
     else if (std::strcmp(name, "clear_after_read") == 0)
       GroupCases<ClearAfterRead>(name);

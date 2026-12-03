@@ -561,6 +561,35 @@ int main(int argc, char** argv) {
       Check(Has(Joined(st::RosterLog(o)), "old pack"), "old pack: the log says so");
     }
 
+    // S112 GAPSEATS review: the game's valid-id list differs -> the gap seats leave the frame (397..499 only); a resident on one is HELD (hidden, saved
+    // state kept), so no gap character is seated without the game side answering for him
+    {
+      st::Roster g;
+      g.loaded = true;
+      g.frame.has_sig = true;
+      for (int s : {397, 108, 352, 398}) {
+        st::FrameSeat f;
+        f.seat = s, f.bank = s;
+        g.frame.seats.push_back(f);
+      }
+      for (int s : {397, 108}) {
+        st::Resident r;
+        r.seat = s, r.key = s == 108 ? "0000A108" : "0000A397";
+        g.res.push_back(r);
+      }
+      g.held[352] = "0000B352: left out";
+      const int left = st::DropGapSeats(g, "the list differs");
+      Check(left == 2 && g.frame.seats.size() == 2 && g.frame.Find(397) && g.frame.Find(398) && !g.frame.Find(108) && !g.frame.Find(352),
+            "gap seats: the frame keeps 397..499 only (2 gap seats left)");
+      Check(g.res.size() == 1 && g.res[0].seat == 397 && st::StateOf(g, 108) == st::SeatState::kHeld && g.held.count(108) && Has(g.held.at(108), "the list differs") &&
+                Has(g.held.at(108), "0000A108") && g.held.at(352) == "0000B352: left out",
+            "gap seats: the resident of 108 is held with the reason, an earlier hold stays as it was");
+      Check(st::HideSeat(g, 108) && st::KeepUniverseState(g, 108) && !st::HideSeat(g, 397), "gap seats: a held gap seat is hidden and keeps his saved state; 397 stays seated");
+      Check(Has(Joined(st::RosterLog(g)), "gap seat(s) left out") && Has(Joined(st::RosterLog(g)), "the list differs"), "gap seats: the frame line says why");
+      st::Roster n = g;
+      Check(st::DropGapSeats(n, "again") == 0 && n.frame.notes.size() == g.frame.notes.size(), "gap seats: a frame with none says nothing");
+    }
+
     // an empty / missing library: no residents, no throw
     st::Roster e;
     st::LoadRoster(work / "nothing_here", 6, kFrameText, e);

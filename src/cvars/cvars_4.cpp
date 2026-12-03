@@ -431,9 +431,10 @@ REXCVAR_DEFINE_BOOL(wwe2k14_replay_call_check, true, "wwe2k14",
 
 //@ src/roster_abc.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_roster_abc, true, "wwe2k14",
-                    "S110 DLCRANK: the DOWNLOADED SUPERSTARS tab of the select screens lists the game's DLC wrestlers and the imported superstars together in one "
-                    "alphabetical order (the order of the select lists only; no roster row and nothing in the save is written). Off = the stock order (DLC in pack "
-                    "order, then imports) at the next list build. See src/roster_abc.h");
+                    "S110 DLCRANK / S112 ABCTABS: every list tab of the select screens (DIVAS, CUSTOM, DOWNLOADED, MANAGERS; the roster grid keeps the game's "
+                    "layout) lists its superstars in one alphabetical order (the order of the select lists only; no roster row and nothing in the save is "
+                    "written). Also the MY WWE EDIT SUPERSTARS list (S112 ABCMYWWE, src/mywwe_abc.h). Off = the stock order (the game's ranks: DLC in "
+                    "pack order, then imports, created superstars by their own rank) at the next list build. See src/roster_abc.h");
 
 //@ src/runin.h | - | -
 REXCVAR_DEFINE_INT32(wwe2k14_runin_char, -1, "wwe2k14",

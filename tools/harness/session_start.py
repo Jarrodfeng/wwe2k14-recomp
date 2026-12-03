@@ -71,6 +71,7 @@ def main():
     print('  launcher runs --exit --no-save; small changes done directly, not by an agent; never wait idle on a device.')
     print('HEARTBEAT (Jarrod, 2026-11-29): schedule it NOW with CronCreate, cron "17,47 * * * *", recurring, prompt opening')
     print('  "Have we met the goal that Jarrod stated?" (CLAUDE.md "The only reasons to wait on Jarrod"); it is session-only, never carried over.')
+    print('  After 3 beats in a row that start nothing, CronDelete it yourself and say so; set it again only when Jarrod says (S113).')
     branch = run(['git', 'branch', '--show-current'])
     dirty = [l for l in run(['git', 'status', '--short']).splitlines() if l.strip()]
     print('git: branch %s, %d uncommitted file(s)%s' % (branch, len(dirty), (': ' + ', '.join(l[3:] for l in dirty[:6])) if dirty else ''))
@@ -116,7 +117,24 @@ def main():
         with open(alert, encoding='utf-8', errors='replace') as f:
             print('DISK ALERT (tidy): ' + f.read().strip())
     print('MCP: %s' % ('wwe2k14-live in .mcp.json' if os.path.exists(os.path.join(REPO, '.mcp.json')) else 'none'))
+    print(library_refresh())     # last: its own output never delays or hides the lines above
     return 0
+
+
+def library_refresh():
+    """S112 QREFRESH: the heavy library stores no reader rebuilds. tools\\q\\qrefresh.py --start (~2 s) counts the stale ones of the MAIN
+    checkout (also from a worktree, keyed by main's own code; one run at a time by its lock) and starts the rebuild DETACHED (hard timeouts
+    inside). One line; any failure of the refresher is a one-line WARNING, never this script's failure."""
+    try:
+        p = subprocess.run([sys.executable, '-I', os.path.join(REPO, 'tools', 'q', 'qrefresh.py'), '--start'], cwd=REPO, capture_output=True,
+                           text=True, encoding='utf-8', errors='replace', timeout=20)
+        out = p.stdout.strip().splitlines()
+        if p.returncode == 0 and out:
+            return out[-1][:300]
+        err = (p.stderr.strip().splitlines() or out or ['no output'])[-1]
+        return 'library refresh: WARNING qrefresh --start exit %d: %s' % (p.returncode, err[:250])
+    except Exception as e:   # noqa: BLE001 - a timeout, a missing file: one line, the session start goes on
+        return 'library refresh: WARNING qrefresh --start did not answer (%s)' % (str(e).splitlines() or [repr(e)])[0][:250]
 
 
 if __name__ == '__main__':

@@ -34,6 +34,7 @@
 #include "../scene_live/movie_planes.h"
 #include "host_core.h"
 #include "black_spans.h"   // S111 BLACKFRAME: the runs of black frames, with the branch and the input (one line per run)
+#include "boot_probe.h"    // S114 MALIDIAG: the boot picture check and its band-aid (std + renderer.h only)
 #include "scene_rules.h"   // S103 RBC fix2: the scene read-back rules (freshness, shot priority, retries)
 #include "host_planes.h"
 #include "portrait_mailbox.h"   // S103 CPB
@@ -88,6 +89,9 @@ struct HostOptions {
   // would draw presents the 3D picture (`out`) itself, with no full-size copy into F. F is then stale: a later held frame presents the same `out` again, a shot reads it, a fault shows black (never a stale image).
   // Off with the tween (it needs F), with a render scale other than 1 (F is scaled, `out` is not) and while a plant says so. wwe2k14_rdr_present_direct (default true); the rig sets it with --present-direct.
   bool present_direct = true;   // the cvar default (wwe2k14_rdr_present_direct true): a HostOptions made by hand (a rig, a unit) is the game's default; tools/scene/chs_lint.py checks the two agree
+  // S114 MALIDIAG (boot_probe.h): where the boot picture check writes the next launch's present-safe flag ("" = never: the PC, the rigs), and whether this run started with it (src\present_safe.h).
+  std::string present_safe_path;
+  bool present_safe_active = false;
 };
 
 // S103 CHS C6 (review fix 5): why present_direct is not active although it was asked for ("" = active, or not asked for). One rule, read by the frame code, the [start] line and the census line.
@@ -286,6 +290,7 @@ class SceneHost {
   uint32_t out_w_ = 0, out_h_ = 0;
   uint32_t game_w_ = 0, game_h_ = 0;   // S105 A2: the game's frame (the 2D rows' pixel space); out_w_ / out_h_ is the scene / F size (wider or taller during play on a screen of another shape)
   int32_t box_x_ = 0, box_y_ = 0;      // S105 A2: the centred game box's origin inside F
+  BootProbe boot_probe_;               // S114 MALIDIAG (host thread)
   uint32_t shape_w_ = 0, shape_h_ = 0; // S105 A2: this frame's scene / F size (set when a message is handled, before the scene draws: out_w_ / out_h_ follow at MakeF)
   // S103 LVF: every strike counted by its reason (the WARN lines are rate-limited) and by its `why` text (e.g. "the record has no camera"; at most kStrikeWhys distinct, the rest "other").
   static constexpr size_t kStrikeWhys = 12;

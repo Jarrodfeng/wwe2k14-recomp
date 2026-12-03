@@ -1,0 +1,241 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 6: Create a Story: the calendar by mouse (CALENDAR2), then ADD, MATCH, COMPETITORS and the participant grid cell click + health pop-up.
+on_fail quit
+log bench: start scene mouse_rt6_story
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_creations
+press_until_state DOWN cursor 5 12 30 5 if_needed
+press A
+wait_frames 200
+press A
+wait_frames 500
+press A
+wait_frames 500
+screenshot rt6_calendar
+log rt: calendar: hover cells (230,300) (590,300) (830,300), click THU (590,300)
+mouse_move 230 300
+wait_frames 25
+log rt: hover 230 300 cell
+mouse_move 590 300
+wait_frames 25
+log rt: hover 590 300 cell THU
+mouse_move 830 300
+wait_frames 25
+log rt: hover 830 300 cell
+mouse_move 590 300
+wait_frames 25
+log rt: hover 590 300 THU cell
+wait_frames 20
+log rt: click left 590 300 THU cell
+mouse_click left 590 300
+wait_frames 400
+screenshot rt6_after_cal
+log rt: moment list ADD, MATCH tile
+mouse_move 170 176
+wait_frames 25
+log rt: hover 170 176 ADD row
+wait_frames 20
+log rt: click left 170 176 ADD row
+mouse_click left 170 176
+wait_frames 400
+screenshot rt6_after_add
+mouse_move 978 493
+wait_frames 25
+log rt: hover 978 493 MATCH tile
+wait_frames 20
+log rt: click left 978 493 MATCH tile
+mouse_click left 978 493
+wait_frames 500
+screenshot rt6_match_page
+mouse_move 557 507
+wait_frames 25
+log rt: hover 557 507 COMPETITORS
+wait_frames 20
+log rt: click left 557 507 COMPETITORS
+mouse_click left 557 507
+wait_frames 500
+screenshot rt6_grid
+log rt: participant grid: sweep
+mouse_move 300 200
+wait_frames 18
+log rt: hover 300 200 grid
+mouse_move 400 200
+wait_frames 18
+log rt: hover 400 200 grid
+mouse_move 520 200
+wait_frames 18
+log rt: hover 520 200 grid
+mouse_move 640 200
+wait_frames 18
+log rt: hover 640 200 grid
+mouse_move 760 200
+wait_frames 18
+log rt: hover 760 200 grid
+mouse_move 880 200
+wait_frames 18
+log rt: hover 880 200 grid
+mouse_move 1000 200
+wait_frames 18
+log rt: hover 1000 200 grid
+mouse_move 300 300
+wait_frames 18
+log rt: hover 300 300 grid
+mouse_move 400 300
+wait_frames 18
+log rt: hover 400 300 grid
+mouse_move 520 300
+wait_frames 18
+log rt: hover 520 300 grid
+mouse_move 640 300
+wait_frames 18
+log rt: hover 640 300 grid
+mouse_move 760 300
+wait_frames 18
+log rt: hover 760 300 grid
+mouse_move 880 300
+wait_frames 18
+log rt: hover 880 300 grid
+mouse_move 1000 300
+wait_frames 18
+log rt: hover 1000 300 grid
+mouse_move 300 400
+wait_frames 18
+log rt: hover 300 400 grid
+mouse_move 400 400
+wait_frames 18
+log rt: hover 400 400 grid
+mouse_move 520 400
+wait_frames 18
+log rt: hover 520 400 grid
+mouse_move 640 400
+wait_frames 18
+log rt: hover 640 400 grid
+mouse_move 760 400
+wait_frames 18
+log rt: hover 760 400 grid
+mouse_move 880 400
+wait_frames 18
+log rt: hover 880 400 grid
+mouse_move 1000 400
+wait_frames 18
+log rt: hover 1000 400 grid
+mouse_move 300 500
+wait_frames 18
+log rt: hover 300 500 grid
+mouse_move 400 500
+wait_frames 18
+log rt: hover 400 500 grid
+mouse_move 520 500
+wait_frames 18
+log rt: hover 520 500 grid
+mouse_move 640 500
+wait_frames 18
+log rt: hover 640 500 grid
+mouse_move 760 500
+wait_frames 18
+log rt: hover 760 500 grid
+mouse_move 880 500
+wait_frames 18
+log rt: hover 880 500 grid
+mouse_move 1000 500
+wait_frames 18
+log rt: hover 1000 500 grid
+screenshot rt6_grid_hover
+log rt: grid cell clicks: (400,300) then (880,300)
+mouse_move 400 300
+wait_frames 25
+log rt: hover 400 300 grid cell (400,300)
+wait_frames 20
+log rt: click left 400 300 grid cell (400,300)
+mouse_click left 400 300
+wait_frames 300
+screenshot rt6_grid_click1
+mouse_move 400 200
+wait_frames 18
+log rt: hover 400 200 popup
+mouse_move 640 200
+wait_frames 18
+log rt: hover 640 200 popup
+mouse_move 880 200
+wait_frames 18
+log rt: hover 880 200 popup
+mouse_move 400 260
+wait_frames 18
+log rt: hover 400 260 popup
+mouse_move 640 260
+wait_frames 18
+log rt: hover 640 260 popup
+mouse_move 880 260
+wait_frames 18
+log rt: hover 880 260 popup
+mouse_move 400 320
+wait_frames 18
+log rt: hover 400 320 popup
+mouse_move 640 320
+wait_frames 18
+log rt: hover 640 320 popup
+mouse_move 880 320
+wait_frames 18
+log rt: hover 880 320 popup
+mouse_move 400 380
+wait_frames 18
+log rt: hover 400 380 popup
+mouse_move 640 380
+wait_frames 18
+log rt: hover 640 380 popup
+mouse_move 880 380
+wait_frames 18
+log rt: hover 880 380 popup
+mouse_move 400 440
+wait_frames 18
+log rt: hover 400 440 popup
+mouse_move 640 440
+wait_frames 18
+log rt: hover 640 440 popup
+mouse_move 880 440
+wait_frames 18
+log rt: hover 880 440 popup
+mouse_move 400 500
+wait_frames 18
+log rt: hover 400 500 popup
+mouse_move 640 500
+wait_frames 18
+log rt: hover 640 500 popup
+mouse_move 880 500
+wait_frames 18
+log rt: hover 880 500 popup
+screenshot rt6_popup_hover
+mouse_move 640 320
+wait_frames 25
+log rt: hover 640 320 popup row
+wait_frames 20
+log rt: click left 640 320 popup row
+mouse_click left 640 320
+wait_frames 200
+screenshot rt6_popup_click1
+mouse_move 880 320
+wait_frames 25
+log rt: hover 880 320 popup right
+wait_frames 20
+log rt: click left 880 320 popup right
+mouse_click left 880 320
+wait_frames 200
+screenshot rt6_popup_click2
+mouse_move 400 320
+wait_frames 25
+log rt: hover 400 320 popup left
+wait_frames 20
+log rt: click left 400 320 popup left
+mouse_click left 400 320
+wait_frames 200
+screenshot rt6_popup_click3
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 150
+screenshot rt6_back
+log bench: done
+wait_frames 20
+quit

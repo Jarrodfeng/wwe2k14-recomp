@@ -75,7 +75,7 @@ captured G / A no longer match, so they are not written back (a Rumble then gets
 | Tool | Use |
 |---|---|
 | `--wwe2k14_scenario_observe=true` | log every match-setup call (setters, finalize, apply, launch, dispatcher, sequence switch) with arguments and caller; snapshot M / G / A / the menu state object / the static data / P to `logs\scenario_NNN_*.bin` |
-| `--wwe2k14_snapshot_trigger=PATH` | on-demand snapshot: write a NAME into the file PATH and the game saves the static data + all 512 MB of physical memory (`logs\snap_NNN_NAME_D/H.bin`) within 30 frames |
+| `--wwe2k14_snapshot_trigger=PATH` | on-demand snapshot: write a NAME into the file PATH and the game saves the static data + all 512 MB of physical memory and every CYMem heap range outside it (`logs\snap_NNN_NAME_D/H.bin`; the H file's range table: `tools\snapshot\snap_mem.py`) within 30 frames |
 | `diff_bin.py OLD NEW [--layout M/G/A]` | changed words between two snapshots, by region (header / entry i / slot i) |
 | `diff_runs.py MENU_A MENU_B LAUNCH [--base ADDR]` | words two menu runs agree on that a launch has differently (how the missing wrestler list was found) |
 | `--wwe2k14_launch_poke=ADDR=VALUE,...` | debug: write words (absolute, `P+off`, `S+off`) just before the launcher's exit request |

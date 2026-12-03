@@ -9,7 +9,8 @@
 // Devices (Poll() in music_picker_view.h):
 //   pointer (mouse or touch, one pointer): press on a row's thumbnail -> kTogglePlay(row); press on the rest of a row ->
 //     kTapRow(row) (choose); press on the footer's CANCEL -> kCancel; moving more than the slop before release turns the
-//     press into a drag-scroll (no tap); release after a drag flings (kinetic scroll); the wheel scrolls.
+//     press into a drag-scroll (no tap); release after a drag flings (src\kinetic_scroll.h, the phone's one fling rule, S112
+//     SCROLLFEEL); a press that stops a fling is not a tap; the wheel scrolls.
 //   keyboard: Up / Down / PageUp / PageDown / Home / End, Enter -> kSelect, Esc -> kCancel, Space or P -> kTogglePlay.
 //   controller (XInput bits): D-pad / left stick up-down (with repeat), LB / RB -> pages, A -> kSelect, B / Back -> kCancel,
 //     X -> kTogglePlay.
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "kinetic_scroll.h"
 #include "music_picker_view.h"
 
 namespace wwe2k14::music_picker {
@@ -164,7 +166,7 @@ class Interaction {
     const bool follow = scroll_cursor_pending_;  // last frame's scroll moved the cursor: do not scroll back to it
     scroll_cursor_pending_ = false;
     if (cursor != last_cursor_) {
-      if (!dragging_ && !flinging_ && !follow) EnsureVisible(L, cursor);
+      if (!dragging_ && !fling_.Moving() && !follow) EnsureVisible(L, cursor);
       last_cursor_ = cursor;
     }
     hover_ = HitTest(L, scroll_, p.x, p.y);
@@ -230,7 +232,7 @@ class Interaction {
 
   float scroll() const { return scroll_; }
   bool dragging() const { return dragging_; }
-  bool scrolling() const { return dragging_ || flinging_ || std::fabs(vel_) > 1.0f; }
+  bool scrolling() const { return dragging_ || fling_.Moving(); }
   Hit hover() const { return hover_; }
   // The row / button held down right now (for the pressed look), none when no press is on a target.
   Hit pressed() const { return down_ && !dragging_ ? press_hit_ : Hit{}; }
@@ -242,13 +244,15 @@ class Interaction {
     if (top < scroll_) scroll_ = top;
     else if (bot > scroll_ + L.list.h()) scroll_ = bot - L.list.h();
     ClampScroll();
-    vel_ = 0;
+    fling_.Stop();
   }
 
  private:
   void PointerDown(const PointerSample& p) {
     press_hit_ = HitTest(layout_, scroll_, p.x, p.y);
-    down_ = true, dragging_ = false, flinging_ = false, vel_ = 0;
+    caught_ = fling_.Moving();  // (this press stops a running fling: it is not a tap)
+    fling_.Down();
+    down_ = true, dragging_ = false;
     press_x_ = last_x_ = p.x, press_y_ = last_y_ = p.y;
     drag_acc_ = 0;
     sample_t_ = 0;
@@ -262,7 +266,7 @@ class Interaction {
     }
     if (dragging_) {
       const float dy = last_y_ - p.y;  // finger up -> later rows
-      vel_ = 0.6f * vel_ + 0.4f * dy / std::clamp(dt, 1e-3f, 0.1f);
+      fling_.Drag(clock_, p.y);
       Scroll(layout_, dy);
     }
     last_x_ = p.x, last_y_ = p.y;
@@ -272,10 +276,12 @@ class Interaction {
     down_ = false;
     dragging_ = false;
     if (was_drag) {
-      flinging_ = std::fabs(vel_) > 300.0f * layout_.u;
-      if (!flinging_) vel_ = 0;
+      // The picker knows no screen density: its unit u (height / 720) stands in for Android's dp, as its slop and row sizes do.
+      fling_.SetDp(layout_.u);
+      fling_.Release(clock_, scroll_);
       return;
     }
+    if (caught_) return;
     // A tap: the press and the release must land on the same target.
     const Hit up = HitTest(layout_, scroll_, p.x, p.y);
     if (up.kind != press_hit_.kind || up.row != press_hit_.row) return;
@@ -297,11 +303,9 @@ class Interaction {
     NoteRows(before, scroll_);
   }
   void Fling(float dt) {
-    if (!flinging_) return;
+    if (!fling_.Moving()) return;
     const float before = scroll_;
-    scroll_ = std::clamp(scroll_ + vel_ * dt, 0.0f, max_scroll_);
-    vel_ *= std::exp(-4.2f * dt);
-    if (std::fabs(vel_) < 24.0f * layout_.u || scroll_ <= 0.0f || scroll_ >= max_scroll_) flinging_ = false, vel_ = 0;
+    scroll_ = fling_.Step(dt, max_scroll_);
     NoteRows(before, scroll_);
   }
   void ClampScroll() { scroll_ = std::clamp(scroll_, 0.0f, max_scroll_); }
@@ -372,8 +376,9 @@ class Interaction {
   }
 
   Layout layout_;
-  float scroll_ = 0, vel_ = 0, max_scroll_ = 0;
-  bool down_ = false, dragging_ = false, flinging_ = false, scroll_cursor_pending_ = false;
+  float scroll_ = 0, max_scroll_ = 0;
+  bool down_ = false, dragging_ = false, caught_ = false, scroll_cursor_pending_ = false;
+  kinetic::Scroller fling_;  // the drag's speed and the fling after it (src\kinetic_scroll.h)
   Hit press_hit_, hover_;
   float press_x_ = 0, press_y_ = 0, last_x_ = 0, last_y_ = 0, drag_acc_ = 0, sample_t_ = 0;
   int last_cursor_ = -1;

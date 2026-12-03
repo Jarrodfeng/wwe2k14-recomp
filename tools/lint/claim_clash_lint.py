@@ -26,7 +26,9 @@ Two structural passes, no list of exceptions:
   ARMS           two claims that carry ONE condition with opposite polarity are its two arms, not a contradiction: one claim's negated condition
                  ("with no X", "without X", "when no / not X", "if no / not X", "unless X") and the other's plain condition ("with / when / if /
                  whose X") share >= 2 content words. "only when / only if / only while / only once" is the condition's GUARD, not an exclusivity
-                 claim: it never counts as "only".
+                 claim: it never counts as "only". A negation inside a when / if / while clause whose sentence names the other arm with
+                 else / otherwise ("Y when c is not X, else Z") is that condition, not a denial: it opens no denial window (S114 CLASHLINT:
+                 MODES2 vs CELLAUDIT on sub_8288FAF8 said one thing in two phrasings). Without the else / otherwise arm it still denies.
   SUPERSEDES     one form, the one the readers strike (tools\q\qclaimview.py live, tools\q\qfactcard.py _live, tools\handback\rev_mark.py): the
                  NEWER claim's row carries `supersedes=NOTE [+0xOFF]` in its note's ```claims block (tools\handback\claims.py; lodge_note.py writes
                  the `supersedes` field). A pair passes when one row's `supersedes` names the other row's note and both are about one function
@@ -56,6 +58,9 @@ OVER_CUES = re.compile(r"\b(replacing|replaced|replaces|overwrit\w*|instead of|r
 NEG_COND = re.compile(r"\b(?:with\s+no|without|when\s+(?:no|not)|if\s+(?:no|not)|unless)\b", re.I)
 POS_COND = re.compile(r"\b(?:with|when|if|whose)\b(?!\s+(?:no|not)\b)", re.I)
 ONLY = re.compile(r"\bonly\b(?!\s+(?:when|if|while|once)\b)", re.I)
+NEG_WORD = re.compile(r"(?:not|none|never|no|neither|nor|without|cannot)$", re.I)   # the plain negations (arm_negation); not replacing / instead of
+COND_OPEN = re.compile(r"\b(?:when|whenever|if|while)\b", re.I)
+OTHER_ARM = re.compile(r"\b(?:else|otherwise)\b", re.I)
 OFFSET = re.compile(r"\+\s?(0x[0-9A-Fa-f]+|\d{2,})\b")
 CATEGORY = re.compile(r"\bcategor(?:y|ies)\s+(\d+)(?:\s*(?:and|/|,)\s*(\d+))?", re.I)
 IDENT = re.compile(r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b")
@@ -115,19 +120,23 @@ def roads_loader(path, off):
     return of
 
 
-def window_words(text, cues, n=5):
-    """The content words in the window after each cue (up to n tokens, cut at , ; : . ( ))."""
+def window_words(text, cues, n=5, drop=None):
+    """The content words in the window after each cue (up to n tokens, cut at , ; : . ( )); a cue for which drop(text, match) is True opens none."""
     out = set()
     for m in cues.finditer(text):
+        if drop and drop(text, m):
+            continue
         tail = re.split(r"[,;:.()]", text[m.end():], 1)[0]
         out |= content(words_of(tail)[:n])
     return out
 
 
-def window_keys(text, cues, n):
-    """The KEYS (keys_of) written inside the window after each cue (up to n tokens, cut at , ; : . ( ))."""
+def window_keys(text, cues, n, drop=None):
+    """The KEYS (keys_of) written inside the window after each cue (up to n tokens, cut at , ; : . ( )); a cue for which drop(text, match) is True opens none."""
     out = set()
     for m in cues.finditer(text):
+        if drop and drop(text, m):
+            continue
         tail = re.split(r"[,;:.()]", text[m.end():], 1)[0]
         w = re.match(r"(?:\W*[\w']+){1,%d}" % n, tail)
         out |= keys_of(w.group(0)) if w else set()
@@ -152,11 +161,25 @@ def keys_of(text):
     return ks
 
 
+def arm_negation(text, m):
+    """S114 CLASHLINT: True when the negation cue m is the condition of a two-arm statement, not a denial: a plain negation (not / no / never ..)
+    in a clause opened by when / whenever / if / while ("when c is not X"), in a sentence that names the other arm with else / otherwise
+    (", else Z"). Such a claim asserts both arms: "Y when c is not X, else Z" and "Z when c is X, Y otherwise" say one thing. A conditional
+    negation with no else / otherwise arm still denies ("shows Z when c is not X" against "Z when c is X")."""
+    if not NEG_WORD.match(m.group(0)):
+        return False
+    head = re.split(r"[,;:()]|\.(?:\s|$)", text[:m.start()])[-1]
+    tail = re.split(r";|\.(?:\s|$)", text[m.end():], 1)[0]
+    return bool(COND_OPEN.search(head)) and bool(OTHER_ARM.search(tail))
+
+
 def profile(t):
-    """the text-derived facts of one claim's words (what `denies` / `clashes` read): the one definition, load_claims and reading_denied both use it"""
-    return {"words": content(words_of(t)), "den": window_words(t, NEG_CUES), "over": window_words(t, OVER_CUES),
-            "den_keys": window_keys(t, NEG_CUES, WIN), "den_wide": window_words(t, NEG_CUES, WIDE), "den_keys_wide": window_keys(t, NEG_CUES, WIDE),
-            "negates": bool(NEG_CUES.search(t)), "ncond": window_words(t, NEG_COND), "pcond": window_words(t, POS_COND), "keys": keys_of(t),
+    """the text-derived facts of one claim's words (what `denies` / `clashes` read): the one definition, load_claims and reading_denied both use it.
+    A negation that is one arm of a stated two-arm condition (arm_negation) opens no denial window and does not make the claim one that negates."""
+    d = arm_negation
+    return {"words": content(words_of(t)), "den": window_words(t, NEG_CUES, drop=d), "over": window_words(t, OVER_CUES),
+            "den_keys": window_keys(t, NEG_CUES, WIN, d), "den_wide": window_words(t, NEG_CUES, WIDE, d), "den_keys_wide": window_keys(t, NEG_CUES, WIDE, d),
+            "negates": any(not d(t, m) for m in NEG_CUES.finditer(t)), "ncond": window_words(t, NEG_COND), "pcond": window_words(t, POS_COND), "keys": keys_of(t),
             "only": bool(ONLY.search(t)), "also": bool(re.search(r"\b(also|both)\b", t, re.I))}
 
 

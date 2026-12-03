@@ -149,4 +149,14 @@ void SortSeeThrough(SeeOrder mode, std::vector<T>& items, KeyOf key_of) {
   std::stable_sort(items.begin(), items.end(), [&](const T& a, const T& b) { return SeeThroughBefore(mode, key_of(a), key_of(b)); });
 }
 
+// S112 CUTFRONT (docs\research\s112\CUTFRONT.md): the index of the first re-keyed item (SeeRank == kRankRekeyed) of a list SortSeeThrough put in Game order (they are its tail: the last rank),
+// or the list's size when it has none (Distance order never has one). FrontEnd::Record draws the items from here on after Stage::BeforeRekeyed: the game draws its category-36 2D rows before them.
+template <class T, class KeyOf>
+size_t FirstRekeyed(SeeOrder mode, const std::vector<T>& items, KeyOf key_of) {
+  if (mode != SeeOrder::Game) return items.size();
+  for (size_t i = 0; i < items.size(); ++i)
+    if (SeeRank(key_of(items[i])) == kRankRekeyed) return i;
+  return items.size();
+}
+
 }  // namespace rdr_scene

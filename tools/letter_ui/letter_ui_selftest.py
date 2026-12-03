@@ -87,6 +87,11 @@ PLANTS = [
     ('regular_height_back_to_46', UI, r'float reg_h = 40;', 'float reg_h = 46;'),
     ('two_row_height_back_to_64', UI, r'float reg_h2 = 48;', 'float reg_h2 = 64;'),
     ('small_line_like_regular', UI, r'\(box == Box::Small \? L\.small_ul_dy : L\.ul_dy\)', 'L.ul_dy'),
+    # S112 ABCSCREENS: the list-only screen's List box
+    ('list_box_on_the_right', UI, r'p\.cx = -L\.list_cx;', 'p.cx = L.list_cx;'),
+    ('list_box_any_kind', UI, r'rows\[k\]\.kind != 0\) \? Box::None : Box::List', 'false) ? Box::None : Box::List'),
+    ('list_line_like_regular', UI, r'if \(box == Box::List\) p\.ul_y = p\.row2_y \+ L\.small_ul_dy;', ';'),
+    ('list_keys_unknown', UI, r'\{"list_cx", &BoxLayout::list_cx\}, ', ''),
 ]
 
 # The game side's wiring contracts (each from the listings: LETTERUI.md claims 4 / 5 and the proof listings of sub_823C54C8 / sub_82860CF0).
@@ -111,6 +116,11 @@ CONTRACTS = [
     ('the_jumps_own_letters', r'letter_jump::LettersOf\(call, base, panel, pl\)'),
     ('the_games_own_current_row', r'call\(sub_828568B8, \{panel\}\)'),
     ('guest_reads_are_checked', r'seats::Readable\(e\.arr, kElemSize \* e\.count\)'),
+    # S112 ABCSCREENS: the list-only screen (sub_82832D38 stores screen + 48428 = 1) gets the List box
+    ('list_mode_from_the_screen_word', r'const bool list_mode = seats::U32\(base, g\.screen \+ kScreenList\) == 1;'),
+    ('list_mode_gets_the_list_box', r'list_mode \? ListBox\(rows, k\) : SizeFor\(rows, k, has_vs\)'),
+    # S112 ABCSCREENS review: the dump reports the GAME's side byte (entry row +2) and the bar slot that side expects; the List box's placement side 0 (s.side) is ours
+    ('dump_side_is_the_games_row_byte', r'const int row_side = int\(seats::P\(base, entry \+ 12 \+ 24 \* uint32_t\(k\)\)\[2\]\);\s*const int expect = BarSlotFor\(row_side, list_mode\);'),
 ]
 
 

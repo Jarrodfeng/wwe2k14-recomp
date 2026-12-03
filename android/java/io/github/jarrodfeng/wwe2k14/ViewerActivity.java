@@ -256,6 +256,7 @@ public class ViewerActivity extends SDLActivity {
             return;
         }
         super.onCreate(savedInstanceState);
+        HighRefresh.ask(this, "viewer");  // S112 SCROLLFEEL (Jarrod): the screen's fastest mode for the Arena Viewer and the importer
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams lp = getWindow().getAttributes();

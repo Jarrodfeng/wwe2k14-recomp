@@ -48,6 +48,9 @@ import vtcut  # noqa: E402  where a vtable ends
 import qtupfast  # noqa: E402  S111 QMISS7: the faster facts decode (qslice.tup is 6 s of a 17 s `q look g:ADDR`; qslice.py itself stays: its hash keys the facts cache)
 
 qtupfast.install()
+import qsrcfast  # noqa: E402  S112 QOBJFAST: the decoded facts kept as marshal files, the vtable-store and constant-writer lookups from memory (qslice.py itself stays)
+
+qsrcfast.install()
 
 MAX_FUNCS = 240          # candidate functions read (all are counted)
 MAX_CALLEES = 240        # direct callees read with the object bound into them
@@ -693,6 +696,11 @@ def db_names():
 
 def struct_of(src, text, resolve=None, claims=None):
     """-> (target, rows, alloc rows, scan) for one CLASS|ROOT"""
+    with qsrcfast.gc_paused():      # S112 QOBJFAST: thousands of facts dicts stay alive for the scan; the cyclic collector re-walks them (~2 s of a 14 s scan), nothing here is cyclic garbage
+        return _struct_of(src, text, resolve, claims)
+
+
+def _struct_of(src, text, resolve=None, claims=None):
     sl = qslice.Slicer(src)
     t = fill_class(sl, src, parse_target(sl, src, text, resolve))
     sc = Scan(sl, src, t)

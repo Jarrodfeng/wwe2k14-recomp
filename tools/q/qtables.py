@@ -622,7 +622,8 @@ def func_effect(con, addr, img, disp=None):
 def dump_vtable(con, img, base, limit, names=None):
     """-> {'vtable', 'table_slots', 'slots': [{'slot','offset','target','target_addr','db_name','first'}]} (limit slots)"""
     import qvtable
-    tbl = qvtable.read_table(con, img, base)
+    end = qvtable.next_start(con, img, base)      # S114 LODGE: the dump stops at the next class's vtable (q vtable's rule)
+    tbl = qvtable.read_table(con, img, base, end=end)
     if not tbl:
         raise qvtable.VtError(f'0x{base:08X}: not a vtable (the first word is not a function start)')
     names = names or {}
@@ -631,4 +632,4 @@ def dump_vtable(con, img, base, limit, names=None):
         return f'sub_{x:08X}' + (f' ({names[x]})' if x in names else '')
     rows = [{'slot': s, 'offset': s * 4, 'target': qvtable.fname(con, t), 'target_addr': f'0x{t:08X}', 'db_name': names.get(t),
              'first': func_effect(con, t, img, disp)} for s, _at, t in tbl[:limit]]
-    return {'vtable': f'0x{base:08X}', 'table_slots': len(tbl), 'slots': rows}
+    return {'vtable': f'0x{base:08X}', 'table_slots': len(tbl), 'slots': rows, 'ends': qvtable.ends_text(base, len(tbl), end)}

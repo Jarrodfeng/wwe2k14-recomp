@@ -276,11 +276,10 @@ def load_functions_from_index(path):
     """{addr: (size, has_body)}, code range, image size, staleness warnings. None when the index is missing."""
     sys.path.insert(0, os.path.join(REPO, 'tools', 'q'))
     import qpublish
-    path = qpublish.newest(path)      # S110 QREBUILD review: a copy waiting beside a held index.db is the one to read
-    if not os.path.exists(path):
-        return None
     try:
-        con = sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
+        con = qpublish.open_ro(path)      # S112 NEWESTOPEN: the newest complete copy, a gone name answered by the next
+        if con is None:
+            return None
         try:
             funcs = {a: (s or 0, hb) for a, s, hb in con.execute('SELECT addr, size, has_body FROM funcs')}
             meta = {k: json.loads(v) for k, v in con.execute('SELECT key, value FROM meta')}

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-PLANTS = {'screen_1280': 'keep.screen_words', 'no_char_box': 'keep.char_box'}
+PLANTS = {'screen_1280': 'keep.screen_words', 'no_char_box': 'keep.char_box', 'phase4_depth_only': 'keep.phase4'}
 
 
 def main():
@@ -48,6 +48,10 @@ def main():
         ('src/renderer_scene/live_flashes.cpp', 'if (r.flags & kFxfKeepCensus)', 'the applier carries the keep census to the sprite'),
         ('src/renderer_scene/front_end_flashes.h', '[scene][flashes] point:', 'the per-flash point line (tested item point, drawn centre, depth, keep rule, block projection)'),
         ('src/renderer_scene/front_end.cpp', '" kept_off_picture "', 'the scene census carries the keep totals (FlashLine)'),
+        ('src/flash_edge_fix.h', 'REX_HOOK_RAW(sub_823B2470)', 'GBF-5: the hook on the game\'s flash visibility test'),
+        ('src/flash_edge_fix.h', 'fk::ApplyEdgeInPhase4(word, store, r13, item)', 'GBF-5: the hook runs the unit-tested rule after the original'),
+        ('src/wwe2k14_app.h', '#include "flash_edge_fix.h"', 'GBF-5: the hook is compiled into the app'),
+        ('src/flash_edge_fix.h', 'GuestWordReadable(a, host) && wwe2k14::GuestLoadBe32Guarded(host, &v)', 'GBF-5: the hook reads guest words page-checked and fault-guarded (at phase 4 it walks the character chain the game skips there)'),
     ]
     for rel, needle, what in need:
         if needle not in text(rel):

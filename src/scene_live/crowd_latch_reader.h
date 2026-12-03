@@ -45,6 +45,7 @@
 #include "sign_file_keys.h"   // S103 CSF
 #include "crowd_mgr_reader.h"
 #include "skin_data.h"   // S103 WC R1: the shared +220 data object rule
+#include "single_world_angles.h"   // S112 ERFRONT: the angles world of the seat-marked (w) fans
 
 namespace rdr_scene::live::crowd::latch {
 
@@ -661,8 +662,8 @@ inline void ReadPictures(const M& mem, LatchSnapshot& out) {
 
 // ---- S103 D5: the single people = the sign / foam-hand holders (sub_8276E7B0, vtable 0x8202B8DC; docs\renderer\CROWD_PROPS_GATES.md 4 and 7) ----
 // Per object of the node's 52-word list (listing 0x8276E7B0-0x8276EA9C): entity x = [[M+16] + 4 [obj+28]] (sub_82507018: ptr non-null, 0 <= index < 60; null = the game returns); element e = [obj+64], flags halfword f at [e+160]:
-// hidden when f & (0x8000 if [M+248] != 0 else 0x1000). World written to x+32: f & 0x2000 or f & 0x4000: the 64 bytes at [e+152] as stored; else byte e+25 >= 128: sub_82C334A8 from x+80 / e+80 (NOT replicated:
-// `world_kind` 3, the object is unread); else the 64 bytes at M + 64 (2 ([obj+24] - 20 + 722) + (M[0] == 0)). Palette: node count n = vtable+8 of the entity (sub_82BD3AB8: [x+300] when [x+296] != 0, else forward to [x+220], else -1),
+// hidden when f & (0x8000 if [M+248] != 0 else 0x1000). World written to x+32: f & 0x2000 or f & 0x4000: the 64 bytes at [e+152] as stored; else byte e+25 >= 128: sub_82C334A8 = rows 0..2 from the angles at e+80
+// (`world_kind` 3, S112 ERFRONT: single_world_angles.h) with row 3 = row 3 of the table matrix below; else the 64 bytes at M + 64 (2 ([obj+24] - 20 + 722) + (M[0] == 0)). Palette: node count n = vtable+8 of the entity (sub_82BD3AB8: [x+300] when [x+296] != 0, else forward to [x+220], else -1),
 // block M + 2304 + 1408 (2 ([obj+24] - 20) + (M[0] == 0)) (the double buffer the update side fills: sub_8250A6A0 for the type skeletons' +180 arrays, sub_8250B7F0 for the 32 slot objects at M+340), n matrices; then bone (int16)[obj+32]
 // = bone x RotY(-[e+116]) (sub_82C32DE0: m00 = cos, m02 = -sin, m20 = sin, m22 = cos, m11 = m33 = 1; sub_82296630 dst = r5 x r4). S103 C1: the screen test sub_8276E2C0 IS replicated now (SingleScreen, the draw thread's camera noted at the entry); before C1 it was not (its camera is the thread's: the same
 // question as the props' eye), so the reader holds a SUPERSET of the drawn set. [C listing; no walk observes the singles, so no mirror: the unit is the proof; the block holds the +180 arrays (locals) [C writers], which
@@ -901,13 +902,22 @@ inline void ReadSingles(const M& mem, uint32_t node, uint32_t manager, LatchSnap
     uint32_t w[16] = {};
     const uint32_t N20 = s.slot - 20u;
     if ((flags & 0x2000u) || (flags & 0x4000u)) mem.words(mem.u32(elt + 152), 16, w), s.world_kind = 1;
-    else if (U8(mem, elt + 25) >= 128u) s.world_kind = 3;   // sub_82C334A8: not replicated
-    else mem.words(manager + 64u * (2u * (N20 + 722u) + z), 16, w), s.world_kind = 2;
-    if (s.world_kind == 3) {   // the screen test reads the world the game made: not known, so neither is the verdict
-      MarkUnread(out, kUrWorld3);
-      out.singles.push_back(std::move(s));
-      return;
-    }
+    else if (U8(mem, elt + 25) >= 128u) {   // S112 ERFRONT: sub_82C334A8 (0x8276E8D0-0x8276E978): rows 0..2 from the angles at e+80, row 3 = the table matrix's row 3 (stored to x+80 before the screen test and the draw read it)
+      const float ang[3] = {mem.f32(elt + 80), mem.f32(elt + 84), mem.f32(elt + 88)};
+      float rot[16];
+      AnglesRotation(ang, rot);
+      std::memcpy(w, rot, 48);
+      mem.words(manager + 64u * (2u * (N20 + 722u) + z) + 48u, 4, &w[12]);
+      s.world_kind = 3;
+#ifdef RDR_CROWD_SNAP_PLANTS
+      if (g_latch_plant == 32) {   // planted: the pre-ERFRONT rule (this world left unread, so the Extreme Rules weapon holders are never drawn)
+        MarkUnread(out, kUrWorld3);
+        out.singles.push_back(std::move(s));
+        return;
+      }
+      if (g_latch_plant == 33) mem.words(mem.u32(elt + 152) + 48u, 4, &w[12]);   // planted (S112 ERFRONT review): row 3 from the stored matrix [e+152] (the kind-1 source), not the table
+#endif
+    } else mem.words(manager + 64u * (2u * (N20 + 722u) + z), 16, w), s.world_kind = 2;
     {   // the screen test (0x8276E980-0x8276E9A8) on the world just written: row 3 = x+80 / x+84 / x+88
       float wx, wy, wz;
       std::memcpy(&wx, &w[12], 4), std::memcpy(&wy, &w[13], 4), std::memcpy(&wz, &w[14], 4);

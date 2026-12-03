@@ -1,0 +1,71 @@
+# harness: flags --wwe2k14_mouse_menus=true --wwe2k14_mouse_menus_log=true --wwe2k14_replay_mode=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false
+# intent: replay_mode on, fixed_seed 1
+# S114 ROUTECHECK pass 2: select screen slot step: plates (P1 122..598 x 301..352, COM 678..1149 x 301..352), the pad icon (640, 610), grace click, COM pick.
+# Coordinates (game 1280 x 720) read from the pass-1 screenshots (mouse_rt_*.txt). Each step logs "rt: ...".
+on_fail quit
+log bench: start scene mouse_rt2_select
+include boot_to_menu
+wait_state menu 1 1200 30
+wait_frames 120
+include menu_to_play
+press_until_state A menu 7 40 30 5
+press_until_state A menu 2000 40 30 5
+wait_frames 400
+log rt: select screen up
+screenshot rt2_sel_slot_step
+mouse_move 360 326
+wait_frames 25
+log rt: hover 360 326 P1 plate
+screenshot rt2_sel_h_p1
+mouse_move 900 326
+wait_frames 25
+log rt: hover 900 326 COM plate
+screenshot rt2_sel_h_com
+mouse_move 640 610
+wait_frames 25
+log rt: hover 640 610 pad icon
+screenshot rt2_sel_h_pad
+mouse_move 900 200
+wait_frames 25
+log rt: hover 900 200 above COM plate
+screenshot rt2_sel_h_above
+log rt: click the COM plate (expect: the walk moves the mouse pad to the COM slot and presses A: its grid opens)
+log rt: click left 900 326 COM plate
+mouse_click left 900 326
+wait_frames 150
+screenshot rt2_sel_c_com
+mouse_move 300 410
+wait_frames 25
+log rt: hover 300 410 grid cell
+screenshot rt2_sel_h_cell
+log rt: click left 300 410 grid cell (COM pick)
+mouse_click left 300 410
+wait_frames 150
+screenshot rt2_sel_c_pick_com
+log rt: grace click on nothing (expect the A of the slot the pad sits in)
+log rt: click left 640 60 blank
+mouse_click left 640 60
+wait_frames 150
+screenshot rt2_sel_grace
+mouse_move 360 326
+wait_frames 25
+log rt: hover 360 326 P1 plate
+screenshot rt2_sel_h_p1b
+log rt: click left 360 326 P1 plate
+mouse_click left 360 326
+wait_frames 150
+screenshot rt2_sel_c_p1
+mouse_move 300 410
+wait_frames 25
+log rt: hover 300 410 grid cell
+log rt: click left 300 410 grid cell (P1 pick)
+mouse_click left 300 410
+wait_frames 150
+screenshot rt2_sel_c_pick_p1
+log rt: click right 640 400 blank
+mouse_click right 640 400
+wait_frames 90
+screenshot rt2_sel_right
+log bench: done
+wait_frames 20
+quit

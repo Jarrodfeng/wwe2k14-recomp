@@ -21,14 +21,17 @@ NAME = 'roster_abc_core.h'
 KEY = r'seat_bind::FoldedName\(items\[p\]\.name\)'
 PLANTS = [
     # which entries move
-    ('all_entries_move', r'if \(items\[i\]\.downloaded\) pos\.push_back\(i\);', 'pos.push_back(i);'),
+    ('all_entries_move', r'if \(items\[i\]\.moves\) pos\.push_back\(i\);', 'pos.push_back(i);'),
     ('refill_ignores_held_positions', r'out\[pos\[k\]\] = order\[k\];', 'out[k] = order[k];'),
     ('entry_doubled', r'out\[pos\[k\]\] = order\[k\];', 'out[pos[k]] = order[0];'),
     # the order
     ('ties_reversed', r'return std::lexicographical_compare\(key\[a\]', 'return key[a] == key[b] ? a > b : std::lexicographical_compare(key[a]'),
     ('order_descending', r'return std::lexicographical_compare\(key\[a\]\.begin\(\), key\[a\]\.end\(\), key\[b\]\.begin\(\), key\[b\]\.end\(\)\);',
      'return std::lexicographical_compare(key[b].begin(), key[b].end(), key[a].begin(), key[a].end());'),
-    ('empty_name_not_sorted', r'if \(items\[i\]\.downloaded\) pos\.push_back\(i\);', 'if (items[i].downloaded && !items[i].name.empty()) pos.push_back(i);'),
+    ('empty_name_not_sorted', r'if \(items\[i\]\.moves\) pos\.push_back\(i\);', 'if (items[i].moves && !items[i].name.empty()) pos.push_back(i);'),
+    # which entries the game side marks as moving (S112 ABCTABS, Moves())
+    ('appended_word_moves', r'if \(word >= 500\) return false;', ''),
+    ('nameless_entry_moves', r'return !name\.empty\(\);', 'return true;'),
     # the collation
     ('raw_bytes_not_folded', KEY, '[&] { std::vector<uint32_t> v; for (unsigned char c : items[p].name) v.push_back(c); return v; }()'),
     ('the_not_dropped', KEY,

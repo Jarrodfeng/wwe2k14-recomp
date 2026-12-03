@@ -7,6 +7,10 @@
 
 #include <cstdlib>
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002  // (Windows 10 1803; older SDK headers lack the name)
+#endif
+
 #include "input_win32.h"
 #include "platform.h"
 #include "renderer_d3d11.h"
@@ -56,6 +60,26 @@ class Win32Platform : public Platform {
     MSG m;
     while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); }
   }
+  // S114 VIEWEROPT (frame_pace.h): any queued message or input ends the sleep; Wake posts a WM_NULL (PostMessage is safe from any thread).
+  // Review: the sleep's end is a high-resolution waitable timer, so a short wait (a playing tron video's kVideoWaitMs) lasts what it asks,
+  // not Windows' ~15.6 ms default tick (a picture a refresh late); it changes nothing global (no timeBeginPeriod to pair). Without one
+  // (Windows before 10 1803): the plain timeout.
+  void WaitEvents(int ms) override {
+    if (!timer_tried_) timer_tried_ = true, timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (timer_ && ms > 0) {
+      LARGE_INTEGER due;
+      due.QuadPart = -LONGLONG(ms) * 10000;  // (relative, in 100 ns units)
+      if (SetWaitableTimerEx(timer_, &due, 0, nullptr, nullptr, nullptr, 0)) {
+        MsgWaitForMultipleObjectsEx(1, &timer_, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        CancelWaitableTimer(timer_);
+        return;
+      }
+    }
+    MsgWaitForMultipleObjectsEx(0, nullptr, ms > 0 ? DWORD(ms) : 0, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+  }
+  void Wake() override {
+    if (HWND h = hwnd_) PostMessageA(h, WM_NULL, 0, 0);
+  }
   bool Minimized() override { return hwnd_ && IsIconic(hwnd_); }
   bool Focused() override { return hwnd_ && GetForegroundWindow() == hwnd_; }
   void SetTitle(const std::string& t) override { if (hwnd_) SetWindowTextW(hwnd_, Wide(t).c_str()); }
@@ -97,6 +121,7 @@ class Win32Platform : public Platform {
   void Destroy() override {
     if (hwnd_) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
+    if (timer_) CloseHandle(timer_), timer_ = nullptr;
   }
   std::unique_ptr<ui::Backend> MakeUiBackend(Renderer* r, std::string& err) override {
     auto* d3d = dynamic_cast<RendererD3D11*>(r);
@@ -141,6 +166,7 @@ class Win32Platform : public Platform {
       case WM_RBUTTONUP: s->OnMouseUp(1, GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0;
       case WM_CAPTURECHANGED: if ((HWND)lp != hw) s->OnCaptureLost(); return 0;
       case WM_KILLFOCUS: s->OnFocusLost(); return 0;
+      case WM_SETFOCUS: s->OnFocusGained(); break;  // (S112 FRAMEIOCLEAR)
       case WM_MOUSEMOVE:
         if (p->looking_) { p->LookMove(*s); return 0; }
         s->OnMouseMove(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
@@ -156,6 +182,8 @@ class Win32Platform : public Platform {
   bool looking_ = false;
   POINT look_saved_ = {0, 0};
   Pad pad_;
+  HANDLE timer_ = nullptr;  // (WaitEvents)
+  bool timer_tried_ = false;
 };
 Win32Platform* Win32Platform::self_ = nullptr;
 

@@ -10,7 +10,6 @@
   bool title_alpha_ = true;  // assign: the video is stacked alpha
   BannerChoice banner_;
   int banner_tron_ = -1;
-  std::chrono::steady_clock::time_point banner_checked_;
 
   void LoadTitles() {
     titles_loaded_ = true;
@@ -129,10 +128,10 @@
       ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.2f);
       ImGui::TextUnformatted(t->name.c_str());
       ImGui::PopFont();
-      const VideoInfo vi = OriginalTronInfo(paths_, t->id);
+      const VideoInfo vi = OrigOf(t->id).info;  // (S112 FRAMEIOCLEAR: once per title; its header was read every frame)
       ImGui::TextDisabled("File %d.bik2: %s, %dx%d, %.2f fps, %.1f s", t->id, vi.format.c_str(), vi.w, vi.h, vi.fps,
                           vi.seconds);
-      const fs::path ov = OverrideFor(paths_, t->id);
+      const fs::path ov = OverrideOf(t->id);
       if (ov.empty()) ImGui::TextUnformatted("Plays: the original");
       else ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1), "Plays: %s%s", PathStr(ov.filename()).c_str(),
                               IsStackedAlpha(ov) ? " (transparent)" : " (no transparency: solid)");

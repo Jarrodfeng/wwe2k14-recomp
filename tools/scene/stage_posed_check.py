@@ -47,6 +47,7 @@ def main():
         ('src/scene_live/stage_fx_contrib.h', 'PosedToRows(posed', 'the stage writer emits the palette rows'),
         ('src/renderer_scene/rf_c_core.cpp', 'kFxSlotPalette', 'the applier moves a palette row\'s slot into its own model'),
         ('src/renderer_scene/rf_c_core.cpp', 'BindMesh(me)', 'a posed slot\'s model is bound to its palette nodes'),
+        ('src/renderer_scene/rf_c_core.cpp', 'GpuSkinnable(sub, true)', 'a posed stage slot is skinned when blended (S112 BARRLOGO: the `s` corner signs; the unit tests GpuSkinnable, this row the caller\'s choice)'),
         ('src/renderer_scene/rf_arena_live.cpp', 'PosedAdoptRows(', 'the arena draw adopts the posed slots of ITS arena\'s stage from the record'),
         ('src/scene_live/stage_fx_contrib.h', 'posed_dropped_', 'the stage writer counts the posed slots the row cap dropped (census)'),
         ('src/renderer_scene/rf_arena_live.cpp', 'kObjSkinned', 'a posed slot is drawn skinned'),

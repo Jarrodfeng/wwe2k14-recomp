@@ -196,9 +196,11 @@ class StageFxContributor final : public Contributor {
       screen_rows_.fetch_add(1, std::memory_order_relaxed);
     }
     {   // S103 M (B2)
-      // WHICH screens the look shows: the SAME signal the live applier (rf_screens.cpp) and the front end use, stage_look::Entrance(t): an entrance = the entrance set 802 804 805 807 809, else the match set 800 801 805 806 808
-      // when the published arena look says match; a look that is neither known fails CLOSED (every screen of both sets is required).
-      const bool ent = rdr_scene::stage_look::Entrance(t);
+      // WHICH screens the look shows: the SAME signal the live applier uses (rf_screens.cpp ApplyScreens, rf_c_core.cpp ApplyShowMasks / EffectiveShow), stage_look::ScreensEntrance(t): an entrance = the entrance set
+      // 802 804 805 807 809, else the match set 800 801 805 806 808 when the published arena look says match; a look that is neither known fails CLOSED (every screen of both sets is required).
+      // S112 STAGEBLACK review: ScreensEntrance, not Entrance: the phase word's match look (kSlPhase 1) wins over the set-500 remap an entrance leaves in the match. The inputs contributor registers before this one
+      // (wwe2k14_app.h OnPostSetup: scene_inputs_glue::Register, then scene_stagefx_glue::Register; Emit runs in that order), so this record's kSlPhase row is already in t here.
+      const bool ent = rdr_scene::stage_look::ScreensEntrance(t);
       const int arena_look = look_ ? look_() : 0;
       const bool known_match = !ent && arena_look == 1;
       // S111 TRONLIVE: a titantron is playing this frame = a row for a key the screen binding puts on the tron's channel (the game's key -> channel table for this stage's arena,

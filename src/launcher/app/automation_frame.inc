@@ -30,6 +30,7 @@
     CheckGameDataNow();
     logo_loaded_ = false;
     LoadMenuFont();
+    ReadAgain();  // (S112 FRAMEIOCLEAR) every page's disk reads again (new folders)
   }
 
   // Session 31: the game's menu face from the player's own game files (game_font.h), again when they change.
@@ -166,7 +167,7 @@
   }
 
   void Frame() {
-    SyncSuperstarsKey();  // Session 98 (importer review): every frame (a stat; the key is read when the file changed)
+    if (g_focus_back.exchange(false)) OnFocusBack();  // S112 FRAMEIOCLEAR: the window is the active one again (it stat'ed the settings file every frame)
     CollectThumbs();
     PollGame();
     DiagTick();  // Session 95

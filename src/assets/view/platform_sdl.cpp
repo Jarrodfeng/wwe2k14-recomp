@@ -55,6 +55,9 @@ class SdlPlatform : public Platform {
 #ifdef __ANDROID__
     // Session 98 phone port (stage C): landscape only (the sidebar layout), the whole screen (ViewerActivity reaches into the cut-out)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    // S114 VIEWEROPT: WaitEvents must block. Our SDL pin busy-loops SDL_WaitEvent* on Android while poll sentinels are on (the phone
+    // launcher's S105 A10 note in mobile_main.cpp main; upstream SDL #16713). Drop it with the launcher's once the pin passes the fix.
+    SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { err = std::string("SDL_Init: ") + SDL_GetError(); return false; }
     main_thread_ = SDL_GetCurrentThreadID();
@@ -130,6 +133,7 @@ class SdlPlatform : public Platform {
         case SDL_EVENT_FINGER_CANCELED: Finger(s, ev); break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: s.OnResize(ev.window.data1, ev.window.data2); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: ResetTouch(); s.OnFocusLost(); break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED: s.OnFocusGained(); break;  // (S112 FRAMEIOCLEAR)
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           if (ev.button.which == SDL_TOUCH_MOUSEID) break;  // (a finger's copy as a mouse: the UI had it above; gestures come from the finger)
@@ -158,6 +162,15 @@ class SdlPlatform : public Platform {
       }
     }
     sink_ = nullptr;
+  }
+  // S114 VIEWEROPT (frame_pace.h): a null event = wait without taking it (Pump takes it); an event pushed from any thread ends the wait
+  void WaitEvents(int ms) override {
+    if (ms > 0) SDL_WaitEventTimeout(nullptr, ms);
+  }
+  void Wake() override {
+    SDL_Event e{};
+    e.type = SDL_EVENT_USER;
+    SDL_PushEvent(&e);
   }
   // (Android: no frames while the surface is gone)
   bool Minimized() override { return gone_ || (win_ && (SDL_GetWindowFlags(win_) & SDL_WINDOW_MINIMIZED)); }

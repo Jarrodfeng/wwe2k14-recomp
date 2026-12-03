@@ -52,14 +52,16 @@ def open_depth(rx):
 
 def join_where_regex(av):
     """S111 QMISS7: `--where (seq == 75|== 81)` typed inside a question without quotes split into `(seq`, `==`, `75|==`, `81)` and was refused. The words after --where are one
-    regex while a `(` or `[` it opened is still open: they are joined with the single spaces they were typed with. A balanced value (a quoted `'(bl |bctrl)'`, a plain word) is untouched."""
+    regex while a `(` or `[` it opened is still open: they are joined with the single spaces they were typed with. A balanced value (a quoted `'(bl |bctrl)'`, a plain word) is untouched.
+    S114 LODGE: so are the unquoted words after it up to the next option (a word starting with `--`): `--where stw r3 +56 --context 2` is the regex `stw r3 +56`
+    (a positional argument after --where is then part of the regex: put it before --where)."""
     out, i = [], 0
     while i < len(av):
         out.append(av[i])
         if av[i] == '--where' and i + 1 < len(av):
             val = av[i + 1]
             i += 2
-            while open_depth(val) > 0 and i < len(av):
+            while i < len(av) and (open_depth(val) > 0 or not av[i].startswith('--')):
                 val += ' ' + av[i]
                 i += 1
             out.append(val)
@@ -72,6 +74,7 @@ def split_question(s):
     lx = shlex.shlex(unescape_quotes(s), posix=True)
     lx.whitespace_split = True
     lx.escape = ''          # a backslash is a path separator here, not an escape
+    lx.commenters = ''      # S114 LODGE: a `#` is a character of the question (`--where slot #3`), not the start of a comment that dropped the rest
     av = join_where_regex(list(lx))
     j = 1
     while j < len(av) and av[j].startswith('-'):       # review: `py -I tools\q\q.py ...` (the interpreter's own options before the script)
@@ -86,7 +89,15 @@ def split_question(s):
 
 
 def run_one(qmain, av):
-    """-> exit code; SystemExit / exceptions of one question never end the batch"""
+    """-> exit code; SystemExit / exceptions of one question never end the batch. S112 QTIMELOG: each question is its own line in the q call log"""
+    try:
+        import qcalllog
+    except ImportError:
+        return _run_one(qmain, av)
+    return qcalllog.run(lambda: _run_one(qmain, av), av, nested=True)
+
+
+def _run_one(qmain, av):
     try:
         rc = qmain(av)
         return 0 if rc is None else int(rc)

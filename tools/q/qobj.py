@@ -132,6 +132,33 @@ def claim_rows(claims, addrs, acc):
     return named, a_off, a_other
 
 
+def pages_one_connection(kinds=('format', 'system', 'module')):
+    """(fn, close): fn(addr) answers what qfact.documented_in(addr) answers (the same SQL, the same error row), over ONE qfact.connect(). documented_in connects
+    for every address and a connect is a stat walk of src\\ and the library files (qdrops.ensure) + the signature: 0.24 s x the 8-16 addresses of an object (S112 QOBJFAST)"""
+    import qblind
+    import qfact
+    state = {}
+
+    def fn(addr):
+        if qblind.on():
+            return []
+        try:
+            if 'con' not in state:
+                state['con'] = qfact.connect()[0]
+            rows = state['con'].execute('SELECT kind, file, heading, MIN(line) AS line FROM mentions WHERE addr = ? '
+                                        'GROUP BY kind, file, heading ORDER BY CASE kind WHEN \'format\' THEN 0 WHEN \'system\' '
+                                        'THEN 1 ELSE 2 END, file, line', (addr,)).fetchall()
+            return [dict(r) for r in rows if r['kind'] in kinds]
+        except Exception as e:   # noqa: BLE001 - as qfact.documented_in: a library problem is a row, never a failure
+            return [{'kind': 'error', 'file': '', 'heading': f'library index unavailable: {e!r}', 'line': 0}]
+
+    def close():
+        con = state.pop('con', None)
+        if con is not None:
+            con.close()
+    return fn, close
+
+
 def build(src, text, resolve=None, claims=None, names=None, pages_fn=None, lo=None, hi=None, want_class=True):
     """the whole page as data: (dict, the struct pieces for printing). claims / names / pages_fn are injectable (the selftest plants them)."""
     t0 = time.time()
@@ -151,17 +178,21 @@ def build(src, text, resolve=None, claims=None, names=None, pages_fn=None, lo=No
                 _t, cls = qstruct.class_of(src, text, resolve, names)
             except qstruct.StructError as e:
                 cls_note = str(e)
+    pages_close = None
     if pages_fn is None:
-        import qfact
-        pages_fn = qfact.documented_in
+        pages_fn, pages_close = pages_one_connection()
     pages, seen = [], set()
-    for a in list(addrs)[:16]:
-        for p in pages_fn(a):
-            k = (p['file'], p['heading'])
-            if k in seen:
-                continue
-            seen.add(k)
-            pages.append(dict(p, addr=f'0x{a:08X}'))
+    try:
+        for a in list(addrs)[:16]:
+            for p in pages_fn(a):
+                k = (p['file'], p['heading'])
+                if k in seen:
+                    continue
+                seen.add(k)
+                pages.append(dict(p, addr=f'0x{a:08X}'))
+    finally:
+        if pages_close:
+            pages_close()
     shown = [r for r in rows if (lo is None or r['off'] >= lo) and (hi is None or r['off'] <= hi)]
     return {'target': t.js(), 'addresses': [{'addr': f'0x{a:08X}', 'role': role, 'name': names.get(a)} for a, role in addrs.items()],
             'class': cls, 'class_note': cls_note, 'rows': shown, 'rows_total': len(rows),

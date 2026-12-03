@@ -66,7 +66,7 @@ if ((Test-Path $xexMod) -and ((Get-Content $xexMod -Raw) -match 'xe_xex2_retail_
   $inc += @("-DWWE_XEX_RETAIL_KEY=$((($Matches[1] -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ',')")
 } else { Write-Host "warning: no XEX key in $xexMod (the stance table is then read from --guest_image only)" }
 $names = @('scene_record_out', 'viewer_main', 'renderer', 'render_shared', 'renderer_d3d11', 'renderer_vk', 'vk_loader', 'shot', 'platform_win32', 'platform_sdl', 'ui', 'ui_light',
-           'ui_backend_win32_dx11', 'ui_backend_sdl3_vk', 'post', 'shadow', 'pick', 'ui_inspect', 'render_job', 'ui_path', 'ui_timeline', 'ui_mods', 'ui_importer', 'mods_win32',
+           'ui_backend_win32_dx11', 'ui_backend_sdl3_vk', 'post', 'shadow', 'pick', 'ui_inspect', 'render_job', 'ui_path', 'ui_timeline', 'ui_mods', 'ui_importer', 'ui_attires', 'mods_win32',
            'video_player')
 $srcs = @($names | ForEach-Object { Join-Path $v "$_.cpp" }) + @($Seam)
 $srcs += @(Join-Path $repo 'src\importer\importer_core.cpp')  # Session 98: the Superstar Importer core (src\importer\importer_core.h)

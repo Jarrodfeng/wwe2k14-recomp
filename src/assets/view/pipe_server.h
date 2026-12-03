@@ -20,6 +20,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -41,6 +42,7 @@ class Mailbox {
       q_.push_back(job);
     }
     cv_.notify_all();
+    if (wake_) wake_();  // S114 VIEWEROPT: the windowed viewer may be asleep (Platform::WaitEvents): wake it to run this command
     return fut.get();
   }
   // Render thread: run every queued command with `fn`. Returns the number handled.
@@ -69,6 +71,8 @@ class Mailbox {
   }
   void Done() { pending_--; }
   int Pending() const { return pending_.load(); }
+  // S114 VIEWEROPT: called from the pipe thread after each Submit; set once, before the server starts.
+  void SetWake(std::function<void()> w) { wake_ = std::move(w); }
 
  private:
   struct Job { std::string line; std::promise<std::string> reply; };
@@ -76,6 +80,7 @@ class Mailbox {
   std::condition_variable cv_;
   std::deque<std::shared_ptr<Job>> q_;
   std::atomic<int> pending_{0};
+  std::function<void()> wake_;
 };
 
 #ifdef _WIN32

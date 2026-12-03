@@ -1,6 +1,7 @@
 // See live_assets.h. Session 103, lane S.
 #include "live_assets.h"
 #include "load_order.h"   // S105 SKB fix F3: kEvtobjPrewarmEntry
+#include "prop_draw_census.h"   // S112 PLATEEVID: NotePach (the census line's PACH)
 
 // stb_image compiled INTO this translation unit, static (crowd_body.cpp's rule: no stbi_* symbol leaves it; the game exe and the phone
 // library must not export stbi_*). asset_load.h's decoders use it.
@@ -331,6 +332,7 @@ bool GameFilesSource::Load(const std::string& pac, const std::string& entry, uin
       const bool recoloured = rdr_scene::weapons::EvtEntryRecoloured(entry);   // S111 FOLLOWUPS3: "/s" = a model the game built from its recoloured (SOBJ-only) read
       const int pach = assets::PropPachEvt(impl_->files, uint32_t(pid), &other, recoloured);
       rdr::Log("[wwe2k14][weapon_rows] event prop id %d -> PACH %d (entry %d)%s", pid, pach, k, recoloured ? " (the recoloured read: SOBJ)" : "");
+    rdr_scene::prop_census::NotePach(pid, pach);   // S112 PLATEEVID: the [scene][prop_draw] line's PACH
       if (other >= 0) {   // review 6: once per id
         static std::set<int> told;
         if (told.insert(pid).second) rdr::Log("[wwe2k14][weapon_rows] event prop id %d is in BOTH BOBJ (PACH %d, used: the game reads BOBJ first) and SOBJ (PACH %d)", pid, pach, other);

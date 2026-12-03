@@ -40,11 +40,8 @@
     std::chrono::steady_clock::time_point last_scan{};
   };
   std::shared_ptr<MusicState> music_ = std::make_shared<MusicState>();
-  struct SongStamp {
-    std::string key;
-    std::chrono::steady_clock::time_point checked{};
-  };
-  std::map<std::string, SongStamp> song_stamp_;  // path -> its (size, mtime) key, looked at on disk at most every 3 s
+  // path -> its "path|size|mtime" key, looked at on disk once until ReadAgain or a finished conversion (S112 FRAMEIOCLEAR: it was every 3 s)
+  std::map<std::string, std::string> song_stamp_;
 
   // One conversion with progress, on the worker. Returns the result; updates the bar's state.
   static audio_import::Imported MusicConvert(MusicState& st, const fs::path& file, const fs::path& cache) {
@@ -170,26 +167,25 @@
     return music_->working;
   }
   const audio_import::Song* SongMeta(const fs::path& file) {
-    const auto now = std::chrono::steady_clock::now();
     const std::string path = PathStr(file);
-    SongStamp& sp = song_stamp_[path];
-    if (sp.key.empty() || now - sp.checked > std::chrono::seconds(3)) {
+    auto st = song_stamp_.find(path);
+    if (st == song_stamp_.end()) {
       std::error_code ec;
       const uintmax_t size = fs::file_size(file, ec);
       const auto mt = fs::last_write_time(file, ec).time_since_epoch().count();
-      sp.key = path + "|" + std::to_string(size) + "|" + std::to_string(mt);
-      sp.checked = now;
+      st = song_stamp_.emplace(path, path + "|" + std::to_string(size) + "|" + std::to_string(mt)).first;
     }
+    const std::string key = st->second;
     int gen;
     {
       std::lock_guard lock(music_->m);
-      auto it = music_->meta.find(sp.key);
+      auto it = music_->meta.find(key);
       if (it != music_->meta.end()) return it->second.get();
-      if (!music_->busy.insert(sp.key).second) return nullptr;
+      if (!music_->busy.insert(key).second) return nullptr;
       gen = music_->gen;
     }
     MusicJob j;
-    j.kind = 0, j.file = file, j.cache = MusicCacheDir(paths_), j.key = sp.key, j.gen = gen;
+    j.kind = 0, j.file = file, j.cache = MusicCacheDir(paths_), j.key = key, j.gen = gen;
     MusicEnqueue(std::move(j), false);
     return nullptr;
   }
@@ -208,7 +204,7 @@
   // by hand), at start and when the MUSIC tab opens.
   // Automation, a running game, or USE MY MUSIC off: nothing is converted or waited for (an automated test's start is never deferred).
   bool MusicAutomation() const {
-    return automation_ || !s.mods || s.harness || perf_step_ >= 0 || check_running_ || diag_running_ || importing_;
+    return automation_ || !s.mods || s.harness || perf_step_ >= 0 || check_running_ || diag_running_;
   }
   // Starts the pass when none runs. true = a pass is running / queued now.
   bool ScanMusic(bool force) {
@@ -272,6 +268,7 @@
         for (auto& kv : music_->meta) music_->retired.push_back(kv.second);
         music_->meta.clear();
         ++music_->gen;
+        song_stamp_.clear();  // (S112 FRAMEIOCLEAR) a song just converted / copied: its size and time are looked at again
       }
     }
     for (const MusicResult& r : done) {
@@ -282,10 +279,11 @@
       } else if (r.kind == 1) {
         const std::string err = AddNewSong(paths_, r.file);  // copy first ...
         Status(err.empty() ? "New song added: " + name + SongLoudnessNote(r.imp) : "Song not added: " + err);
-        songs_ = ReadNewSongs(paths_), songs_checked_ = std::chrono::steady_clock::now();
+        songs_ = ReadNewSongs(paths_), songs_read_ = true;
         if (err.empty()) IndexCopy(NewSongsDir(paths_) / r.file.filename());  // ... then index the COPY, the path the game reads
       } else {
         const std::string err = AssignMusic(paths_, r.char_id, r.file);
+        music_of_.erase(r.char_id);  // (S112 FRAMEIOCLEAR) his theme is looked up again
         Status(err.empty() ? "Entrance music assigned: " + name + SongLoudnessNote(r.imp) : "Music not assigned: " + err);
         if (err.empty()) IndexCopy(MusicFor(paths_, r.char_id));
       }
@@ -460,8 +458,8 @@
   // for one wrestler's own theme, Session 33, src\entrance_music.h). Right: the selected song or wrestler.
   void MusicTab() {
     const float dpi = Dpi(), right_w = 430 * dpi;
-    const auto now = std::chrono::steady_clock::now();
-    if (now - songs_checked_ > std::chrono::seconds(2)) songs_ = ReadNewSongs(paths_), songs_checked_ = now;
+    // (S112 FRAMEIOCLEAR) NEW SONGS read once; again after ReadAgain and our own writes (it was every 2 s)
+    if (!songs_read_) songs_ = ReadNewSongs(paths_), songs_read_ = true;
     const float list_h = -ImGui::GetFrameHeightWithSpacing() * 1.4f;
     ImGui::BeginChild("music_lists", ImVec2(-right_w - 8, list_h), ImGuiChildFlags_Borders);
     Heading("NEW SONGS", 1.15f);
@@ -561,7 +559,7 @@
         const Character& c = chars_[size_t(i)];
         if (!q.empty() && Lower(c.name).find(q) == std::string::npos && std::to_string(c.id).find(q) == std::string::npos)
           continue;
-        const fs::path mu = MusicFor(paths_, c.id);
+        const fs::path mu = MusicOf(c.id);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         const bool sel = music_kind_ == 2 && music_sel_ == i;
@@ -591,7 +589,7 @@
       ImGui::InputText("##song_name", &song_name_edit_);
       if (ImGui::Button("Rename", ImVec2(-1, 0))) {
         const std::string err = RenameNewSong(paths_, sg.id, song_name_edit_);
-        songs_ = ReadNewSongs(paths_), songs_checked_ = now;
+        songs_ = ReadNewSongs(paths_), songs_read_ = true;
         for (const auto& x : songs_)
           if (x.id == sg.id) song_name_edit_ = x.name;
         Status(err.empty() ? "Renamed: " + song_name_edit_ : "Not renamed: " + err);
@@ -603,7 +601,7 @@
         ImGui::TextDisabled("A wrestler who has it will have no entrance music until you pick another.");
         if (ImGui::Button("Remove")) {
           const std::string err = RemoveNewSong(paths_, sg.file);
-          songs_ = ReadNewSongs(paths_), songs_checked_ = now, music_kind_ = 0, music_sel_ = -1;
+          songs_ = ReadNewSongs(paths_), songs_read_ = true, music_kind_ = 0, music_sel_ = -1;
           Status(err.empty() ? "Removed: " + sg.file : "Not removed: " + err);
           ImGui::CloseCurrentPopup();
         }
@@ -622,7 +620,7 @@
       Heading(Upper(c.name).c_str(), 1.25f);
       ImGui::Text("Character id %d", c.id);
       ImGui::Separator();
-      const fs::path mu = MusicFor(paths_, c.id);
+      const fs::path mu = MusicOf(c.id);
       if (mu.empty()) ImGui::TextUnformatted("Entrance music: the original");
       else ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1), "Entrance music: %s", PathStr(mu.filename()).c_str());
       if (!mu.empty()) DrawSongInfo(SongMeta(mu), dpi);
@@ -630,7 +628,7 @@
         if (auto f = PickAudio(hwnd_)) StartMusicImport(2, *f, c.id);
       }
       ImGui::BeginDisabled(mu.empty());
-      if (ImGui::Button("Original music", ImVec2(-1, 0))) RevertMusic(paths_, c.id), Status("Original entrance music");
+      if (ImGui::Button("Original music", ImVec2(-1, 0))) RevertMusic(paths_, c.id), music_of_.erase(c.id), Status("Original entrance music");
       ImGui::EndDisabled();
       ImGui::Spacing();
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));

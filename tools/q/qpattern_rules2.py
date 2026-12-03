@@ -78,10 +78,10 @@ AGREE = {
 
 
 def ro(path):
-    path = path and qnames.newest(path)
-    if not path or not os.path.exists(path):
+    con = path and qnames.open_ro(path)      # S112 NEWESTOPEN
+    if con is None or not path:
         raise qnames.NamesError('no file %s' % path)
-    return sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
+    return con
 
 
 def fnfacts_path(p):

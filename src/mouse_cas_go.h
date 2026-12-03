@@ -4,11 +4,14 @@
 // (mouse_cas_core TabPress) until the tab bar's T+940 is that tab. The boxes are src\mouse_cas_tabs.h's. The press is
 // mouse_press's: it runs at the game's own fill of H+28, only while the host is settled (HostIdle), and the player's own press in
 // that tick wins (the step ends).
+// S114 ARMCORES: the tab and the indicator's press are ONE mouse_ask word (they were separate atomics: a step could pair one click's
+// tab with another's indicator bit); the press count is the game thread's own, started over when the word's serial changes.
 #pragma once
 
 #include <atomic>
 #include <cstdint>
 
+#include "mouse_ask.h"          // the tab / indicator press with who armed it, one word with its serial
 #include "mouse_cas.h"
 #include "mouse_cas_tabs.h"
 #include "mouse_press.h"
@@ -20,10 +23,16 @@ namespace core = mouse_cas_core;
 constexpr uint32_t kHostMixin = 28;
 constexpr int kMaxPresses = 2 * mouse_cas_tabs::kTabs;  // a walk never needs more; a refused press ends it
 
+// The act of a tab icon's walk; an indicator's act is its own press (core::kLb / kRb), the target then unused.
+constexpr uint32_t kWalk = 1;
+static_assert(core::kLb != kWalk && core::kRb != kWalk && core::kLb <= 0xFFFF && core::kRb <= 0xFFFF);  // (mouse_ask: act 16 bits)
+
 struct Ask {
-  std::atomic<int> tab{-1};        // the tab to walk to, -1 = a single indicator press
-  std::atomic<uint32_t> bit{0};    // the indicator's press (core::kLb / kRb)
-  std::atomic<int> presses{0};
+  // UI thread -> game thread: the tab to walk to (act kWalk) or an indicator's single press (act = its press), one word.
+  mouse_ask::AskCell ask;
+  // Game thread: the presses made for the ask whose serial is `walk` (a new ask starts over).
+  uint16_t walk = 0;
+  int presses = 0;
 };
 inline Ask& A() {
   static Ask a;
@@ -42,13 +51,15 @@ inline uint32_t Step(uint32_t mixin, bool& done) {
   // a tab change or a page move is still running: wait (each fill of H+28 renews the ask; it lapses when the host mixin stops filling
   // for mouse_press kExpireFrames, at the player's press, or when the mouse arms another action)
   if (!core::HostIdle(H)) return 0;
-  if (a.tab.load() < 0) {
+  const mouse_ask::Ask k = a.ask.Load();  // the tab or the indicator's press, and who armed it, one load
+  if (k.serial != a.walk) a.walk = k.serial, a.presses = 0;
+  if (k.act != kWalk) {  // an indicator's one press (0: nothing asked)
     done = true;
-    return a.bit.load();
+    return k.act;
   }
   const uint32_t T = core::Word(H + core::kHTabBar);
-  const uint32_t bits = core::TabPress(int(core::Word(T + core::kTIndex)), a.tab.load(), core::Word(T + core::kTAllowed) != 0, false, done);
-  if (bits && a.presses.fetch_add(1) >= kMaxPresses) {
+  const uint32_t bits = core::TabPress(int(core::Word(T + core::kTIndex)), k.target, core::Word(T + core::kTAllowed) != 0, false, done);
+  if (bits && a.presses++ >= kMaxPresses) {
     done = true;
     return 0;
   }
@@ -73,7 +84,7 @@ inline bool OnClick(float ux, float uy) {
   const uint32_t ind = mouse_cas_tabs::IndicatorAt(P, ux, uy);
   const int tab = ind ? -1 : mouse_cas_tabs::TabAt(P, ux, uy);
   if (!ind && tab < 0) return false;
-  a.tab = tab, a.bit = ind, a.presses = 0;
+  a.ask.Click(ind ? -1 : tab, mouse_script::ArmedBy(), ind ? ind : kWalk);  // the walk or the press, and its source: one store
   mouse_press::Arm(H + kHostMixin, &Step);
   if (REXCVAR_GET(wwe2k14_mouse_menus_log)) {  // S111 FIXCAS: the take, with the tab the walk starts from (t = the game's T+940 index)
     const uint32_t T = core::Word(H + core::kHTabBar);

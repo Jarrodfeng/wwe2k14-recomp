@@ -42,7 +42,7 @@ inline void ModelEntry(rdr_scene::live::WrestlerContributor& w, uint32_t model, 
     // S101 lane 209: an own-skeleton piece (Rock Retro's pads, Diesel's hair) the scene core WANTS but the update hook never reports under that key. This hook has the exact key: r3 = the
     // draw object, r5 = the array its rows are cut from. A borrower (r5 = a known skeleton's palette) stays on the piece route. The wanted count caps the copy; a wrong row set must fail
     // DeclaredLinkOk and Decide re-proves every draw. r5 != [model+200] is copied too (r5 is what the draw reads) but counted apart.
-    const uint32_t want = std::min<uint32_t>(w.WantedCount(model), 1024);  // review N6: never more than the update hook's kMaxNodes
+    const uint32_t want = w.WantedCount(model);   // S113 OURCAPS: no node cap (was 1024, the update hook's old one); read_mats checks the guest range first (wrestler_hook.h ReadMatrices)
     if (want != 0 && palette_ptr != 0 && !w.IsBorrowedPalette(model, palette_ptr)) {
       uint32_t field = 0;
       const bool have_field = read_word(model + 200, field);
@@ -72,11 +72,10 @@ inline void ModelEntry(rdr_scene::live::WrestlerContributor& w, uint32_t model, 
 //   desc+28 = the model key (character*100 + attire*10 + kind), desc+4 = the body model (= the skeleton object the draws and pose hooks key on),
 //   [desc+12] = the piece array: 24-byte entries, model at +4, u16 id at +8 (sth, so the HIGH half of the big-endian word at +8) [C: sub_823EC8E8].
 //   The piece count n is stored at desc+16 (and at [array-4]) by sub_823EDE50 (0x823EDF24 `stw r28,16(r26)`) [C, Opus review]; its constructor zeroes
-//   every entry's model, so a null model is a hole (skipped), not the end. n > kMaxPieces is refused (counted; the body is still linked). Piece ids
-//   outside R1's list are kept but counted (bad piece).
+//   every entry's model, so a null model is a hole (skipped), not the end. A desc+16 that disagrees with [array-4] is refused (counted; the body is still linked: S113 OURCAPS,
+//   the game's two copies of one n, in place of the old 96-piece cap). Piece ids outside R1's list are kept but counted (bad piece).
 // The link is by MODEL ADDRESS, never by slot, and names the body only while the game's descriptor still says so (inputs_contrib.h VerifyBodyIdentity, piece_link.h DescriptorOfBody). A character
 // finds ITS descriptor by [char+3760], not by its slot position (slot_key.h SlotKeyOf, S111 SLOTKEY).
-constexpr uint32_t kMaxPieces = 96;
 constexpr uint32_t kEmptyKeyWord = 51200;  // 0xC800: "empty" for sub_823BB070 and slot+16 (R1 section 2)
 
 inline bool KnownPieceId(uint32_t id) {  // the ids Factory_SubModel counts (R1 section 1); the table at 0x82029214 / 0x820291A4 is unread [U]
@@ -97,7 +96,8 @@ inline void ModelLinkRead(rdr_scene::live::WrestlerContributor& w, uint32_t read
   if (key == 0xFFFFFFFFu || key == kEmptyKeyWord) { w.NoteLinkEmptyKey(); return; }
   if (body == 0) { w.NoteLinkNoBody(); return; }
   std::vector<rdr_scene::live::WrestlerContributor::PieceRef> pieces;
-  if (n > kMaxPieces) {  // a count this large is not a piece array: link the body, take no pieces, count it
+  uint32_t n_block = 0;   // S113 OURCAPS: sub_823EDE50 writes n twice, into the piece block's first word (+0x9C) and desc+16 (+0xD4); the array = block + 4 goes to desc+12 (+0xD0)
+  if (parr && n && (!read_word(parr - 4, n_block) || n_block != n)) {  // the two copies disagree: not this descriptor's piece array (freed or reused): link the body, take no pieces, count it
     w.NoteLinkCountRefused();
     n = 0;
   }

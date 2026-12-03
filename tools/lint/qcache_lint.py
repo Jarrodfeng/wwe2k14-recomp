@@ -21,12 +21,15 @@ CACHES = [
     ('pach.s1.json', 'pach.s1.json', ['qpach.py'], CODE, r'DEPS\s*='),
     ('decomp/*.json', 'decomp\\<addr>.<sha>.v<N>.<code>.json', ['qdecomp.py'], CODE, r'_code_sha\(\)\[:10\]'),
     ('slice/*.json', 'slice\\<addr>.<sha>.v<N>.<code>.json', ['qslice.py'], CODE, r'code_sha\(\)\[:10\]'),
+    ('slice/*.dec.bin', 'slice\\<addr>.<sha>.v<N>.<code>.dec.bin', ['qsrcfast.py'], CODE, r"qcodestamp\.stamp\('qsrcfast\.py'\)"),   # S112 QOBJFAST: the decoded facts (the slice key + this module's stamp in the header)
     ('gstate.<key>.json', 'gstate.<key>.json', ['qgstate.py'], CODE, r'qdecomp\._code_sha\(\)'),
     ('pairs.s3.db', 'pairs.s<SCHEMA>.db', ['qpairs.py', 'qpairs_rel.py'], CODE, r'qcodestamp\.stamp\('),
     ('ours.s1.db', 'ours.s<SCHEMA>.db', ['qoursdb.py', 'qoursclass.py'], CODE, r'qcodestamp\.stamp\('),
     ('rjoin.s1.json', 'rjoin.s1.json', ['qrjoin.py'], CODE, r'qcodestamp\.stamp\('),
     ('gamediff.s1.json', 'gamediff.s1.json', ['qgamediff.py'], CODE, r'qcodeclosure\.stamp\('),
     ('oursfor_reads.json', 'oursfor_reads.json', ['qoursfor.py'], CODE, r'qcodestamp\.stamp\('),
+    ('structs.s1.pkl', 'structs.s1.pkl', ['qfieldjoin.py'], CODE, r"qcodeclosure\.stamp\('qfieldstructs\.py'\)"),   # S112 QLOOKFAST
+    ('ours_fields.s1.pkl', 'ours_fields.s1.pkl', ['qfieldjoin.py'], CODE, r"qcodeclosure\.stamp\('qfieldjoin\.py'\)"),   # S112 QLOOKFAST
     ('qanswer_oursfor.s1.json', 'qanswer_oursfor.s1.json', ['qanswer_game.py'], CODE, r'qcodestamp\.stamp\('),
     ('qtools_cache.pkl', 'qtools_cache.pkl', ['qtools.py'], CODE, r'qcodestamp\.stamp\('),
     ('android_files.json', 'android_files.json', ['qx5.py'], CODE, r'qcodestamp\.stamp\('),
@@ -59,12 +62,19 @@ CACHES = [
     ('oursbridge_feed.s1.json', 'oursbridge_feed.s<SCHEMA>.json', ['qoursfeedtab.py'], CODE, r'qcodestamp\.stamp\('),
     ('screens_ids.json', 'screens_ids.json', ['qscreens_ids.py'], CODE, r'qcodestamp\.stamp\('),
     ('screens_input.s1.json', 'screens_input.s1.json', ['qscreens_input_src.py'], CODE, r'qcodestamp\.stamp\('),
+    ('screens_classes.s1.*.json', 'screens_classes.s1.<checkout hash>.json', ['qscreens_classes.py'], CODE, r'qcodestamp\.stamp\('),   # S114 LODGE review: the input-class view (tree inputs + class table key + this stamp)
     ('consumers.s1.*.json', 'consumers.s1.<seen|static>.json', ['qreadrole_cons.py'], CODE, r'qcodestamp\.stamp\('),
     ('effect_passes.<h>.json', 'effect_passes.<repo hash>.json', ['qfxjoin.py'], HAND, '_passes_key: the files\' mtimes'),
     ('effect_rstates.<h>.json', 'effect_rstates.<repo hash>.json', ['qostate.py'], HAND, '_passes_key + the module path (not its text)'),
     ('variant_rows*.json', 'variant_rows[_edit].<repo hash>.json', ['qvariantdiff.py'], HAND, '_key: the files\' mtimes'),
     ('shaderreads/*.json', 'out\\harness\\shaderreads\\<hash>.json', ['qshader.py'], HAND, 'SCHEMA + the shader hash'),
     ('field_strides.json', 'field_strides.json', ['qfield_strides.py'], STORE, 'recorded answers of `q struct`, not derived from code (a store)'),
+    ('drops.s1.json', 'drops.s1.json', ['qdrops.py'], CODE, r'qcodestamp\.stamp\('),   # S112 DROPS: the drop-site index (our src stat walk + this stamp)
+    ('gates.s1.json', 'gates.s1.json', ['qgates.py'], CODE, r'qcodestamp\.stamp\('),   # S112 SHAPE-ONLYIN: the settings-gate index (index.db stamp + this stamp + match_types.md mtime)
+    ('branches.s1.json', 'branches.s1.json', ['qbranches.py'], CODE, r'qcodestamp\.stamp\('),   # S112 BRANCHES: per-function effect rows (qbranches / qlisting / qdecomp / qdecomp_phi code stamp)
+    ('creates.s1.json', 'creates.s1.json', ['qcreatescale.py'], CODE, r'qcodestamp\.stamp\(\*CODE_FILES\)'),   # S112 SHAPE-CREATE: one row per model create (qcreatescale / qslice / qdecomp code stamp + index meta + the ours files read)
+    ('clocks.s1.json', 'clocks.s1.json', ['qclocks.py'], CODE, r'qcodestamp\.stamp\('),   # S112 SHAPE-TIMING: the clock-site index (our src stat walk + this stamp)
+    ('camcuts.s1.json', 'camcuts.s1.json', ['qcamcuts.py'], CODE, r'qcodestamp\.stamp\('),   # S112 CAMIDX: the camera-cut index (qcamcuts + yanm / image_names / pac code stamp + a stat of every pac read and the guest image)
 ]
 # tools\q modules that write under the index folder as a PART of a cache above (their own file name is no cache), or whose write is no cache
 NOT_CACHE = {
@@ -76,6 +86,10 @@ NOT_CACHE = {
     'qx6.py': 'opens index.db read-only',
     'qreadclaim.py': 'writes the sheet file the caller names, not an index cache',
     'qfield.py': 'reads fields.s2.db',
+    'qfieldsheet.py': 'S112: reads the indexes read-only; writes the sheet + json to the caller\'s --out',
+    'qfieldpass.py': 'S112: reads the indexes read-only; writes sheets to the caller\'s --out and the library store db\\fields\\NAME.json (a store, rebuilt by --store)',
+    'qheldback.py': 'S112: reads the indexes read-only; writes the frozen held-back set tools\\q\\heldback_s112.json (a record, never rebuilt)',
+    'qhitrate.py': 'S112: reads the indexes read-only; writes the caller\'s --json report',
 }
 WRITE = re.compile(r'pickle\.dump|json\.dump\(|sqlite3\.connect\((?![^\n]*mode=ro)|gzip\.open\(.*[\'"]w|open\((?!os\.devnull)[^)]*[\'"]w[bt]?[\'"]')
 INDEX_TOK = re.compile(r"harness['\"]\s*,\s*['\"]index|\bIDX\b|INDEX_DIR|CACHE_DIR|\bidx_dir\b|index_db_dir")

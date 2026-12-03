@@ -1,0 +1,12 @@
+# S113 LOGOSLOTS-A (docs\research\s113\LOGOSLOTS_A.md, Review item 2): the boot check of the Create-a-Logo file at the run's slot count.
+# The body is in src\logo_slots_file.h; at 20 slots (the default) it writes the value the game just wrote.
+
+# sub_82903850 (the boot check of the logo file, r19 = the blob the reader filled): 0x829038B0 is `ori r21,r10,22568`, r21 = 0x645828, the
+# stock trailer offset; 0x829038B4 is the next instruction (`li r22,2`, not a branch target: the loop head is 0x829038B8, so the hook runs
+# once per call). r21 is read only by `lwzx r18,r19,r21` at 0x8290399C (the trailer before the sums, sub_8341A528 at 0x829039A0) and
+# `lwzx r11,r19,r21` at 0x829039A4 (after them); `cmplw r18,r11` at 0x829039A8 marks the file 2 (equal) or 1 (damaged). The hook sets
+# r21 = TrailerOffset(Count()), so both loads read the n-slot trailer and r18 needs nothing: the game's own compare at n slots.
+[[midasm_hook]]
+address = 0x829038B4
+name = "wwe2k14_logo_boot_trailer"
+registers = ["r21"]

@@ -20,6 +20,8 @@
 //     so a story program the scene manager builds DURING a match (the mid-match scene path sub_82738060 creates the manager R in a
 //     gameplay state, and its part init sub_8231A978 builds P when G+18576 == 4) never opens the gate;
 //   - and the game mode word is story (4).
+// S114 SMALLS: one exception outside the editor: the story's cutscene CHOICE overlay waiting for a pick (src\mouse_story_choice.h:
+// a menu over a scene, the main session's decision 2026-12-02 23:19) lets the mouse act in sequence 9 too (Editor::choice_up).
 // The in-match pause keeps its own path (src\mouse_menu.h PauseHasMouse, src\mouse_ingame.h).
 // Users: src\mouse_menu.h MouseTaken (the listener's entry), src\mouse_creation.h On (the creation families), src\ui_box_recorder.h
 // Active (the draw recorder). One log line each time the answer changes in sequence 9.
@@ -28,6 +30,8 @@
 
 #include <atomic>
 #include <cstdint>
+
+#include "mouse_story_choice.h"  // S114 SMALLS: the cutscene choice overlay (its game part follows this file's CORE_ONLY switch)
 
 namespace wwe2k14::mouse_story_gate {
 
@@ -50,6 +54,7 @@ struct Editor {
   uint32_t story_mode = ~0u;  // Q+28
   uint32_t flow_state_vt = 0; // [S], S = [[0x8376A970] + 4], the in-game flow's current state
   uint32_t flow_state_id = 0; // S+4 (for the log)
+  bool choice_up = false;     // S114 SMALLS: the story's cutscene choice overlay waits for a pick (mouse_story_choice::ChoiceUp)
 };
 
 // The Create-A-Story editor runs: its program runs its story object, built in an editor mode, in the story game mode, while the
@@ -59,8 +64,10 @@ inline bool EditorRuns(const Editor& e) {
          e.program_state == kProgramRunsStory && e.story_vt == kStoryVtable && e.story_mode <= kStoryModeLastEditor;
 }
 
-// The mouse stays out: sequence `seq` is the in-game one and the Create-A-Story editor does not run.
-inline bool MatchHoldsMouse(uint32_t seq, const Editor& e) { return seq == kSequenceInGame && !EditorRuns(e); }
+// The mouse stays out: sequence `seq` is the in-game one, the Create-A-Story editor does not run and no cutscene choice waits.
+inline bool MatchHoldsMouse(uint32_t seq, const Editor& e) {
+  return seq == kSequenceInGame && !EditorRuns(e) && !e.choice_up;
+}
 
 }  // namespace core
 
@@ -90,6 +97,7 @@ inline uint32_t SequenceId() {
 // Any thread: the editor's words (page-checked reads; an object being deleted reads as absent or not in state 1).
 inline core::Editor ReadEditor() {
   core::Editor e;
+  e.choice_up = mouse_story_choice::ChoiceUp();
   e.game_mode = mouse_hit::Word(kGameModeWord);
   const uint32_t F = mouse_hit::Word(kInGameFlowPtr), S = F ? mouse_hit::Word(F + kFlowState) : 0;
   if (S) e.flow_state_vt = mouse_hit::Word(S), e.flow_state_id = mouse_hit::Word(S + kFlowStateId);
@@ -112,7 +120,10 @@ inline bool MatchHoldsMouse() {
   if (s_last.exchange(holds ? 1 : 0) != (holds ? 1 : 0))
     REXLOG_INFO("[wwe2k14][mouse] sequence 9: {} (game mode {}, flow state {:08X} id {}, story program {:08X} state {}, story "
                 "object {:08X} mode {})",
-                holds ? "the mouse is held (a match)" : "Create-A-Story editor: the mouse acts", e.game_mode, e.flow_state_vt,
+                holds         ? "the mouse is held (a match)"
+                : e.choice_up ? "Create-A-Story cutscene choice: the mouse acts"
+                              : "Create-A-Story editor: the mouse acts",
+                e.game_mode, e.flow_state_vt,
                 int32_t(e.flow_state_id), e.program_vt, e.program_state, e.story_vt, int32_t(e.story_mode));
   return holds;
 }

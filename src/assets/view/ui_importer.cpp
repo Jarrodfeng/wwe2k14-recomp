@@ -2,6 +2,7 @@
 // buttons, dark panels, the game's menu face read from the player's own files by ui.cpp).
 #include "../../thread_name.h"  // S102 H1
 #include "ui_importer.h"
+#include "ui_attires.h"  // S112 ATTUI: the ATTIRES panel (and importer::AttireList, src\importer\attire_set.h)
 
 #include <algorithm>
 #include <atomic>
@@ -16,6 +17,7 @@
 #include <thread>
 
 #include "imgui_internal.h"
+#include "../../kinetic_scroll_imgui.h"  // S112 SCROLLFEEL: the finger scroll and its fling (TouchScroll)
 #include "json_lite.h"
 #include "loader_seam.h"
 #include "shot.h"
@@ -191,20 +193,25 @@ struct ImporterPanel::Impl {
   importer::PackState pack;
   std::string pack_err;
   bool enabled = false, settings_linked = false;
-  std::chrono::steady_clock::time_point setting_read{};
+  bool setting_known = false;  // (S112 FRAMEIOCLEAR) the launcher's switch read since the last ReadAgain (it was read every 1 s)
   std::vector<int> free_slots;  // from the core (game + DLC), before the pack's own
   std::vector<int> wrestlers;   // base picker (100..396)
   std::vector<int> entrants;    // entrance picker (100..999)
   int list_sel = -1;            // the pack entry being edited (-1 = a new one)
   std::string pack_sig;         // <mods>\superstars as last read / written here (another program's change = a reload)
-  std::chrono::steady_clock::time_point pack_checked{};
+  bool pack_read = false;       // (S112 FRAMEIOCLEAR) CheckReload looked at the folder since the last ReadAgain (it looked every 1 s)
 
   // the draft (the entry being made / edited)
   importer::Superstar draft;
   char name_buf[64] = {}, short_buf[32] = {};
   std::string src_note, src_err;
   std::vector<std::string> src_warn;
-  bool have_model = false, entrance_attire = false, has_entrance = false;
+  bool have_model = false;
+  // S112 ATTUI: the draft's attires (src\importer\attire_set.h; row 0's ring = draft.source_pac, kept so by LoadPreview), the cell the
+  // preview shows (att_row; att_entr = the entrance column), and the ATTIRES panel open in the right column (ui_attires.h)
+  importer::AttireList attires = importer::AttireList(1);
+  int att_row = 0;
+  bool att_entr = false, attires_open = false;
   std::string model_note;
   Tex rtex[3];
   bool rdirty = true;
@@ -244,7 +251,7 @@ struct ImporterPanel::Impl {
   bool msg_bad = false;
   bool confirm_remove = false, scroll_list = false;
   char base_filter[32] = {}, ent_filter[32] = {};
-  ImGuiID touch_drag = 0;
+  kinetic::WindowScroll finger_scroll;  // S112 SCROLLFEEL: the columns' finger drag and fling (TouchScroll)
 
   ~Impl() {
     if (job_thread.joinable()) job_thread.join();
@@ -255,19 +262,31 @@ struct ImporterPanel::Impl {
   // Session 101 (lane 199): why the game would leave the built pack out with the DLC the launcher gives it (src\importer\pack_fit.h,
   // the rule src\dlc.h applies at boot); "" = it fits. A misfit marks the pack to build again and says why in the footer.
   std::string fit_why;
-  bool BuiltOnDisk() const {  // a built frame (or an old pack not converted yet) is in the mods folder (an empty list then builds = takes it out of the game)
-    std::error_code ec;
-    return host && (fs::is_regular_file(fs::u8path(host->mods_dir) / "superstars" / "frame" / "info" / "catalog.dlc", ec) || mig == importer::Migration::Pending);
+  // S112 FRAMEIOCLEAR: the frame's catalog looked at once; again after a build / a reload of the pack (CheckReload) and ReadAgain (BUILD
+  // INTO GAME's enabled test asked it every frame while the pack was empty)
+  bool built_on_disk = false, built_on_disk_read = false;
+  bool BuiltOnDisk() {  // a built frame (or an old pack not converted yet) is in the mods folder (an empty list then builds = takes it out of the game)
+    if (!built_on_disk_read && host) {
+      built_on_disk_read = true;
+      std::error_code ec;
+      built_on_disk = fs::is_regular_file(fs::u8path(host->mods_dir) / "superstars" / "frame" / "info" / "catalog.dlc", ec);
+    }
+    return host && (built_on_disk || mig == importer::Migration::Pending);
   }
-  // S110 SEAT-C: the seats the frame offers and where the old pack's conversion stands, read from disk at most once a second (the screen asks every frame)
+  // S110 SEAT-C: the seats the frame offers and where the old pack's conversion stands (the screen asks every frame). S112 FRAMEIOCLEAR: read
+  // with the pack (CheckReload, Start), after ReadAgain (the window has the keyboard again: the launcher may have built) and when a background
+  // count lands (importer::SeatCountsLanded, the launchers' rule); it was read every 1 s.
   int seats = 102;
+  importer::slots::SeatTotal seat_total;  // (S112 GAPSEATS review) the count with whether it is the estimate (the count line says so)
   importer::Migration mig = importer::Migration::None;
-  std::chrono::steady_clock::time_point status_at{};
+  bool seats_read = false;
+  uint64_t seats_landed = 0;  // importer::SeatCountsLanded when the count was last asked
   void RefreshSeats(bool force = false) {
-    const auto now = std::chrono::steady_clock::now();
-    if (!host || (!force && now - status_at < std::chrono::seconds(1))) return;
-    status_at = now;
-    seats = importer::SeatCount(host->mods_dir);
+    if (!host || (!force && seats_read && importer::SeatCountsLanded() == seats_landed)) return;
+    seats_read = true;
+    seats_landed = importer::SeatCountsLanded();  // (before the ask: a count that lands after it moves the number again)
+    // (S112 GAPSEATS review) the build's own count on the game files, counted in the background: a forced refresh (start, a reload) counts again
+    seat_total = importer::SeatCount(host->mods_dir, host->game, host->dlc_dir, host->dlc_off, force), seats = seat_total.seats;
     mig = importer::MigrationState(host->mods_dir);
   }
   void RefreshFit() {
@@ -298,9 +317,11 @@ struct ImporterPanel::Impl {
   // Another program (the launcher's REMOVE) changed the pack: read it again; the entry being edited stays selected by its slot.
   void CheckReload(bool force = false) {
     if (!host || Building() || bulk_running) return;
+    pack_read = true;  // (S112 FRAMEIOCLEAR: Pump asks again after ReadAgain; while a build / bulk run works it keeps asking)
     const std::string sig = PackSig();
     if (!force && sig == pack_sig) return;
     pack_sig = sig;
+    built_read = false, built_on_disk_read = false;  // (S112 FRAMEIOCLEAR) the built pack is read again with it
     importer::PackState st;
     std::string err;
     if (!importer::LoadPack(host->mods_dir, st, err)) return Say("The pack could not be read again: " + err, true);
@@ -329,17 +350,22 @@ struct ImporterPanel::Impl {
       if (int(i) != except && pack.stars[i].slot == slot) return true;
     return false;
   }
-  // S105 IMP review M1: the slots of the last built pack (superstars.txt), read at most once a second (the form asks every frame)
+  // S105 IMP review M1: the slots of the last built pack (superstars.txt). S112 FRAMEIOCLEAR: read once; again after a build / a reload of
+  // the pack (CheckReload) and ReadAgain (the form asks every frame; it was read once a second)
   const std::vector<int>& BuiltSlots() const {
-    const auto now = std::chrono::steady_clock::now();
-    if (!built_read || now - built_at > std::chrono::seconds(1)) built_slots = importer::BuiltPackSlots(host->mods_dir), built_at = now, built_read = true;
+    if (!built_read) built_slots = importer::BuiltPackSlots(host->mods_dir), built_read = true;
     return built_slots;
   }
   mutable std::vector<int> built_slots;
-  mutable std::chrono::steady_clock::time_point built_at;
   mutable bool built_read = false;
+  // (ImporterPanel::ReadAgain) the built pack, the custom trons, and in Pump the launcher's switch, the pack folder and the seats
+  void ReadAgain() { built_read = false, built_on_disk_read = false, tron_lib_read = false, setting_known = false, pack_read = false, seats_read = false; }
   std::vector<int> SlotsFor(int except) const {  // free slots not used by another pack entry
     std::vector<int> v;
+    // (S112 SEATCAP review) an unseated character (a new draft is one more) is offered a seat only while the build would keep it (slots::OpenSeats);
+    // past the seats the free ones are the game's library pages, and the build would take a seat given here back
+    const bool own_seat = except >= 0 && except < Used() && pack.stars[size_t(except)].slot >= 0;
+    if (!own_seat && importer::slots::OpenSeats(Used() + (except < 0 ? 1 : 0), SeatedNow(), int(free_slots.size())) == 0) return v;
     for (int s : importer::slots::NeverUsedFirst(free_slots, pack.retired, BuiltSlots()))  // (S105 IMP: a retired slot may still hold a save's old row)
       if (!SlotTaken(s, except)) v.push_back(s);
     if (except >= 0 && except < int(pack.stars.size())) {
@@ -355,11 +381,11 @@ struct ImporterPanel::Impl {
     std::string err;
     if (!importer::LoadPack(host->mods_dir, pack, err)) pack_err = err, Say("The pack could not be read: " + err, true);
     RefreshFit();  // (your DLC changed: the game leaves the old pack out; Session 101: the game's rule, with the switched-off packs)
-    pack_sig = PackSig();
+    pack_sig = PackSig(), pack_read = true;
     // (review: the launcher's "superstars" setting is the ONLY on / off; PackState::enabled is never used for it. Not started from
     // the launcher = no settings file = the switch shows OFF and cannot be changed here.)
     settings_linked = !host->settings_file.empty();
-    ReadSuperstarsSetting(host->settings_file, enabled);
+    ReadSuperstarsSetting(host->settings_file, enabled), setting_known = true;
     launcher::GameFiles g;
     g.SetRoot(fs::u8path(host->game));
     free_slots = importer::FreeSlots(g, host->dlc_dir);
@@ -389,7 +415,8 @@ struct ImporterPanel::Impl {
     draft.slot = s.empty() ? -1 : s.front();
     name_buf[0] = short_buf[0] = 0;
     src_note.clear(), src_err.clear(), src_warn.clear();
-    have_model = false, entrance_attire = false;
+    have_model = false;
+    attires = importer::AttireList(1), att_row = 0, att_entr = false, attires_open = false;  // S112 ATTUI: a new superstar has his one ring attire
     rdirty = true;
   }
   void Edit(int i) {
@@ -400,28 +427,42 @@ struct ImporterPanel::Impl {
     std::snprintf(short_buf, sizeof short_buf, "%s", draft.short_name.c_str());
     src_err.clear(), src_warn.clear(), src_note = FileName(draft.source_pac);
     rdirty = true;
-    have_model = false, entrance_attire = false;
+    have_model = false;
+    attires = draft.attires;  // S112 ATTCORE: his rows as his card holds them (an empty list = his one ring attire)
+    if (attires.empty()) attires.resize(1);
+    att_row = 0, att_entr = false, attires_open = false;
     LoadPreview();
   }
-  // The preview: the source pac (a bare pac, or one copied out of a zip) into the scene with the match light.
+  // The preview: the ATTIRES cell picked (S112 ATTUI; row 0's ring = the source pac, a bare pac or one copied out of a zip) into the scene
+  // with the match light. A ring cell shows the row's pac's ring attire; an entrance cell the row's own entrance pac (its main model), else
+  // the ring pac's entrance attire. Showing a ring pac also learns whether it has an entrance attire of its own (ring_has_entrance).
   bool LoadPreview() {
-    if (draft.source_pac.empty() || !exec) return false;
-    const std::string r = exec(std::string("{\"cmd\":\"importer_preview\",\"path\":\"") + Esc(draft.source_pac) + "\",\"attire\":\"" +
-                               (entrance_attire ? "entrance" : "ring") + "\"}");
+    if (attires.empty()) attires.resize(1);
+    attires[0].ring = draft.source_pac;  // (row 0 is the card's main source, whoever set it: CHOOSE, Edit, the bulk step)
+    if (att_row < 0 || att_row >= int(attires.size())) att_row = 0, att_entr = false;
+    importer::AttireSource& a = attires[size_t(att_row)];
+    const bool own_pac = att_entr && !a.entrance.empty();
+    const std::string path = own_pac ? a.entrance : a.ring;
+    if (path.empty() || !exec) return false;
+    const std::string r = exec(std::string("{\"cmd\":\"importer_preview\",\"path\":\"") + Esc(path) + "\",\"attire\":\"" +
+                               (att_entr && !own_pac ? "entrance" : "ring") + "\"}");
     if (!Ok(r)) {
       have_model = false;
+      if (!own_pac) a.ring_has_entrance = false;  // (S112 ATTUI review: not the last pac's answer; "no entrance attire" is one of these errors)
       Say("Preview: " + ErrOf(r), true);
       return false;
     }
     have_model = true;
-    has_entrance = r.find("\"has_entrance\":true") != std::string::npos;
+    if (!own_pac) a.ring_has_entrance = r.find("\"has_entrance\":true") != std::string::npos;
     model_note = r;
     return true;
   }
   std::function<std::string(const std::string&)> exec;
 
-  // CHOOSE: one file with one pac = the single editor; a zip of several (or several files) = the bulk list.
-  void PickMany(bool always_bulk) {
+  // The importer's one file picker (CHOOSE and the ATTIRES panel): the several-file picker where the platform has one, else the one-file
+  // picker. (S112 ATTUI review: on the phone the one-file picker copies into the Mods screen's own folder viewer/import, which CleanPicked
+  // never clears; the several-file picker copies into host->picked_dir, which CleanPicked clears.) Nothing picked = empty (the reason said).
+  std::vector<std::string> PickedFiles() {
     namespace ml = assets::mods_lookup;
     std::vector<std::string> files;
     if (ml::Plat().pick_characters) files = ml::Plat().pick_characters();
@@ -429,11 +470,13 @@ struct ImporterPanel::Impl {
       const std::string f = ml::Plat().pick_character();
       if (!f.empty()) files.push_back(f);
     }
-    if (files.empty()) {
-      if (!ml::Plat().pick_error.empty()) Say(ml::Plat().pick_error, true);
-      return;
-    }
-    Choose(files, always_bulk);
+    if (files.empty() && !ml::Plat().pick_error.empty()) Say(ml::Plat().pick_error, true);
+    return files;
+  }
+  // CHOOSE: one file with one pac = the single editor; a zip of several (or several files) = the bulk list.
+  void PickMany(bool always_bulk) {
+    const std::vector<std::string> files = PickedFiles();
+    if (!files.empty()) Choose(files, always_bulk);
   }
   void Choose(const std::vector<std::string>& files, bool always_bulk) {
     std::vector<BulkItem> items;
@@ -466,6 +509,10 @@ struct ImporterPanel::Impl {
   }
   void AssignBulkSlots() {
     std::vector<int> slots = SlotsFor(-1);
+    int takers = 0;  // (S112 SEATCAP review) the whole batch counts: seats only while the build keeps them (slots::OpenSeats)
+    for (const BulkItem& b : bulk) takers += b.take && b.err.empty() ? 1 : 0;
+    const size_t open = size_t(importer::slots::OpenSeats(Used() + takers, SeatedNow(), int(free_slots.size())));
+    if (slots.size() > open) slots.resize(open);
     size_t k = 0;
     for (BulkItem& b : bulk) {  // (S110 SEAT-C: no cap; one past the free seats is added NOT SEATED, kept in the library)
       b.slot = -1;
@@ -499,7 +546,7 @@ struct ImporterPanel::Impl {
     src_note = b;
     if (!name_buf[0]) std::snprintf(name_buf, sizeof name_buf, "%s", name.c_str());
     if (!short_buf[0]) std::snprintf(short_buf, sizeof short_buf, "%s", name.c_str());  // (the core's suggested name, not a last word)
-    entrance_attire = false;
+    att_row = 0, att_entr = false;  // S112 ATTUI: row 0 is this pac now (LoadPreview); the added rows and row 0's entrance pac stay (removed in ATTIRES)
     for (auto& r : draft.render_rgba) r.clear();
     rdirty = true;
     if (LoadPreview()) Retake();
@@ -561,6 +608,9 @@ struct ImporterPanel::Impl {
     if (draft.name.empty()) return Say("Give the superstar a name", true), false;
     if (draft.short_name.empty()) draft.short_name = draft.name;
     if (draft.source_pac.empty()) return Say("Choose a .zip or .pac first", true), false;
+    // S112 ATTCORE: the form's AttireList (row 0 = draft.source_pac, rows 1.. the added attires, each with its entrance pac) into the pack
+    attires[0].ring = draft.source_pac;
+    draft.attires = attires;
     if (SlotTaken(draft.slot, list_sel)) return Say("Slot " + std::to_string(draft.slot) + " is already used in the pack", true), false;  // (no seat is fine: he waits in the library)
     if (draft.render_rgba[0].empty() && have_model) Retake();
     // (S110 SEAT-C review: the entry keeps its library key; a draft saved twice must not hand SavePack a keyless copy, whose folder it would replace)
@@ -568,7 +618,7 @@ struct ImporterPanel::Impl {
     pack.needs_build = true;
     std::string err;
     if (!SavePackNow(err)) return Say("Saved here, but the pack list could not be written: " + err, true), false;
-    if (draft.slot < 0) Say(draft.name + " is in your library. " + importer::screen::NotSeatedWhy(SeatedNow(), seats));
+    if (draft.slot < 0) Say(draft.name + " is in your library. " + importer::screen::NotSeatedWhy(SeatedNow(), seats, Used()));
     else Say(draft.name + " is in the pack (slot " + std::to_string(draft.slot) + "). BUILD INTO GAME puts the pack in the game.");
     if (draft.slot >= 0 && std::find(pack.retired.begin(), pack.retired.end(), draft.slot) != pack.retired.end())  // S105 IMP review L1: a warning, never a stop
       Say("Slot " + std::to_string(draft.slot) + " held another superstar before: a save that met him keeps his ratings and moves for this one (a new save does not).", true);
@@ -608,8 +658,7 @@ struct ImporterPanel::Impl {
     if (!settings_linked) return Say("Start the importer from the launcher to switch the pack on or off", true);
     std::string err;
     if (!WriteSuperstarsSetting(host->settings_file, on, err)) return Say("The switch could not be saved: " + err, true);
-    enabled = on;
-    setting_read = std::chrono::steady_clock::now();
+    enabled = on, setting_known = true;
   }
   void StartBuild() {
     if (Building() || bulk_running) return;
@@ -667,7 +716,8 @@ struct ImporterPanel::Impl {
     s.source_pac = pac, s.name = b.name, s.short_name = b.name, s.base_id = kBaseDefault, s.entrance_from = -1, s.copy_ratings = true;
     s.slot = b.slot;
     if (SlotTaken(s.slot, -1)) { b.err = "the seat was taken meanwhile"; return; }  // (no seat at all is fine: he waits in the library)
-    draft = s, entrance_attire = false, have_model = false;
+    draft = s, have_model = false;
+    attires = importer::AttireList(1), att_row = 0, att_entr = false;  // S112 ATTUI: a bulk import has his one ring attire
     if (LoadPreview()) {
       Retake();
       s.render_rgba[0] = draft.render_rgba[0], s.render_rgba[1] = draft.render_rgba[1], s.render_rgba[2] = draft.render_rgba[2];
@@ -727,18 +777,8 @@ struct ImporterPanel::Impl {
       for (float x = a.x + (int((y - a.y) / sq) % 2 ? sq : 0); x < b.x; x += sq * 2)
         dl->AddRectFilled(ImVec2(x, y), ImVec2(std::min(x + sq, b.x), std::min(y + sq, b.y)), IM_COL32(44, 44, 49, 255));
   }
-  void TouchScroll(const ImporterCtx& cx) {  // (ui.cpp's rule: a mostly vertical finger drag scrolls the window it started in)
-    ImGuiIO& io = ImGui::GetIO();
-    if (io.MouseSource != ImGuiMouseSource_TouchScreen || !ImGui::IsMouseDown(0)) { touch_drag = 0; return; }
-    const ImGuiID me = ImGui::GetCurrentWindow()->ID;
-    if (!touch_drag && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-      const ImVec2 dd = ImGui::GetMouseDragDelta(0, 0);
-      if (std::fabs(dd.y) > 10 * cx.d && std::fabs(dd.y) > std::fabs(dd.x) * 1.2f) touch_drag = me;
-    }
-    if (touch_drag == me) {
-      ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
-      ImGui::ClearActiveID();
-    }
+  void TouchScroll(const ImporterCtx& cx) {  // (ui.cpp's rule: a mostly vertical finger drag scrolls the window it started in; S112 SCROLLFEEL: and flings on after the lift)
+    kinetic::FingerScroll(finger_scroll, cx.d, true);
   }
   void Refresh(const ImporterCtx& cx) {
     if (!rdirty) return;
@@ -773,11 +813,17 @@ struct ImporterPanel::Impl {
   // S110 TRON-B: the TRON choice (src\tron_slots_ui_core.h): his entrance wrestler's (default), another wrestler's, or a FILLED custom tron by
   // name (<mods>\titantron, src\tron_slots_core.h). A saved custom tron that is not filled any more shows MISSING and its number is kept.
   char tron_filter[32] = {};
+  wwe2k14::tron_slots_core::Library tron_lib;  // (TronCombo) the custom trons, read once until ReadAgain
+  bool tron_lib_read = false;
   void TronCombo(const ImporterCtx& cx, float lab, float field) {
     namespace tu = wwe2k14::tron_slots_ui;
     (void)cx;
-    wwe2k14::tron_slots_core::Library lib;  // no mods folder = no custom trons
-    if (host && !host->mods_dir.empty()) lib = wwe2k14::tron_slots_core::ReadSlots(fs::u8path(host->mods_dir) / "titantron", false);
+    if (!tron_lib_read) {  // S112 FRAMEIOCLEAR: read once; again after ReadAgain (the launcher's TRONS writes it; it was read every frame)
+      tron_lib_read = true;
+      tron_lib = wwe2k14::tron_slots_core::Library();  // no mods folder = no custom trons
+      if (host && !host->mods_dir.empty()) tron_lib = wwe2k14::tron_slots_core::ReadSlots(fs::u8path(host->mods_dir) / "titantron", false);
+    }
+    wwe2k14::tron_slots_core::Library& lib = tron_lib;
     const tu::Choice cur = tu::ChoiceOf(draft.tron_from, draft.tron_slot);
     const std::string label = tu::ChoiceLabel(cur, lib.listed, &lib, [](int id) { return WrestlerName(id); });
     ImGui::SetNextItemWidth(field);
@@ -847,7 +893,7 @@ struct ImporterPanel::Impl {
       const float px = (narrow ? 22 : 28) * d;
       cx.text(dl, ImVec2(22 * d, (head - px) / 2), px, IM_COL32_WHITE, "SUPERSTAR IMPORTER");
       char b[96];
-      std::snprintf(b, sizeof b, "%s", ("MOD PACK: " + importer::screen::CountLine(pack.stars, seats)).c_str());
+      std::snprintf(b, sizeof b, "%s", ("MOD PACK: " + importer::screen::CountLine(pack.stars, seat_total)).c_str());
       const float sp = (narrow ? 14 : 17) * d;
       const ImVec2 ts = cx.size(sp, b);
       cx.text(dl, ImVec2(disp.x - ts.x - 22 * d, (head - sp) / 2), sp, IM_COL32(255, 205, 205, 255), b);
@@ -873,6 +919,7 @@ struct ImporterPanel::Impl {
     }
     if (cropping) CropStep(cx, disp.x - left_w);
     else if (bulk_open) BulkList(cx, disp.x - left_w);
+    else if (attires_open) Attires(cx, disp.x - left_w);  // S112 ATTUI
     else Form(cx, disp.x - left_w, narrow);
     TouchScroll(cx);
     ImGui::End();
@@ -893,13 +940,14 @@ struct ImporterPanel::Impl {
     const float bw1 = std::floor(inner * 0.5f - 4 * d);
     if (SlantButton(cx, "CHOOSE .ZIP OR .PAC", ImVec2(bw1, bh), true, !bulk_running)) cx.queued->push_back([this] { PickMany(false); });
     ImGui::SameLine(0, 8 * d);
-    const bool can_ent = have_model && has_entrance;
-    if (SlantButton(cx, entrance_attire ? "ENTRANCE ATTIRE##att" : "RING ATTIRE##att", ImVec2(bw1, bh), false, have_model && (can_ent || entrance_attire))) {
-      entrance_attire = !entrance_attire;
-      cx.queued->push_back([this] { LoadPreview(); });
+    {  // S112 ATTUI (Jarrod: "just a big attires button"): opens the ATTIRES panel in the right column (ui_attires.h)
+      char al[48];
+      std::snprintf(al, sizeof al, "ATTIRES  (%d)##att", int(attires.size()));
+      if (SlantButton(cx, al, ImVec2(bw1, bh), attires_open, !draft.source_pac.empty() && !bulk_open && !bulk_running && !cropping))
+        attires_open = !attires_open;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", draft.source_pac.empty() ? "Choose a .zip or .pac first" : "His attires, ring and entrance: up to 15");
     }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip(have_model && !has_entrance ? "This pac has no entrance attire" : "Show the ring or the entrance attire");
     if (!src_err.empty()) ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", src_err.c_str());
     for (const std::string& wn : src_warn) ImGui::TextColored(ImVec4(1, 0.8f, 0.35f, 1), "%s", wn.c_str());
 
@@ -1003,7 +1051,7 @@ struct ImporterPanel::Impl {
     }
     // S110 SEAT-C: what the library says about itself (importer::screen words it; nothing here changes or deletes a folder)
     ImGui::PushTextWrapPos(0.f);
-    if (SeatedNow() < Used()) ImGui::TextDisabled("%s", importer::screen::NotSeatedWhy(SeatedNow(), seats).c_str());
+    if (SeatedNow() < Used()) ImGui::TextDisabled("%s", importer::screen::NotSeatedWhy(SeatedNow(), seats, Used()).c_str());
     if (const std::string m = importer::screen::MigrationLine(mig); !m.empty()) ImGui::TextDisabled("%s", m.c_str());
     if (!pack.problems.empty()) {
       ImGui::Dummy(ImVec2(0, 4 * d));
@@ -1068,6 +1116,89 @@ struct ImporterPanel::Impl {
 
   }
 
+  // S112 ATTUI: the ATTIRES panel (ui_attires.cpp draws it; what the player presses is done here, outside the frame)
+  void Attires(const ImporterCtx& cx, float w) {
+    AttireLook lk;
+    lk.d = cx.d, lk.phone = host && host->phone;
+    lk.button = [this, &cx](const char* l, ImVec2 s, bool primary, bool on) { return SlantButton(cx, l, s, primary, on); };
+    lk.head = [this, &cx](const char* t) { Head(cx, t); };
+    const AttireAsk a = DrawAttires(lk, w, attires, att_row, att_entr, bulk_running || Building());
+    if (a.kind == AttireAsk::kClose) attires_open = false;
+    else if (a.kind != AttireAsk::kNone) cx.queued->push_back([this, a] { DoAttire(a, std::string()); });
+  }
+  // One press of the panel, or a test hook (`file` = the pac the picker would have given). Outside the frame.
+  void DoAttire(const AttireAsk& a, const std::string& file) {
+    if (bulk_running || Building()) return Say("Wait for the build to finish", true);
+    if (a.row < 0 || (a.kind != AttireAsk::kAddRing && a.row >= int(attires.size()))) return;
+    switch (a.kind) {
+      case AttireAsk::kShow:
+        return void(ShowAttire(a.row, a.entrance));
+      case AttireAsk::kAddRing: {
+        if (!importer::CanAddAttire(attires)) return Say(AttireCapWhy(), true);
+        const std::string pac = AttirePac(file);
+        if (pac.empty()) return;
+        attires.push_back(importer::AttireSource{pac});
+        const bool shown = ShowAttire(int(attires.size()) - 1, false);
+        const std::string m = "Attire " + std::to_string(attires.size()) + " added: " + FileName(pac) + ".";
+        return shown ? Say(m) : Say(m + " " + msg, true);  // (review: the preview's own error is kept, not covered)
+      }
+      case AttireAsk::kPickEntrance: {
+        const std::string pac = AttirePac(file);
+        if (pac.empty()) return;
+        attires[size_t(a.row)].entrance = pac;
+        const bool shown = ShowAttire(a.row, true);
+        const std::string m = "Attire " + std::to_string(a.row + 1) + "'s entrance attire: " + FileName(pac) + ".";
+        return shown ? Say(m) : Say(m + " " + msg, true);
+      }
+      case AttireAsk::kClearEntrance:
+        attires[size_t(a.row)].entrance.clear();
+        if (att_row == a.row) ShowAttire(a.row, false);
+        return;
+      case AttireAsk::kRemove: {
+        if (a.row < 1) return;  // (row 0 is his own pac: CHOOSE .ZIP OR .PAC changes it)
+        attires.erase(attires.begin() + a.row);
+        if (att_row == a.row) ShowAttire(0, false);
+        else if (att_row > a.row) --att_row;
+        return Say("Attire " + std::to_string(a.row + 1) + " removed.");
+      }
+      default:
+        return;
+    }
+  }
+  bool ShowAttire(int row, bool entrance) {
+    att_row = row, att_entr = entrance;
+    return LoadPreview();
+  }
+  // The pac a panel button picks (`file` given = a test hook's, no picker; a zip = its first usable pac), copied into
+  // <mods>\superstars\sources like every source (StableSource); "" = none (said).
+  std::string AttirePac(std::string file) {
+    if (file.empty()) {
+      const std::vector<std::string> v = PickedFiles();  // (CHOOSE's picker: the phone's copies land where CleanPicked clears them)
+      if (v.empty()) return std::string();
+      if (v.size() > 1) return CleanPicked(), Say("Pick one .pac (or a .zip holding one) for an attire", true), std::string();
+      file = v.front();
+    }
+    const std::vector<importer::SourceInfo> found = importer::InspectSources(file);
+    const auto it = std::find_if(found.begin(), found.end(), [](const importer::SourceInfo& s) { return s.ok; });
+    if (it == found.end()) {
+      CleanPicked();
+      Say(FileName(file) + ": " + (found.empty() ? std::string("no .pac file in it") : found.front().err.empty() ? std::string("not a usable character pac") : found.front().err), true);
+      return std::string();
+    }
+    std::string xerr;
+    const std::string pac = StableSource(file, it->entry_name, xerr);
+    CleanPicked();
+    if (pac.empty()) Say(FileName(it->entry_name.empty() ? file : it->entry_name) + ": " + xerr, true);
+    return pac;
+  }
+  std::string AttiresJson() const {  // (the test hooks' state: one {ring, entrance, own} per row)
+    std::string s = "[";
+    for (size_t i = 0; i < attires.size(); ++i)
+      s += std::string(i ? "," : "") + "{\"ring\":\"" + Esc(attires[i].ring) + "\",\"entrance\":\"" + Esc(attires[i].entrance) + "\",\"own\":" +
+           (attires[i].ring_has_entrance ? "true" : "false") + "}";
+    return s + "]";
+  }
+
   void CropStep(const ImporterCtx& cx, float w) {
     const float d = cx.d, inner = w - 2 * ImGui::GetStyle().WindowPadding.x;
     if (!img_tex.id && !img.empty()) img_tex.id = cx.make_tex(img.data(), img_w, img_h), img_tex.w = img_w, img_tex.h = img_h;
@@ -1123,7 +1254,7 @@ struct ImporterPanel::Impl {
     for (const BulkItem& b : bulk) take += b.take ? 1 : 0;
     ImGui::TextWrapped("%d of %zu file(s) will be added with the defaults: based on %s, his entrance, ratings copied, the portrait rendered from each "
                        "model. Now: %s. One with no free seat is kept in your library, not seated. Each one can be edited afterwards.",
-                       take, bulk.size(), WrestlerName(kBaseDefault).c_str(), importer::screen::CountLine(pack.stars, seats).c_str());
+                       take, bulk.size(), WrestlerName(kBaseDefault).c_str(), importer::screen::CountLine(pack.stars, seat_total).c_str());
     const float tab_h = std::max(140 * d, ImGui::GetContentRegionAvail().y - 120 * d);
     if (ImGui::BeginTable("##bulk", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersOuterH,
                           ImVec2(inner, tab_h))) {
@@ -1223,16 +1354,15 @@ struct ImporterPanel::Impl {
     if (!started) Start();
     for (ImTextureID t : dead) cx.free_tex(t);
     dead.clear();
-    if (settings_linked && std::chrono::steady_clock::now() - setting_read > std::chrono::seconds(1)) {  // (the launcher's switch, flipped there)
-      setting_read = std::chrono::steady_clock::now();
+    // S112 FRAMEIOCLEAR: what another program changes (the launcher's switch flipped there, its REMOVE, its build before PLAY) is read
+    // again after ReadAgain (the window has the keyboard again), not on 1-s clocks.
+    if (settings_linked && !setting_known) {
+      setting_known = true;
       bool on = enabled;
       if (ReadSuperstarsSetting(host->settings_file, on)) enabled = on;
     }
-    if (std::chrono::steady_clock::now() - pack_checked > std::chrono::seconds(1)) {  // (the launcher's REMOVE: review)
-      pack_checked = std::chrono::steady_clock::now();
-      CheckReload();
-    }
-    RefreshSeats();
+    if (!pack_read) CheckReload();
+    RefreshSeats();  // (asks only after ReadAgain or when a background count landed)
     if (bulk_running) BulkStep();
     if (job && job->state >= 2) {
       std::string err;
@@ -1261,7 +1391,7 @@ struct ImporterPanel::Impl {
           Say("Built: " + std::to_string(in_game) + " superstar" + (in_game == 1 ? "" : "s") +
               (enabled ? (was_on ? " in the game (USE MY SUPERSTARS is on)." : " in the game (USE MY SUPERSTARS switched on).")
                        : ". Switch USE MY SUPERSTARS on to see them in the game.") +
-              (SeatedNow() < Used() ? " " + std::to_string(Used() - SeatedNow()) + " not seated: " + importer::screen::NotSeatedWhy(SeatedNow(), seats) : std::string()) + moved);
+              (SeatedNow() < Used() ? " " + std::to_string(Used() - SeatedNow()) + " not seated: " + importer::screen::NotSeatedWhy(SeatedNow(), seats, Used()) : std::string()) + moved);
         }
       } else {
         Say("The build failed: " + err, true);
@@ -1283,7 +1413,8 @@ struct ImporterPanel::Impl {
          ",\"needs_build\":" + (pack.needs_build ? "true" : "false") + ",\"selected\":" + std::to_string(list_sel) + ",\"draft\":{\"name\":\"" + Esc(name_buf) +
          "\",\"short\":\"" + Esc(short_buf) + "\",\"slot\":" + std::to_string(draft.slot) + ",\"base\":" + std::to_string(draft.base_id) + ",\"tron_from\":" + std::to_string(draft.tron_from) + ",\"tron_slot\":" + std::to_string(draft.tron_slot) + ",\"source\":\"" +
          Esc(draft.source_pac) + "\",\"renders\":[" + std::to_string(draft.render_w[0]) + "," + std::to_string(draft.render_w[1]) + "," +
-         std::to_string(draft.render_w[2]) + "],\"model\":" + (have_model ? "true" : "false") + ",\"entrance\":" + (entrance_attire ? "true" : "false") +
+         std::to_string(draft.render_w[2]) + "],\"model\":" + (have_model ? "true" : "false") + ",\"entrance\":" + (att_entr ? "true" : "false") +
+         ",\"attire_row\":" + std::to_string(att_row) + ",\"attires_open\":" + (attires_open ? "true" : "false") + ",\"attires\":" + AttiresJson() +
          "},\"cropping\":" + (cropping ? "true" : "false") + ",\"bulk\":{\"open\":" + (bulk_open ? "true" : "false") + ",\"running\":" +
          (bulk_running ? "true" : "false") + ",\"items\":" + std::to_string(bulk.size()) + ",\"added\":" + std::to_string(bulk_added) + "},\"building\":" +
          (job && job->state == 1 ? "true" : "false") + ",\"free_slots\":" + std::to_string(free_slots.size()) + ",\"msg\":\"" + Esc(msg) + "\"}";
@@ -1324,7 +1455,15 @@ struct ImporterPanel::Impl {
       if (s->has("slot")) draft.slot = int(s->num("slot", draft.slot));
       if (const jl::Value* r = s->get("copy_ratings")) draft.copy_ratings = r->t == jl::Value::Bool ? r->b : r->n != 0;
     }
-    if (const jl::Value* a = c.get("attire"); a && a->t == jl::Value::Str) entrance_attire = a->s == "entrance", LoadPreview();
+    if (const jl::Value* a = c.get("attire"); a && a->t == jl::Value::Str) ShowAttire(int(c.num("attire_row", 0)), a->s == "entrance");  // S112 ATTUI: + "attire_row"
+    // S112 ATTUI: the ATTIRES panel's hooks: "attires_open":bool; "attire_add":PATH (a new row from that pac, no picker); "attire_entrance":PATH
+    // with "attire_row":N (that row's entrance pac); "attire_clear_entrance":N; "attire_remove":N
+    if (const jl::Value* o = c.get("attires_open"); o && o->t == jl::Value::Bool) attires_open = o->b && !draft.source_pac.empty();
+    if (c.has("attire_add") && !c.str("attire_add").empty()) DoAttire({AttireAsk::kAddRing, int(attires.size()), false}, c.str("attire_add"));
+    if (c.has("attire_entrance") && !c.str("attire_entrance").empty())
+      DoAttire({AttireAsk::kPickEntrance, int(c.num("attire_row", 0)), true}, c.str("attire_entrance"));
+    if (c.has("attire_clear_entrance")) DoAttire({AttireAsk::kClearEntrance, int(c.num("attire_clear_entrance", 0)), true}, std::string());
+    if (c.has("attire_remove")) DoAttire({AttireAsk::kRemove, int(c.num("attire_remove", 0)), false}, std::string());
     if (c.has("retake")) Retake();
     if (c.has("upload")) LoadImage(c.str("upload"));
     if (c.has("crop_kind")) crop_kind = std::clamp(int(c.num("crop_kind", 0)), 0, 2);
@@ -1363,7 +1502,23 @@ ImporterPanel::~ImporterPanel() = default;
 void ImporterPanel::SetHost(ImporterHost* h) { p_->host = h; }
 bool ImporterPanel::Active() const { return p_->host != nullptr; }
 void ImporterPanel::Draw(const ImporterCtx& cx) { p_->Draw(cx); }
-void ImporterPanel::Pump(const ImporterCtx& cx) { p_->Pump(cx); }
+bool ImporterPanel::Pump(const ImporterCtx& cx) {
+  // S114 VIEWEROPT: compare what the footer / list / form show before and after (hashes: no copy per pass); a running build or bulk
+  // run draws every pass (its progress), the pass it ends included.
+  Impl& m = *p_;
+  const std::hash<std::string> h;
+  const bool working = !m.started || m.job != nullptr || m.bulk_running;
+  const bool on = m.enabled;
+  const int seats = m.seats;
+  const bool estimate = m.seat_total.estimate, bad = m.msg_bad;  // (review: the header's count line says "up to ..." while it is the estimate)
+  const auto mig = m.mig;
+  const size_t sig = h(m.pack_sig), msg = h(m.msg);
+  m.Pump(cx);
+  return working || m.job != nullptr || m.bulk_running || m.enabled != on || m.seats != seats || m.seat_total.estimate != estimate ||
+         m.msg_bad != bad || m.mig != mig || h(m.pack_sig) != sig || h(m.msg) != msg;
+}
+bool ImporterPanel::Flinging() const { return p_->finger_scroll.Moving(); }
+void ImporterPanel::ReadAgain() { p_->ReadAgain(); }
 std::string ImporterPanel::Command(const jl::Value& cmd, const ImporterCtx& cx) {
   p_->exec = cx.exec;
   return p_->Command(cmd);

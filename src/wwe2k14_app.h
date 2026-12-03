@@ -28,10 +28,19 @@
 #include "android_surface_events.h"  // lane 235: SDL app-state events to the swapchain
 #include "android_pace.h"  // Session 93: --wwe2k14_android_pace_gate / _thermal, present pacing's start lines
 #include "android_dev_flags.h"  // S101 lane 127: <files>/dev_flags.txt (promotion switches) in a +dev APK
+#include "present_safe.h"  // S114 MALIDIAG: <files>/present_safe.txt (the boot check's band-aid), applied before bundle 3
 #include "low_ram.h"  // --wwe2k14_low_ram (Session 94)
 #include "d3d_owned.h"  // --wwe2k14_d3d_owned (Session 87, the D3D-layer stack in one switch, default off)
 #include "pacing_hooks.h"
 #include "replay_fx_skip.h"  // S110 TABLEFIRE: GBF-3, the skipped replay's effect stops (no toggle)
+#include "flash_edge_fix.h"  // S112 CUTFLASHPOS: GBF-5, the crowd flash screen test and character box at phase 4 too (no toggle)
+#include "logo_slots.h"  // S113 LOGOSLOTS: the one switch for the Create-a-Logo slot count (20 or 100), read by every logo-slot family
+#include "logo_slots_file.h"  // S113 LOGOSLOTS-A: the logo file and the save manager at the switch's count (the game's own at 20)
+#include "logo_slots_loaders.h"  // S113 LOGOSLOTS-E: Championship, Arena, the logo list class and the fourth loader at Count() slots
+#include "logo_slots_paint.h"  // S113 LOGOSLOTS-B: the Paint Tool's holder, thumbnails and slot grid at Count() slots (no-ops at 20)
+#include "logo_slots_picker.h"  // S113 LOGOSLOTS-C: the 10-a-page logo picker (vtable 0x82050C50) at Count() slots (20 = the game's own)
+#include "logo_slots_cas.h"  // S113 LOGOSLOTS family D: Create a Superstar's logo loader over Count() slots (20 = the game's own functions)
+#include "logo_scale.h"  // S113 LOGOSCALE: a Create a Superstar logo / layer may be stretched up to its stored byte (255), not 210; LOGOEDIT: no stretch cap in Create a Logo (no toggle)
 #include "tiling_hooks.h"
 #include "kernel_overrides.h"
 #include "missing_function_scan.h"
@@ -95,21 +104,24 @@
 #include "scene_live/circle_contrib.h"  // lane 136: RegisterCircles (the circle blob shadows' constants), wired in OnPostSetup
 #include "scene_live/liquid_contrib.h"  // S103 SWF: RegisterLiquid (the wrestlers' liquid maps: sweat / blood items at the sweat node's entry), wired in OnPostSetup
 REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
-#include "logo_import.h"    // --wwe2k14_logo_import (Session 18, logo importer v0, default off)
 #include "audio_capture.h"  // --wwe2k14_audio_capture (Session 18, sound for re-shoots, default off)
 #include "precompile.h"     // --wwe2k14_precompile (Session 70: the launcher's precompile, default off)
 #include "native_frame.h"   // --wwe2k14_native_frame (Session 79: the HD 520 arc's switch, default off)
 #include "tron_export.h"    // --wwe2k14_tron_export (Session 17 launcher previews, default off)      // MP4 / MOV / MKV titantrons via Media Foundation (Session 17 item 1B; needs --wwe2k14_mods)
 #include "motion_fix.h"     // --wwe2k14_fix_secondary_motion (Session 27.5: Cena's title at 60 fps, default off)
+#include "camera_cut_hold.h"  // --wwe2k14_fix_camera_cut (S112 CUTGLITCH: no in-between camera at a cut of a 30 fps scene shown at 60)
 #include "gfx_menu.h"       // GRAPHICS menu in the Options (Session 28)
 #include "dlc.h"            // --wwe2k14_dlc: the player's DLC packs (Session 32, default off)
 #include "seats.h"            // S110 SEAT-B: the library's residents seated at boot (hooks: DSBD, ENEX BIN, table 102, text find, availability; sslib: mount)
 #include "superstars_save.h"  // S105 IMP / S110 SEAT-B: after the game's own new-DLC pass the residents are seated (seats::AfterRowPass)
+#include "seat_gaps.h"         // S112 GAPSEATS: imports in the game's unused gap ids (hooks: load flag, valid-id index, crowd-sign offsets)
 #include "seat_bind.h"         // S110 SEAT3: a library character in any free seat in session; the DOWNLOADED tab's pages on LB / RB (--wwe2k14_seat_pool_cap)
+#include "sign_store.h"        // S112 SIGNKEYS: an import's crowd-sign pictures kept under his key (hook: the sign-picture task sub_83413BF8)
 #include "seat_alias.h"        // S110 LIBSIZE lane 3: the alias nodes (the residents' and the guests' EVZ / GMEV / PCE6 / MOVN / base renders point at the game's own entries)
 #include "letter_jump.h"       // S110 LETTER: --wwe2k14_letter_jump: LT / RT in the select screen jump to the previous / next letter
 #include "letter_ui.h"         // S110 LETTERUI: --wwe2k14_letter_ui: the letter strip of that jump, drawn by the game's own menu drawing
-#include "roster_abc.h"        // S110 DLCRANK: --wwe2k14_roster_abc: the DOWNLOADED tab (DLC rows and imports) in one alphabetical order
+#include "roster_abc.h"        // S110 DLCRANK / S112 ABCTABS: --wwe2k14_roster_abc: every tab of the select screen in one alphabetical order
+#include "mywwe_abc.h"         // S112 ABCMYWWE: --wwe2k14_roster_abc also puts the MY WWE EDIT SUPERSTARS list in that alphabetical order
 #include "background_speed.h"  // --wwe2k14_background_full_speed (Session 32, default off; run_list turns it on)
 #include "display_mode.h"      // --wwe2k14_display_720p (Session 95, default off): 1280x720 desktop while playing
 #include "live_control.h"   // --wwe2k14_live (Session 29: live control channel, default off)
@@ -131,6 +143,7 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
 #include "menu_goto.h"       // S110 GOTO: !page rec=N (a front-end flow record opened through the game's own mailbox; live channel, test / tooling path, off until used)
 #include "cas_launch.h"      // S110 CASENTRY: --wwe2k14_launch=@cas (Create a Superstar, no menu input) and --wwe2k14_cas_flow_dump (dev; owner-update tick, default off)
 #include "tex_dump_cvars.h"  // S111 TEXDUMP: --wwe2k14_tex_dump / --wwe2k14_tex_dump_frame (dev / test; the dump of our bound image and the game's guest copy, default off)
+#include "prop_census_cvars.h"  // S112 PLATEEVID: --wwe2k14_prop_census (dev / test; the [scene][prop_draw] line of each event-prop draw, default off)
 #include "wm30_fire.h"     // S101 lane 108: !wm30 fire BANK (a 30 Years scene fired through the game's own Lua call 1003; live channel, default off)
 #include "upscale_guard.h"  // Session 37: a failed FSR turns itself off with a notice (with --wwe2k14_fsr)
 #include "direct_start.h"   // Session 53: a release started without the launcher (hand-off, settings file, message)
@@ -139,6 +152,8 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
 #include "keyboard_player.h"  // Session 76: --wwe2k14_keyboard_own_player (the keyboard is a player of its own)
 #include "focus_widget.h"  // Session 91: which input widget has the input, and its cursor (the navigator's game_where)
 #include "mouse_menu.h"  // Session 67: --wwe2k14_mouse_menus (the mouse points, clicks and scrolls in the list menus)
+#include "touch_menu.h"  // S114 TOUCHMENU (Android): a finger on the menus = the mouse with the tap policy
+#include "touch_padvis.h"  // S114 PADVIS: --wwe2k14_menu_touch (Android: the virtual pad hides on the menus, the corner icon, touch_state)
 #include "ui_box_recorder.h"  // S111 UIBOXREC: where the game drew each layout element this frame (read by the colour square, mouse_colour.h; gate: --wwe2k14_mouse_menus, never in a match)
 #include "create_readback.h"  // Session 57: --wwe2k14_readback_sequences (exact readback in the create modes, default on)
 #include "load_pipeline_wait.h"  // Session 57: --wwe2k14_load_pipeline_wait (no skipped draws during in-game loads)
@@ -291,6 +306,7 @@ class Wwe2k14App : public rex::ReXApp {
   void OnPreSetup(rex::RuntimeConfig& config) override {
     wwe2k14::blackbox::Step("set-up: settings");
     wwe2k14::android_dev_flags::Apply();  // S101 lane 127: a +dev APK reads <files>/dev_flags.txt (the --wwe2k14_rdr_*_ours / --wwe2k14_scene_* switches); first, before anything reads them
+    wwe2k14::present_safe::ApplyAtStart();  // S114 MALIDIAG BAND-AID: a phone whose boot check found the present black starts with every state baked and the cleared present (before bundle 3)
     // S101: the Check K promotions default on (branch only; see wwe2k14_s101_promotions). Before the owner test below, which reads wwe2k14_rdr_owner.
     // Phone too since 2026-11-13 11:1x (Jarrod: "How am I meant to test the work of tonight without an apk that actually switches it on?"); a +dev APK's
     // dev_flags.txt (applied just above) still wins per switch, and --wwe2k14_s101_promotions=false there gives the old phone defaults.
@@ -1099,8 +1115,10 @@ class Wwe2k14App : public rex::ReXApp {
     wwe2k14::diag::Init();  // Session 95: the diagnostic run (no-op unless --wwe2k14_diag): its folder, cvars.txt, the watchdog
     wwe2k14::slot_handover::Install(user_data_root());  // S110 SEAT2: the side record + per-character state files beside the save
     wwe2k14::seat_bind::Install(user_data_root());  // S110 SEAT3: the guests' EV files beside the save (before dlc::Install mounts them)
+    wwe2k14::logo_slots_file::Install(user_data_root());  // S113 LOGOSLOTS-A: the logo files on disk decide the logo slot count with the switch (before the game starts)
     wwe2k14::letter_jump::Install();  // S110 LETTER: one line saying whether the select screen's letter jump is on
-    wwe2k14::roster_abc::Install();  // S110 DLCRANK: one line saying whether the DOWNLOADED tab is alphabetical
+    wwe2k14::roster_abc::Install();  // S110 DLCRANK / S112 ABCTABS: one line saying whether the select lists are alphabetical
+    wwe2k14::touch_padvis::Install();  // S114 PADVIS: the menu touch's switch and its mode step (Android only; nothing elsewhere)
       wwe2k14::keybinds_save::Install(user_data_root());  // Session 53 item 2.6: keyboard binds kept between starts
     wwe2k14::keyboard_player::Install(runtime());  // Session 76: the keyboard as its own player (P2 beside one pad)
     for (const char* name : {"gpu_plugin", "wwe2k14_gpu_backend", "readback_resolve",
@@ -1118,6 +1136,7 @@ class Wwe2k14App : public rex::ReXApp {
 
     if (REXCVAR_GET(wwe2k14_mount_cache)) MountCachePartition();
     wwe2k14::mods::Install(runtime()->file_system(), game_data_root());  // no-op unless --wwe2k14_mods (Session 17)
+    wwe2k14::superstars::g_gap_check = wwe2k14::seat_gaps::ImageDiffers;  // S112 GAPSEATS review: superstars::Load checks the loaded image's valid-id list
     wwe2k14::dlc::Install(runtime()->file_system(), game_data_root());   // no-op unless --wwe2k14_dlc (Session 32)
     wwe2k14::music_app::SetGameRoot(game_data_root());  // lane 298: the arena effects read the stock chain from the player's own sound bank
     wwe2k14::create_readback::Install();  // Session 57 (tester bug 4): readback in the create modes
@@ -1283,6 +1302,7 @@ class Wwe2k14App : public rex::ReXApp {
     wwe2k14::typing::Install(window());  // Session 55; no-op unless --wwe2k14_keyboard_typing
     wwe2k14::mouse_menu::Install(  // Session 67 (the cvar is checked per event: live switchable); S111 MOUSEVERBS: the poster the script's mouse verbs use
         window(), [this](std::function<void()> f) { return app_context().CallInUIThreadDeferred(std::move(f)); });
+    wwe2k14::touch_menu::Install();  // S114 TOUCHMENU (Android): after the listener and its UI poster; empty elsewhere
     wwe2k14::wm30::Install();   // Session 34; no-op unless --wwe2k14_wm30
     wwe2k14::bookmark::Install(harness);  // Session 29: F11 = "that, just now" bundle (Session 58: players too)
 #if WWE2K14_STREAM()  // S103 P9 (A24)

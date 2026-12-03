@@ -37,7 +37,8 @@ struct FrameHooksOptions {
 };
 
 // S103 SCS: the game's in-scene 2D rows (Quad2D::pass == kQpSceneColour: the screen flashes, T_Rect site 0x82BC3EE8 drawn by sub_827C8130, and the lens flares, T_Sprite site 0x82BC5688 drawn by
-// sub_827D5E98; docs\research\s103\RFF.md part B) drawn in OUR scene colour at Stage::AfterBlended, after the maps and BEFORE the particles (the game's category 36 runs before the particle node's 47).
+// sub_827D5E98; docs\research\s103\RFF.md part B) drawn in OUR scene colour at Stage::BeforeRekeyed, after the maps and BEFORE the particles (the game's category 36 runs before the particle node's 47).
+// S112 CUTFRONT (docs\research\s112\CUTFRONT.md): BeforeRekeyed, not AfterBlended: the game draws category 36 before the bodies / DRTR it re-keys to 42 / 43, so a re-keyed wrestler covers the star.
 // The hook only filters the record's rows and hands them to the owner's draw function (the host's q2d::Append lambda: no link dependency here); no SetTargets, the scene pass is open.
 // The function must draw at `ctx.width x ctx.height` (the scene target) with the scene's depth attached (quads2d_draw.h Context::scene_depth).
 // S111 ZFINAL2 (docs\research\s111\ZFINAL2.md): the hook takes EVERY scene-colour row, whatever its site. A row is scene colour when the game recorded it inside its scene pass (the op 73 .. op 74 bracket: the
@@ -47,7 +48,7 @@ class LiveScene2D final : public StageHook {
  public:
   // (builder, stage ctx, the rows in seq order, count, the record's guest frame, phase)
   // S105 A4B: the hook draws twice a frame when the record has pre-3D rows. phase kPhaseOnly = the frame's only call (the late rows, no early ones); kPhaseEarly = the early rows at BeforeOpaque (a late call may
-  // follow); kPhaseLate = the late rows at AfterBlended after an early call of the same record (the owner's per-frame report goes on, it does not restart).
+  // follow); kPhaseLate = the late rows at BeforeRekeyed after an early call of the same record (the owner's per-frame report goes on, it does not restart).
   enum : uint8_t { kPhaseOnly = 0, kPhaseEarly = 1, kPhaseLate = 2 };
   using DrawFn = std::function<void(rdr::FrameBuilder&, const StageCtx&, const Quad2D*, size_t, uint64_t, uint8_t)>;
   explicit LiveScene2D(DrawFn draw) : draw_(std::move(draw)) {}
@@ -68,7 +69,7 @@ class LiveScene2D final : public StageHook {
     if (!draw_) return;
     // S105 A4B: the game draws the early rows before its 3D (CAF's black quad), so they go right after our colour + depth clear; the late rows (flashes, lens flares: category 36) after the 3D, as before.
     if (stage == Stage::BeforeOpaque && !early_.empty()) draw_(builder, ctx, early_.data(), early_.size(), guest_frame_, kPhaseEarly);
-    else if (stage == Stage::AfterBlended && !rows_.empty()) draw_(builder, ctx, rows_.data(), rows_.size(), guest_frame_, early_.empty() ? kPhaseOnly : kPhaseLate);
+    else if (stage == Stage::BeforeRekeyed && !rows_.empty()) draw_(builder, ctx, rows_.data(), rows_.size(), guest_frame_, early_.empty() ? kPhaseOnly : kPhaseLate);   // S112 CUTFRONT
   }
 
  private:

@@ -18,6 +18,10 @@ a ~1% share of what the probes looked up; an agent calls any of those verbs itse
   *.zip path                             py -I tools\report\intake.py PATH   (then intake.md is read)
   a screen the text names                q screens --input NAME  and  q screens --mouse --screen NAME   [S111 BRIEFSCREEN]
   plain words of the text                q fact W1 W2 ..   (the symptom's own words, rank 0) and q fact WORD for the 3 most frequent system words
+  a wrong-look word (RE_LOOK)            q fact --kind diff --limit 6 W1 W2 ..   (the q gamediff rows where our draw departs from the game's)   [S112 SHAPE-LOOK]
+  a wrong-size word (RE_SIZE)            q fact --kind create --limit 6 W1 W2 ..   (q createscale's rows: the create step's scale against ours)   [S112 SHAPE-CREATE]
+  a draw-order word (RE_ORDER)           q draworder --flag DIFF UNSETTLED --words W1 W2 ..   (the game's colour-pass order against ours, the families the words name)   [S112 SHAPE-TIMING]
+  a timing word (RE_TIMING)              q clocks --no-rebuild --limit 6 W1 W2 ..  and  q fact --kind seam --limit 4 W1 W2 ..   (which period our record takes a value from; the game's)   [S112 SHAPE-TIMING]
 
 Size: each section shows at most --section-cap lines (default 64) and the whole pack at most --budget lines (default 800); lines go by rank
 (quoted commands, claims and the symptom fact first, then screens / decomps, then the facts); a capped section ends with
@@ -41,6 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import qbrief_leads as QL  # noqa: E402
+import qbrief_where as QW  # noqa: E402  (S112 levers 1 + 3: where to look, the top functions' q branches rows)
 import qtimeout  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
@@ -63,7 +68,52 @@ CALL_TIMEOUT = 30                          # seconds, per call (--call-timeout)
 MARGIN = 15                                # the pack ends this many seconds before q's watchdog (qtimeout.DEADLINE): the cut calls' kill and the last write
 PACK_TIME = "it ends %d s before q's own WWE_Q_TIMEOUT; raise that for a longer brief" % MARGIN
 RE_UNIT = re.compile(r'\bunits?((?:\s*(?:,|/|&|and|or)?\s*\d{3,6}\b)+)', re.I)   # "units 14270 16241 / 26252": unit ids the question names (S111 FASTSETTLE)
-KINDS = ('unit', 'addr', 'cmd', 'decomp', 'vtable', 'text', 'msg', 'log', 'zip', 'fact', 'route', 'screen')
+KINDS = ('unit', 'addr', 'cmd', 'decomp', 'vtable', 'text', 'msg', 'log', 'zip', 'fact', 'route', 'screen', 'drops', 'look', 'gates', 'size', 'order', 'timing')
+# S112 (Jarrod: "Yes, add it"): a symptom that says something is not drawn gets our renderer's known drop sites (q drops) in the pack
+RE_NOTDRAWN = re.compile(r"(?i)\b(?:not|isn'?t|aren'?t|never|no longer)\s+(?:drawn|visible|showing|shown|rendered|there|appear\w*)|"
+                         r"\b(?:invisible|missing|disappear\w*|vanish\w*|floating|floats?|gone|hidden)\b|"
+                         r"\b(?:solid|all|plain|just|pure)\s+black\b|\b(?:black|blank|empty)\s+(?:screens?|box(?:es)?|quads?|textures?|squares?)\b|"
+                         r"\b(?:display|show|draw|render|turn|go|stay)\w*\s+(?:as\s+)?(?:(?:solid|completely|totally|fully|entirely|all|just|pure)\s+)?(?:black|blank)\b|"
+                         r"\b(?:completely|totally|fully|entirely)\s+(?:black|blank)\b")   # S112 TRONTEST: a black / blank stand-in is a substitute site; STAGEBLACK: "show as completely black"
+# S112 SHAPE-LOOK: a symptom that says something is drawn with the wrong look gets the look-difference rows (q fact kind diff = the q gamediff lead rows)
+RE_LOOK = re.compile(r"(?i)\b(?:colou?rs?|colou?red|tint\w*|hue|light|lights|lighting|lit|unlit|dark\w*|bright\w*|dim|dimmer|glow\w*|glare|shiny|shine\w*|"
+                     r"gloss\w*|wet|sweat\w*|dull|flat|washed|pale|saturat\w*|contrast|gr[ae]y|black|white|shade|shaded|shading|shadows?|textur\w*|"
+                     r"blurr?y|pixel\w*|banding|rim|specular|reflect\w*|fog\w*)\b|"
+                     r"\blook(?:s|ed|ing)?\s+(?:wrong|off|different|odd|weird)\b|\bwrong\s+(?:colou?r|look|texture)\b")
+# S112 SHAPE-CREATE: a symptom that says something is drawn the wrong size / place / pose gets the create step's rows (q fact kind create = q createscale)
+# (S112 review: no word a timing / speed symptom uses: not `offset` ("the audio is offset"), `huge` ("huge lag"), `tenth` ("a tenth of a second"),
+# `x10` / `10x` ("10x slower"), `too short`; "floating" (a place word: "floating off his waist") but not "floating point")
+RE_SIZE = re.compile(r"(?i)\b(?:size[sd]?|sizing|smaller|bigger|larger|tiny|scaled?|scaling|shrunk|shrinks?|shrinking|stretch(?:ed|es|ing)?|squash(?:ed|es|ing)?|"
+                     r"misplaced|misaligned|displaced|pose[sd]?|posing|hover(?:s|ing)?)\b|\bfloat(?:s|ing)\b(?!\s*-?\s*point)|"
+                     r"\btoo\s+(?:small|big|large|tall|wide|thin|fat)\b|\bwrong\s+(?:place|position|spot|size|scale|pose|height)s?\b|\bout\s+of\s+place\b")   # CUTFLASHPOS: "wrong positions"
+# S112 SHAPE-ONLYIN: a symptom tied to one match type / rule / arena / mode gets the game's branches on the match settings (q gates) in the pack
+# (S112 review: at least one word before the noun, so "in the match" / "in the arena" / "during the in-match ..." stay quiet; no bare `rumble`
+# (the controller's) or `cell`; no `attire`: G does not hold it, see the note's MARGIN 2)
+RE_ONLYIN = re.compile(r"(?i)\bonly\s+(?:in|on|when|for|during|with)\b|\b(?:in|during)\s+(?:an?|the|this)\s+(?:[\w']+\s+){1,4}(?:match(?:es)?|mode|arena)\b|"
+                       r"\barena\s+\d+\b|\b(?:cage|hell in a cell|hiac|tlc|30 years|universe|story mode|create[- ]an?[- ]\w+)\b")
+# S112 SHAPE-TIMING (a) ORDER: a symptom that says one thing is drawn over / behind / through another gets the game's draw order against ours (q draworder --words)
+RE_ORDER = re.compile(r"(?i)\b(?:draws?|drawn|drawing|shows?|showing|shown|appears?|renders?|rendered)\s+(?:over|on\s+top\s+of|in\s+front\s+of|behind|through|under(?:neath)?)\b|"
+                      r"\b(?:on\s+top\s+of|in\s+front\s+of|see[- ]through|wrong\s+order|draw\s+order|order\s+of|blends?\s+over|covered\s+by|hidden\s+(?:by|behind))\b|"
+                      r"\bbehind\s+(?:the|a|an|his|her|their|it|him)\b")
+# S112 SHAPE-TIMING (b) CLOCK: a symptom that says something flickers / is a frame late / stale gets the period our record takes each value from (q clocks) and the game's (seams)
+RE_TIMING = re.compile(r"(?i)\b(?:flicker\w*|stutter\w*|judder\w*|strob\w*|lag|lags|lagg\w*|stale|delay(?:s|ed)?|desync\w*|out\s+of\s+sync|(?:one|single)\s+(?:[\w-]+,?\s+){0,3}frames?|"
+                       r"(?:at|on)\s+(?:every|each)\s+(?:camera\s+)?cut|an?\s+frame\s+(?:late|early|behind|ahead|off|old)|frames?\s+(?:late|early|behind|ahead|old)|"
+                       r"(?:late|ahead|behind)\s+by\s+(?:one|a|an|\d+))\b")
+
+
+def only_in(text):
+    """S112 SHAPE-ONLYIN: an only-in phrase, or a match type family name the gate store's own words parse from docs\\systems\\match_types.md"""
+    if RE_ONLYIN.search(text):
+        return True
+    try:
+        import qgates
+        fam, _rows = qgates.vocabulary()
+    except Exception:   # noqa: BLE001 - no words page: the phrase rule alone
+        return False
+    low = text.lower()   # a one-word family name ("tables", "ladder", "singles") is an ordinary word: it counts only before "match"
+    return any(re.search(r'\b%s\b' % re.escape(n) if ' ' in n else r'\b%s\s+match' % re.escape(n), low) for n, _ids in fam)
+
+
 RE_INPUT = re.compile(r'\b(?:mouse|hover\w*|click\w*|touch\w*|tap|taps|tapped|input|pointer|cursor)\b', re.I)   # S111 BRIEFSCREEN: the input words
 MAX_SCREEN, SCREEN_ALONE = 2, 6            # screens named at most / a screen word of this many letters needs no input word beside it
 _SCREEN_WORDS = []
@@ -151,6 +201,12 @@ def extract(text):
     import qroute                                       # S111 REFIND: the symptom's own plain words go to ONE `q fact`
     L['route'] = qroute.words(text)
     L['screen'] = screen_leads(text)                    # S111 BRIEFSCREEN: a screen `q screens` knows -> its input classes and its mouse state
+    L['drops'] = list(L['route']) if RE_NOTDRAWN.search(text) else []   # S112: a "not drawn" symptom -> the drop sites sharing its words
+    L['look'] = list(L['route']) if RE_LOOK.search(text) else []        # S112 SHAPE-LOOK: a "wrong look" symptom -> the look-difference rows sharing its words
+    L['gates'] = list(L['route']) if only_in(text) else []               # S112 SHAPE-ONLYIN: an "only in <match type / arena / mode>" symptom -> the settings gates sharing its words
+    L['size'] = list(L['route']) if RE_SIZE.search(text) else []        # S112 SHAPE-CREATE: a "wrong size / place / pose" symptom -> the create-scale rows sharing its words
+    L['order'] = list(L['route']) if RE_ORDER.search(text) else []      # S112 SHAPE-TIMING (a): a "drawn over / behind" symptom -> the draw-order pairs of the families its words name
+    L['timing'] = list(L['route']) if RE_TIMING.search(text) else []    # S112 SHAPE-TIMING (b): a "flicker / a frame late / stale" symptom -> the clock sites and the seams sharing its words
     unc.extend(r for r in refused if r not in unc)      # a quoted command with a write / rebuild option: named, never run
     return L, unc
 
@@ -180,6 +236,21 @@ def plan(L):
         P.append(('screens mouse ' + s, qcall('screens', '--mouse', '--screen', s)))
     if L['route']:                                       # S111 REFIND: the symptom's words to q fact at rank 0
         P.append(('symptom fact', qcall('fact', *L['route'])))
+    if L.get('drops'):                                   # S112: where OUR renderer refuses / drops what the game draws, ranked by the symptom's words (existing index: no rebuild in the pack)
+        P.append(('drop sites', qcall('drops', '--any', '--no-rebuild', '--limit', 6, *L['drops'])))
+    if L.get('look'):                                    # S112 SHAPE-LOOK: where OUR draw departs from the game's (q gamediff rows in the library), ranked by the symptom's words; a library query, gamediff is never run
+        P.append(('look diffs', qcall('fact', '--kind', 'diff', '--limit', 6, *L['look'])))
+    if L.get('gates'):                                   # S112 SHAPE-ONLYIN: the game's branches on the match settings G, ranked by the symptom's words (the store only; never built in the pack)
+        P.append(('settings gates', qcall('gates', '--any', '--no-rebuild', '--limit', 6, *L['gates'])))
+    if L.get('size'):                                    # S112 SHAPE-CREATE: the create step's scale per family against ours (the store q createscale --build wrote; a library query, never built here)
+        P.append(('create scales', qcall('fact', '--kind', 'create', '--limit', 6, *L['size'])))
+    if L.get('order'):                                   # S112 SHAPE-TIMING (a): the game's colour-pass order against ours for the families the words name (computed in ~0.2 s from the doc and our code: no store)
+        P.append(('draw order', qcall('draworder', '--flag', 'DIFF', 'UNSETTLED', '--words', *L['order'])))
+        if any(w.startswith(('cutscene', 'entrance', 'scene')) for w in L['order']):   # S112 CUTFRONT: the re-keyed order (entrances, cutscenes) is its own scene; the default one showed no DIFF
+            P.append(('draw order entrance', qcall('draworder', '--scene', 'entrance', '--flag', 'DIFF', 'UNSETTLED', '--words', *L['order'])))
+    if L.get('timing'):                                  # S112 SHAPE-TIMING (b): which period our record takes each value from (the clock-site store as it stands), then the game's side (the seam rows)
+        P.append(('clock sites', qcall('clocks', '--no-rebuild', '--limit', 6, *L['timing'])))
+        P.append(('clock seams', qcall('fact', '--kind', 'seam', '--limit', 4, *L['timing'])))
     if named:                                            # S111 CLAIMSINMAP: every lodged claim on the function / address leads, one capped block
         P.append(('claims', ['py', '-I', os.path.join('tools', 'q', 'qclaimview.py'), 'leads'] + list(dict.fromkeys(named))))
     for t in L['decomp']:
@@ -274,6 +345,7 @@ def render(L, unc, P, res, budget, section_cap=SECTION_CAP):
         head += '; %d skipped on a time cap, the call\'s or the pack\'s (exact commands below)' % len(skipped)
     head += '; at most %d lines a section, %d the pack' % (section_cap, budget)
     out = [head, '']
+    out.extend(QW.where_lines(P, res, ours_first=QW.is_bug(L)))   # S112 levers 3 + 5: one ranked list; a bug report puts our sites first, a feature the game's
     cuts = allot(P, res, budget, section_cap)
     for i, (title, argv) in enumerate(P):
         call = ' '.join(argv)
@@ -304,7 +376,7 @@ def render(L, unc, P, res, budget, section_cap=SECTION_CAP):
 
 # what the budget is spent on first: the calls the text quoted and the claims, then the screens and decomps, then the facts.
 # The pack still shows its sections in plan order; only who gets the lines is by rank.
-RANKS = (('settled', 0), ('q ', 0), ('claims', 0), ('symptom fact', 0), ('screens', 1), ('decomp ', 1), ('fact', 4))
+RANKS = (('settled', 0), ('q ', 0), ('claims', 0), ('symptom fact', 0), ('ours chain ', 0), ('ours covers ', 1), ('branches ', 1), ('screens', 1), ('decomp ', 1), ('fact', 4))
 
 
 def rank(title):
@@ -348,6 +420,23 @@ def build(text, runner=None, budget=BUDGET, workers=4, progress=None, call_timeo
             res[futs[f]] = f.result()
             if progress:
                 progress(show())
+        # S112 lever 1: the [C tool] q branches rows of the top game functions the finished sections name (the text's own sub_X have their decomp)
+        more = [('branches ' + fn, qcall('branches', fn)) for fn in QW.top_functions(P, res, skip=L['decomp'])]
+        top = QW.top_ours(P, res) if QW.is_bug(L) else None   # a feature request follows the game's code: no chain of ours
+        if top:   # S112 levers 5 + 6: our top site's decision chain (where each name in it is set, the bodies it calls) and the tests that name its file
+            path, fn, sites = top
+            more.insert(0, ('ours chain ' + fn, ['py', '-I', os.path.join('tools', 'q', 'qbrief_ourschain.py'), '--fn', fn]
+                            + [x for s in sites for x in ('--site', s)]))
+            more.insert(1, ('ours covers ' + path, qcall('ours', 'covers', path)))
+        base = len(P)
+        P.extend(more)
+        if more and progress:
+            progress(show())
+        futs = {ex.submit(run_one, runner, a, call_timeout, deadline): base + k for k, (_, a) in enumerate(more)}
+        for f in as_completed(futs):
+            res[futs[f]] = f.result()
+            if progress:
+                progress(show())
     return show(), L, unc, P
 
 
@@ -373,6 +462,8 @@ def main(argv):
         for t, av in plan(L):
             print(' '.join(av))
         print('not classified: ' + (' '.join(unc) if unc else 'none'))
+        print('then: our top site\'s decision chain + `q ours covers` of its file, q branches of the top %d game functions the finished sections '
+              'name, and the "where to look" list (S112 levers 1, 3, 5, 6)' % QW.TOP_FUNCS)
         return 0
     out = a.out or os.path.join(ROOT, 'out', 'briefs', slug_of(a.source, is_file, text) + '.md')
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

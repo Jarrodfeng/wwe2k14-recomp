@@ -44,6 +44,14 @@ out.append('// arena -> its ring announcer character where db\\ids\\arenas.json 
 out.append('inline constexpr IdId kArenaAnnouncer[] = {')
 out += [f'    {{{i}, {v}}},' for i, v in ann] or ['    {-1, 0},']
 out.append('};')
+# S114 TRONSPHONE: the titantron a character's entrance plays where characters.json gives one other than his id (the phone launcher's
+# MODS > TRONS page has no json: Stone Cold plays 658, The Shield 403)
+trons = sorted((e['id'], e['titantron']) for e in entries('characters.json')
+               if isinstance(e.get('id'), int) and isinstance(e.get('titantron'), int) and e['titantron'] != e['id'])
+out.append('// character -> the titantron file his entrance plays where db\\ids\\characters.json gives one other than his id (else his id)')
+out.append('inline constexpr IdId kCharacterTron[] = {')
+out += [f'    {{{i}, {v}}},' for i, v in trons] or ['    {-1, 0},']
+out.append('};')
 out += ['',
         '// The name for an id, or "" when the table has none.',
         'template <size_t N>',
@@ -59,6 +67,12 @@ out += ['',
         '  for (const IdId& e : kArenaAnnouncer)',
         '    if (e.id == arena) return e.value;',
         '  return dflt;',
+        '}',
+        '// The titantron number a character\'s entrance plays: kCharacterTron, else his own id (the launchers\' rule: LoadCharacters).',
+        'inline int CharacterTron(int id) {',
+        '  for (const IdId& e : kCharacterTron)',
+        '    if (e.id == id) return e.value;',
+        '  return id;',
         '}',
         '// "No Way Out" or "Arena 5" when unnamed.',
         'inline std::string ArenaLabel(int id) { const char* n = ArenaName(id); return *n ? std::string(n) : "Arena " + std::to_string(id); }',

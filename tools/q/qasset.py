@@ -23,6 +23,12 @@ pacs; only changed pacs are re-read); `q asset update` forces it.
                                                    ENTRY = per mesh; arena bg pacs also split stage slots (keys 0..399) from other keys; --list one line per mesh
     py tools/q/q.py asset params EFFECT [--has N] [--lacks N] [--values N]  S111 ASSETCOV: an effect's meshes by the parameter names they carry + value histograms (`*` = all effects)
     py tools/q/q.py asset vcolor PAC [ENTRY] [--mesh N]  per-mesh vertex colour: per channel min / max / distinct / top values (S0 file bytes 24..27)
+    py tools/q/q.py asset mesh PAC PACH [ENTRY] | slot ARENA SLOT... | id KIND N [ENTRY]  [--mesh N] [--match RE] [--uv-grid [N]] [--depth]   S112 QMESH: per mesh
+                                                   (read from the file at query time): verts, effect, sampler -> texture, UV range, position bounds, bone palette,
+                                                   slot text / cull / diffuse alpha; --uv-grid the UV cells covered, --depth the offset along its normal vs the
+                                                   other meshes, --against ENTRY:MESH one mesh of the same PACH; skin weights, vertex colour,
+                                                   winding (tools/q/qasset_mesh.py)
+    py tools/q/q.py asset census --samples TEX [--pac P] [--pach A..B]   which PACH / entry / mesh samples texture TEX, tallied by the entries that carry it
     py tools/q/q.py asset info                     age, counts, pacs that could not be read; the mods folder: one row per mod source (pacs, models, materials, textures, ON / off, names)
     py tools/q/q.py asset update [-j N] [--full]   force a refresh
 S111 MODINDEX (schema 5): the player's MODS folder is indexed too (tools\\q\\qasset_mods.py: the folder the launcher hands the game, every .pac in it, read-only), under the path
@@ -1306,7 +1312,9 @@ def cull_lines(con, scope, sargs, flt, a, everything=False):
             continue
         pal0 = r['pal0']
         nodes = (r['nodes'] or '').split(' ')
-        node = '-' if pal0 is None or pal0 < 0 else (nodes[pal0] if pal0 < len(nodes) and nodes[pal0] else '#%d' % pal0)
+        # palette values are 1-based node numbers (src/assets/jboy.h LoadJboy, Session 97: sub_82BD7630 reads (p - 1) * 64); S112 QMESH found
+        # this list naming the NEXT node along
+        node = '-' if pal0 is None or pal0 < 0 else (nodes[pal0 - 1] if 1 <= pal0 <= len(nodes) and nodes[pal0 - 1] else '#%d' % pal0)
         rows.append(dict(pac=r['pac'], pach='%d%s' % (r['pidx'], ' ' + r['vpath'] if r['vpath'] else ''), entry=r['epath'], node=node, mesh=r['mesh'], effect=r['effect'], word=r['w'], technique=r['tw']))
     return dict(rows=rows, total=total)
 
@@ -1359,7 +1367,7 @@ def cmd_info(con):
 def main(argv):
     import argparse
     ap = argparse.ArgumentParser(prog='q asset', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['update', 'find', 'pac', 'tex', 'mat', 'id', 'slot', 'cull', 'info', 'params', 'vcolor'])
+    ap.add_argument('cmd', choices=['update', 'find', 'pac', 'tex', 'mat', 'id', 'slot', 'cull', 'info', 'params', 'vcolor', 'mesh', 'census'])
     ap.add_argument('args', nargs='*')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--limit', type=int, default=25)
@@ -1375,6 +1383,12 @@ def main(argv):
     ap.add_argument('--lacks', action='append', default=[], help='params: only meshes that do NOT carry this name (repeatable)')
     ap.add_argument('--values', action='append', default=[], help='params: also the value histogram of this name (repeatable)')
     ap.add_argument('--mesh', type=int, default=None, help='vcolor: only this mesh index')
+    ap.add_argument('--match', default=None, help='mesh: only meshes whose effect / sampler / texture / palette node names match this regex (S112 QMESH; q''s own --where filters output lines)')
+    ap.add_argument('--uv-grid', type=int, nargs='?', const=8, default=None, help='mesh: the UV cells (N x N over 0..1, default 8) each mesh covers')
+    ap.add_argument('--depth', action='store_true', help='mesh: each mesh\'s offset along its own normal against the other meshes of its model')
+    ap.add_argument('--against', default=None, help='mesh: ENTRY:MESH, the depth of each mesh against that one mesh of the same PACH (another entry too)')
+    ap.add_argument('--samples', default=None, help='census: the texture name a sampler must name (S112 QMESH)')
+    ap.add_argument('--pach', default=None, help='census: only PACHs A..B (or one N)')
     ap.add_argument('--by', choices=qasset_census.BY, default=None, help='params: every count and histogram per group (S111 QCENSUS)')
     ap.add_argument('--sets', action='store_true', help='params: a histogram of each mesh\'s full set of names')
     ap.add_argument('--all', action='store_true', help='params / slot: no cut line (every list whole)')
@@ -1405,7 +1419,7 @@ def main(argv):
             print('REPLACED? game-folder pac\\ch pacs whose magic is not XCTD: %d%s%s' % (rp['count'], (' (%s%s)' % (', '.join(rp['pacs']), ' ...' if rp['more'] else '')) if rp['count'] else '',
                                                                                   '; %d ch pacs have no magic recorded yet (re-read pending)' % rp['magic_unknown'] if rp['magic_unknown'] else ''))
         return 0
-    if not a.args and a.cmd != 'cull':
+    if not a.args and a.cmd not in ('cull', 'census'):
         print('q asset %s: give an argument (q asset -h)' % a.cmd, file=sys.stderr)
         return 2
     if a.cmd == 'find':
@@ -1419,6 +1433,12 @@ def main(argv):
         r, pr = qasset_census.cmd_params(con, a.args, a, family, pac_rows), lambda r_, a_: qasset_census.print_params(r_, a_, HEADER)
     elif a.cmd == 'vcolor':
         r, pr = qasset_cov.cmd_vcolor(con, a.args, a, pac_rows), lambda r_, a_: qasset_cov.print_vcolor(r_, a_, HEADER)
+    elif a.cmd == 'mesh':
+        import qasset_mesh      # S112 QMESH: the mesh data of a model, read from the file at query time
+        r, pr = qasset_mesh.cmd_mesh(con, a.args, a, sys.modules[__name__]), lambda r_, a_: qasset_mesh.print_mesh(r_, a_, HEADER)
+    elif a.cmd == 'census':
+        import qasset_mesh      # S112 QMESH (HELDPLATE): which PACH / entry / mesh samples a texture name, from the index
+        r, pr = qasset_mesh.cmd_census(con, a, sys.modules[__name__]), lambda r_, a_: qasset_mesh.print_census(r_, a_, HEADER)
     elif a.cmd == 'tex':
         r, pr = cmd_tex(con, a.args[0], a.like, a.source), print_tex
     elif a.cmd == 'mat':

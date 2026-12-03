@@ -1,0 +1,32 @@
+# S113 LOGOSLOTS-B (docs\research\s113\LOGOSLOTS_B.md): the Create-a-Logo Paint Tool's mid-function hooks for more than 20 slots. The
+# bodies are in src\logo_slots_paint.h; with --wwe2k14_logo_slots 20 (the default) each returns at once (false: nothing skipped).
+
+# sub_833A7360 (the slot grid's draw): 0x833A74DC is `lwzx r11,r5,r31`, highlight A of slot r29 (= cell + page x 10) from the paint page
+# r31's 20-word table at +15924. A slot past 20 is answered from the side table and the load skipped (0x833A74E0 is the next instruction).
+[[midasm_hook]]
+address = 0x833A74DC
+name = "wwe2k14_logo_marks_a"
+registers = ["r11", "r29", "r31"]
+jump_address_on_true = 0x833A74E0
+
+# sub_833A7360: 0x833A76EC is `lwzx r6,r7,r31`, highlight B of slot r29 (the table at +16004); as above (0x833A76F0 is the next instruction).
+[[midasm_hook]]
+address = 0x833A76EC
+name = "wwe2k14_logo_marks_b"
+registers = ["r6", "r29", "r31"]
+jump_address_on_true = 0x833A76F0
+
+# sub_833B08D8 (the Paint Tool save object's step, r31 = the object): 0x833B1058 is the first instruction after state 25's loop that set
+# dirty words 0..19 to 0 (`blt` at 0x833B1054); the hook sets 20..N-1.
+[[midasm_hook]]
+address = 0x833B1058
+name = "wwe2k14_logo_dirty_rest"
+registers = ["r31"]
+
+# sub_833B08D8: 0x833B1848 is `stw r28,28(r31)` (state 38 leaves: thumbnails 0..19 are loaded). While a side thumbnail still loads, the
+# hook answers true and the state waits (0x833B1C24 is the function's common exit the loop's own wait takes).
+[[midasm_hook]]
+address = 0x833B1848
+name = "wwe2k14_logo_thumbs_busy"
+registers = ["r31"]
+jump_address_on_true = 0x833B1C24

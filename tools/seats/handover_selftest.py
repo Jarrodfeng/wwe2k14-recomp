@@ -69,13 +69,34 @@ PLANTS = [
     # (review of H-B) pending kept until the game's loop asked; fresh O6; the status clause on line 1
     ('pending_cleared_unasked', r'    if \(!answered\.count\(s\)\) left\.insert\(s\);', '    (void)answered;'),
     ('fresh_cnt_byte_zero', r'constexpr uint8_t kFreshCntByte = 1;', 'constexpr uint8_t kFreshCntByte = 0;'),
+    # (S112 GAPSEATS review) the O6 parts by the game's bounds, not by the 235 listed ids (a gap seat answers 235..399)
+    ('cnt_byte_cut_at_listed_ids', r'constexpr int kCntU16Count = 236, kCntU8Count = 400;', 'constexpr int kCntU16Count = 236, kCntU8Count = 235;'),
+    ('cnt_counters_cut_at_listed_ids', r'constexpr int kCntU16Count = 236, kCntU8Count = 400;', 'constexpr int kCntU16Count = 235, kCntU8Count = 400;'),
+    ('cnt_counters_past_their_array', r'constexpr int kCntU16Count = 236, kCntU8Count = 400;', 'constexpr int kCntU16Count = 400, kCntU8Count = 400;'),
     ('unseen_clause_not_replaced', r'  if \(at != std::string::npos\) \{(\r?\n)    const size_t comma', r'  if (false) {\1    const size_t comma'),
     ('unseen_clause_on_out_line', r'  if \(line\.rfind\("in ", 0\) != 0\) return line;', ';'),
     # the state file
     ('state_bad_magic_accepted', r'std::memcmp\(f\.data\(\), "SEATST", 6\) != 0\)', 'false)'),
-    ('state_version_unchecked', r'if \(std::memcmp\(f\.data\(\), kStateMagic, 8\) != 0\) \{', 'if (false) {'),
+    ('state_version_unchecked', r'if \(!v1 && !v2 && std::memcmp\(f\.data\(\), kStateMagic, 8\) != 0\) \{', 'if (false) {'),
+    ('state_v1_not_read', r'const bool v1 = std::memcmp\(f\.data\(\), kStateMagicV1, 8\) == 0;', 'const bool v1 = false;'),  # (S112 STATEKEYS)
+    ('state_v1_open', r'const auto known = \[&\]\(int i\) \{ return v1 \? i < 6 :', 'const auto known = [&](int i) { return v1 ? i < 8 :'),
+    # (S112 STATEKEYS2) version 3 (REFS, CAWS), version 2 still read and closed at eight, BASE never written
+    ('state_v2_not_read', r'const bool v2 = std::memcmp\(f\.data\(\), kStateMagicV2, 8\) == 0;', 'const bool v2 = false;'),
+    ('state_v2_takes_caws', r'v2 \? i < 8 : i != 7; \};', 'v2 ? true : i != 7; };'),
+    ('state_v3_takes_base', r'v2 \? i < 8 : i != 7; \};', 'v2 ? i < 8 : true; };'),
+    ('state_caws_not_written', r'if \(!s\.caws\.empty\(\)\) \{', 'if (false) {'),
+    ('state_caws_unchecked_on_write', r'  if \(!state_keys::CheckCaws\(s\.caws, err\)\) return false;', '  ;'),  # (S112 STATEKEYS2 review)
+    ('state_base_written_back', r'  if \(!s\.base\.empty\(\)\) \{ err = "state: BASE[^\r\n]*(\r?\n)', ''),
+    ('away_not_written', r'    t \+= state_keys::AwayLines\(e\.away\);', '    ;'),
+    ('away_not_read', r'if \(!state_keys::ParseAwayLine\(w, cur\.away, why\)\)', 'if (false)'),
+    ('away_key_not_reserved', r'kv\.first == "held" \|\| kv\.first == "away" \|\| ', 'kv.first == "held" || '),
+    ('away_unchecked_on_write', r'if \(!state_keys::CheckAway\(e\.away\)\)', 'if (false)'),
+    ('stay_keeps_leaver', r'if \(a\.proceed && !a\.leave\.empty\(\)\) m\.erase\(a\.seat\);', ';'),
+    ('stay_drops_failed', r'if \(a\.proceed && !a\.leave\.empty\(\)\) m\.erase\(a\.seat\);', 'if (!a.leave.empty()) m.erase(a.seat);'),
+    ('state_refs_not_written', r'if \(s\.has_refs\) \{', 'if (false) {'),
+    ('state_refs_not_read', r's\.has_refs = got\[6\];', 's.has_refs = false;'),
     ('state_unknown_tag_skipped', r'if \(hit < 0\) \{ err = "state: unknown tag[^\r\n]*\}', 'if (hit < 0) continue;'),
-    ('state_short_block_accepted', r'if \(len != slots\[hit\]\.want\) \{', 'if (len > slots[hit].want) {'),
+    ('state_short_block_accepted', r'if \(slots\[hit\]\.want != 0 && len != slots\[hit\]\.want\) \{', 'if (slots[hit].want != 0 && len > slots[hit].want) {'),
     ('state_duplicate_block_accepted', r'if \(got\[hit\]\) \{', 'if (false) {'),
     ('state_missing_block_accepted', r'if \(!got\[i\]\) \{', 'if (false) {'),
     ('state_truncated_block_accepted', r'if \(len > f\.size\(\) - at\) \{', 'if (len > f.size()) {'),
