@@ -1,5 +1,5 @@
 // camera_cut_unit: the offline proof of S112 CUTGLITCH's camera cut hold (src\camera_cut_hold_core.h). 0 game runs, no SDK, no game memory.
-//   camera_cut_unit [--plant hold_even|no_gate_scaled]
+//   camera_cut_unit [--plant hold_even|no_gate_scaled|no_window]
 // Plays a camera track shaped like the game's data (keys every motion frame; a cut stored as a jump between two even frames with the odd frame
 // at the midpoint) through the hook's sequence (HoldAtCut after each update, the held pose kept) at the console's 30 (step 2), our 60 (step 1)
 // and step 0.5 (a wwe2k14_step_hz of 120 set after start; the player's 120 keeps step 1 under the renderer's tween), and checks: every shown pose
@@ -78,6 +78,50 @@ static void Play(float step, const char* label) {
   Check(holds == want, "cut.hold_count", std::string(label) + ": " + std::to_string(holds) + " holds, want " + std::to_string(want));
 }
 
+// S112 CUTSTUTTER3: a scene camera shaped like the Season / Winning data: two still shots, the cut between evens 40 and 42; the eye keyed sparse (its
+// odd frame at the cut = the midpoint, still elsewhere), the turn keyed every frame with its odd keys the cubic (Catmull-Rom) midpoints of the evens,
+// so the odd frames BESIDE the cut (39, 43) swing 1/16 of the cut. Played at our 60 through HoldOdd with the four evens read (as camera_cut_ahead.h
+// reads them): every shown pose is one of the two still shots, the evens are the game's, and exactly the three odd frames 39 / 41 / 43 are held.
+static float EvenEye(int f) { return f <= 40 ? 0.0f : 1600.0f; }
+static float EvenTurn(int f) { return f <= 40 ? 0.0f : 54.0f; }
+static float EyeKey(int f) { return f % 2 == 0 ? EvenEye(f) : 0.5f * (EvenEye(f - 1) + EvenEye(f + 1)); }
+static float TurnKey(int f) {
+  return f % 2 == 0 ? EvenTurn(f) : (-EvenTurn(f - 3) + 9.0f * EvenTurn(f - 1) + 9.0f * EvenTurn(f + 1) - EvenTurn(f + 3)) / 16.0f;
+}
+
+static void PlayCubic() {
+  float shown_eye = EyeKey(0), shown_turn = TurnKey(0), pose_t = 0.0f;
+  int holds = 0;
+  for (int f = 1; f <= 60; ++f) {
+    const float t = float(f);
+    const float prev[3] = {shown_eye, 0.0f, 0.0f}, now[3] = {EyeKey(f), 0.0f, 0.0f};
+    const int t0 = 2 * (f / 2);
+    float ev[4][3] = {};
+    for (int k = 0; k < 4; ++k) ev[k][0] = EvenEye(t0 - 2 + 2 * k < 0 ? 0 : t0 - 2 + 2 * k);
+    const bool hold = g_plant == "no_window" ? cc::HoldAtCut(t, pose_t, prev, now) : cc::HoldOdd(t, pose_t, prev, now, ev);
+    if (hold) {
+      ++holds;
+    } else {
+      shown_eye = now[0];
+      shown_turn = TurnKey(f);
+      pose_t = t;
+    }
+    Check(shown_turn == 0.0f || shown_turn == 54.0f, "cut.no_overshoot", "time " + std::to_string(f) + " shows turn " + std::to_string(shown_turn));
+    Check(shown_eye == 0.0f || shown_eye == 1600.0f, "cut.no_in_between", "cubic: time " + std::to_string(f) + " shows x " + std::to_string(shown_eye));
+    if (f % 2 == 0) {
+      Check(shown_turn == TurnKey(f) && shown_eye == EyeKey(f), "cut.even_never_changed", "cubic: even time " + std::to_string(f) + " not the game's pose");
+    }
+  }
+  Check(holds == 3, "cut.window_hold_count", "cubic: " + std::to_string(holds) + " holds, want 3 (39, 41, 43)");
+  // A real move (28 units a frame, the largest scene step is 28.29: evens 56 apart) is never held by the window.
+  {
+    const float ev[4][3] = {{0, 0, 0}, {56, 0, 0}, {112, 0, 0}, {168, 0, 0}};
+    const float prev[3] = {56, 0, 0}, now[3] = {84, 0, 0};
+    Check(!cc::HoldOdd(41.0f, 40.0f, prev, now, ev), "move.kept", "a 28-unit-a-frame move was held by the window");
+    Check(!cc::HoldOdd(41.0f, 40.0f, prev, now, nullptr), "move.kept", "no evens read: the eye-only rule holds a real move");
+  }
+}
+
 int main(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; ++i) {
     if (std::string(argv[i]) == "--plant") g_plant = argv[i + 1];
@@ -85,6 +129,7 @@ int main(int argc, char** argv) {
   Play(2.0f, "console 30 (step 2)");
   Play(1.0f, "our 60 (step 1)");
   Play(0.5f, "step 0.5 (step_hz 120 set after start)");
+  PlayCubic();
 
   // Real moves: 20 units a frame at an odd frame is kept (the largest steps outside cuts in the data are under 20).
   {

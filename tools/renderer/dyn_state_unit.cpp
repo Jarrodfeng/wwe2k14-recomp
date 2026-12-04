@@ -5,7 +5,8 @@
 //   key      two DrawStates that differ only in blend, or only in depth write, are ONE pipeline key where the device sets that group per draw, and TWO where
 //            it does not; what is not dynamic (program, layout, topology, stencil, variant) always stays in the key
 //   record   after every draw the state at the command buffer is that draw's own, for every byte the key no longer holds (also between two draws on ONE
-//            pipeline); a value already set is not set again; a group not in use issues no command
+//            pipeline); a value already set is not set again on the same pipeline; after every bind each state in use is set again, even an equal one
+//            (S112 MALIROWS, Arm erratum 3809538); a group not in use issues no command
 //   caps     a blend into an attachment whose format cannot blend is switched off (counted), as the baked path does; a plain write is left alone
 //   device   a group needs its extension AND its feature bits (all three for blend) AND the caller's leave
 //   list     a list written under a smaller dynamic set (an old list of full states on a device that now sets state per draw) is read as this device's keys,
@@ -78,7 +79,10 @@ struct Pass {
 static void Draw(Pass& p, const DrawState& s, uint32_t mask, uint32_t colors, uint32_t blend_ok = 0xF, bool fallback = true) {
   const DrawState k = dy::KeyState(s, mask);
   const bool same_pipeline = p.have && Same(k, p.bound);
-  if (!same_pipeline) ++p.binds;
+  if (!same_pipeline) {
+    ++p.binds;
+    if (g_plant != 6) p.last.Bound();   // the renderer's bind sites (RecordPass, RecordHalfTail). Plant 6: the old rule, what was set before the bind still counts
+  }
   p.bound = k, p.have = true;
   if (g_plant == 2 && same_pipeline) return;   // plant 2: state is set only when the pipeline changes (the old bind rule applied to state)
   dy::Apply(p.sink, p.last, s, mask, colors, blend_ok, fallback, p.n);
@@ -179,6 +183,22 @@ int main(int argc, char** argv) {
     p.sink.log.clear();
     Draw(p, blend_off, dy::kAll, 1);
     Check(p.sink.log == "E" && p.sink.en[0] == 0, "record.the_blend_off_twin_is_one_command");
+  }
+  {  // S112 MALIROWS: a bind to another pipeline whose per-draw values equal the last draw's still sets every state in use (Arm erratum 3809538)
+    const uint32_t masks[] = {dy::kAll, dy::kRaster, dy::kBlend};
+    const char* want[] = {"CFTWOEQM", "CFTWO", "EQM"};
+    bool ok = true;
+    for (int m = 0; m < 3; ++m) {
+      Pass p;
+      Draw(p, opaque, masks[m], 1);
+      p.sink.log.clear();
+      Draw(p, other_program, masks[m], 1);   // same cull / depth / blend values, another program: another pipeline
+      ok = ok && p.binds == 2 && p.sink.log == want[m];
+      p.sink.log.clear();
+      Draw(p, other_program, masks[m], 1);   // the same pipeline again, no bind between: nothing to set
+      ok = ok && p.binds == 2 && p.sink.log.empty();
+    }
+    Check(ok, "record.after_a_bind_every_state_in_use_is_set_again");
   }
   {  // a sequence of states on few pipelines: after every draw the buffer holds that draw's state
     const DrawState seq[] = {opaque, blended, no_zwrite, other_program, Blended(other_program), opaque, Blended(no_zwrite), prepass, opaque};

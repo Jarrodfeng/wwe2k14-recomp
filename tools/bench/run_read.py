@@ -82,6 +82,7 @@ COUNTERS = [
     ("no_handle", "no handle"),
     ("no_header", "no header"),
     ("no_key", "no key"),
+    ("no_rule", "a mesh the game draws its own way reached none of our rules for it: drawn the plain way"),   # S112 CLOTHMISS ([scene][cloth] cloth meshes no rule)
 ]
 # UNSORTED: the counted (last) word starts with one of these stems, or the name's first word is `bad`. `clamp` is not here: in the logs it is a
 # sampler address mode count, not lost data; `whole` is not `hole`.

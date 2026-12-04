@@ -97,7 +97,9 @@ def part_text(uid, k, m, sheet_text, addrs, blocks, sizes, body=PART_BODY):
         deep.append('-- sub_%08X (%d B)' % (a, sizes.get(a, 0)))
         deep += blocks(a)[0]
     question = (qreadcodefirst.QUESTION % uid) if m == 1 else PART_QUESTION % (uid, k, m, len(addrs))
-    return qreadcodefirst.compose(uid, sheet_text, '\n'.join(deep) + '\n', set(addrs), only=set(addrs), question=question)
+    import qreadpartfit
+    deep = qreadpartfit.fit('\n'.join(deep), PART_BYTES)       # S112 PARTOUTLINE: the branch outline under each cut line, inside the part budget (a cut body shrinks first)
+    return qreadcodefirst.compose(uid, sheet_text, deep + '\n', set(addrs), only=set(addrs), question=question)
 
 
 def planned_share(table, read, chosen, blocks):
@@ -112,12 +114,17 @@ def unit_parts(uid, table, read, trivial, blocks, sheet_text, per_part=3, share=
     gpu: the unit's D3D-calling functions (qreadgpu.gpu_funcs), put first"""
     sizes = {a: n * 4 for a, n, _c in table}
     chosen = choose(table, read, trivial, blocks, share, first=gpu)
-    if info is not None:
-        info['reach'] = planned_share(table, read, chosen, blocks)
     parts = group(chosen, lambda a: sum(len(x) + 1 for x in blocks(a)[0]), per_part)
     out = []
     for k, ad in enumerate(parts, 1):
         out.append(('%d.txt' % uid if len(parts) == 1 else '%d_%d.txt' % (uid, k), part_text(uid, k, len(parts), sheet_text, ad, blocks, sizes, body), ad))
+    if info is not None:            # S112 PARTOUTLINE: the share each sheet SHOWS (qreadpartfit.fit may shrink a cut body), as the issued record reads it
+        shown = {}
+        for _n, text, _ad in out:
+            deep = qreadissued.split_sheet(text)[1] or ''
+            for a, ls in qreadfunc.split_blocks('\n'.join(deep.split('\n')[1:])).items():
+                shown[a] = qreadfunc.block_frac(ls)
+        info['reach'] = planned_share(table, read, chosen, lambda a: (None, shown[a] if a in shown else blocks(a)[1]))
     return out
 
 
@@ -139,7 +146,7 @@ def real_blocks(con, shapes, body=PART_BODY, full=None):
     return blocks
 
 
-def write(units, outdir, ctx, shaper, c, units_con, ix, per_part=3, share=None, body=PART_BODY, first_of=None, record=True):
+def write(units, outdir, ctx, shaper, c, units_con, ix, per_part=3, share=None, body=PART_BODY, first_of=None, record=True, tags=None):
     """sheets + batch_list_NN of the units -> dict(sheets, batches, bytes, units, funcs, capped) ; the sheets are recorded as issued (per unit and per function).
     capped = units whose plan cannot reach the share at this body depth (their big functions are cut: pick again with a larger --body)
     first_of (PICKUNSEEN, qreadunseen.py): first_of(unit) -> [addr] shown whole INSTEAD of the D3D functions; with share=0.0 the sheets hold only those; a unit with none gets no sheet.
@@ -171,7 +178,7 @@ def write(units, outdir, ctx, shaper, c, units_con, ix, per_part=3, share=None, 
             with open(os.path.join(outdir, name), 'w', encoding='utf-8') as fh:
                 fh.write(sheet)
             nb = len(sheet.encode('utf-8'))
-            rows.append(('%s\tunit %d\t%d B\tunread part %d/%d' % (name, u, nb, k, len(ps)), nb))
+            rows.append(('%s\tunit %d\t%d B\t%sunread part %d/%d' % (name, u, nb, (tags[u] + '\t') if tags and u in tags else '', k, len(ps)), nb))   # S112 BATCHPRIO: the tier column (qprio.py)
             files.append((u, name))
             nfunc += len(ad)
     if record:

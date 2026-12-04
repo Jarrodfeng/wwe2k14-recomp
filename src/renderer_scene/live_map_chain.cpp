@@ -117,11 +117,10 @@ bool LiveMapsHook::MeasureRimDepth(const SceneFrame& frame, const float vp[16], 
           slots.push_back(assets::Mul(sk, world));
         }
       if (slots.empty()) slots.push_back(world);
+      const ClothFrameRow* cloth_row = CasterClothRow(frame, uint32_t(&obj - frame.objects.data()), m);   // S112 CLOTHSHADOW: a cloth chunk drawn from the game's vertices is measured where it is drawn
       for (uint32_t i = 0; i < m.sample_count; ++i) {
-        const SamplePt& sp = cm->samples[size_t(m.sample_first) + i];
-        const assets::Matrix& mt = slots[std::min<size_t>(sp.slot, slots.size() - 1)];
         float q[3];
-        for (int k = 0; k < 3; ++k) q[k] = sp.p[0] * mt[size_t(k)] + sp.p[1] * mt[size_t(4 + k)] + sp.p[2] * mt[size_t(8 + k)] + mt[size_t(12 + k)];
+        SamplePoint(*cm, m, i, slots, cloth_row, frame.cloth_verts, mirror, q);
         q[1] *= mirror;
         float c[4];
         for (int k = 0; k < 4; ++k) c[k] = q[0] * vp[k] + q[1] * vp[4 + k] + q[2] * vp[8 + k] + vp[12 + k];

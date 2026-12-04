@@ -292,6 +292,25 @@ int main(int argc, char** argv) {
     Check(Name(g, 0) == 0 || g_plant_row, "bad.freed_descriptor: desc+52 == 0 gives no key (the model is not there)");
     Check(Name(g, 9) == 0, "bad.slot_9: not a slot");
   }
+  {   // S112 ALTINVIS: a character the game built from its /CASD/ parts (char+5072 != 0, sub_825A20A0 0x825A21EC) has no slot key, and the contributor names no pac for its body
+    Guest g; g.Init();
+    g.Seat(0, 13102, 0);
+    const uint32_t ch = Guest::Char(0);
+    auto rd = [&](uint32_t a, uint32_t& v) { return g.Read(a, v); };
+    Check(SlotKeyOf(rd, 0, ch) == 13102, "casd.stock_keyed: char+5072 unset keeps the stock key");
+    g.W(ch + 5072, 0);
+    Check(SlotKeyOf(rd, 0, ch) == 13102 && !BuiltFromCasd(rd, ch), "casd.flag_zero_keyed: char+5072 == 0 keeps the stock key");
+    g.W(ch + 5072, 1);
+    Check(SlotKeyOf(rd, 0, ch) == 0 && BuiltFromCasd(rd, ch), "casd.parts_built_no_key: char+5072 set gives no slot key (no chNNN.pac is named or asked early)");
+    const uint32_t kSkel = 0x61000000;
+    WrestlerContributor wt;
+    wt.SubmitModelLink(kSkel, 13102, 0, 0, 0x3, {}, 131);   // a verified body link of the same key (the route the slot key does not cover)
+    wt.SubmitSlotKey(kSkel, 13102);
+    wt.VerifyBodyLink(kSkel, true);
+    const bool named_before = wt.RecordCanName(kSkel);
+    wt.SubmitSlotKey(kSkel, 0, 0, 0, true);
+    Check(named_before && !wt.RecordCanName(kSkel), "casd.body_link_not_named: a verified link of a parts-built body no longer names it (the GuestModel rows are asked)");
+  }
   std::printf("%s\n", g_fail ? "SKY UNIT FAILED" : "SKY UNIT PASSED");
   return g_fail ? 1 : 0;
 }

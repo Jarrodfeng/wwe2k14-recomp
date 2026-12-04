@@ -1,0 +1,113 @@
+# harness: flags --wwe2k14_mods=true --wwe2k14_mods_dir=C:\Users\Jarrod\wwe2k14-recomp\out\l303_jukebox\mods --wwe2k14_entrance_music=true --wwe2k14_music_slots=true --wwe2k14_user_playlist=true
+# intent: mods on, music_slots on, user_playlist on
+# S112 jukebox CUSTOM MUSIC tab: the ONE menu check of JUKEBOX / JUKEPLAY / JUKEHEAD / JUKELEGEND (docs\research\s112\JUKE*.md, main 9c9586b45).
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_jukebox_check.txt')
+# DATA: the TEST mods folder out\l303_jukebox\mods = our own synthetic songs (never game files), made by
+#   py tools\audio\music_live_fixtures.py --out out\l303_jukebox
+# (2 new songs in music\new\, a replaced theme music\343.wav, 3 library songs; the real importer's cache). The choice file the tab writes
+# (music\jukebox_custom.txt) lands in that test folder; the save is the per-run mirror of userdata_frozen.
+# Steps: OPTIONS > MUSIC JUKEBOX; shot the first tab; RT = CUSTOM MUSIC tab; A on rows 0 and 1 (tick two); LT back; RB on the first tab
+# (untick every stock song: the leave then asks 53413, and the menu playlist holds only the custom tracks, so the main menu must pick one);
+# RT; RB (untick all custom), LB (tick all custom); X = PLAY preview on row 0, left to end by itself, B (GBF-6 release), X again (second preview), B stops it;
+# B = leave, 53413 YES; main menu, ~1200 frames. Run 7465 (first version, no self-ended preview): every step reached, 11 shots.
+# Read in the log: `[jukebox] CUSTOM MUSIC tab: N custom track(s)`, `[jukebox] CUSTOM MUSIC: N on`, `[jukebox] legend 74/75: + PREVIOUS TAB /
+# NEXT TAB at x`, `[jukebox] header: title 1 at x ...`, `CUSTOM MUSIC preview: new:...`, `menu playlist: N stock song(s) and M custom`,
+# `menu music: custom track ...`, `[user_playlist] jukebox plays ...`, `[music_singleton] ... released` (GBF-6, only after a track ended).
+# Syncs: the jukebox is a UIPR layout page with its own input mixin ([page+924]); no screen-text for our tab (TabTextFor is not noted), so each
+# press after a confirm is synced on `menu_page != 0` (the mixin dispatching) and the tab turns are read from the shots and the log.
+on_fail quit
+log s112 jukebox: start
+include boot_to_menu
+include menu_to_options
+press_until_state DOWN target 1316 12 30 5
+press_until_state A menu 1316 8 120 5
+wait_state menu_page !=0 600 2 optional
+log_state menu_page
+log_state menu_row
+log_state menu_rows
+wait_frames 120
+log s112 jukebox: first tab
+log_text 40
+screenshot jb1_first_tab
+# ---- RT: the CUSTOM MUSIC tab
+press RT
+wait_frames 90
+log s112 jukebox: RT pressed (CUSTOM MUSIC tab expected)
+log_state menu_row
+log_state menu_rows
+screenshot jb2_custom_tab
+# ---- tick two custom songs: A on row 0, DOWN, A on row 1
+press A
+wait_state menu_page !=0 300 2 optional
+wait_frames 30
+press DOWN
+wait_frames 30
+press A
+wait_state menu_page !=0 300 2 optional
+wait_frames 60
+log s112 jukebox: two custom rows ticked
+screenshot jb3_two_ticked
+# ---- LT: back to the game's tab (the tick after CUSTOM MUSIC stays)
+press LT
+wait_frames 90
+log s112 jukebox: LT pressed (first tab expected)
+screenshot jb4_lt_back
+# ---- RB on the game's tab: untick every stock song (the leave asks 53413; the menu playlist = the custom tracks only)
+press RB
+wait_frames 60
+log s112 jukebox: RB on the first tab (stock unticked)
+screenshot jb5_stock_unticked
+# ---- RT again; RB = untick all custom, LB = tick all custom
+press RT
+wait_frames 90
+press RB
+wait_frames 60
+log s112 jukebox: RB on CUSTOM MUSIC (untick all)
+screenshot jb6_custom_untick_all
+press LB
+wait_frames 60
+log s112 jukebox: LB on CUSTOM MUSIC (tick all)
+screenshot jb7_custom_tick_all
+# ---- PLAY (X) previews row 0 (l303_new_a, 20 s) and lets it END BY ITSELF (the XMP singleton release, GBF-6: src\music_singleton.h);
+# the song plays in host time, so the wait is frames enough for > 20 s at any fast-forward rate (run 7465: ~550 guest frames a second).
+# The page stays busy after the song's end (state 12, input ignored, legend BACK only: run 7467) until B; B's stop is the game's
+# sub_82ACCA50 with no bit 8, so the GBF-6 release line follows B (run 7467). Then PLAY again: a second custom preview plays only if the
+# singleton was released; B stops it (the page's cancel, 12 -> 13).
+press X
+wait_frames 240
+log s112 jukebox: preview running
+screenshot jb8_preview
+wait_frames 24000
+log s112 jukebox: first preview should have ended by itself (page still busy until B)
+screenshot jb8b_preview_ended
+press B
+wait_state menu_page !=0 300 2 optional
+wait_frames 120
+log s112 jukebox: B after the self-ended preview (the music_singleton release line expected here)
+press X
+wait_frames 240
+log s112 jukebox: second preview (needs the singleton released)
+screenshot jb8c_second_preview
+press B
+wait_state menu_page !=0 300 2 optional
+wait_frames 120
+log s112 jukebox: preview stopped
+screenshot jb9_after_preview
+# ---- leave: B, the 53413 save question, YES
+press_until_state B msgbox 2 3 150
+wait_frames 30
+log_state msgbox_text
+log_state msgbox_button
+screenshot jb10_save_box
+press_until_state LEFT msgbox_button 0 4 30
+press A
+wait_state menu 4 900
+log s112 jukebox: saved, OPTIONS
+include back_to_menu
+wait_state menu 1 600
+log s112 jukebox: main menu, waiting for the menu music
+wait_frames 1200
+screenshot jb11_main_menu
+log s112 jukebox: done
+wait_frames 10
+quit

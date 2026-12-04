@@ -1,0 +1,22 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=53 --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true
+# intent: fixed_seed 1, audio_mute on, owner on
+# S112 MINIREFL check, part 2 of 2: arena 53's slot 301 (Wall_Tron, entrance look only) is a stage piece the MINIREFL review found the fix
+# newly blends / tests (stage vertex alpha below 1). Shots on Bryan's tron and at entrance step 15. Part 1: s112_minirefl_raw.txt.
+# Question: does a53's Wall_Tron still look right in the entrance (no piece missing or see-through where it should be solid)?
+on_fail quit
+log bench: start scene s112_minirefl_a53
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_file 324.bik2 3600
+log scene=tron_324
+wait_frames 200
+screenshot ma_t_200
+wait_frames 400
+screenshot ma_t_600
+wait_state entrance_step_0 >=15 3600 2
+log scene=step15
+screenshot ma_s15
+log bench: done
+wait_frames 10
+quit

@@ -45,6 +45,7 @@
 #include "frame_stats.h"   // g_guest_frame
 #include "pacing_hooks.h"  // wwe2k14_entrance_60fps
 #include "step_rate.h"     // g_entrances, g_game_word, g_applied_hz
+#include "camera_cut_ahead.h"  // SampleAhead: the camera cut hold's read of the evens (S112 CUTSTUTTER3), first in both sampler hooks
 
 REXCVAR_DECLARE(bool, wwe2k14_fix_secondary_motion);
 REXCVAR_DECLARE(double, wwe2k14_fix_secondary_motion_min);
@@ -219,6 +220,7 @@ inline void Sample(PPCContext& ctx, uint8_t* base) {
 }  // namespace wwe2k14::motion_fix
 
 REX_HOOK_RAW(sub_823D91C8) {
+  wwe2k14::camera_cut::SampleAhead<__imp__sub_823D91C8, true>(ctx, base);
   if (!REXCVAR_GET(wwe2k14_fix_secondary_motion) || !wwe2k14::motion_fix::ConsoleShowsEvenFramesOnly()) {
     __imp__sub_823D91C8(ctx, base);
     return;
@@ -226,6 +228,7 @@ REX_HOOK_RAW(sub_823D91C8) {
   wwe2k14::motion_fix::Sample<__imp__sub_823D91C8, true>(ctx, base);
 }
 REX_HOOK_RAW(sub_823D9608) {
+  wwe2k14::camera_cut::SampleAhead<__imp__sub_823D9608, false>(ctx, base);
   if (!REXCVAR_GET(wwe2k14_fix_secondary_motion) || !wwe2k14::motion_fix::ConsoleShowsEvenFramesOnly()) {
     __imp__sub_823D9608(ctx, base);
     return;

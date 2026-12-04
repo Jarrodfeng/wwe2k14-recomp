@@ -167,15 +167,24 @@ inline size_t ChooseSong(const std::vector<std::pair<std::string, std::string>>&
 }
 
 // ---- when the frame check stops the music (review S1, lane 291) ----
-// The playlist plays at an entrance (in-game sequence 9) AND in the Create-an-Entrance editor's preview (sequence 25).
-// It stops when the sequence it started in is left, or when the match clock runs. `play_seq` = the sequence at Play
-// (-1 = it could not be read then: the entrance's 9), `seq` = now (-1 = unreadable now: counts as left, as before).
-enum class StopWhy { None, SequenceLeft, MatchStarted };
-inline StopWhy ShouldStop(int32_t play_seq, int32_t seq, uint32_t clock) {
+// The playlist plays in a match (in-game sequence 9: the winner's post-match theme, an entrance) AND in the Create-an-Entrance
+// editor's preview (sequence 25). The game stops its USER PLAYLIST song itself: the music manager's track stop (sub_82ACCA50) calls
+// the XMP player's Stop (slot 4, sub_82AF6DF8 -> XMPStop sub_82E1A220, our hook) while the status says playing. Our frame rule only
+// catches a sequence that is left without that Stop. (S112 MODVICTORY review: the old second rule, "the match clock runs", stopped the
+// winner's post-match theme 6 ms after it started: the clock runs at every match end.) `play_seq` = the sequence at Play (-1 = it could
+// not be read then: the match's 9), `seq` = now (-1 = unreadable now: counts as left, as before).
+enum class StopWhy { None, SequenceLeft };
+inline StopWhy ShouldStop(int32_t play_seq, int32_t seq) {
   if (play_seq < 0) play_seq = 9;
-  if (seq != play_seq) return StopWhy::SequenceLeft;
-  if (clock > 0) return StopWhy::MatchStarted;
-  return StopWhy::None;
+  return seq != play_seq ? StopWhy::SequenceLeft : StopWhy::None;
+}
+// The frame rule (src\user_playlist.h OnFrame). A wrestler's / the editor's song: ShouldStop. A jukebox track (S112 JUKEPLAY, the menus'
+// music, src\jukebox_play.h): never stopped by the frame. It runs across menu sequences as the game's own menu songs do (the menu music
+// manager is the audio manager's, not a sequence's), and the game stops it itself through its track stop (sub_82ACCA50 -> the XMP
+// player's Stop -> our XMPStop hook): a mode or the jukebox's preview taking the music, and launch_match (sub_827DD0B0), which stops the
+// menu manager (sub_824F7548(1)) before it switches to the match sequence.
+inline StopWhy FrameStop(bool jukebox, int32_t play_seq, int32_t seq) {
+  return jukebox ? StopWhy::None : ShouldStop(play_seq, seq);
 }
 
 // What the machine drives. The real one is the Media Foundation worker (src\user_playlist.h); the host test has a fake.
@@ -236,6 +245,18 @@ class Machine {
     const auto it = std::find(songs_.begin(), songs_.end(), file);
     if (it == songs_.end()) return 1;
     return PlayLocked(size_t(it - songs_.begin()), single);
+  }
+  // S112 JUKEPLAY: one file outside the list (a jukebox custom track), single mode: its end = Idle. 1 = gone or refused (stays Idle).
+  uint32_t PlayFile(const std::filesystem::path& file) {
+    std::lock_guard lock(m_);
+    if (state_ != State::Idle) player_.Stop();
+    state_ = State::Idle;
+    single_ = true;
+    if (!exists_(file)) return 1;
+    ++token_;
+    if (!player_.Start(file, token_, volume_)) return 1;
+    index_ = size_t(-1), current_ = file, state_ = State::Playing;
+    return 0;
   }
   uint32_t PlayLocked(size_t first, bool single) {
     if (state_ != State::Idle) player_.Stop();

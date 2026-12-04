@@ -252,6 +252,7 @@ VkPipeline Renderer::Impl::BuildPipeline(const DrawState& state, uint32_t pass_c
   last_build_ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - create_start).count());  // lane 276
   const double build_ms = double(last_build_ns) / 1e6;
   if (building_prebuilt) Log("[rdr] pipeline prebuilt from the list: program %s, class %u, %.2f ms", program.name ? program.name : "?", pass_class, build_ms);
+  else if (building_declared) Log("[rdr] pipeline prepared for our own draw: program %s, class %u, %.2f ms", program.name ? program.name : "?", pass_class, build_ms);   // S112 OWNPIPES
   else Log("[rdr] pipeline built on demand: program %s, class %u, %.2f ms", program.name ? program.name : "?", pass_class, build_ms);
   crumb_ring.NoteBuilt(serial, state.program, uint8_t(pass_class));  // S102 D1: the last pipelines built, named in a lost device's dump
   if (crumb) ++crumb->built;

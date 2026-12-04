@@ -36,6 +36,17 @@ static void Check(bool ok, const char* name, const char* what) {
   if (!ok) ++g_fail;
 }
 
+// S112 TRONMP4: SigDebounce::Step, or with planted twin 18 the rule before TRONMP4 (a guest-frame gap restarts the count), run on the same struct.
+static bool Step18(rdr_scene::rf::c::SigDebounce& d, uint64_t cur, uint64_t sig, uint64_t frame, uint32_t k) {
+  if (g_plant != 18) return d.Step(cur, sig, frame, k);
+  if (sig == cur) { d.active = false; return false; }
+  if (!d.active || d.pending != sig) { d.active = true, d.pending = sig, d.seen = 1, d.first_frame = d.last_frame = frame; return k <= 1; }
+  if (frame == d.last_frame) return d.seen >= k;
+  if (frame != d.last_frame + 1) { d.seen = 1, d.first_frame = frame; d.last_frame = frame; return k <= 1; }
+  d.last_frame = frame, ++d.seen;
+  return d.seen >= k;
+}
+
 // What the hook does for one frame with the planted faults applied.
 static OwnedPassStamp Node(Pass p, uint64_t frame, bool on) {
   if (g_plant == 2 || g_plant == 5) {   // the faults live in a copy of the decision
@@ -184,6 +195,16 @@ int main(int argc, char** argv) {
     for (uint32_t f = 0; f + 1 < K; ++f) h.Step(1, 2, 400 + f, K);
     h.Step(1, 1, 400 + K - 1, K);   // the old signature is back: the count resets
     Check(!h.Step(1, 2, 400 + K, K) || K <= 1, "debounce_resets", "going back to the built signature restarts the count");
+    // S112 TRONMP4: a phone that drops guest ticks (report 027: 3575 of 47264) asks on every other guest frame or so. Each frame SEEN with the new signature counts; a gap is no flap.
+    SigDebounce gd;
+    bool gap_early = false;
+    for (uint32_t f = 0; f + 1 < K; ++f) gap_early |= Step18(gd, 1, 2, 500 + 2 * f, K);
+    const bool gap_late = Step18(gd, 1, 2, 500 + 2 * (K - 1), K);
+    Check(!gap_early && gap_late, "debounce_gaps", "a new signature seen on every other guest frame rebuilds on its K-th frame seen, not before");
+    SigDebounce gf;
+    bool gap_flap = false;
+    for (uint32_t f = 0; f < 40; ++f) gap_flap |= Step18(gf, 1, (f & 1) ? 2 : 3, 600 + 2 * f, K);   // A B A B on the frames seen, a gap between each
+    Check(!gap_flap, "debounce_gap_flap", "a signature that flaps between the frames seen, with gaps, still never rebuilds");
   }
 
   // 6. a double: a stamp Ours with the stream also holding the pass

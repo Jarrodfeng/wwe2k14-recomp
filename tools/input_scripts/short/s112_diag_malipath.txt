@@ -1,0 +1,12 @@
+# harness: flags --wwe2k14_rdr_bc_decode=2 --wwe2k14_rdr_dynamic_state=1 --wwe2k14_s101_promotions=true
+# S112 MALIROWS diagnosis, fast-forwarded (report 005: Mali-G610 r38p1 reads ROWS BLACK for the whole boot)
+# Question: on the PC, with the two Mali-only paths forced (BC textures decoded on the CPU at upload, and the dynamic-state mask
+# limited to raster only = 0x1 as on Mali r38p1), does F stay black at boot? Read the `[host][boot-diag N]` lines (PC normally:
+# ROWS BLACK at ~frame 30-50, then AFTER OUR PASS by ~frame 120) and the main-menu shot.
+on_fail quit
+log malipath: start
+include boot_to_menu
+wait_state menu 1 1200 30
+screenshot malipath_main_menu
+log malipath: main menu
+quit

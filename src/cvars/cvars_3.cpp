@@ -554,8 +554,9 @@ REXCVAR_DEFINE_STRING(wwe2k14_thread_placement_mode, "affinity", "wwe2k14",
 REXCVAR_DEFINE_BOOL(wwe2k14_tron_export_debug, false, "wwe2k14",
                     "Tron previews: log the first frames' buffer bookkeeping (index before / after, mean Y of each buffer)");
 REXCVAR_DEFINE_BOOL(wwe2k14_tron_export_media_mp4, false, "wwe2k14",
-                    "Tron previews (Session 98): also write every multi-frame stage movie as DIR/evtmov/GROUP_Mnnn.mp4 (the whole "
-                    "movie; alpha ones flattened over black), which the asset viewer plays on the walls / pillars / mini-tron. "
+                    "Tron previews (Session 98): also write the multi-frame stage movies of the groups the asset viewer plays (MOV, "
+                    "MVSW, MVSB, MVAB: the walls and the mini-tron; S112 TRONBUILD) as DIR/evtmov/GROUP_Mnnn.mp4 (the whole movie; "
+                    "alpha ones flattened over black). MOVT / MOVN / MOVL stay stills. "
                     "Default false (harness / census / reference runs only want the stills); the launcher's Build previews passes true");
 
 //@ src/tron_shim.h | - | -

@@ -182,9 +182,10 @@ inline uint64_t Start(music::Kind owner, const std::filesystem::path& file, uint
   return Player().Start(owner, ResolvePlayable(file), token, volume);
 }
 inline void Pause(bool paused) { Player().Pause(paused); }
-inline bool Stop(music::Kind kind = music::Kind::Any) { return Player().Stop(kind); }
+inline bool Stop(music::Kind kind = music::Kind::Any, uint32_t fade_frames = music::kFadeFrames) { return Player().Stop(kind, fade_frames); }
 inline music::State StateOf(music::Kind kind) { return Player().GetState(kind); }
 inline void SetVolume(float v) { Player().SetVolume(v); }
+inline void SetDry(uint64_t gen, bool dry) { Player().SetDry(gen, dry); }  // S112 VICTORYMGR: the game's music reverb switch
 
 // Drain the end-of-song events. The handler sees every event (all kinds); the entrance player's own handler is in
 // src\entrance_music.h. Logs each one.

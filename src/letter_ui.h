@@ -36,9 +36,11 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
+#include "frame_stats.h"  // g_guest_frame (S112 LETTERTAP: a strip's hit area is live for two frames after its draw)
 #include "guest_call.h"
 #include "letter_jump.h"
 #include "letter_ui_core.h"
@@ -83,6 +85,7 @@ struct Slot {
   int side = 1;
   bool top = false, has_row2 = false, pills = false;
   float cur_dx = 0;  // the current letter's x from the text's centre (UnderlineOffset)
+  StripTokens tokens;  // S112 LETTERTAP: the bottom row's tokens from the text's centre (TokensFor: the same run as cur_dx)
 };
 inline Slot g_slot[kSlots];
 inline std::atomic<uint32_t> g_anchor[kSlots];  // published for the draw hook: the anchor child
@@ -93,6 +96,13 @@ inline uint32_t g_layout_gen = 0;
 inline std::atomic<bool> g_logged_first{false};
 inline thread_local int g_draw_depth = 0;
 inline thread_local int g_cur_panel = -1;       // the slot whose bar group element the game is drawing right now
+// S112 LETTERTAP: each slot's strip as last drawn (the draw's placement and group place), for the mouse / touch (StripsForMouse); frame = that draw's guest frame.
+struct Pub {
+  PlacedStrip strip;
+  uint64_t frame = 0;
+};
+inline std::mutex g_pub_mutex;
+inline Pub g_pub[kSlots];
 
 inline float RdF(uint8_t* base, uint32_t a) {
   const uint32_t v = seats::U32(base, a);
@@ -187,8 +197,11 @@ inline uint64_t Mix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ull;
 inline void Deactivate(int k) {
   Slot& s = g_slot[k];
   s.active = false, s.built = false, s.dumped = false, s.log_world = false, s.key = 0, s.anchor = 0, s.bar = 0;
+  s.tokens = StripTokens();
   g_anchor[k].store(0, std::memory_order_relaxed);
   g_bar[k].store(0, std::memory_order_relaxed);
+  std::lock_guard lock(g_pub_mutex);
+  g_pub[k] = Pub();  // S112 LETTERTAP: no strip, no hit area
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the dump
@@ -322,7 +335,9 @@ inline void OnTick(PPCContext& ctx, uint8_t* base, uint32_t panel) {
   if (!letter_jump::LettersOf(call, base, panel, pl)) pl = letter_jump::PanelLetters();
   const std::string row2 = StripRow2(pl.present, pl.cur, box, L.dim, !pills);
   const std::string row1 = (box == Box::Regular) ? StripRow1(g.tab == 3, page, pages) : std::string();
-  s.cur_dx = UnderlineOffset(RunFor(pl.present, pl.cur, box, L, box == Box::Regular ? L.text_scale : L.small_scale, !pills));
+  const float run_scale = box == Box::Regular ? L.text_scale : L.small_scale;
+  s.cur_dx = UnderlineOffset(RunFor(pl.present, pl.cur, box, L, run_scale, !pills));
+  s.tokens = TokensFor(pl.present, pl.cur, box, L, run_scale, !pills);  // S112 LETTERTAP: the tokens a click / tap can take, from the same run
   if (!s.pool) s.pool = seats::Alloc(nullptr, kParts * kElemSize + 2 * 512);
   if (!s.pool) return;
   for (int i = 0; i < kParts; ++i) s.copy[i] = s.pool + kElemSize * uint32_t(i);
@@ -382,6 +397,16 @@ inline void OnDraw(PPCContext& ctx, uint8_t* base, uint32_t r3, uint32_t r4, uin
     if (!logged.exchange(true)) REXLOG_WARN("[wwe2k14][letter_ui] letter strip: the box is too narrow for its end pieces (box {:.1f} x {:.1f}, caps {:.1f} + {:.1f}, mid_min {:.1f})", p.w, p.h, b.left_cap, b.right_cap, L.mid_min);
     g_draw_depth--;
     return;
+  }
+  {  // S112 LETTERTAP: where this strip is drawn, for the mouse / touch: the box and tokens of the placement above, with the place of the group the copies are
+     // drawn in (the context r3: + 192 / 196 its origin, + 208 / 212 its scale; a copy's place = origin + its x times the scale, the leaf draw's own sum)
+    Pub pub;
+    pub.strip.mixin = s.panel + 44;  // the panel's input mixin (letter_jump: panel = mixin - 44)
+    pub.strip.ox = RdF(base, r3 + 192), pub.strip.oy = RdF(base, r3 + 196), pub.strip.sx = RdF(base, r3 + 208), pub.strip.sy = RdF(base, r3 + 212);
+    pub.strip.area = AreaFor(p, s.tokens, s.pills);
+    pub.frame = g_guest_frame.load(std::memory_order_relaxed);
+    std::lock_guard lock(g_pub_mutex);
+    g_pub[k] = pub;
   }
   {  // the box: left cap position, middle, right cap position (the middle first: the caps cover its ends)
     const int lp = b.swap ? int(kR) : int(kL), rp = b.swap ? int(kL) : int(kR);
@@ -447,6 +472,18 @@ inline void OnDraw(PPCContext& ctx, uint8_t* base, uint32_t r3, uint32_t r4, uin
     call(__imp__sub_823C54C8, {r3, s.copy[part], r5});
   }
   g_draw_depth--;
+}
+
+// S112 LETTERTAP: any thread: the strips drawn in the last two guest frames (their hit areas), for the mouse / touch (src\mouse_letter_strip.h g_strip_source =
+// &StripsForMouse, set by the app's install). None = no strip on screen (a panel not picking, the screen closed, --wwe2k14_letter_ui off).
+inline StripSet StripsForMouse() {
+  static_assert(kMaxStrips >= kSlots);
+  StripSet out;
+  const uint64_t now = g_guest_frame.load(std::memory_order_relaxed);
+  std::lock_guard lock(g_pub_mutex);
+  for (int k = 0; k < kSlots; ++k)
+    if (g_pub[k].strip.area.set && now <= g_pub[k].frame + 2) out.s[out.n++] = g_pub[k].strip;
+  return out;
 }
 
 }  // namespace wwe2k14::letter_ui

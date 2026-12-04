@@ -259,6 +259,17 @@ class Renderer {
   void FlushPipelineStore();
   // Builds every listed pipeline that can be built now (render thread); `max_ms` 0 = all. Returns how many are left (unresolved ones included).
   size_t PrebuildPipelines(uint32_t max_ms = 0);
+  // S112 OWNPIPES (docs\research\s112\OWNPIPES.md): a pipeline one of OUR draws will ask for, declared by that draw's own code (its program, layout and the state function the draw
+  // itself records with), so it exists before any scene asks for it, whatever the pipeline store or the seed hold. Any thread; queued, and built at the start of the next
+  // RenderFrame on the render thread (store on or off, scene live or not; logged "pipeline prepared for our own draw"). `color` / `depth` / `samples` describe the targets
+  // the draw is recorded into (the pass class, as RecordPass makes it from the target images; depth = Format::Depth, this device's depth format).
+  struct PipelineTargets {
+    Format color[kMaxColorTargets] = {};
+    uint8_t color_count = 0;
+    bool depth = false;
+    uint8_t samples = 1;
+  };
+  void PreparePipeline(const DrawState& state, const PipelineTargets& targets);
   // Writes the list and the driver cache now (also done at shutdown and every 30 s while pipelines were built).
   void SavePipelineStore();
   struct PipelineStoreCounts {

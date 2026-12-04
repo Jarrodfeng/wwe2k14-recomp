@@ -1,0 +1,200 @@
+# harness: flags --wwe2k14_fixed_seed=1 --audio_mute=true --wwe2k14_events=true --wwe2k14_replay_mode=true
+# intent: fixed_seed 1, audio_mute on, replay_mode on
+# S112 LOGOSTORE check, part 1 of 2 (Jarrod's option B: any number of 256x256 logos on a Created Superstar, high and low mixed, no 6597 / 6598 /
+# 6599 box; docs\research\s112\LOGOSTORE.md, LOGOHOOKS.md "Proof run", LOGOWARN.md). Part 2 (the match): s112_logostore_match.txt.
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_logostore_check.txt') -Data userdata_logostore
+# DATA: out\bench\userdata_logostore = the frozen mirror + three of our own pictures written by the launchers' logo writer, one call each:
+#   pwsh -NoProfile -File tools\tests\logo_write_test.ps1 -WriteInto out\bench\userdata_logostore -Picture PNG [-Size 128|256] -FromFrozen
+# Create-a-Logo slot 1 = the frozen save's own 256x256, slot 2 = a 256x256 (red disc "HI-2"), slot 3 = a 256x256 (blue disc "HI-3"), slot 4 = a
+# 128x128 (green disc "LO"); the CUSTOM LOGO DATA carousel lists them 1/4..4/4 in that order.
+# Steps: a NEW superstar; CLOTHING > LOWER BODY > EDIT LAYERS > EDIT PARTS > TRUNKS & UNDERWEAR > style 1 > LOGOS > CUSTOM LOGO DATA, four times
+# (slot 1 = 1st 256, slot 2 = 2nd 256, slot 4 = the 128 (the mixing), slot 3 = the 3rd 256), a shot after each; ACCEPT = the EDIT PARTS list
+# with the four layers (shot ls_layers); OTHER > ACCEPT > the "No changes ... Entrance or Cinematic Attire" box (text 6648) YES > ROSTER
+# APPLICATION FORM > ACCEPT = the save; back in: SUPERSTAR > EDIT > slot 1 > EDIT > ORIGINAL > EDIT > the same list (shot ls_reentry).
+# Read in the log: `[logo store] guest copy of logo ...` per side logo, `[logo store] saved N logos past the console's as sidecar ...` at the
+# save, `[logo store] block ...: N logos past the console's from sidecar ...` at the re-entry, no `[msgbox]` 6597 / 6598 / 6599, no crash.
+# Editor map (live runs 7458-7460, 2026-12-04): the template list and every editor tab are menu_page 0x821BB310 (template list rows 3; tabs
+# HEAD 9 (8 when editing a saved superstar), BODY 6, CLOTHING 4, OTHER 9; LOWER BODY's list 7); EDIT LAYERS 0x821BEA08; EDIT PARTS 0x821BEB98;
+# the style carousel 0x821C0800; the part page and the logo categories 0x821C14A8 (rows 4 / rows 5); the logo carousel 0x821C1738; A on the
+# placement page 0x821C1298 = the layer, back on the categories. B on the part page CANCELS the part's edits (run 7460: two placed logos gone):
+# the part page's ACCEPT (row 3) keeps them. The OTHER tab gives no menu_row (unreadable after the first move); it opens on row 0, UP = ACCEPT.
+# The logo carousel: it opens on 1/4 every time (runs 7458-7463), it PREVIEWS the logo under its cursor on the body (the put runs on the
+# preview: runs 7459 / 7463 crashed passing over the 3rd 256), and its menu_row (a 2-row mixin) toggles on every press even when the panel
+# refuses the step (a step running: a press within ~10 frames of the last one is dropped, run 7461), so it is no step counter: the steps are
+# timed in guest frames (replay mode, det_frames) after a settle, and every apply is read back from its shot and the guest-copy line.
+# Path from 1/4: none = 1/4; DOWN = 2/4; UP = 4/4; UP x2 = 3/4 (passing 4/4 only).
+on_fail quit
+log bench: start scene s112_logostore_check
+include boot_to_menu
+include menu_to_creations
+press_until_state A menu 14 5 120
+wait_text NEW 300
+press_until_state A seq 76 5 120
+wait_state menu_page 0x821BB310 3600
+wait_state menu_rows 3 3600
+press A
+wait_state menu_rows 9 3600
+press_until_state RB menu_rows 6 5 90
+press_until_state RB menu_rows 4 5 90
+press_until_state DOWN menu_row 3 6 30
+press A
+wait_state menu_rows 7 600
+press_until_state DOWN menu_row 6 8 30
+press A
+wait_state menu_page 0x821BEA08 600
+press A
+wait_state menu_page 0x821BEB98 600
+press_until_state DOWN menu_row 8 10 30
+press A
+wait_state menu_page 0x821C0800 600
+press A
+wait_state menu_page 0x821C14A8 600
+press_until_state DOWN menu_row 1 6 30
+press A
+wait_state menu_rows 5 600
+# ---- logo 1: carousel 1/4, the frozen save's 256x256 (the block's first high entry)
+log logostore: apply 1 (1/4, 256x256)
+press_until_state DOWN menu_row 4 8 30
+press A
+wait_state menu_page 0x821C1738 600
+wait_frames 150
+press_until_state A menu_page 0x821C1298 5 150
+press L_LEFT 50 10
+press A
+wait_state menu_page 0x821C14A8 600
+wait_state menu_rows 5 600
+wait_frames 90
+screenshot ls_apply1
+# ---- logo 2: carousel 2/4 (opens on 1/4, DOWN), HI-2 256x256 (the block's second high entry: the console's limit)
+log logostore: apply 2 (2/4, 256x256)
+press_until_state DOWN menu_row 4 8 30
+press A
+wait_state menu_page 0x821C1738 600
+wait_frames 150
+press DOWN
+wait_frames 60
+press_until_state A menu_page 0x821C1298 5 150
+press L_RIGHT 90 10
+press A
+wait_state menu_page 0x821C14A8 600
+wait_state menu_rows 5 600
+wait_frames 90
+screenshot ls_apply2
+# ---- logo 3: carousel 4/4 (UP from 1/4), LO 128x128: a low logo on a high-owned store (the mixing; run 7460: placed, sidecar, re-entry)
+log logostore: apply 3 (4/4, 128x128)
+press_until_state DOWN menu_row 4 8 30
+press A
+wait_state menu_page 0x821C1738 600
+wait_frames 150
+press UP
+wait_frames 60
+press_until_state A menu_page 0x821C1298 5 150
+press L_DOWN 60 10
+press A
+wait_state menu_page 0x821C14A8 600
+wait_state menu_rows 5 600
+wait_frames 90
+screenshot ls_apply3
+# ---- logo 4: carousel 3/4 (UP x2 from 1/4), HI-3: the THIRD 256x256 (side index 2; runs 7458 / 7459 / 7463 crashed when it was put)
+log logostore: apply 4 (3/4, the third 256x256)
+press_until_state DOWN menu_row 4 8 30
+press A
+wait_state menu_page 0x821C1738 600
+wait_frames 150
+press UP
+wait_frames 60
+press UP
+wait_frames 60
+press_until_state A menu_page 0x821C1298 5 150
+press L_UP 40 10
+press A
+wait_state menu_page 0x821C14A8 600
+wait_state menu_rows 5 600
+wait_frames 90
+screenshot ls_apply4
+# ---- the part page's ACCEPT: the EDIT PARTS list with the four layers (rows 10..13 CUSTOM LOGO DATA)
+press_until_state B menu_rows 4 4 120
+press_until_state DOWN menu_row 3 6 30
+press A
+wait_state menu_page 0x821BEB98 600
+wait_frames 200
+log logostore: four layers on, EDIT PARTS
+screenshot ls_layers
+# ---- S112 LOGOPREVIEW2: the layer preview (bottom-left) for each logo layer; rows 10 / 11 = the console's two high entries,
+# rows 12 (the 128, past the block) and 13 (the third 256) = side logos, previewed through our one texture. The cursor sits on row 9
+# (TRUNKS) after the ACCEPT; this list's menu_row does not count its rows (run 7478: 5 on row 9), so one timed DOWN per row, read from the shot.
+press DOWN 6 20
+wait_frames 60
+screenshot ls_prev10
+press DOWN 6 20
+wait_frames 60
+screenshot ls_prev11
+press DOWN 6 20
+wait_frames 60
+screenshot ls_prev12
+press DOWN 6 20
+wait_frames 60
+screenshot ls_prev13
+# ---- save: EDIT LAYERS > LOWER BODY list > RB = OTHER > UP = ACCEPT > the box (YES) > the form's ACCEPT (row 12)
+press_until_state B menu_page 0x821BEA08 4 120
+press_until_state B menu_rows 7 4 120
+press_until_text RB 4 120 6 MENU SCREEN POSE
+wait_frames 90
+press UP
+wait_frames 60
+press A
+wait_state msgbox 2 900
+assert_state msgbox_text 6648
+press_until_state LEFT msgbox_button 0 4 30
+press A
+wait_text ROSTER APPLICATION FORM 900
+wait_state menu_page 0x821BFB00 600
+press_until_state UP menu_row 12 4 30
+log logostore: SAVE now
+press A
+wait_state menu 1 7200
+log logostore: saved, main menu
+# ---- re-enter: SUPERSTAR > EDIT > slot 1 > EDIT > ORIGINAL > EDIT > CLOTHING > LOWER BODY > EDIT LAYERS > EDIT PARTS
+include menu_to_creations
+press_until_state A menu 14 5 120
+wait_text EDIT 300
+press_until_state DOWN menu_row 1 4 30
+press A
+wait_state menu_page 0x821BAFD8 3600
+wait_state menu_rows 10 600
+press_until_state A menu_rows 3 5 120
+press_until_state A menu_rows 4 5 120
+press_until_state A menu_rows 2 5 120
+press A
+wait_state menu_page 0x821BB310 3600
+wait_state menu_rows 8 3600
+press_until_state RB menu_rows 6 5 90
+press_until_state RB menu_rows 4 5 90
+press_until_state DOWN menu_row 3 6 30
+press A
+wait_state menu_rows 7 600
+press_until_state DOWN menu_row 6 8 30
+press A
+wait_state menu_page 0x821BEA08 600
+press A
+wait_state menu_page 0x821BEB98 600
+wait_frames 200
+log logostore: re-entered, EDIT PARTS
+screenshot ls_reentry
+# the list opens on row 1 (SIZE): 12 timed DOWNs to row 13, the third 256 (a side logo read back from the sidecar)
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+press DOWN 6 20
+wait_frames 60
+screenshot ls_reentry_prev13
+log bench: done
+quit

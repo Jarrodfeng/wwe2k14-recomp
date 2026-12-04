@@ -469,6 +469,54 @@ static void TestChain(const fs::path& dir) {
   rex::perf::audio::SetInject(nullptr, &p);
 }
 
+// S112 VICTORYMGR review: SetDry(gen, true) keeps that one song out of the chain (the game posted Bypass_Music_Reverb for its track);
+// the next song (another gen) goes through the chain again.
+static void TestDry(const fs::path& dir) {
+  std::printf("[dry] SetDry(gen): that song skips the chain, the next one does not\n");
+  const fs::path w = dir / "tone48.wav";
+  MusicPlayer p;
+  Sim sim;
+  rex::perf::audio::SetTap(&Sim::TapFn, &sim);
+  rex::perf::audio::SetInject(&MusicPlayer::InjectThunk, &p);
+  Chain half;
+  half.process = [](void*, float* l, float* r, uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) l[i] *= 0.5f, r[i] *= 0.5f;
+  };
+  p.SetChain(&half);
+  auto rms_now = [&] {
+    std::vector<float> v;
+    for (int f = 0; f < 30; ++f) {
+      sim.Frame();
+      for (uint32_t i = 0; i < N; ++i) v.push_back(sim.AddedL(i));
+    }
+    return Rms(v.data(), v.size());
+  };
+  const double full = 0.5 / std::sqrt(2.0);
+  const uint64_t g = p.Play(w, Kind::Entrance, 1.0f, 1);
+  p.SetDry(g, true);
+  CHECK(WaitState(p, Kind::Entrance, State::Playing, sim), "dry song");
+  Settle();
+  for (int i = 0; i < 8; ++i) sim.Frame();
+  const double dry = rms_now();
+  CHECK(std::fabs(dry - full) < 0.004, "SetDry(gen, true): the song is not halved by the chain (rms %.4f)", dry);
+  p.SetDry(g, false);
+  for (int i = 0; i < 4; ++i) sim.Frame();
+  const double wet = rms_now();
+  CHECK(std::fabs(wet - 0.5 * full) < 0.004, "SetDry(gen, false): the chain again (rms %.4f)", wet);
+  p.SetDry(g, true);
+  p.Play(w, Kind::Entrance, 1.0f, 2);
+  CHECK(WaitState(p, Kind::Entrance, State::Playing, sim), "next song");
+  Settle();
+  for (int i = 0; i < 8; ++i) sim.Frame();
+  const double next = rms_now();
+  CHECK(std::fabs(next - 0.5 * full) < 0.004, "a dry song's switch does not reach the next song (rms %.4f)", next);
+  p.Stop();
+  for (int i = 0; i < 6; ++i) sim.Frame();
+  p.SetChain(nullptr);
+  rex::perf::audio::SetTap(nullptr, &sim);
+  rex::perf::audio::SetInject(nullptr, &p);
+}
+
 static void TestPauseApi(const fs::path& dir) {
   std::printf("[Pause(bool)/Start(token)] lane 282's PlayerIf shape; coalescing\n");
   const fs::path w = dir / "ramp.wav";
@@ -509,17 +557,15 @@ static void TestPauseApi(const fs::path& dir) {
 static void TestStopRule() {
   std::printf("[stop rule] cvar OFF is exactly the old rule; ON stops by the start sequence\n");
   // OFF (mix_on = false): seq != 9 stops, even when the song started in seq 5; start_seq is ignored
-  CHECK(EntranceShouldStop(false, true, 5, 5, true, 0), "OFF: seq 5 (start 5) must stop (old rule: seq != 9)");
-  CHECK(!EntranceShouldStop(false, true, 9, 5, true, 0), "OFF: seq 9 keeps playing");
-  CHECK(EntranceShouldStop(false, true, 9, 9, true, 7), "OFF: the match clock running stops");
-  CHECK(EntranceShouldStop(false, false, 0, 9, false, 0), "OFF: unreadable sequence stops (old rule)");
+  CHECK(EntranceShouldStop(false, true, 5, 5), "OFF: seq 5 (start 5) must stop (old rule: seq != 9)");
+  CHECK(!EntranceShouldStop(false, true, 9, 5), "OFF: seq 9 keeps playing");
+  CHECK(EntranceShouldStop(false, false, 0, 9), "OFF: unreadable sequence stops (old rule)");
   // ON
-  CHECK(!EntranceShouldStop(true, true, 5, 5, true, 12345), "ON: started in 5, still 5: plays (clock ignored outside seq 9)");
-  CHECK(EntranceShouldStop(true, true, 6, 5, true, 0), "ON: left the start sequence");
-  CHECK(!EntranceShouldStop(true, true, 9, 9, true, 0), "ON: entrance in 9 plays");
-  CHECK(EntranceShouldStop(true, true, 9, 9, true, 3), "ON: match clock stops a seq-9 song");
-  CHECK(EntranceShouldStop(true, true, 9, -1, true, 3) && !EntranceShouldStop(true, true, 9, -1, true, 0), "ON, start unknown: old rule");
-  CHECK(EntranceShouldStop(true, true, 5, -1, true, 0), "ON, start unknown, seq 5: old rule stops");
+  CHECK(!EntranceShouldStop(true, true, 5, 5), "ON: started in 5, still 5: plays");
+  CHECK(EntranceShouldStop(true, true, 6, 5), "ON: left the start sequence");
+  CHECK(!EntranceShouldStop(true, true, 9, 9), "ON: a seq-9 song plays on (S112 VICTORYTHEME2: the game's own stop ends it, no clock rule)");
+  CHECK(!EntranceShouldStop(true, true, 9, -1), "ON, start unknown, seq 9: old rule plays");
+  CHECK(EntranceShouldStop(true, true, 5, -1), "ON, start unknown, seq 5: old rule stops");
 }
 
 static void TestHighRates(const fs::path& dir) {
@@ -1113,6 +1159,92 @@ static void TestMf(const fs::path& dir) {
 }
 #endif
 
+// S112 MODVICTORY review: the events of one song come in the order they happened. A song that started (the decoder opened it and the
+// audio thread played it) and was then stopped before anyone polled reports Started THEN Stopped, never a Started after its Stopped
+// (the post-match log of report 027 showed "playlist song 3 started" after "playlist song 3 stopped").
+static void TestEventOrder(const fs::path& dir) {
+  std::printf("[order] Started before Stopped, nothing after the Stopped\n");
+  MusicPlayer p;
+  Sim sim;
+  rex::perf::audio::SetInject(&MusicPlayer::InjectThunk, &p);
+  for (int round = 0; round < 3; ++round) {
+    const uint64_t base = p.FramesPlayed();  // counts since construction
+    p.Start(Kind::Playlist, dir / "tone48.wav", 3, 1.0f);
+    for (int t = 0; t < 3000 && p.FramesPlayed() == base; ++t) {  // played, without polling (PollEvent / GetState would drain the Started first)
+      sim.Frame();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(p.FramesPlayed() > base, "round %d: the song never played", round);
+    if (round == 2) {
+      p.Start(Kind::Entrance, dir / "tone48.wav", 343, 1.0f);  // pre-empted by another owner instead of stopped
+    } else {
+      p.Stop(Kind::Playlist);
+    }
+    for (int i = 0; i < 20; ++i) sim.Frame();
+    std::vector<Event> evs;
+    for (int t = 0; t < 200; ++t) {
+      Event e;
+      while (p.PollEvent(e)) evs.push_back(e);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    int started = -1, stopped = -1, after = 0;
+    for (int i = 0; i < int(evs.size()); ++i) {
+      if (evs[i].kind != Kind::Playlist) continue;
+      if (evs[i].type == EventType::Started && started < 0) started = i;
+      else if (evs[i].type == EventType::Stopped && stopped < 0) stopped = i;
+      else if (stopped >= 0) ++after;
+    }
+    CHECK(started >= 0 && stopped > started && after == 0, "round %d: playlist events out of order (Started at %d, Stopped at %d, %d after)",
+          round, started, stopped, after);
+    p.Stop(Kind::Any);
+    for (int i = 0; i < 20; ++i) sim.Frame();
+    Drain(p);
+  }
+  rex::perf::audio::SetInject(nullptr, &p);
+}
+
+// S112 VICTORYTHEME2: a Stop with the game's own fade (Stop_All_Audio: TransitionTime 2000 ms, linear curve, Game_Sound_E_S.pck) fades
+// the song out linearly over those 2 s from its gain, then exact silence; the old fixed 20 ms stop is silent after 4 frames.
+static void TestStopFade(const fs::path& dir) {
+  std::printf("[stop fade] Stop(kind, 2 s): a linear 2 s fade-out from the song's gain, then silence, Stopped\n");
+  MusicPlayer p;
+  Sim sim;
+  rex::perf::audio::SetTap(&Sim::TapFn, &sim);
+  rex::perf::audio::SetInject(&MusicPlayer::InjectThunk, &p);
+  auto peak_of_frame = [&] {
+    sim.Frame();
+    float pk = 0;
+    for (uint32_t i = 0; i < N; ++i) pk = std::fmax(pk, std::fabs(sim.AddedL(i)));
+    return pk;
+  };
+  p.Start(Kind::Entrance, dir / "tone48.wav", 343, 1.0f);
+  CHECK(WaitState(p, Kind::Entrance, State::Playing, sim), "never reached Playing");
+  Settle();
+  for (int i = 0; i < 12; ++i) sim.Frame();  // past the 20 ms fade-in
+  const float full = peak_of_frame();
+  Drain(p);
+  CHECK(p.Stop(Kind::Entrance, FramesOfMs(2000)), "Stop(Entrance, 2 s)");
+  const uint32_t fade = FramesOfMs(2000);
+  float worst = 0, after = 0;
+  for (uint32_t f = 0; f < fade / N + 8; ++f) {
+    const float pk = peak_of_frame();
+    const uint32_t start = f * N;  // the frame's first sample after the stop: the ramp's gain is highest there
+    if (start + N <= fade) {
+      const float want = full * (1.0f - float(start) / float(fade));
+      worst = std::fmax(worst, std::fabs(pk - want));
+    } else if (start >= fade) {
+      after = std::fmax(after, pk);
+    }
+  }
+  CHECK(worst < 0.03f * full, "the 2 s fade is not a linear ramp from the song's gain (worst error %.4f of %.4f)", worst, full);
+  CHECK(after == 0.0f, "not silent after the 2 s fade (peak %.4f)", after);
+  Event ev;
+  CHECK(NextEvent(p, EventType::Stopped, ev) && ev.tag == 343, "Stopped event");
+  CHECK(p.GetState(Kind::Any) == State::Idle, "state after stop");
+  rex::perf::audio::SetTap(nullptr, &sim);
+  rex::perf::audio::SetInject(nullptr, &p);
+}
+
 int main(int argc, char** argv) {
   const fs::path dir = argc > 1 ? fs::path(argv[1]) : fs::path("music_player_test");
   const fs::path driver = argc > 2 ? fs::path(argv[2]) : fs::path();
@@ -1126,10 +1258,13 @@ int main(int argc, char** argv) {
   TestSwitchEndExclusive(dir);
   TestPauseContinuity(dir);
   TestChain(dir);
+  TestDry(dir);
   TestPauseApi(dir);
   TestStopRule();
   TestHighRates(dir);
   TestFadeFixes(dir);
+  TestEventOrder(dir);
+  TestStopFade(dir);
   {  // lane 298: arena effects. The bank is read when the player's own pck is given (argv[3]), else the built-in defaults.
     wwe::musicchain::Params params = wwe::musicchain::defaults();
     bool banks = false;

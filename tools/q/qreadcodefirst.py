@@ -10,7 +10,8 @@ DEEPINFER rule (qreadissued.py: the `because:` must cite a token that is in the 
 Layout of a code-first sheet:
   line 1       the question (QUESTION): what the biggest functions DO, the branch / loop / write that matters, cited by offset / constant in because:
   # unit ..    the build's own first line, the `page:` line (page membership), the `gpu:` line (the D3D calls of the unit)
-  deep read    the decomp block of the N biggest functions (qreaddeep.deep_block: header, fields read / written, calls, constants, 40 body lines)
+  deep read    the decomp block of the N biggest functions (qreaddeep.deep_block: header, fields read / written, calls, constants, 40 body lines); under each
+               cut line the `q branches` outline of the cut tail (qreadoutline.py, S112 LISTINGTOPUP)
   facts ..     what the decomp does not show: per function the header line (address, size, names), strings, anchors, vtable slots, callers / callees by name,
                indirect / observed lines; the `shape:` and `fld` lines of a function that HAS a decomp block are dropped (the block holds them, so its own
                tokens are the distinctive ones)
@@ -92,7 +93,8 @@ def build(ctx, uid, n):
     import qreaddeep
     import qsheet
     text, fl = qsheet.build(ctx, uid, earlier=False)
-    deep = qreaddeep.deep_block(ctx, uid, n)
+    import qreadoutline
+    deep = qreadoutline.add_outlines(qreaddeep.deep_block(ctx, uid, n))     # S112 LISTINGTOPUP: the branch outline of each cut tail under its cut line
     blocked = {a for _s, a in qreaddeep.top_funcs(ctx, uid, n)}
     out = compose(uid, text, deep, blocked)
     fl = dict(fl, bytes=len(out.encode('utf-8')))

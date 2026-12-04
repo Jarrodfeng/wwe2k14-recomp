@@ -1,0 +1,25 @@
+# harness: flags --wwe2k14_wm30=3 --wwe2k14_wm30_auto=false --wwe2k14_fixed_seed=1 --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# S112 CUTSTUTTER3 check (fast-forwarded: the question is the census, not frame time). s112_cutstutter_wm30_1090.txt without its performance intent:
+# WrestleMania III, Hogan vs Andre, the moment bank 1090 fired mid-match with `wm30_fire`. Read the `[camcut]` lines: holds at the cuts, which case held
+# (the middle frame or a cut beside it), and "the evens read on A of B odd updates" with A = B (docs/research/s112/CUTSTUTTER3.md, Review).
+on_fail quit
+log cutstutter3: start wm30 fire 1090
+include boot_to_menu
+include menu_to_wm30
+wait_frames 180
+press_until_file A EVTDSC 6 300 4
+log cutstutter3: wm30 match picked
+press_until_state A match_clock !=0 60 600 5
+log scene=wm30_match
+wait_frames 60
+press_until_state A match_clock >30 5 60 5 if_needed
+screenshot cs3_match
+wm30_fire 1090
+log cutstutter3: fired bank 1090
+screenshot_every 120 cs3
+wait_frames 1800
+screenshot_every 0
+log_state seq
+log cutstutter3: done
+wait_frames 10
+quit

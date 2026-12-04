@@ -139,6 +139,9 @@
 #if __has_include("mouse_rules/frontend_b_sdk.h")
 #include "mouse_rules/frontend_b_sdk.h"
 #endif
+#if __has_include("mouse_rules/jukebox_sdk.h")
+#include "mouse_rules/jukebox_sdk.h"  // S112 JUKEMOUSE: OPTIONS > MUSIC JUKEBOX (a UI-layout frame, no mixin page)
+#endif
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus);
 
@@ -182,6 +185,7 @@ inline constexpr mr::FamilyHook kFamilyHooks[] = {
 #include "mouse_rules/cas_misc_hooks.inc"
 #include "mouse_rules/pickers_hooks.inc"
 #include "mouse_rules/frontend_b_hooks.inc"
+#include "mouse_rules/jukebox_hooks.inc"
     {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},  // the end (while no family has a row, the table is this row only)
 };
 constexpr int kFamilyHookCount = int(sizeof(kFamilyHooks) / sizeof(kFamilyHooks[0])) - 1;
@@ -244,6 +248,9 @@ inline void OnFill(PPCContext& ctx, uint8_t* base, uint32_t m, uint32_t pad) {
   mouse_story::NoteFill(m, pad);
   mouse_mixin_page::OnFill(m, pad);
   mouse_colour::OnFillGame(m, pad, ctx, base);
+#if __has_include("mouse_rules/jukebox_sdk.h")
+  mouse_jukebox::OnFill(m);  // S112 JUKEMOUSE: the jukebox page's rows / track for the pointer
+#endif
 }
 // Game thread (S114 MOUSECORE2): after the in-match list widgets' fill sub_824097A0 (src\mouse_pause.h's hook, after the pause and
 // the question): a family's own press path into such a widget. The entrance editor's (src\mouse_rules\entrance_sdk.h OnFill, lane

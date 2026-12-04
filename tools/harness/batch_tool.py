@@ -6,7 +6,10 @@ r"""S111 BATCHTOOL (docs\research\s111\MAINSLOW.md fix 4): a batch of agent work
   py -I tools\harness\batch_tool.py --selftest
 
 plan: DIR holds the lists `batch_list_NN` (one sheet per line, first tab column `UNIT.txt`; every `q read pick --out DIR` mode and `q ours sheet --queue` write them through
-  tools\q\qbatches.py: PER_BATCH sheets and a byte budget a batch). It prints each list's sheets and bytes, checks every
+  tools\q\qbatches.py: PER_BATCH sheets and a byte budget a batch). The ORDER of the sheets across the lists is the pick's priority (S112 BATCHPRIO,
+  tools\q\qprio.py: the system's entries / dispatchers, then units our code touches inside the reach, then units recent notes / claims cite, then the rest by call depth;
+  each line's `tier N: ...` column says why), so batch 01, the pilot the blind audit grades, holds the priority spots; plan never reorders, and a
+  hand-ordered unit list is not the way (`q read pick ... --order given` keeps a pick's own order, on purpose only). It prints each list's sheets and bytes, checks every
   list exists (at least one), is non-empty, and names sheets that exist in DIR, counts the units, and prints ONE line per batch for the agent type whose definition
   (.claude\agents\NAME.md) holds the instructions:    label batch_list_NN in DIR as batch KIND_NN
   The agent stores its answers under the batch name KIND_NN (`q read store ... --batch KIND_NN`). With more than one batch, ONLY the first line is printed until
@@ -362,7 +365,8 @@ def main(argv=None):
         return 0 if selftest() else 1
     ap = argparse.ArgumentParser(description='plan and measure batches of agent work')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    p = sub.add_parser('plan')
+    p = sub.add_parser('plan', help='one reader prompt per batch_list_NN of a pick; the lists come in priority order (S112 BATCHPRIO, tools\\q\\qprio.py: '
+                                    'entries / dispatchers > ours in the reach > cited > rest by depth; the tier column of each line), plan never reorders')
     p.add_argument('kind')
     p.add_argument('--sheets', required=True)
     p.add_argument('--agent', default=None, help='default: code-reader for code-first sheets, else sheet-labeller')
@@ -387,6 +391,10 @@ def main(argv=None):
     fa = sub.add_parser('final-audit', help='S112 PILOTGATE: a blind sample (default 20 units) over the page\'s current role readings, for the final grade of a system')
     fa.add_argument('page')
     fa.add_argument('--n', type=int, default=20)
+    sub.add_parser('topup', help='S112 LISTINGTOPUP: = `q topup ...` (tools\\q\\qreadtopup.py): the top-up sheets (full listing) of readings that say listing needed', add_help=False)
+    if a and a[0] == 'topup':
+        import qreadtopup
+        return qreadtopup.main(a[1:])
     ns = ap.parse_args(a)
     if ns.cmd == 'final-audit':
         import pilot_gate

@@ -1,0 +1,13 @@
+name = "topup"
+module = "qreadtopup"
+errors = ["qreadtopup.TopupError"]
+
+[[usage]]
+order = 102
+text = '''  topup [SYSTEM_PREFIX ..] [--sheets DIR] [--units N,N|@FILE] [--batch NAME,NAME] [--out DIR] [--db PATH]   the units whose latest reading says `listing needed: yes`
+                                   and that were not read at full listing yet (open / pending); --out writes one TOP-UP sheet a unit: the FULL decomp of the functions
+                                   its `missing:` names (else the ones its sheet cut) + the earlier reading; the gates of batch_tool wait for it (tools/q/qreadtopup.py)'''
+
+[[route]]
+order = 102
+text = '''- which readings asked for the full listing (`listing needed: yes`) and their top-up sheets (the full decomp of what was cut): topup SYSTEM_PREFIX [--out DIR]'''

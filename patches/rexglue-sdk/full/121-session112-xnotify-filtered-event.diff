@@ -1,0 +1,199 @@
+# ReXGlue SDK changes for WWE 2K14 (session112-xnotify-filtered-event): e85dc3366032..4a38dcd204a5 on wwe2k14-local
+# Apply in order on upstream rexglue/rexglue-sdk f5337cd (git apply). Commits (first parent):
+#  4a38dcd2 S112 XNOTIFYJAM review: the event follows the LAST get's filter (said at the site); unit_tests links xxHash
+#  0d313b96 S112 XNOTIFYJAM: a filtered XNotifyGetNext leaves the listener's event set only while an entry of the asked id is queued
+
+diff --git a/src/system/xnotifylistener.cpp b/src/system/xnotifylistener.cpp
+index eae101416e7f0a29a40dde163d309bbf7ba8fc9b..70002cd5f409b5187823bd0abc65a833f2c1b0a5 100644
+--- a/src/system/xnotifylistener.cpp
++++ b/src/system/xnotifylistener.cpp
+@@ -9,6 +9,8 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <algorithm>
++
+ #include <rex/assert.h>
+ #include <rex/logging.h>
+ #include <rex/stream.h>
+@@ -29,7 +31,10 @@ void XNotifyListener::Initialize(uint64_t mask, uint32_t max_version) {
+   mask_ = mask;
+   max_version_ = max_version;
+ 
+-  kernel_state_->RegisterNotifyListener(this);
++  // wwe2k14 (S112 XNOTIFYJAM): a listener with no kernel state (the host unit) is not registered.
++  if (kernel_state_) {
++    kernel_state_->RegisterNotifyListener(this);
++  }
+ }
+ 
+ void XNotifyListener::EnqueueNotification(XNotificationID id, uint32_t data) {
+@@ -65,9 +70,6 @@ bool XNotifyListener::DequeueNotification(XNotificationID* out_id, uint32_t* out
+ 
+ bool XNotifyListener::DequeueNotification(XNotificationID id, uint32_t* out_data) {
+   auto global_lock = global_critical_region_.Acquire();
+-  if (!notifications_.size()) {
+-    return false;
+-  }
+   bool dequeued = false;
+   for (auto it = notifications_.begin(); it != notifications_.end(); ++it) {
+     if (it->first != id) {
+@@ -76,11 +78,21 @@ bool XNotifyListener::DequeueNotification(XNotificationID id, uint32_t* out_data
+     dequeued = true;
+     *out_data = it->second;
+     notifications_.erase(it);
+-    if (!notifications_.size()) {
+-      wait_handle_->Reset();
+-    }
+     break;
+   }
++  // wwe2k14 (S112 XNOTIFYJAM): a filtered get leaves the event set only while a notification of the asked id is
++  // still queued. Other ids it skips stay queued but no longer hold the event: a consumer that only ever asks for
++  // one id (WWE 2K14's sound thread waits for ANY of [listener, event, event] and takes only 0x0A000003) would
++  // otherwise see the listener signalled for ever once another XMP id sits queued, and never serve its other
++  // handles. A new notification sets the event again (EnqueueNotification). The event follows the filter of the LAST
++  // get: two consumers with different filters on one listener, one of them waiting on it, could sleep through an entry
++  // the waiter can take until the next notification arrives (no WWE 2K14 listener is read with two different filters).
++  const bool more_of_id =
++      std::any_of(notifications_.begin(), notifications_.end(),
++                  [id](const std::pair<XNotificationID, uint32_t>& n) { return n.first == id; });
++  if (!more_of_id) {
++    wait_handle_->Reset();
++  }
+   return dequeued;
+ }
+ 
+diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
+index e412e444fc97bfc41b800254a8f851eb93b19086..c1d73ea79df0543743b950a45163a3f4548a64e8 100644
+--- a/tests/unit/CMakeLists.txt
++++ b/tests/unit/CMakeLists.txt
+@@ -15,6 +15,7 @@ add_executable(unit_tests
+     system/guest_path_test.cpp
+     system/achievement_manager_test.cpp
+     system/function_dispatcher_test.cpp
++    system/xnotify_listener_test.cpp
+     input/input_assignment_test.cpp
+     codegen/codegen_writer_test.cpp
+     codegen/output_partition_test.cpp
+@@ -36,6 +37,9 @@ target_link_libraries(unit_tests PRIVATE
+     rexcodegen
+     rexruntime
+     Catch2::Catch2WithMain
++    # wwe2k14 (S112 XNOTIFYJAM): core/hash_test.cpp includes rex/hash.h, which includes xxhash.h; rexruntime links
++    # xxHash privately, so the test target needs it itself.
++    xxHash::xxhash
+ )
+ 
+ # ReXApp is shipped as source for recomp projects, rather than compiled into
+diff --git a/tests/unit/system/xnotify_listener_test.cpp b/tests/unit/system/xnotify_listener_test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..cfe52d32874e17eda0dfece1839c8cc299982d65
+--- /dev/null
++++ b/tests/unit/system/xnotify_listener_test.cpp
+@@ -0,0 +1,106 @@
++/**
++ * wwe2k14 (S112 XNOTIFYJAM): the notify listener's wait handle after a filtered XNotifyGetNext.
++ *
++ * WWE 2K14's sound thread waits for ANY of [listener (mask XNOTIFY_XMP), event, event] with no timeout and takes only
++ * 0x0A000003 off the listener. With another XMP id queued (0x0A000001 state changed, 0x0A000002 behaviour changed),
++ * the old listener kept its manual-reset event set for ever, so the wait-any always answered index 0 and the sound
++ * engine's work loop never ran. "filtered get that skips another id resets the event" fails on the old listener.
++ */
++
++#include <chrono>
++#include <cstdint>
++
++#include <catch2/catch_test_macros.hpp>
++
++#include <rex/system/xnotifylistener.h>
++#include <rex/system/xobject.h>
++#include <rex/thread.h>
++
++using namespace rex::system;
++
++namespace {
++
++constexpr XNotificationID kXmpStateChanged = 0x0A000001;
++constexpr XNotificationID kXmpBehaviourChanged = 0x0A000002;
++constexpr XNotificationID kXmpControllerChanged = 0x0A000003;
++constexpr uint64_t kMaskXmp = 32;  // mask_index 5 = XNOTIFY_XMP
++
++// Exposes the listener's wait handle (protected in XObject) to the test.
++class TestListener : public XNotifyListener {
++ public:
++  TestListener() : XNotifyListener(nullptr) {}
++  rex::thread::WaitHandle* Handle() { return GetWaitHandle(); }
++};
++
++bool Signalled(TestListener& l) {
++  return rex::thread::Wait(l.Handle(), false, std::chrono::milliseconds(0)) ==
++         rex::thread::WaitResult::kSuccess;
++}
++
++}  // namespace
++
++TEST_CASE("filtered get that skips another id resets the event", "[system][xnotify]") {
++  object_ref<TestListener> l(new TestListener());
++  l->Initialize(kMaskXmp, 0);
++  l->EnqueueNotification(kXmpStateChanged, 1);
++  REQUIRE(Signalled(*l));
++
++  uint32_t data = 0xFFFFFFFF;
++  CHECK_FALSE(l->DequeueNotification(kXmpControllerChanged, &data));
++  CHECK_FALSE(Signalled(*l));  // the old listener: still set (the queue holds 0x0A000001)
++
++  // The skipped id is still queued for a consumer that asks for it (or for any id).
++  XNotificationID id = 0;
++  REQUIRE(l->DequeueNotification(&id, &data));
++  CHECK(id == kXmpStateChanged);
++  CHECK(data == 1);
++}
++
++TEST_CASE("a new notification sets the event again after a filtered reset", "[system][xnotify]") {
++  object_ref<TestListener> l(new TestListener());
++  l->Initialize(kMaskXmp, 0);
++  l->EnqueueNotification(kXmpBehaviourChanged, 0);
++  uint32_t data = 0;
++  CHECK_FALSE(l->DequeueNotification(kXmpControllerChanged, &data));
++  CHECK_FALSE(Signalled(*l));
++
++  l->EnqueueNotification(kXmpControllerChanged, 1);
++  CHECK(Signalled(*l));
++  REQUIRE(l->DequeueNotification(kXmpControllerChanged, &data));
++  CHECK(data == 1);
++  CHECK_FALSE(Signalled(*l));  // 0x0A000002 still queued, no 0x0A000003 left
++}
++
++TEST_CASE("filtered get keeps the event while the asked id is still queued", "[system][xnotify]") {
++  object_ref<TestListener> l(new TestListener());
++  l->Initialize(kMaskXmp, 0);
++  l->EnqueueNotification(kXmpControllerChanged, 1);
++  l->EnqueueNotification(kXmpStateChanged, 2);
++  l->EnqueueNotification(kXmpControllerChanged, 0);
++
++  uint32_t data = 0;
++  REQUIRE(l->DequeueNotification(kXmpControllerChanged, &data));
++  CHECK(data == 1);
++  CHECK(Signalled(*l));  // one more 0x0A000003 queued
++  REQUIRE(l->DequeueNotification(kXmpControllerChanged, &data));
++  CHECK(data == 0);
++  CHECK_FALSE(Signalled(*l));
++}
++
++TEST_CASE("unfiltered get resets only when the queue is empty", "[system][xnotify]") {
++  object_ref<TestListener> l(new TestListener());
++  l->Initialize(kMaskXmp, 0);
++  l->EnqueueNotification(kXmpStateChanged, 1);
++  l->EnqueueNotification(kXmpBehaviourChanged, 0);
++  l->EnqueueNotification(0x00000009, 1);  // XN_SYS_UI: not in the XMP mask, never queued
++
++  XNotificationID id = 0;
++  uint32_t data = 0;
++  REQUIRE(l->DequeueNotification(&id, &data));
++  CHECK(id == kXmpStateChanged);
++  CHECK(Signalled(*l));
++  REQUIRE(l->DequeueNotification(&id, &data));
++  CHECK(id == kXmpBehaviourChanged);
++  CHECK_FALSE(Signalled(*l));
++  CHECK_FALSE(l->DequeueNotification(&id, &data));
++}

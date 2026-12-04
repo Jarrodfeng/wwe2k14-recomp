@@ -37,22 +37,7 @@ uint32_t FrontEnd::DrawFlashesAfterPost(const SceneFrame& frame, rdr::FrameBuild
     if (!flash_nodepth_logged_) flash_nodepth_logged_ = true, rdr::Log("[scene][flashes] %zu flash sprite(s) not drawn: the scene depth is not a sampled image (the caller must ask for it when a frame carries flashes)", frame.flashes.size());
     return 0;
   }
-  if (!flash_made_) {
-    constexpr uint16_t kRGB32F = 106, kRG32F = 103, kRGBA8Unorm = 37;
-    rdr::ProgramDesc pd;
-    pd.name = "flash: crowd camera flash after the post";
-    pd.vertex_spirv = kSpv_rdr_flash_vert, pd.vertex_bytes = sizeof(kSpv_rdr_flash_vert);
-    pd.fragment_spirv = kSpv_rdr_flash_frag, pd.fragment_bytes = sizeof(kSpv_rdr_flash_frag);
-    flash_program_ = renderer_.AddProgram(pd);
-    rdr::VertexLayoutDesc d{};
-    d.strides[0] = uint32_t(sizeof(assets::Vertex));
-    d.attributes[d.attribute_count++] = {0, 0, kRGB32F, uint32_t(offsetof(assets::Vertex, pos))};
-    d.attributes[d.attribute_count++] = {1, 0, kRGB32F, uint32_t(offsetof(assets::Vertex, normal))};
-    d.attributes[d.attribute_count++] = {2, 0, kRGBA8Unorm, uint32_t(offsetof(assets::Vertex, color))};
-    d.attributes[d.attribute_count++] = {3, 0, kRG32F, uint32_t(offsetof(assets::Vertex, uv0))};
-    flash_layout_ = renderer_.AddVertexLayout(d);
-    flash_made_ = true;
-  }
+  EnsureFlashProgram();   // S112 OWNPIPES: made once (also by PrepareOwnPipelines, end of this file)
   const float* vp = sctx.view_proj;   // the record's camera: the flash rows are the record's own period (S111 FLASHCAM review, flash_fx_contrib.h Take), so it is the camera the walk drew them with
   constexpr uint32_t kFlashPointLines = 20;   // S111 FLASHCAM review: per-flash point lines, the first 20 drawn flashes of match frames and the first 20 of entrance frames
   ++fc_frames_;
@@ -70,20 +55,7 @@ uint32_t FrontEnd::DrawFlashesAfterPost(const SceneFrame& frame, rdr::FrameBuild
   if (plant_pixel_z) t.depth.image = depth;   // TEST ONLY: FLASHFRONT's attached, tested scene depth
   fb.SetTargets(t);   // (no clear: the post output / the scene colour is loaded as it is)
 
-  rdr::DrawState state{};
-  state.program = flash_program_;
-  state.vertex_layout = flash_layout_;
-  state.topology = 3;
-  state.cull = 0;       // two-sided: the sprite's winding is our matrix's
-  state.front_face = 1;
-  state.depth_test = plant_pixel_z ? 1 : 0, state.depth_write = 0;   // S111 FLASHGAME: the game's z test is OFF for this draw (sub_823B27F0 +354); the plant arm is FLASHFRONT's per-pixel test (TEST ONLY)
-  state.depth_compare = plant_pixel_z ? 3 : 0;   // (read only under the plant: LESS_OR_EQUAL, our forward depth)
-  state.blend[0].enable = 1;
-  state.blend[0].src_color = 6;   // SRC_ALPHA
-  state.blend[0].dst_color = 1;   // ONE
-  state.blend[0].src_alpha = 0;   // ZERO
-  state.blend[0].dst_alpha = 1;   // ONE: the picture's alpha stays
-  state.blend[0].write_mask = 0xF;
+  const rdr::DrawState state = FlashState(plant_pixel_z);   // S112 OWNPIPES: the state is FlashState (end of this file), the one PrepareOwnPipelines declares
   rdr::DynamicState dynamic{};
   dynamic.viewport[2] = float(sctx.width), dynamic.viewport[3] = float(sctx.height), dynamic.viewport[5] = 1.0f;
   dynamic.scissor.width = sctx.width, dynamic.scissor.height = sctx.height;
@@ -188,4 +160,52 @@ uint32_t FrontEnd::DrawFlashesAfterPost(const SceneFrame& frame, rdr::FrameBuild
     ++drawn;
   }
   return drawn;
+}
+
+// S112 OWNPIPES (docs\research\s112\OWNPIPES.md): the flash program and layout, made once (DrawFlashesAfterPost, PrepareOwnPipelines).
+void FrontEnd::EnsureFlashProgram() {
+  if (flash_made_) return;
+  constexpr uint16_t kRGB32F = 106, kRG32F = 103, kRGBA8Unorm = 37;
+  rdr::ProgramDesc pd;
+  pd.name = "flash: crowd camera flash after the post";
+  pd.vertex_spirv = kSpv_rdr_flash_vert, pd.vertex_bytes = sizeof(kSpv_rdr_flash_vert);
+  pd.fragment_spirv = kSpv_rdr_flash_frag, pd.fragment_bytes = sizeof(kSpv_rdr_flash_frag);
+  flash_program_ = renderer_.AddProgram(pd);
+  rdr::VertexLayoutDesc d{};
+  d.strides[0] = uint32_t(sizeof(assets::Vertex));
+  d.attributes[d.attribute_count++] = {0, 0, kRGB32F, uint32_t(offsetof(assets::Vertex, pos))};
+  d.attributes[d.attribute_count++] = {1, 0, kRGB32F, uint32_t(offsetof(assets::Vertex, normal))};
+  d.attributes[d.attribute_count++] = {2, 0, kRGBA8Unorm, uint32_t(offsetof(assets::Vertex, color))};
+  d.attributes[d.attribute_count++] = {3, 0, kRG32F, uint32_t(offsetof(assets::Vertex, uv0))};
+  flash_layout_ = renderer_.AddVertexLayout(d);
+  flash_made_ = true;
+}
+
+// S112 OWNPIPES: the flash draw's state. ONE function: DrawFlashesAfterPost records with it and PrepareOwnPipelines declares it, so both name the same pipeline. plant_pixel_z = the TEST ONLY
+// flash_pixel_ztest arm (FLASHFRONT's attached, tested scene depth).
+rdr::DrawState FrontEnd::FlashState(bool plant_pixel_z) const {
+  rdr::DrawState state{};
+  state.program = flash_program_;
+  state.vertex_layout = flash_layout_;
+  state.topology = 3;
+  state.cull = 0;       // two-sided: the sprite's winding is our matrix's
+  state.front_face = 1;
+  state.depth_test = plant_pixel_z ? 1 : 0, state.depth_write = 0;   // S111 FLASHGAME: the game's z test is OFF for this draw (sub_823B27F0 +354); the plant arm is FLASHFRONT's per-pixel test (TEST ONLY)
+  state.depth_compare = plant_pixel_z ? 3 : 0;   // (read only under the plant: LESS_OR_EQUAL, our forward depth)
+  state.blend[0].enable = 1;
+  state.blend[0].src_color = 6;   // SRC_ALPHA
+  state.blend[0].dst_color = 1;   // ONE
+  state.blend[0].src_alpha = 0;   // ZERO
+  state.blend[0].dst_alpha = 1;   // ONE: the picture's alpha stays
+  state.blend[0].write_mask = 0xF;
+  return state;
+}
+
+// S112 OWNPIPES: the flash's pipeline, declared before any scene asks for it: drawn onto the post output or the scene colour (both rdr::Format::RGBA8, FrontEnd::EnsureTargets), no depth
+// attachment (S111 FLASHGAME). Run 7444 built it on demand 2.3 s into an entrance.
+void FrontEnd::PrepareOwnPipelines() {
+  EnsureFlashProgram();
+  rdr::Renderer::PipelineTargets t;
+  t.color[0] = rdr::Format::RGBA8, t.color_count = 1;
+  renderer_.PreparePipeline(FlashState(false), t);
 }

@@ -83,6 +83,13 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
   // S102 R24-F: only a frame whose every draw carries a group, with per-step stamps and a pool, is cut (else it is a plain stamped frame)
   slot.gs_frame = frame.group_min_run != 0 && frame.draw_groups.count == frame.draws.count && frame.draws.count != 0 && slot.ts_detail && slot.gs_pool != VK_NULL_HANDLE;
   slot.gs_count = 0, slot.gs_overflow = false, slot.gs_segs.clear(), slot.gs_passes.clear();
+  {   // S112 OWNPIPES: the pipelines our own draws declared, before this frame's passes (store on or off, scene live or not). Timed into the pipeline-store column and taken out of the
+      // span the next lap measures (else a declared batch was lost from every column with the store on, and counted as retire time with it off).
+    const uint64_t declared_t0 = RenderNow();
+    PrepareDeclared();
+    const uint64_t declared_ns = RenderNow() - declared_t0;
+    rt.pipestore += declared_ns, t += declared_ns;
+  }
   if (store_on) {  // lane 276: a slice of the listed pipelines (menus / loading only), then the 30 s save
     const uint64_t store_t0 = RenderNow();
     if (store_slice_us && prebuild_allowed) PrebuildSlice(uint64_t(store_slice_us) * 1000ull, false);

@@ -313,7 +313,8 @@ class WrestlerContributor final : public Contributor {
   // S103 ARM2 F2: `slot_desc` = the slot manager's descriptor of this body (the character's descriptor by the game's index rule, D+7 else the slot index: slotkey::SlotDescriptor; desc+4 is never written for a character slot) when the hook found it and its occupant builds (attire_build.h SlotOwner), else 0: the build-step colours match only that descriptor.
   // S110 SEATREL: `model_desc` = the same slot descriptor by the game's index rule, found for EVERY keyed slot (slot_desc above only under the attire latch): the file the game's
   // model was built from is noted per descriptor (model_file_note.h), and the key's file is named from that note only while the descriptor still holds this key. 0 = unknown (the id rule).
-  void SubmitSlotKey(uint32_t skel, uint32_t key, uint32_t slot_desc = 0, uint32_t model_desc = 0) {
+  // S112 ALTINVIS: `parts_built` = the slot's character was built from its /CASD/ parts (slot_key.h BuiltFromCasd; its key is then 0): the body is never named from a chNNN.pac (Collect, RecordCanName).
+  void SubmitSlotKey(uint32_t skel, uint32_t key, uint32_t slot_desc = 0, uint32_t model_desc = 0, bool parts_built = false) {
     if (key == 0 || key / 100 >= 500) key = 0;
     std::lock_guard<std::mutex> lock(mutex_);
     if (key) {   // S103 PZ F5: a slot key (slots 0..8) naming another character than the declared link at this address: the address now holds another body: the link is dead
@@ -323,7 +324,7 @@ class WrestlerContributor final : public Contributor {
         body_link_dropped_key_.fetch_add(1, std::memory_order_relaxed);
       }
     }
-    if (Known* k = KnownFor(skel)) k->slot_key = key, k->slot_desc = key ? slot_desc : 0, k->model_desc = key ? model_desc : 0;
+    if (Known* k = KnownFor(skel)) k->slot_key = key, k->slot_desc = key ? slot_desc : 0, k->model_desc = key ? model_desc : 0, k->parts_built = parts_built;
   }
 
   // ---- the declared route, read at the exit of sub_82720658 (R1_wrestler_assets.md section 1; model_hooks.h ModelLinkRead) ----
@@ -576,6 +577,7 @@ class WrestlerContributor final : public Contributor {
     uint32_t slot_desc = 0;      // S103 ARM2 F2: the descriptor the hook proved is this slot's (0 = unknown)
     uint32_t model_desc = 0;     // S110 SEATREL: the slot's descriptor for the file note (SubmitSlotKey); 0 = unknown
     uint32_t slot_key = 0;       // S103 B: the model key of the participant slot the skeleton matched (SubmitSlotKey); 0 = none
+    bool parts_built = false;    // S112 ALTINVIS: the slot's character was built from its /CASD/ parts (SubmitSlotKey): no chNNN.pac holds its model, the GuestModel rows draw it
   };
  public:
   static constexpr uint32_t kKnownAge = 1800;      // Emits without the skeleton in the record before its bookkeeping is dropped

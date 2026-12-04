@@ -29,7 +29,7 @@ def main():
     if r.returncode:
         print('FAIL: the unit test failed')
         return 1
-    for plant in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17):
+    for plant in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18):   # 18 = S112 TRONMP4: the debounce's old gap rule (debounce_gaps fails)
         p = subprocess.run([exe, str(plant)], capture_output=True, text=True)
         if p.returncode == 0:
             print('FAIL: planted twin %d was not caught' % plant)
@@ -40,11 +40,14 @@ def main():
         with open(os.path.join(root, rel), encoding='utf-8') as f:
             return f.read()
     hook, sw, do, core = text('src/scene_live/own_node_hook.h'), text('src/renderer_adapter/rdr_switches.h'), text('src/draw_origin.h'), text('src/renderer_game/own_shadow_rim.h')
+    # S112: the cvar definitions moved out of the hook into src/cvars/cvars_N.cpp (the cvar split); look them up wherever they are defined
+    cvdir = os.path.join(root, 'src', 'cvars')
+    cvars = ''.join(text(os.path.join('src', 'cvars', n)) for n in sorted(os.listdir(cvdir)) if n.endswith('.cpp'))
     need = [
         (sw, 'X(OwnShadowModule, "wwe2k14_rdr_own_shadow_module", PerFrame, 0)', 'switch table: own_shadow_module per-frame, default off'),
         (sw, 'X(OwnRimMap, "wwe2k14_rdr_own_rim_map", PerFrame, 0)', 'switch table: own_rim_map per-frame, default off'),
-        (hook, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_own_shadow_module, false', 'the hook defines the shadow module cvar (default false)'),
-        (hook, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_own_rim_map, false', 'the hook defines the rim map cvar (default false)'),
+        (cvars, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_own_shadow_module, false', 'the shadow module cvar is defined (default false)'),
+        (cvars, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_own_rim_map, false', 'the rim map cvar is defined (default false)'),
         (hook, 'REX_HOOK_RAW(sub_827E9740)', 'one hook on the shadow module\'s render entry'),
         (hook, 'REX_HOOK_RAW(sub_827EA7B8)', 'one hook on the rim map\'s render entry'),
         (hook, 'rdr_sw::BoolSeen(rdr_sw::kOwnShadowModule', 'the shadow hook reads its switch every frame through the table'),

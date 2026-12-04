@@ -524,6 +524,11 @@ def main(argv, con=None):
     print(f"q when {fn(ad)} {r['name']}")
     for t, x in ls:
         print(f'  [{t}] {x}')
+    try:      # S112 QJOBTHREAD: the thread through queued jobs and the draw walk's keys (tools\q\qthread.py)
+        import qthread
+        print(f'  [q thread] {qthread.summary_line(ad, con)}')
+    except Exception as e:      # noqa: BLE001 - no job index: q when's own answer stands
+        print(f'  [q thread] not answered ({type(e).__name__}: {e})')
     print('  (computed from the index: task table, db/order/frame.json, `sub_82C30A10` registrations, render_categories.md, the call graph; q order FUNC / q nodes CAT show the parts)')
     return 0
 

@@ -424,8 +424,19 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
                     obs, names[int(why)]);
       }
     }
+    // S112 ALTINVIS: a slot character built from its /CASD/ parts (char+5072; SlotKeyOf gave it no key): the contributor names no chNNN.pac for it. One line per (slot, character), first 32.
+    const bool parts_built = scene_on && slot >= 0 && slotkey::BuiltFromCasd(rd, slot_ch);
+    if (parts_built) {
+      static std::atomic<uint32_t> last_ch[9];
+      static std::atomic<uint32_t> lines{0};
+      if (last_ch[slot].exchange(slot_ch, std::memory_order_relaxed) != slot_ch && lines.fetch_add(1, std::memory_order_relaxed) < 32) {
+        uint32_t k44 = 0;
+        ReadWord(slot_ch + 44, k44);
+        REXLOG_INFO("[scene][live] slot {} char 0x{:08X} key {}: built from its /CASD/ parts (char+5072 set): no chNNN.pac names it, the game's own rows draw it", slot, slot_ch, k44);
+      }
+    }
     // S110 SEATREL: the slot's descriptor for EVERY keyed slot (not only under the attire latch above): the file note is per descriptor (model_file_note.h)
-    w.SubmitSlotKey(self, key, slot_desc, key ? slotkey::SlotDescriptor(rd, slot_ch) : 0u);
+    w.SubmitSlotKey(self, key, slot_desc, key ? slotkey::SlotDescriptor(rd, slot_ch) : 0u, parts_built);
   }
 }
 

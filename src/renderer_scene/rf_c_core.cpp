@@ -347,7 +347,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     }
     return st.set.get();
   }
-  // S103 L31A: a NEW signature rebuilds the set (a whole retired GPU set) only after kRebuildDebounceFrames consecutive guest frames of it; meanwhile the old set keeps drawing (a look flip shows the
+  // S103 L31A: a NEW signature rebuilds the set (a whole retired GPU set) only after kRebuildDebounceFrames guest frames seen with it (S112 TRONMP4: seen, not consecutive); meanwhile the old set keeps drawing (a look flip shows the
   // old look's slot visibility for those frames: per-frame slot hiding for the set does not exist yet)
   if (st.set && !st.fresh && !st.deb.Step(st.sig_h, h, ctx.t.header.guest_frame)) return st.set.get();
   st.fresh = false;

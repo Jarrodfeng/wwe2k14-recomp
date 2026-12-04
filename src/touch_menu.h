@@ -82,6 +82,7 @@ inline bool HitPx(float x, float y) {
   if (uy >= kLegendY0 && uy < kLegendY1 &&
       ((ux >= kLegendAX0 && ux < kLegendAX1) || (ux >= kLegendBX0 && ux < kLegendBX1)))
     return true;  // the legend's A / B
+  if (mouse_letter_strip::At(ux, uy).ok) return true;  // S112 LETTERTAP: the letter strip (a tap on it is not snapped onto a cell)
   int a = 0, b = 0;
   if (SlotsUp() && !GridUp()) return SlotAt(ux, uy) >= 0;
   if (GridUp()) return CellAt(ux, uy, a, b);

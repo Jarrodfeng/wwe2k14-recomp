@@ -1,0 +1,26 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_skip_entrances=true --wwe2k14_launch_participants=0,343 --wwe2k14_fixed_seed=1 --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# intent: owner on, fixed_seed 1, audio_mute on
+# S112 LOGOSTORE check, part 2 of 2: the created superstar that part 1 (s112_logostore_check.txt) saved, in an exhibition match (CAW id 0 =
+# slot 1, 00CustomSuperStar.cas, seat 0) against Brock (343), entrances skipped (as s105_caw_match.txt). Run it on the user data part 1 left:
+# copy part 1's run folder out\bench\userdata_work_sN (run_list prints N), without its cache folder, to out\bench\userdata_logostore_saved, then
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_logostore_match.txt') -Data userdata_logostore_saved
+# The superstar's logos past the console's live in <user data>\superstars\logos (the .lgx sidecar + pics\*.lgp), so the copy must keep them.
+# Read in the log: `[logo store] block ...: N logos past the console's from sidecar ...` at the match load, `[logo store] guest copy of logo
+# ... kept for the session` for each side logo drawn, no crash. Shots: the match at +60 / +600 / +1200 frames of the clock (the trunks).
+on_fail quit
+log bench: start scene s112_logostore_match
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_state match_clock >0 30000
+mark 1 match_clock
+wait_event render roster_ready 2400
+wait_frames 60
+log_text 8
+screenshot ls_match_60
+wait_frames 540
+screenshot ls_match_600
+wait_frames 600
+screenshot ls_match_1200
+log bench: done
+quit

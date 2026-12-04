@@ -1089,7 +1089,8 @@ struct Ui::Impl {
       png_cache.clear();
       evict_png = false;
     }
-    if (const float nd = be->Dpi(); std::fabs(nd - dpi) > 0.01f) ApplyStyle(nd);
+    // S112 ATTIRENAME: the importer on the phone is drawn kImporterPhoneScale smaller (ui_importer.h): the whole style, the fonts and ImporterCtx::d
+    if (const float nd = be->Dpi() * (importer.Active() ? importer.UiScale() : 1.f); std::fabs(nd - dpi) > 0.01f) ApplyStyle(nd);
     be->ListModels(models);
     be->NewFrame();
     if (test_ptr.active) {  // (after the backend's own mouse position: this one is processed last and wins)

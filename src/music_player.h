@@ -17,7 +17,9 @@
 //                                   current song, whoever owned it (the old owner gets a Stopped event).
 //                                   Commands are coalesced: only the LAST Start is ever opened (fast scrolling through a list
 //                                   does not open a decoder per row).
-//   Stop(kind)                      stop the current song if it belongs to `kind` (Any = whatever plays). Fades out ~20 ms.
+//   Stop(kind, fade)                stop the current song if it belongs to `kind` (Any = whatever plays). Fades out linearly from
+//                                   its gain over `fade` frames (default kFadeFrames = 20 ms; at most kMaxStopFadeFrames; less when
+//                                   the ring holds less of the song): S112 VICTORYTHEME2, the game's own stop fades (2 s, 500 ms, ...).
 //   Pause(bool)                     pause / resume the current song (20 ms fades; the decoder keeps its place).
 //   SetVolume(v)                    0..1 gain of the current song (also given per Start).
 //   GetState(kind)                  Idle / Loading / Playing for that kind (Loading = decoder opening, ring filling).
@@ -58,6 +60,8 @@ namespace wwe2k14::music {
 inline constexpr uint32_t kOutRate = 48000;
 inline constexpr uint32_t kMaxBlock = 2048;  // largest block Mix accepts (the SDK path is 256)
 inline constexpr uint32_t kFadeFrames = 960;  // 20 ms at 48 kHz: fade-out on stop / replace, fade-in on start
+inline constexpr uint32_t kMaxStopFadeFrames = 2 * kOutRate;  // the longest stop fade (the game's Stop_All_Audio: 2000 ms)
+inline constexpr uint32_t FramesOfMs(uint32_t ms) { return uint32_t(uint64_t(ms) * kOutRate / 1000); }
 inline constexpr uint64_t kRingFrames = 1u << 17;  // ~2.7 s of decoded audio per song
 
 enum class Kind : uint8_t { Entrance = 0, Preview = 1, Playlist = 2, Any = 3 };
@@ -275,14 +279,13 @@ inline std::unique_ptr<IPcmSource> MakeSource(const std::filesystem::path& file)
 }
 
 // ---------------------------------------------------------------------------------------------- stop rule
-// Should an Entrance song stop this frame? `seq` = the guest sequence (states.toml seq), `clock` = the match clock.
-// mix_on = --wwe2k14_music_mix_into_game: OFF is exactly the old rule (stop when seq != 9 or the clock runs); ON stops by the
-// sequence the song started in (`start_seq`, -1 = unknown -> the old rule).
-inline bool EntranceShouldStop(bool mix_on, bool seq_known, uint32_t seq, int64_t start_seq, bool clock_known, uint32_t clock) {
+// Should an Entrance song stop this frame? `seq` = the guest sequence (states.toml seq). mix_on = --wwe2k14_music_mix_into_game:
+// OFF is the old sequence rule (stop when seq != 9); ON stops when the sequence the song started in (`start_seq`, -1 = unknown ->
+// the old rule) is left. S112 VICTORYTHEME2: no match-clock rule: the game ends its theme itself and src\entrance_theme.h follows its
+// Stop_All_Audio posts (the clock also runs at every match end: MODVICTORY, a winner's song was cut on its first frame).
+inline bool EntranceShouldStop(bool mix_on, bool seq_known, uint32_t seq, int64_t start_seq) {
   const int64_t start = mix_on ? start_seq : -1;
-  const bool left = !seq_known || (start >= 0 ? int64_t(seq) != start : seq != 9);
-  const bool match_started = (start < 0 || start == 9) && clock_known && clock > 0;
-  return left || match_started;
+  return !seq_known || (start >= 0 ? int64_t(seq) != start : seq != 9);
 }
 
 // ---------------------------------------------------------------------------------------------- DSP chain (lane 287)
@@ -344,13 +347,21 @@ class MusicPlayer {
     cv_.notify_all();
     return gen;
   }
-  bool Stop(Kind kind = Kind::Any) {
+  bool Stop(Kind kind = Kind::Any, uint32_t fade_frames = kFadeFrames) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (!voice_.active || (kind != Kind::Any && voice_.kind != kind)) return false;
+    stop_fade_.store(std::clamp<uint32_t>(fade_frames, 1, kMaxStopFadeFrames), std::memory_order_relaxed);  // published by StopLocked
     StopLocked(EventType::Stopped);
     return true;
   }
   void SetVolume(float v) { target_volume_.store(Clamp01(v), std::memory_order_relaxed); }
+  // S112 VICTORYMGR review: the song of generation `gen` (Play's return) skips the chain while dry (the game posted
+  // Bypass_Music_Reverb for its track); any other song keeps its owner's rule (Chain::kind_mask).
+  void SetDry(uint64_t gen, bool dry) {
+    if (dry) return dry_gen_.store(gen, std::memory_order_relaxed);
+    uint64_t g = gen;
+    dry_gen_.compare_exchange_strong(g, 0, std::memory_order_relaxed);
+  }
   State GetState(Kind kind) {
     std::lock_guard<std::mutex> lk(mutex_);
     DrainAudioEventsLocked();
@@ -400,7 +411,7 @@ class MusicPlayer {
     // Wet input (a song whose owner is in kind_mask, or the fade of one) is summed into acc_ and run through the chain;
     // dry input (any other owner, or no chain) is added straight into the guest's block. The chain also runs on silence
     // while a tail rings, whatever plays now.
-    const bool voice_wet = chain && want_chain && WetFor(chain, cur_kind_);
+    const bool voice_wet = chain && want_chain && WetFor(chain, cur_kind_) && dry_gen_.load(std::memory_order_relaxed) != cur_gen_;
     bool any_wet = false, any_dry = false;
     if (chain) {
       std::memset(acc_l_, 0, size_t(n) * sizeof(float));
@@ -461,8 +472,25 @@ class MusicPlayer {
   }
 
   void ReplaceLocked() {
+    TakeStartedLocked();
     if (voice_.active) PushEvent(EventType::Stopped);
     voice_.active = false;
+  }
+  // The decoder's Started of the current voice goes out BEFORE that voice's Stopped (S112 MODVICTORY review: a Started the decoder made
+  // before a Stop, but polled after it, was listed after its Stopped; a replaced voice's Started was lost).
+  void TakeStartedLocked() {
+    if (!voice_.active) return;
+    std::lock_guard<std::mutex> lk(dec_mutex_);
+    for (auto it = dec_events_.begin(); it != dec_events_.end();) {
+      if (it->type != EventType::Started || it->gen != voice_.gen) {
+        ++it;
+        continue;
+      }
+      Event e = std::move(*it);
+      it = dec_events_.erase(it);
+      e.kind = voice_.kind, e.tag = voice_.tag;
+      events_.push_back(std::move(e));
+    }
   }
   void PushEvent(EventType t, const std::string& text = {}) {
     Event e;
@@ -470,6 +498,7 @@ class MusicPlayer {
     events_.push_back(std::move(e));
   }
   void StopLocked(EventType t) {
+    TakeStartedLocked();
     PushEvent(t);
     voice_.active = false;
     const uint64_t gen = ++gen_;
@@ -480,8 +509,20 @@ class MusicPlayer {
     cv_.notify_all();
   }
 
-  // The audio thread reports natural ends through a tiny SPSC ring of generations.
+  // Started / Failed come from the decode thread, natural ends from the audio thread through a tiny SPSC ring of generations. The
+  // decoder's events go first (a song is opened before it can end), and only for the voice that is still active: a stopped or replaced
+  // voice's last event is its Stopped (S112 MODVICTORY review: a late "started" came after its "stopped").
   void DrainAudioEventsLocked() {
+    {
+      std::lock_guard<std::mutex> lk(dec_mutex_);
+      for (auto& e : dec_events_) {
+        if (!voice_.active || e.gen != voice_.gen) continue;
+        if (e.type == EventType::Failed) voice_.active = false;
+        e.kind = voice_.kind, e.tag = voice_.tag;
+        events_.push_back(std::move(e));
+      }
+      dec_events_.clear();
+    }
     uint32_t t = ev_tail_;
     const uint32_t h = ev_head_.load(std::memory_order_acquire);
     while (t != h) {
@@ -493,35 +534,29 @@ class MusicPlayer {
       }
     }
     ev_tail_ = t;
-    // Started / Failed from the decode thread
-    std::lock_guard<std::mutex> lk(dec_mutex_);
-    for (auto& e : dec_events_) {
-      if (e.type == EventType::Failed && voice_.active && voice_.gen == e.gen) voice_.active = false;
-      if ((e.type == EventType::Started || e.type == EventType::Failed) && e.gen == voice_.gen) {
-        e.kind = voice_.kind, e.tag = voice_.tag;
-        events_.push_back(std::move(e));
-      }
-    }
-    dec_events_.clear();
   }
 
   // ---- audio thread internals
   void SwitchTo(uint64_t want) {
     // keep the part of the previous tail that has not been played yet (Stop then Start in successive blocks)
     const uint32_t rem = fade_n_ > fade_pos_ ? fade_n_ - fade_pos_ : 0;
-    if (rem > 0 && fade_pos_ > 0) std::memmove(fade_, fade_ + fade_pos_ * 2, size_t(rem) * 2 * sizeof(float));
+    if (rem > 0 && fade_pos_ > 0) std::memmove(fade_.data(), fade_.data() + size_t(fade_pos_) * 2, size_t(rem) * 2 * sizeof(float));
     fade_n_ = rem, fade_pos_ = 0;
     if (rem == 0) fade_fx_ = false;
     if (voice_on_ && cur_ring_) {
-      fade_fx_ = WetFor(cur_chain_, cur_kind_);  // the old song's fade goes the way the old song went  // fade the old song out from its ring (we are its only reader), from its REAL gain now
+      fade_fx_ = WetFor(cur_chain_, cur_kind_) && dry_gen_.load(std::memory_order_relaxed) != cur_gen_;  // the old song's fade goes the way the old song went  // fade the old song out from its ring (we are its only reader), from its REAL gain now
       float cur = gain_cur_;
       if (fadein_left_ > 0) cur *= 1.0f - float(fadein_left_) / float(kFadeFrames);
       if (was_paused_) cur *= float(pause_fade_) / float(kFadeFrames);
+      // S112 VICTORYTHEME2: a Stop fades over its own length (the game's stop fade, e.g. 2 s); a replace keeps kFadeFrames. The ramp
+      // runs over what the ring holds when that is shorter, so the tail always ends at zero gain.
+      const uint32_t fade = req_stop_.load(std::memory_order_relaxed) ? stop_fade_.load(std::memory_order_relaxed) : kFadeFrames;
       const uint64_t rd = cur_ring_->rd.load(std::memory_order_relaxed), wr = cur_ring_->wr.load(std::memory_order_acquire);
-      const uint32_t take = cur > 0.0f ? uint32_t(std::min<uint64_t>(kFadeFrames, wr - rd)) : 0;
+      const uint32_t len = uint32_t(std::min<uint64_t>(fade, wr - rd));
+      const uint32_t take = cur > 0.0f ? len : 0;
       for (uint32_t i = 0; i < take; ++i) {
         const size_t idx = size_t((rd + i) & (kRingFrames - 1)) * 2;
-        const float g = cur * (1.0f - float(i) / float(kFadeFrames));
+        const float g = cur * (1.0f - float(i) / float(len));
         const float l = cur_ring_->data[idx] * g, r = cur_ring_->data[idx + 1] * g;
         if (i < fade_n_) fade_[i * 2] += l, fade_[i * 2 + 1] += r;  // mix into the unplayed older tail
         else fade_[i * 2] = l, fade_[i * 2 + 1] = r;
@@ -683,6 +718,8 @@ class MusicPlayer {
   std::atomic<float> target_volume_{1.0f};
   std::atomic<bool> req_stop_{false}, paused_{false};
   std::atomic<uint8_t> req_kind_{0};
+  std::atomic<uint32_t> stop_fade_{kFadeFrames};  // the fade of the last Stop (frames; read by SwitchTo for a stop request)
+  std::atomic<uint64_t> dry_gen_{0};              // SetDry: the generation that skips the chain (0 = none; gens start at 1)
   std::atomic<const Chain*> chain_{nullptr};
   std::atomic<uint64_t> frames_played_{0};
   std::atomic<bool> rate_mismatch_{false};
@@ -701,7 +738,7 @@ class MusicPlayer {
   float gain_cur_ = 0.0f;
   uint32_t fadein_left_ = 0, fade_n_ = 0, fade_pos_ = 0, pause_fade_ = 0;
   bool was_paused_ = false;
-  float fade_[kFadeFrames * 2] = {};
+  std::vector<float> fade_ = std::vector<float>(size_t(kMaxStopFadeFrames) * 2, 0.0f);  // the stopped / replaced song's tail (made here, never on the audio thread)
   float tmp_l_[kMaxBlock] = {}, tmp_r_[kMaxBlock] = {};
   float acc_l_[kMaxBlock] = {}, acc_r_[kMaxBlock] = {};  // the chain's block (song + fade tail), only with a chain
   uint32_t fx_tail_left_ = 0;                            // frames the chain may still ring (0 = cold)

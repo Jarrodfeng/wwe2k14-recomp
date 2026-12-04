@@ -85,6 +85,14 @@ inline char Initial(const std::string& name) {
   return b ? b : kSymbolBucket;
 }
 
+// S112 LETTERTAP: the first selectable row of letter `l` in LIST ORDER (the row a trigger press lands on for that letter; a click on a letter of the strip,
+// letter_jump.h OnLetter), -1 = none.
+inline int FirstRowOf(const std::vector<Row>& rows, char l) {
+  for (const Row& r : rows)
+    if (r.selectable && r.letter == l) return r.index;
+  return -1;
+}
+
 // Where a trigger press puts the cursor. `cur` = the list index of the row the cursor is on. dir +1 = next letter, -1 = previous.
 // The list is not globally alphabetical (stock rows are, then the DLC rows in pack order, then the imports), so the rule is defined on the letters
 // PRESENT among the selectable rows and on "the first such row in LIST ORDER" (the order of `rows`): every present letter has a row to land on.
@@ -105,11 +113,7 @@ inline int NextRow(const std::vector<Row>& rows, int cur, int dir) {
     }
   }
   if (distinct < 2) return -1;
-  auto first_of = [&](char l) {
-    for (const Row& r : rows)
-      if (r.selectable && r.letter == l) return r.index;
-    return -1;
-  };
+  auto first_of = [&](char l) { return FirstRowOf(rows, l); };
   char target = 0;
   if (dir > 0) {
     for (int c = int(uint8_t(cl)) + 1; c < 256 && !target; ++c)

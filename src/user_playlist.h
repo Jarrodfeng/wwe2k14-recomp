@@ -16,7 +16,9 @@
 //   Play     sub_82E1A138  fully ours when the playlist has a song (the overlapped, if any, is completed by us)
 //   Status   sub_82E1A6F0  ours while our playlist is not Idle, else the SDK's
 //   Stop     sub_82E1A220  the SDK's, then ours stops
-//   Pause    sub_82E1A208 / Continue sub_82E1A1F0   the SDK's, then ours
+//   Pause    sub_82E1A208 / Continue sub_82E1A1F0   ours while our library serves USER PLAYLIST (else the SDK's, then ours)
+//   PlaybackBehavior sub_82E1A970  ours (answered 0) while our library serves USER PLAYLIST (S112 MODVICTORY: the SDK's answer
+//            broadcasts an XMP notification the sound engine's thread never takes off its listener, and that thread then spins)
 //   Volume   sub_82E1A7C0  the SDK's, then ours (the game's music volume)
 // The songs (the console-wide library): <mods>\music\library\ when it holds a song, else the new entrance songs of
 // <mods>\music\new\. The entrance plays ONE song: the wrestler's choice in <library>\choices.txt, else the first (file-name
@@ -91,6 +93,12 @@ inline MachinePtr g_machine;
 inline std::atomic<float> g_volume{1.0f};
 // The in-game sequence number at the last Play (-1 = unknown): OnFrame stops when it leaves (review S1).
 inline std::atomic<int32_t> g_play_seq{-1};
+// S112 JUKEPLAY (src\jukebox_play.h sets both): the jukebox's custom tracks ride this USER PLAYLIST path. g_jukebox_note sees the playlist
+// name the game looks up (ours carries a marker); g_jukebox_take answers the Play that follows: 0 = not a jukebox play, 1 = a jukebox
+// play whose file is *out (empty = none to play). Null = not built in.
+inline void (*g_jukebox_note)(uint8_t* base, uint32_t name) = nullptr;
+inline int (*g_jukebox_take)(std::filesystem::path* out) = nullptr;
+inline std::atomic<bool> g_jukebox_play{false};  // the song playing now is a jukebox track (OnFrame's rule)
 
 #if !defined(_WIN32)
 // Android: no player of its own (lane 297 owns Android music). Machine and hooks exist so the file compiles; Active() is false, so every
@@ -489,7 +497,8 @@ inline void CompleteOverlapped(uint8_t* base, uint32_t ovl) {
 inline void PutBe32(uint8_t* p, uint32_t v) { p[0] = uint8_t(v >> 24), p[1] = uint8_t(v >> 16), p[2] = uint8_t(v >> 8), p[3] = uint8_t(v); }
 
 // Called from the game's frame: the Dashboard's playlist is the game's to stop (it calls Stop), but a sequence that ends
-// without a Stop must not leave our songs running into the match (same reads as entrance_music::OnFrame).
+// without a Stop must not leave our songs running into the next one (user_playlist_core.h ShouldStop); a jukebox track is
+// the game's alone to stop (user_playlist_core.h FrameStop).
 inline void OnFrame(uint8_t* base) {
   if (!g_machine || g_machine->state() == State::Idle) return;
   auto rd = [base](uint32_t a, uint32_t* out) {
@@ -499,12 +508,11 @@ inline void OnFrame(uint8_t* base) {
     *out = ((v & 0xFF) << 24) | ((v & 0xFF00) << 8) | ((v >> 8) & 0xFF00) | (v >> 24);
     return true;
   };
-  uint32_t clock = 0, a = 0, b = 0, seq = 0;
+  uint32_t a = 0, b = 0, seq = 0;
   const bool seq_ok = rd(0x839400F8, &a) && rd(a, &b) && rd(b + 48, &seq);
-  const bool clock_ok = rd(0x836F3928, &clock);
-  const StopWhy why = ShouldStop(g_play_seq.load(), seq_ok ? int32_t(seq) : -1, clock_ok ? clock : 0);
-  if (why != StopWhy::None) {
-    REXLOG_INFO("[wwe2k14][user_playlist] {}: stops", why == StopWhy::MatchStarted ? "the match started" : "the sequence ended");
+  const int32_t seq_now = seq_ok ? int32_t(seq) : -1;
+  if (FrameStop(g_jukebox_play.load(), g_play_seq.load(), seq_now) != StopWhy::None) {
+    REXLOG_INFO("[wwe2k14][user_playlist] the sequence ended: stops");
     g_machine->Stop();
   }
 }
@@ -544,6 +552,7 @@ REX_HOOK_RAW(sub_83355A30) {
 REX_EXTERN(__imp__sub_82AF6538);
 // SKIP-ORIGINAL: while our library serves USER PLAYLIST the playlist lookup answers "found" without enumerating (the comment above); otherwise the original runs
 REX_HOOK_RAW(sub_82AF6538) {
+  if (wwe2k14::user_playlist::g_jukebox_note) wwe2k14::user_playlist::g_jukebox_note(base, ctx.r3.u32);  // S112 JUKEPLAY: our name?
   if (!wwe2k14::user_playlist::Enabled()) return __imp__sub_82AF6538(ctx, base);
   static std::atomic<int> n{0};
   if (n.fetch_add(1) < 8) REXLOG_INFO("[wwe2k14][user_playlist] playlist lookup answered 'found' (our library serves USER PLAYLIST)");
@@ -556,6 +565,30 @@ REX_HOOK_RAW(sub_82E1A138) {
   using namespace wwe2k14::user_playlist;
   if (!Enabled()) return __imp__sub_82E1A138(ctx, base);
   const uint32_t ovl = ctx.r4.u32;
+  if (g_jukebox_take) {  // S112 JUKEPLAY: the menus' jukebox (or its CUSTOM MUSIC preview) asked for one of the custom tracks
+    std::filesystem::path f;
+    int jukebox = 0;
+    try {
+      jukebox = g_jukebox_take(&f);
+    } catch (...) {
+      jukebox = 1, f.clear();
+    }
+    if (jukebox != 0) {
+      if (!f.empty() && wwe2k14::entrance_music::g_playing_id.load() >= 0) wwe2k14::entrance_music::Stop();
+      if (f.empty() || TheMachine().PlayFile(f) != 0) {
+        REXLOG_INFO("[wwe2k14][user_playlist] jukebox: no custom track could be played: the SDK answers");
+        g_jukebox_play = false;
+        return __imp__sub_82E1A138(ctx, base);
+      }
+      g_play_seq = ReadSeq(base);
+      g_jukebox_play = true;
+      REXLOG_INFO("[wwe2k14][user_playlist] jukebox plays {} (seq {})", U8(f.filename()), g_play_seq.load());
+      CompleteOverlapped(base, ovl);
+      ctx.r3.u64 = 0;
+      return;
+    }
+  }
+  g_jukebox_play = false;
   size_t first = size_t(-1);
   try {
     if (Rescan() != 0) {  // the machine's list = what Rescan chose; the sidecar sits in the library folder
@@ -616,14 +649,46 @@ REX_HOOK_RAW(sub_82E1A220) {
   if (n.fetch_add(1) < 8) REXLOG_INFO("[wwe2k14][user_playlist] stop answered by us (overlapped {:08X})", ctx.r5.u32);
   ctx.r3.u64 = 0;
 }
-// XMPPause (0x70005) / XMPContinue (0x70003)
+// XMPPause (0x70005) / XMPContinue (0x70003): r3 = overlapped or 0. S112 MODVICTORY: the SDK's XMPPause / XMPContinue always broadcast the
+// XMP "state changed" notification, which the sound engine's XMP listener never takes off (see sub_82E1A970 below), so while our library
+// serves USER PLAYLIST they are ours only: our player pauses / continues, the overlapped is completed by us, 0 is answered.
 REX_HOOK_RAW(sub_82E1A208) {
+  using namespace wwe2k14::user_playlist;
+  if (Enabled()) {  // SKIP-ORIGINAL: while our library serves USER PLAYLIST the pause is ours (the SDK's would broadcast a notification the sound engine never drains)
+    if (g_machine) g_machine->Pause();
+    CompleteOverlapped(base, ctx.r3.u32);
+    ctx.r3.u64 = 0;
+    return;
+  }
   __imp__sub_82E1A208(ctx, base);
-  if (wwe2k14::user_playlist::g_machine) wwe2k14::user_playlist::g_machine->Pause();
+  if (g_machine) g_machine->Pause();
 }
 REX_HOOK_RAW(sub_82E1A1F0) {
+  using namespace wwe2k14::user_playlist;
+  if (Enabled()) {  // SKIP-ORIGINAL: while our library serves USER PLAYLIST the continue is ours (the SDK's would broadcast a notification the sound engine never drains)
+    if (g_machine) g_machine->Continue();
+    CompleteOverlapped(base, ctx.r3.u32);
+    ctx.r3.u64 = 0;
+    return;
+  }
   __imp__sub_82E1A1F0(ctx, base);
-  if (wwe2k14::user_playlist::g_machine) wwe2k14::user_playlist::g_machine->Continue();
+  if (g_machine) g_machine->Continue();
+}
+
+// XMPSetPlaybackBehavior (0x70008) through sub_82E1A970, whose one caller is the XMP player's Play (sub_82AF6800) in its synchronous form:
+// the music manager's player (built with r4 = 1, so +856 = 0), right after Play answered 0. S112 MODVICTORY (a player's report: after a
+// match won by a wrestler whose music is USER PLAYLIST the victory never loaded; the AK::EventManager thread at 98 %): the SDK answers
+// 0x70008 by broadcasting the XMP notification "playback behaviour changed". The sound engine's thread (sub_82EF8350) waits on an XMP
+// listener (mask XNOTIFY_XMP) as the FIRST of its three handles and takes only "playback controller changed" off it (sub_82EF8238); the
+// SDK's listener keeps the other notification queued with its event set, so the wait answers that handle at once for ever and the engine's
+// work (sub_82EBEE00) never runs again. While our library serves USER PLAYLIST the SDK plays nothing, so it is not asked: answered 0 here.
+REX_EXTERN(__imp__sub_82E1A970);
+// SKIP-ORIGINAL: while our library serves USER PLAYLIST the playback behaviour is answered by us (0, no SDK notification: the comment above); otherwise the original runs
+REX_HOOK_RAW(sub_82E1A970) {
+  if (!wwe2k14::user_playlist::Enabled()) return __imp__sub_82E1A970(ctx, base);
+  static std::atomic<int> n{0};
+  if (n.fetch_add(1) < 8) REXLOG_INFO("[wwe2k14][user_playlist] playback behaviour answered by us (no SDK notification)");
+  ctx.r3.u64 = 0;
 }
 // XMPSetVolume (0x7000C): r3 = client, f1 = the volume (the game's music volume times its constant).
 REX_HOOK_RAW(sub_82E1A7C0) {

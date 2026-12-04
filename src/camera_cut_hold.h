@@ -3,7 +3,8 @@
 //
 // The hook wraps Camera01's per-update motion step sub_825B69E0 (vtable 0x8201EF40 slot 25; the shown entrance / scene camera and the entrance
 // variant share it). After the original, in a scene the game would run at 30 (GameShowsEvenFramesOnly), when the camera time is not an even frame
-// and the eye jumped farther than a real move (HoldAtCut), the pose fields the step wrote are put back to the pose shown last: the FOV animator
+// and the eye jumped farther than a real move, or (S112 CUTSTUTTER3) a cut lies among the four even frames around it (HoldOdd; the evens are read
+// one frame ahead by camera_cut_ahead.h SampleAhead), the pose fields the step wrote are put back to the pose shown last: the FOV animator
 // +304..+323, the node position and Euler copies +528..+623 and the quaternion +2336..+2351. The matrix build that follows (sub_825B6F20: the
 // quaternion +2336, the position +560 / +568; the FOV +304 through sub_823FCA00) then builds the old shot's view, as the console shows it for that
 // update. The time +336, the channel players and every other field keep the game's values, so the next even frame shows the new shot on time.
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "camera_cut_ahead.h"  // t_ahead: the four evens around an odd time (S112 CUTSTUTTER3)
 #include "camera_cut_hold_core.h"
 #include "decode_probe.h"  // GuestPtr
 #include "frame_stats.h"   // g_guest_frame
@@ -76,6 +78,9 @@ inline Slot& SlotOf(uint32_t cam) {
 }
 
 inline std::atomic<uint64_t> g_held{0};
+// S112 CUTSTUTTER3: odd updates in the gate, and how many had the four evens read (camera_cut_ahead.h). A gap means the eye was not sampled through
+// the hooked samplers at the player's own frame; the eye-only rule then stands for that update.
+inline std::atomic<uint64_t> g_odd{0}, g_odd_read{0};
 
 }  // namespace wwe2k14::camera_cut
 
@@ -93,21 +98,35 @@ REX_HOOK_RAW(sub_825B69E0) {
   cc::Pose before;
   cc::SavePose(base, cam, before);
   const float prev[3] = {cc::F32(base, cam + 528), cc::F32(base, cam + 532), cc::F32(base, cam + 536)};
+  cc::t_ahead = cc::Ahead{};
+  cc::t_ahead.player = cam + 1488;  // arm: the eye channel player's node-0 sample reads the four evens (camera_cut_ahead.h SampleAhead)
   __imp__sub_825B69E0(ctx, base);
+  const cc::Ahead ahead = cc::t_ahead;
+  cc::t_ahead = cc::Ahead{};
   const float t = cc::F32(base, cam + 336);
   const float now[3] = {cc::F32(base, cam + 528), cc::F32(base, cam + 532), cc::F32(base, cam + 536)};
   const bool steady = pending == 0 && animated != 0 && cc::U32(base, cam + 1440) != 0 && cc::U32(base, cam + 1504) == key;
+  const bool read = ahead.have && std::fabs(ahead.t - t) < 1.0e-3f;
+  // Counted: odd updates at which the eye channel player stands at the camera time. +336 is the smaller of the player's frame +1544 ([player +56])
+  // and its motion length +1552 ([player +64]) (sub_825B69E0 +418..+454): past the end the time is clamped and the player's sample is not at it.
+  if (steady && t - 2.0f * std::floor(t * 0.5f) > 0.0f && std::fabs(cc::F32(base, cam + 1544) - t) < 1.0e-3f) {
+    cc::g_odd.fetch_add(1, std::memory_order_relaxed);
+    if (read) cc::g_odd_read.fetch_add(1, std::memory_order_relaxed);
+  }
   std::lock_guard<std::mutex> lock(cc::g_mutex);
   cc::Slot& slot = cc::SlotOf(cam);
-  if (steady && cc::HoldAtCut(t, slot.pose_t, prev, now)) {
+  if (steady && cc::HoldOdd(t, slot.pose_t, prev, now, read ? ahead.ev : nullptr)) {
+    const bool jumped = cc::HoldAtCut(t, slot.pose_t, prev, now);
     cc::RestorePose(base, cam, before);  // slot.pose_t stays: the fields hold that pose again
     const uint64_t n = cc::g_held.fetch_add(1, std::memory_order_relaxed) + 1;
     if (n <= 20 || n % 500 == 0) {
       float d2 = 0.0f;
       for (int i = 0; i < 3; ++i) d2 += (now[i] - prev[i]) * (now[i] - prev[i]);
-      REXLOG_INFO("[wwe2k14][camcut] frame {}: camera 0x{:08X} motion time {:.2f}: the in-between eye is {:.0f} units from the pose shown at "
-                  "time {:.2f}: that pose kept (hold #{}{})",
-                  wwe2k14::g_guest_frame.load(std::memory_order_relaxed), cam, t, std::sqrt(d2), slot.pose_t, n,
+      REXLOG_INFO("[wwe2k14][camcut] frame {}: camera 0x{:08X} motion time {:.2f}: {} (the eye moved {:.0f} units from the pose shown at "
+                  "time {:.2f}): that pose kept (hold #{}; the evens read on {} of {} odd updates{})",
+                  wwe2k14::g_guest_frame.load(std::memory_order_relaxed), cam, t,
+                  jumped ? "the in-between frame of a cut" : "a cut beside it (the odd key overshoots the cut)", std::sqrt(d2), slot.pose_t, n,
+                  cc::g_odd_read.load(std::memory_order_relaxed), cc::g_odd.load(std::memory_order_relaxed),
                   n == 20 ? "; later holds: every 500th line" : "");
     }
     return;

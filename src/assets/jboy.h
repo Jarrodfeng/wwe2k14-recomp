@@ -702,7 +702,7 @@ inline bool LoadJboy(const Bytes& blob, const JboyOptions& o, Model& m, std::str
     }
     const std::string sl = Lower(mat.shader);
     if ((o.arena || o.prop_slot) && mat.diffuse >= 0 && size_t(mat.diffuse) < m.textures.size()) mat.diffuse_alpha_clear = AlphaClearShare(m.textures[size_t(mat.diffuse)]);   // S103 B2
-    if (o.arena && TqfClass(sl)) {   // S103 TQF: any vertex colour alpha < 255 (the S0 colour word's byte 0, stored as the Vertex::color alpha byte): the game's yProp draw blends at it (Material::vertex_alpha_lt255)
+    if (o.arena && (TqfClass(sl) || mat.stage_slot)) {   // S103 TQF: any vertex colour alpha < 255 (the S0 colour word's byte 0, stored as the Vertex::color alpha byte): the game's yProp draw blends at it (Material::vertex_alpha_lt255); S112 MINIREFL: and every stage slot's draw (the stage groups blend, sub_825B9860: stage_vertex_alpha.h)
       for (const Vertex& vx : mesh.vertices) if ((vx.color >> 24) < 255u) { mat.vertex_alpha_lt255 = true; break; }
     }
     if (o.kind == 2 && !o.prop_slot && sl.rfind("ych_", 0) == 0) mat.translucent_draw = mat.alpha_blend = assets::char_layer::FileTranslucent(o.pac, o.key, r.u32(rec + 0x78));   // S111 LAYERS (char_draw_layer.h): a character part blends when the game draws it in the translucent draw (a stock piece; a created part of layer 5..7: record +0x78 through 0x82007F60), not by its effect name

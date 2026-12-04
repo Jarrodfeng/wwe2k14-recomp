@@ -6,7 +6,8 @@
 // finder is asked about a seat whose occupant's card names more than one attire (importer::attires::GameCount, from the card's `attire_ring` lines), the
 // finder is handed a small holder-shaped table of our own instead (importer::attires::CosTableBE: that one record, count 1 at +8800) and runs as it is.
 // sub_822BF2C8 (the slot's unlock gate) goes through sub_822CE670, so our slots answer "open" (unlock -1). Labels: slot 0 the game's "Original Attire"
-// (text 9), slot k text 66000 + k, answered "Attire k+1" by the text find (src\seats.h OnTextFind -> importer::attires::LabelOf).
+// (text 9), slot k his seat's own text 80000 + seat x 10 + k (importer::attires::SeatLabelId), answered by the text find (src\seats.h OnTextFind ->
+// LabelFor) with his card's name for that row (S112 ATTIRENAME: the importer's RENAME), else "Attire k+1".
 // A seat with no occupant, an occupant whose card names one attire, a finder asked about another table: the original runs untouched.
 // The model of attire k is `000<seat>k2` (entrance `000<seat>k4`) in his file (the importer writes them, src\importer\library_attires.h).
 #pragma once
@@ -17,6 +18,7 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -41,6 +43,7 @@ constexpr uint32_t kCosHolder = 0x836F2D9C;  // the global word holding the COS 
 
 inline std::mutex g_mx;
 inline std::map<std::string, int> g_count;               // card key -> the attires the game offers (> 1 only)
+inline std::map<std::string, std::array<std::string, importer::attires::kCosSlots>> g_names;  // S112 ATTIRENAME: card key -> his slots' labels (same cards)
 inline bool g_counted = false;
 inline std::map<std::pair<int, int>, uint32_t> g_tables;  // (seat, count) -> our guest table (8804 bytes, never freed: a finder may hold it)
 inline std::set<int> g_said;                              // seats logged once
@@ -52,7 +55,7 @@ inline int CountOfKey(const std::string& key) {
     for (const auto* list : {&seats::g_roster.res, &seats::g_roster.lib})
       for (const seats::Resident& r : *list) {
         const int n = importer::attires::GameCount(r.card.extra);
-        if (n > 1) g_count[r.card.key] = n;
+        if (n > 1) g_count[r.card.key] = n, g_names[r.card.key] = importer::attires::NamesOf(r.card.extra);
       }
     g_counted = true;
   }
@@ -69,6 +72,18 @@ inline uint32_t TableFor(int seat, int count) {
     if (t) std::memcpy(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(t), bytes.data(), bytes.size());
   }
   return t;
+}
+
+// S112 ATTIRENAME: the text of one of our label ids (importer::attires::SeatLabelId): the name the seat's occupant's card gives that row, else "Attire k+1";
+// nullptr = not ours (another id, an empty seat, a slot his card does not offer). (g_names is filled once, under g_mx, and never changed: the pointer stays valid.)
+inline const std::string* LabelFor(int64_t text_id) {
+  int seat = 0, k = 0;
+  if (!importer::attires::SeatSlotOf(text_id, seat, k)) return nullptr;
+  const seats::Occupant* o = seats::OccOf(seat);
+  if (!o || CountOfKey(o->key) <= k) return nullptr;
+  std::lock_guard lock(g_mx);
+  const auto it = g_names.find(o->key);
+  return it == g_names.end() ? nullptr : &it->second[size_t(k)];
 }
 
 // A finder's entry: r3 = the game's holder and r4 = a seat whose occupant offers more than one attire -> r3 = our table for him.

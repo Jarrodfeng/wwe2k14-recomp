@@ -1,5 +1,86 @@
 # Changelog
 
+## v0.5.2
+
+**v0.5.2: as many 256x256 logos as you like on a created superstar, your own music in the Jukebox, no more stuck victory with your own music, cloth that really swings, and the Mali black screen.**
+
+Your reports and requests since v0.5.1. Each entry says how I checked it, and where it says "not seen in game yet" I mean it. If something still looks wrong, please send it with Report a problem.
+
+### New
+
+- **No more two-logo limit for 256x256 logos.**
+  What you saw: a created superstar could wear only two different 256x256 logos, could not mix 128x128 and 256x256 logos, and the editor
+  warned you about both. Cause: the 360 keeps a superstar's logos in one fixed space in the save, big enough for ten small or two big
+  pictures. Now: any number, mixed freely, no warnings, and each extra logo shows its own preview while you edit. A superstar within the old
+  limits saves exactly as before; the extra logos are kept in a small file of mine next to the superstar's save (opened on an older build,
+  the extra logos are missing). Checked on my PC: four logos (three 256x256 and a 128x128) on one superstar, saved, reopened and worn in a
+  match.
+- **Your own music in the Jukebox.**
+  The Jukebox has a second tab, CUSTOM MUSIC, with the songs you added through USE MY MUSIC. Switch tabs with the arrows in the header (the
+  same arrows as MATCH RULES; click or tap them) or with RT / LT; the button bar shows NEXT TAB / PREVIOUS TAB. LB / RB still tick all songs.
+  Checked on my PC: both tabs, ticking, preview and saving the playlist.
+- **Rename the extra attires of an imported superstar.**
+  A rename button sits at the right of each attire row in the Superstar Importer, instead of the fixed "Attire 2". On the phone the importer
+  is drawn about 20% smaller so the row fits. Not seen on a phone yet.
+- **Click or tap LT / RT on the letter strip.**
+  The alphabetical jump strip on the superstar select screens takes clicks and taps; you no longer need the on-screen controller for it.
+  Built from the game's code, not seen in game yet.
+
+### Fixed
+
+- **Stuck on the loading screen after a match when the winner uses your own music.**
+  What you saw: after the match and the replays the game never reached the victory celebration (reported with an imported superstar).
+  Cause: when the winner's theme came from USE MY MUSIC, one of the game's music calls still went to the system, which left a message waiting
+  that the game's sound engine never clears; the sound engine stalled, and the victory scene waits on it. Fix: while your own music plays,
+  my code answers that call itself. The winner's own theme now also plays through the replays and the celebration and fades out when you
+  leave, as the game's own themes do. Checked on my PC: a full match with a custom theme, from the entrance to the main menu.
+- **Macho Man's fringe swings (for real this time).**
+  What you saw: v0.5.1 said the fringe swings; it was still stiff. Cause: the game simulated the cloth and I read it every frame, but my
+  drawing step never used it. Fix: every frame draws the game's own cloth, and the cloth's shadow moves with it. His gold WrestleMania VIII
+  jacket, his robes and both Undertakers' long coats hang and move. Checked on my PC in a regular match.
+- **Create an Arena: Edit Parts dropped a logo.**
+  What you saw: after editing a part, its logo vanished until you left the editor. Cause: the original game redraws the part on a second
+  thread that reads the editor while it changes, and its confirm repainted the wrong list. This one is a bug in the original game, fixed
+  on purpose. Fix: the redraw runs on the editor's own thread and the confirm repaints the part you placed. Checked on my PC.
+- **A copy of the mini-tron screen on the stage floor (RAW and other arenas).**
+  What you saw: the floor right under the mini-tron showed a repeated image of the screen. Cause: the game draws every stage piece blended;
+  my renderer drew a few partly see-through stage pieces as solid. Fix: those pieces blend as the game draws them. Checked on my PC on RAW.
+- **Cutscene stutter at camera cuts.**
+  What you saw: a small jump just before or after a hard camera cut in entrances and cutscenes. Cause: at 60 fps I fill in the frames between
+  the game's own 30, and next to a cut the in-between frame swung part way toward the other shot. Fix: next to a cut the camera holds.
+  Checked on my PC.
+- **An invisible wrestler after Superstar Threads / Create a Superstar.**
+  What you saw: a stock wrestler whose attire you rebuilt through Superstar Threads and Create a Superstar was invisible in matches. Cause:
+  the game builds that attire from Create a Superstar parts, but my renderer still drew him from his stock file. Fix: such a wrestler is
+  drawn the way created superstars are. Built from the game's code, not seen in game yet.
+- **Fewer hitches in the first seconds of an entrance.**
+  What you saw: small hitches 2 to 5 seconds into an entrance. Cause: three of my own drawing programs (the circle shadows, the crowd camera
+  flash, the sweat shine) were built the first time they were needed. Fix: they are built behind the loading screen. Checked on my PC.
+
+### Android
+
+- **Black screen from boot on Mali phones (since v0.4.6).**
+  What you saw: on some phones with an Arm Mali GPU (Mali-G610, and realme / MediaTek Mali-G57 phones) the game stayed black from the title
+  on; a custom driver showed the picture. Cause: since v0.4.6 the game sends a few drawing settings separately, and Mali drivers r38 to r44
+  lose them when the drawing setup changes (Arm's own erratum 3809538). Fix: the game sends those settings again after every change, Arm's
+  own workaround, on every phone. Not seen on a Mali phone yet; if it is still black for you, please send the report zip.
+- **Stage screens that stayed black on phones that skip frames.**
+  What you saw: the stage screens stayed black for part or all of an entrance. Cause: the screens waited for eight frames in a row before
+  switching to the video, and a skipped frame started the count again. Fix: they wait for eight frames, gaps or not.
+- **The phone keyboard comes up by itself again.**
+  What you saw: since v0.5.0 the keyboard only opened on a tap on the text, and for some players not at all. Fix: it opens whenever the
+  game's keyboard opens, as before; a tap on the text still reopens it after you close it.
+
+### Faster
+
+- **Building tron previews is much quicker.**
+  Half the stage movies were decoded to the end and saved as videos that no screen ever shows. They now get only their still picture, on
+  the PC and the phone, and older copies of those videos are removed at the next build. On my PC the whole build took 3 minutes.
+
+### For reports
+
+- **The report zip names any cloth that is not drawn as cloth.**
+
 ## v0.5.1
 
 **v0.5.1: fixes from your v0.5.0 reports: Royal Rumble entrants without the hitch, entrances that start on a loaded arena, swinging cloth in entrances, Create an Arena logos, and custom titantrons on Android.**

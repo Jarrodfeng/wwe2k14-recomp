@@ -1,0 +1,137 @@
+# harness: flags --wwe2k14_tex_dump=caa_m_toronb --wwe2k14_fixed_seed=1 --audio_mute=true
+# intent: fixed_seed 1, audio_mute on
+# S112 CAAPART (docs\research\s112\CAAPART.md "Not settled" 1): does a Create-an-Arena stage logo still draw after EDIT PARTS > move / turn > confirm?
+# Read: the [wwe2k14][paint_bind] / [wwe2k14][car_paint] lines after each `caapart: CONFIRM` log line, and the shots ca_*_before / ca_*_after.
+# Editor map (live run 7454, 2026-12-04): CREATIONS > ARENA > EDIT > slot 1 (EMPTY in the frozen mirror) > the arena top (STAGE / VENUE / CROWD / SCREEN, bottom row
+# = go) > the editor. The STAGE tab list (host mixin 0x821B7C20, 9 rows): STAGE DISPLAY, MINI-TRON, FRAME OBJECT, OVAL, STAGE, STAGE PANEL, RAMP, LIGHT, EDIT LAYERS.
+# The tab list, a part page (COLOR, ETC / LOGOS / PATTERN / ACCEPT: 4 rows), the logo categories (8 rows: (W) DESIGNS, DESIGNS, FLAGS, MISC. LOGOS, ARENA LOGOS,
+# SUPERSTARS, WRESTLEMANIA LOGOS, CUSTOM LOGOS) and the design carousel (MISC. LOGOS: 239) all answer on the host mixin: menu_page stays 0x821B7C20, menu_rows names
+# the list. A on a design opens the placement (menu_page 0x821B82C8: A SELECT, B CANCEL, X DEFAULT, LS MOVE, LB / RB ROTATION, RS ADJUST SIZE); a stage logo has no
+# colour page: A places it and returns to the categories. EDIT LAYERS (3 rows: EDIT PARTS, MOVE LAYER, REMOVE PARTS) > EDIT PARTS = the part list (menu_page
+# 0x821B8078, items 1..: RING / RING SIDE / STAGE headers skipped; item 18 MINI-TRON, its logo rows below it); Y on a part row selects its logo row (19 MISC. LOGOS),
+# A opens the carousel at the logo's design, A the placement. LS moves with `press L_*` (the keystroke); RS (ADJUST SIZE) has no press target and `set` sticks do
+# not reach the placement, so the size is not changed here (the report's resize is untested).
+# Run 7454 (live, the same steps): confirm 1 (move + RB turn) kept the logo (one paint_bind line, 1 image); confirm 2 (L_UP + LB) dropped it (two paint_bind lines,
+# 5 images, ring_gen 1 / 2); the third placement open after a STAGE DISPLAY change crashed (guest trap under sub_822B5808 <- sub_822B7C18 <- sub_83381xxx).
+# Run 7455 (this route's first form) did the same; CAAPART round 2: edit 2's first carousel A went to the host list (an A sent the moment the carousel showed).
+# Since then every page-opening A is one press after a wait, then the next page's focus; edit 3 repeats the stray-A shape on purpose.
+on_fail quit
+log bench: start scene s112_caapart_confirm
+include boot_to_menu
+include menu_to_creations
+press_until_state DOWN cursor 6 12 30 5 if_needed
+press_until_state UP cursor 6 12 30 5 if_needed
+press_until_state A menu 17 5 60
+wait_text NEW 300
+press_until_state DOWN cursor 1 5 30
+press_until_state A menu 1530 5 120
+wait_text EMPTY 600
+press_until_text A 6 150 5 SCREEN FILTER
+wait_state menu_page 0x821B8A90 600
+press_until_state DOWN menu_row 2 6 30
+wait_frames 60
+press A
+wait_text CHANGE TAB 2400
+wait_state menu_page 0x821B7C20 1200
+wait_state menu_rows 9 600
+# ---- place a MISC. LOGOS design (1/239) on the MINI-TRON at the default spot
+press_until_state DOWN menu_row 1 6 30
+press_until_state A menu_rows 4 5 120
+press_until_state DOWN menu_row 1 6 30
+press_until_state A menu_rows 8 5 120
+press_until_state DOWN menu_row 3 8 30
+press_until_state A menu_rows 239 5 200
+wait_frames 300
+press A
+wait_state menu_page 0x821B82C8 1200
+wait_frames 150
+screenshot ca_place_open
+log caapart: PLACE A now
+press A
+wait_state menu_rows 8 600
+wait_frames 120
+screenshot ca_placed
+press_until_state B menu_rows 4 5 120
+press_until_state DOWN menu_row 3 6 30
+press_until_state A menu_rows 9 5 200
+wait_frames 120
+screenshot ca_wide_placed
+# ---- EDIT LAYERS > EDIT PARTS > MINI-TRON (item 18) > Y = its logo row
+press_until_state DOWN menu_row 8 12 30
+press_until_state A menu_rows 3 5 200
+wait_frames 300
+press A
+wait_state menu_page 0x821B8078 1200
+wait_frames 120
+repeat 15
+press DOWN
+wait_frames 20
+end_repeat
+wait_frames 60
+screenshot ca_list_minitron
+press Y
+wait_frames 120
+log_text 6
+screenshot ca_list_logo_row
+# ---- edit 1: move left / down, turn (RB), confirm. The carousel takes its A only some 300 frames after it shows (run 7455: an A sent at once went to the host
+# list, CAAPART round 2), so one A after the wait, then the placement's focus.
+press_until_state A menu_rows 239 5 200
+wait_frames 300
+press A
+wait_state menu_page 0x821B82C8 1200
+wait_frames 150
+press L_LEFT 90 10
+press L_DOWN 60 10
+press RB 30 10
+wait_frames 30
+screenshot ca_edit1_before
+mark 1 caapart_confirm1
+log caapart: CONFIRM 1 A now
+press A
+wait_state menu_page 0x821B8078 600
+wait_frames 120
+screenshot ca_edit1_after_120
+wait_frames 400
+screenshot ca_edit1_after_520
+# ---- edit 2: move up, turn (LB), confirm (run 7455, with the early extra A: the logo stopped drawing here)
+press_until_state A menu_rows 239 5 200
+wait_frames 300
+press A
+wait_state menu_page 0x821B82C8 1200
+wait_frames 150
+press L_UP 60 10
+press LB 60 10
+wait_frames 30
+screenshot ca_edit2_before
+mark 2 caapart_confirm2
+log caapart: CONFIRM 2 A now
+press A
+wait_state menu_page 0x821B8078 600
+wait_frames 120
+screenshot ca_edit2_after_120
+wait_frames 400
+screenshot ca_edit2_after_520
+log_state menu_page
+# ---- edit 3: the stray A on purpose (run 7455's shape): an A the moment the carousel shows (it goes to the host list), then A again until the
+# placement has focus; move right, confirm. Question: does a player's stray A / click on the host list drop the logo at the confirm?
+press_until_state A menu_rows 239 5 200
+press_until_state A menu_page 0x821B82C8 5 300
+wait_frames 150
+press L_RIGHT 60 10
+wait_frames 30
+screenshot ca_edit3_before
+mark 3 caapart_confirm3
+log caapart: CONFIRM 3 A now (after a stray A)
+press A
+wait_state menu_page 0x821B8078 600
+wait_frames 120
+screenshot ca_edit3_after_120
+wait_frames 400
+screenshot ca_edit3_after_520
+# ---- the wide view (EDIT LAYERS menu)
+press_until_state B menu_rows 3 5 200
+wait_frames 120
+screenshot ca_wide_after
+mark 4 caapart_done
+log bench: done
+quit

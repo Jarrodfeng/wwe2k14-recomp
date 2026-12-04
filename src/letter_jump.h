@@ -260,6 +260,30 @@ inline bool OnTrigger(PPCContext& ctx, uint8_t* base, uint32_t mixin, int dir) {
   return true;
 }
 
+// S112 LETTERTAP: a click / tap on a letter of the strip (src\mouse_letter_strip.h): the cursor to the first row of that letter in list order (FirstRowOf: the
+// row a trigger lands on for it), through the trigger's own gate, rows and "cursor to row N" pair. true = the cursor was moved.
+inline bool OnLetter(PPCContext& ctx, uint8_t* base, uint32_t mixin, char letter) {
+  if (!LetterJumpOn() || !letter) return false;
+  const uint32_t panel = mixin - 44;
+  scene_director::Caller call(ctx, base);
+  Gated g;
+  if (!GateOf(call, base, panel, g)) return false;
+  PanelView v;
+  if (!CollectRows(call, base, g, v)) return false;
+  const int n = FirstRowOf(v.rows, letter);
+  if (n < 0 || size_t(n) >= v.rows.size() || uint32_t(n) == v.cur) return false;
+  MoveCursor(call, panel, uint32_t(n));
+  REXLOG_INFO("[wwe2k14][letter] panel {:08X} tab {} list {}: click on '{}' -> row {} id {} ({})", panel, g.tab, v.list, letter, n, v.ids[size_t(n)],
+              NameOf(base, call, v.ids[size_t(n)], v.mgr));
+  return true;
+}
+
+// S112 LETTERTAP: game thread, at the panel mixin's fill (src\mouse_letter_strip.h Step; the app's install sets its g_jump to this): a strip token's jump.
+// LT / RT (dir -1 / +1) = OnTrigger, the trigger hook's own call with the same mixin; a letter (dir 0) = OnLetter.
+inline bool JumpForMouse(PPCContext& ctx, uint8_t* base, uint32_t mixin, int dir, char letter) {
+  return dir ? OnTrigger(ctx, base, mixin, dir) : OnLetter(ctx, base, mixin, letter);
+}
+
 inline void Install() {
   REXLOG_INFO("[wwe2k14][letter] letter jump: {} (--wwe2k14_letter_jump)", LetterJumpOn() ? "on" : "off");
 }

@@ -1,0 +1,4 @@
+name = "own_pipes"
+order = 432
+reads = '''every FrameBuilder State call in src\renderer_scene: its state comes from a function a PreparePipeline call declares (S112 OWNPIPES), or its (file, function) is in the lint's ALLOW list with a reason; a stale ALLOW entry and a declared state function no draw records with FAIL'''
+script = 'tools/renderer/own_pipes_lint.py'

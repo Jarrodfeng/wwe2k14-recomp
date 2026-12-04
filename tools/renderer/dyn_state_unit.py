@@ -5,7 +5,7 @@
      then its planted twins: each must exit 1 and name its check;
   2. the wiring lints on the real tree, each with a planted twin of its own text that must be caught:
      - every graphics vkCmdBindPipeline of src\\renderer\\renderer_parts is followed by a DynApply (a bind site that sets no state draws with the
-       state of the draw before it);
+       state of the draw before it), with a dyn::Applied fresh at that bind (S112 MALIROWS, Arm erratum 3809538: every state set again after a bind);
      - GetPipeline and PrebuildOne key by dyn::KeyState, and GetPipeline builds and records that same state;
      - BuildPipeline lists the eight per-draw states under the device's mask;
      - StoreInit reads and writes the list under pstore::LimitsWord and makes the seed's records keys (dyn::KeyState) before MergeSeed;
@@ -19,7 +19,8 @@ import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 PLANTS = {1: 'key.blend_twins_are_one_pipeline_where_supported', 2: 'record.sets_what_the_pipeline_no_longer_bakes', 3: 'list.an_old_full_state_list_becomes_this_devices_keys',
-          4: 'key.twins_stay_two_pipelines_where_not_supported', 5: 'seed.records_differing_only_in_dynamic_state_merge_to_one'}
+          4: 'key.twins_stay_two_pipelines_where_not_supported', 5: 'seed.records_differing_only_in_dynamic_state_merge_to_one',
+          6: 'record.after_a_bind_every_state_in_use_is_set_again'}
 PARTS = ('record_pass.inc', 'half_cubes_copy.inc', 'present_dlss_overlay.inc')
 STATES = ('VK_DYNAMIC_STATE_CULL_MODE_EXT', 'VK_DYNAMIC_STATE_FRONT_FACE_EXT', 'VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE_EXT', 'VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE_EXT',
           'VK_DYNAMIC_STATE_DEPTH_COMPARE_OP_EXT', 'VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT', 'VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT', 'VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT')
@@ -52,6 +53,28 @@ def unset_binds(text):
     """Line numbers of graphics binds with no DynApply in the WINDOW lines after them."""
     lines = strip_comments(text).split('\n')
     return [no + 1 for no, ln in enumerate(lines) if BIND in ln and not any('DynApply(' in x for x in lines[no:no + WINDOW + 1])]
+
+
+def stale_binds(text):
+    """Line numbers of graphics binds whose DynApply uses a dyn::Applied that still holds what was set before the bind (S112 MALIROWS, Arm erratum 3809538:
+    after a pipeline change every state in use is set again). The Applied must be made on the DynApply's own line (`dyn::Applied dl;`) or reset by
+    `NAME.Bound()` between the bind and the DynApply."""
+    lines = strip_comments(text).split('\n')
+    bad = []
+    for no, ln in enumerate(lines):
+        if BIND not in ln:
+            continue
+        for k in range(no, min(no + WINDOW + 1, len(lines))):
+            m = re.search(r'DynApply\(cmd,\s*(\w+)', lines[k])
+            if not m:
+                continue
+            name = m.group(1)
+            fresh = re.search(r'dyn::Applied\s+' + name + r'\s*;', lines[k]) is not None
+            reset = any((name + '.Bound()') in x for x in lines[no:k + 1])
+            if not (fresh or reset):
+                bad.append(no + 1)
+            break
+    return bad
 
 
 def unnoted_counts(text):
@@ -128,12 +151,16 @@ def main():
         text = read(root, os.path.join(parts, name))
         binds += strip_comments(text).count(BIND)
         need(unset_binds(text) == [], '%s: every graphics pipeline bind is followed by a DynApply (lines without: %s)' % (name, unset_binds(text)))
+        need(stale_binds(text) == [], '%s: every graphics pipeline bind starts a fresh dyn::Applied (Arm erratum 3809538; lines without: %s)' % (name, stale_binds(text)))
         need(unnoted_counts(text) == [], '%s: every dyn::Counts reaches DynNote (the format-caps counts of a blend set per draw; not noted: %s)' % (name, unnoted_counts(text)))
     need(binds == 8, 'the eight graphics bind sites are the ones linted (found %d): a new one joins PARTS in this file' % binds)
     others = [n for n in sorted(os.listdir(os.path.join(root, parts))) if n not in PARTS and BIND in strip_comments(read(root, os.path.join(parts, n)))]
     need(others == [], 'no other part binds a graphics pipeline: %s' % others)
     twin = read(root, os.path.join(parts, 'present_dlss_overlay.inc')).replace('DynApply(cmd, dl, state, present_class, dn);', '', 1)
     need(unset_binds(twin) != [], 'wiring twin: a bind site that sets no per-draw state IS caught')
+    for part, reset in (('record_pass.inc', 'dyn_last.Bound();'), ('half_cubes_copy.inc', 'half_dyn.Bound();')):
+        twin_stale = read(root, os.path.join(parts, part)).replace(reset, '', 1)
+        need(stale_binds(twin_stale) != [], 'wiring twin: a %s bind that keeps what was set before it (no %s) IS caught' % (part, reset))
     twin_note = read(root, os.path.join(parts, 'record_pass.inc')).replace('DynNote(dyn_n, pass_class)', 'DynNoteSkipped()', 1)
     need(unnoted_counts(twin_note) != [], 'wiring twin: a pass whose format-caps counts never reach DynNote IS caught')
 

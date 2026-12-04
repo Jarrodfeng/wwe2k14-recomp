@@ -376,7 +376,7 @@ inline bool OnTextFind(PPCContext& ctx, uint8_t* base) {
   std::string title;
   const std::string* nm = NameForOcc(id);
   if (!nm && id == 276 && g_page_total.load(std::memory_order_relaxed) > 1) title = PageTitle(), nm = &title;  // the DOWNLOADED list's title says the page (L: text 276)
-  if (!nm) nm = importer::attires::LabelOf(id);  // S112 ATTCORE: an import's attire labels (texts 66001..66009: "Attire 2" ..)
+  if (!nm) nm = seat_attires::LabelFor(id);  // S112 ATTIRENAME: an import's attire labels (texts 80000 + seat x 10 + k: his card's names, else "Attire k+1")
   if (!nm) return false;
   const uint32_t mgr = U32(base, kTextManagerPtr), owner = mgr ? U32(base, mgr + 76) : 0;
   if (!owner || ctx.r3.u32 != owner) return false;

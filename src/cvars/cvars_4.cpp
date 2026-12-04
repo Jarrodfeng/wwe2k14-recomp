@@ -21,6 +21,13 @@ REXCVAR_DEFINE_STRING(wwe2k14_audio_capture, "", "wwe2k14",
                       "Write the game's final audio mix (stereo 48 kHz 16-bit) to FILE.wav + FILE.stamps.csv (guest "
                       "frame of each audio frame). Session 18; see src/audio_capture.h");
 
+//@ src/bink_serve.h | - | -
+REXCVAR_DEFINE_STRING(wwe2k14_bink_selftest, "", "wwe2k14",
+                      "S112 BINKSERVE1: a headless self-test of the game's own Bink (no window, GPU, audio or game thread): decode the first "
+                      "frame of one titantron and one stage movie to PNGs in this folder, then exit (0 = both written). src/bink_serve.h");
+REXCVAR_DEFINE_STRING(wwe2k14_bink_selftest_media, "", "wwe2k14",
+                      "S112 BINKSERVE1: the stage movie the Bink self-test opens, GROUP_Mnnn (empty = the first one listed in the evtmov pacs)");
+
 //@ src/cinecam.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_cinecam_test_camwrite, false, "wwe2k14",
                     "CineCam test: while the free camera is on, also write its last matrix and FOV into the game "

@@ -157,6 +157,7 @@ STEPS = [
     ('session103-mnk-bare-modifiers', 'b2c661bd33fed1226820b7499b6f6ed027160e38'),  # S103 KBM: bare Shift / Control / Alt binds (bind_match.h exact-modifier rule; pin b2c661b)
     ('session105-android-poll-sentinel', 'c00feaf400f857435b078e88e83a062b30dd81d5'),  # S105 A10: Android SDL_HINT_POLL_SENTINEL=0 in the UI context (SDL #16713 busy-wait; pin = the commit once built)
     ('session111-xresult-succeeded', 'e85dc3366032b7ad79faa6540483aa016e727bf1'),  # S111 XSUCCEEDED: XRESULT_SUCCEEDED for Win32 X_ERROR results, six sites (ListContent: headerless save folders listed with stale data, box 50331)
+    ('session112-xnotify-filtered-event', '4a38dcd204a5839abe8eb8f9df3054a27e06ce67'),  # S112 XNOTIFYJAM: a filtered XNotifyGetNext leaves the listener's event set only while an entry of the asked id is queued (the sound thread's wait-any jam after an XMP state change)
 ]
 # Numbers that belong to no step on wwe2k14-local (kept numbering stable): 104 = S99 scaled-readback-rumble, parked
 # (patches\rexglue-sdk\parked\), it was never merged. 109 / 110 (Session 101, lane 46) stay on their own branch until merged.

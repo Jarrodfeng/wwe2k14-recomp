@@ -11,7 +11,8 @@ import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 PLANTS = {'switch_ignored': 'flags.switched_slots', 'next_buffer': 'overlay.bound_buffer', 'gen_ignored': 'overlay.reread_after_two_encodes', 'all_slots': 'flags.only_switch_slots',
-          'ring_ignored': 'flags.ring_keys', 'desk_ignored': 'flags.desk_top', 'overlay_over_selector': 'rule.selector_wins'}
+          'ring_ignored': 'flags.ring_keys', 'desk_ignored': 'flags.desk_top', 'overlay_over_selector': 'rule.selector_wins', 'bind_ignored': 'flash.default_until_raster',
+          'skip_noted': 'flash.skipped_raster_no_note'}
 
 
 def main():
@@ -55,6 +56,10 @@ def main():
         ('src/renderer_scene/front_end.cpp', 'r.shadow_used, r.array == 392)', 'the read rule\'s pair of the car.pac array may bind slot 14'),
         ('src/renderer_scene/front_end.cpp', 'b->cube_slot[slotn] = 6', 'slot 14 of a switched bind is the overlay picture, set at the draw'),
         ('src/renderer_scene/front_end.cpp', 'MainWeaponOfLabel(model.label)', 'a desk-top model knows its weapon id'),
+        ('src/scene_live/caa_overlay_hooks.h', 'REX_HOOK_RAW(sub_822B79B8)', 'S112 CAAFLASH: the raster\'s fetch-14 bind is noted'),
+        ('src/scene_live/caa_overlay_hooks.h', 'REX_HOOK_RAW(sub_822B5298)', 'S112 CAAFLASH: the close\'s default bind is noted'),
+        ('src/scene_live/caa_overlay_hooks.h', 'co::OnRaster(enc, before, ', 'S112 CAAFLASH review: the raster hook notes through the tested rule (caa_overlay.h OnRaster)'),
+        ('src/wwe2k14_app.h', '#include "scene_live/caa_overlay_hooks.h"', 'S112 CAAFLASH: the bind hooks are compiled (one unit)'),
     ]
     for rel, needle, what in need:
         if needle not in text(rel):

@@ -1,0 +1,14 @@
+name = "baseoff"
+module = "qbaseoff"
+needs = "con"
+errors = ["qbaseoff.BaseoffError"]
+
+[[usage]]
+order = 104
+text = '''  baseoff OFF [--span N] [--window W] [--in FUNC|--range A..B] [--loads|--stores] [--json]   the reads / writes of +OFF through a pointer
+                               DERIVED first (addi rX,rY,D; addis HI + addi LO joined; add of a constant; an index on top; a loop's walk):
+                               effective = D + the access's immediate; rows A derivation / R / W / C handed to a call (tools/q/qbaseoff.py)'''
+
+[[route]]
+order = 104
+text = '''- who reads / writes +OFF through a pointer computed first as base + offset (addis/addi halves, a walker, `addi r11,r30,4480` then `-40(r11)`), what `q field` misses: baseoff OFF [--span N]'''

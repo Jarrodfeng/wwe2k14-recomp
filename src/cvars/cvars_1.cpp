@@ -31,6 +31,10 @@ REXCVAR_DEFINE_BOOL(wwe2k14_background_full_speed, false, "wwe2k14",
                     "timer for occluded windows), so a game behind other windows runs as fast as a focused one. "
                     "run_list turns it on for test runs");
 
+//@ src/bink_serve.h | - | -
+REXCVAR_DEFINE_INT32(wwe2k14_bink_selftest_tron, -1, "wwe2k14",
+                     "S112 BINKSERVE1: the titantron the Bink self-test opens (-1 = the lowest-numbered NNN.bik2 in GAME:\\movies\\titantron)");
+
 //@ src/blackbox.h | - | defined(__ANDROID__)
 #if defined(__ANDROID__)
 REXCVAR_DEFINE_BOOL(wwe2k14_blackbox, true, "wwe2k14",
@@ -57,7 +61,8 @@ REXCVAR_DEFINE_INT32(wwe2k14_bookmark_clip_fps, 0, "wwe2k14",
 REXCVAR_DEFINE_BOOL(wwe2k14_fix_camera_cut, true, "wwe2k14",
                     "S112 CUTGLITCH: in a scene the game runs at 30 fps shown at 60 / 120 (entrances, 30 Years scenes), the "
                     "camera's in-between frame at a cut (the data stores a cut between two even frames, the odd one halfway) "
-                    "keeps the shot shown last, as the console does. Even frames and matches are never changed. See "
+                    "and the odd frame each side of it (its turn overshoots the cut: S112 CUTSTUTTER3) keep the shot shown "
+                    "last, as the console does. Even frames and matches are never changed. See "
                     "src/camera_cut_hold.h");
 
 //@ src/cas_launch.h | - | -

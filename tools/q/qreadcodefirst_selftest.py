@@ -117,8 +117,10 @@ def main():
             qread.READ_DB = oldrd
         check(not to.startswith(qreadissued.CF_HEAD) and 'read: planted old purpose' in to and to.index('read: planted') < to.index('deep read'), 'D: without the flag the sheet is the old kind (stored reading above the block)')
         check(tn.startswith(qreadissued.CF_HEAD) and 'planted old' not in tn and tn.index('deep read') < tn.index(qreadissued.CF_FACTS), 'D: with the flag the block is first and the stored reading is not on the sheet')
-        check(len(tn) < len(to) + 1500, 'D: the code-first sheet is not bigger than the old one by more than its question (%d vs %d bytes)' % (len(tn), len(to)))
-        check(uid in iss and iss[uid] and iss[uid][0][1] == qreadissued.sheet_tokens(tn), 'D: deep_issued holds the token set of the code-first block for the unit (%d tokens)' % len(iss.get(uid, [[0, []]])[0][1]))
+        import qreadoutline     # S112 LISTINGTOPUP: the cut tails' branch outlines are new on the code-first sheet; the rest is compared
+        check(len(qreadoutline.strip_outlines(tn)) < len(to) + 1500, 'D: the code-first sheet (without its cut-tail outlines) is not bigger than the old one by more than its question (%d vs %d bytes)'
+              % (len(qreadoutline.strip_outlines(tn)), len(to)))
+        check(uid in iss and any(tk == qreadissued.sheet_tokens(tn) for _at, tk in iss[uid]),'D: deep_issued holds the token set of the code-first block for the unit (%d tokens)' % len(iss.get(uid, [[0, []]])[0][1]))
     print('%d failure(s)' % len(fails))
     return 1 if fails else 0
 

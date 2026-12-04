@@ -1,0 +1,15 @@
+name = "sound"
+module = "qsound"
+errors = ["qsound.SoundError"]
+
+[[usage]]
+order = 112
+text = '''  sound scene ID|--all [--event NAME] [--emitter NAME] [--set HASH] [--phase N] [--rows [--limit N]] [--json]   S112 QSOUND: a sound scene of the player's
+                                   pac\sound.pac p1/100 -> its commands in PHASE order (type 1003 prepare / 1005 post / N, names, emitter, set, key), a plain
+                                   event post joined to its Wwise stop / play action; --all = per scene, with a filter: the matches + the scenes WITHOUT one
+  sound event NAME|ID [--json]     a Wwise event of sound\Game_Sound_E_S.pck -> its actions: type, all / one object, global / game object scope, fade ms,
+                                   curve (rows cached in out\harness\index\sound.s1.json on the files' stamps; --rebuild) (tools/q/qsound.py)'''
+
+[[route]]
+order = 152
+text = '''- what the game's sound scene posts / stops at which phase, on which emitter; a Wwise event's stop / fade / curve: sound scene ID | sound event NAME'''

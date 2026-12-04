@@ -5,8 +5,8 @@ r"""S111 LANDLODGE: lodge EVERY note a branch changed that carries a ```claims b
 
 A lane that edits ANOTHER note's claims block (a correction, a refuted mark) leaves that note's db\claims\<sNNN>_<NOTE>.json stale when only
 its own note is lodged, and check.py's `lodge` row goes red for the lane and the tip. This lists the .md files that differ from --base
-(default: the fork point from the SESSION branch (local branch named s<digits>, an ancestor of HEAD, fewest commits behind HEAD); never
-main, whose merge-base is days old on a session branch and would re-lodge hundreds of unrelated notes; none found = refuse, name --base;
+(default: the NEAREST fork point, from main or a session branch s<digits>: the merge-base with the fewest commits to HEAD; S112: sessions
+work on main now, and the newest s<N> alone was days old and re-lodged every note since; none found = refuse, name --base;
 committed, modified and untracked, in the --root checkout), keeps the ones holding a
 ```claims block, and runs lodge_note.py on each (--note-as = its repo-relative path). The first note that fails to lodge fails the run
 (exit 1) with that note named; the others are still tried and named. Prints `changed: PATH` for each file a lodge wrote (lodge_note's own line).
@@ -32,20 +32,25 @@ SESSION_BRANCH = re.compile(r"^s\d+$")
 
 
 def default_base(root):
-    """-> merge-base of HEAD with the NEWEST session branch (the local branch s<N> with the highest N that shares history with HEAD), or
-    None when no such branch exists. Never main. Not "an ancestor of HEAD": the session branch moves on after a lane merges it in, and an
+    """-> the nearest merge-base of HEAD with main or a session branch s<N> (fewest commits from it to HEAD), or None when none shares
+    history with HEAD. Not "an ancestor of HEAD": the session branch moves on after a lane merges it in, and an
     ancestor test would then fall back to the previous session's branch and re-lodge that whole session's notes (main session, CLEANUP3 review)."""
+    # S112 (main session): sessions now work on main itself, so the newest s<N> can be days behind and its fork point re-lodged 18-24
+    # unrelated notes (LETTERTAP, JUKEMARKS reviews). The base is the NEAREST fork point: of main and every s<N>, the merge-base with the
+    # fewest commits between it and HEAD (a lane that merged main in forks from main's tip at that merge).
     best = None
     for b in _git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads"):
         b = b.strip()
-        if not SESSION_BRANCH.match(b):
+        if b != "main" and not SESSION_BRANCH.match(b):
             continue
         sha = _git(root, "merge-base", b, "HEAD")
         if not sha:
             continue
-        n = int(b[1:])
-        if best is None or n > best[0]:
-            best = (n, sha[0].strip())
+        sha = sha[0].strip()
+        cnt = _git(root, "rev-list", "--count", sha + "..HEAD")
+        n = int(cnt[0].strip()) if cnt else 1 << 30
+        if best is None or n < best[0]:
+            best = (n, sha)
     return best[1] if best else None
 
 
@@ -88,7 +93,7 @@ def lodge_changed(root, base, say=print, skip=(), extra=(), dry=False):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="lodge every changed note that carries a claims block")
-    ap.add_argument("--base", default=None, help="default: the fork point of HEAD from its session branch s<N> (never main); refused when none")
+    ap.add_argument("--base", default=None, help="default: the nearest fork point of HEAD from main or a session branch s<N>; refused when none")
     ap.add_argument("--root", default=os.getcwd())
     ap.add_argument("--skip", action="append", default=[])
     ap.add_argument("--dry", action="store_true")

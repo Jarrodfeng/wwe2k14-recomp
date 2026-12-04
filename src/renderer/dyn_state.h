@@ -10,7 +10,11 @@
 //            instance asks for 1.1, so the extension's entry points are the ones used)
 //   kBlend   per colour attachment: blend enable, blend equation, colour write mask   VK_EXT_extended_dynamic_state3 (three feature bits, all three needed)
 // The device's mask is decided ONCE, at device creation (Device::Create -> Caps::dyn_mask), and never changes: every pipeline of a session has the same
-// dynamic set, so binding one never unsets what a draw before it set. A group the device lacks stays in the key exactly as before.
+// dynamic set. A group the device lacks stays in the key exactly as before.
+// S112 MALIROWS: every pipeline bind starts a fresh Applied (Applied::Bound), so the first draw after a bind sets every state in use, even a value the
+// draw before set. Arm erratum 3809538 (Mali drivers r38p0-r44p0, fixed r44p1; docs\research\gpu_matrix_s93.md section 2.3): dynamic cull / depth test /
+// write / compare are not applied after a pipeline change; Arm's workaround is to re-set all dynamic state after each bind. Every device, no vendor branch:
+// a value is skipped only between draws on one pipeline with no bind between them.
 //
 // No Vulkan in this file (the unit tools\renderer\dyn_state_unit.cpp builds it alone); the commands are behind a sink (dyn_state_vk.h).
 #pragma once
@@ -56,12 +60,14 @@ inline bool PlainWrite(const BlendState& b) {
   return b.src_color == 1 && b.dst_color == 0 && b.color_op == 0 && b.src_alpha == 1 && b.dst_alpha == 0 && b.alpha_op == 0;
 }
 
-// What was last set in this render pass. A fresh one (nothing set) starts every render pass: the first draw sets everything in use.
+// What was last set since the last pipeline bind. A fresh one (nothing set) starts every render pass and every bind (Bound): the first draw sets everything in use.
 struct Applied {
   bool raster = false;
   uint8_t cull = 0, front_face = 0, depth_test = 0, depth_write = 0, depth_compare = 0;
   uint8_t blend_set = 0;   // bit c: attachment c's enable, equation and write mask were set
   BlendState blend[kMaxColorTargets] = {};
+  // Called at every graphics pipeline bind (S112 MALIROWS, Arm erratum 3809538 above): nothing counts as set any more, so the next Apply sets every state in use.
+  void Bound() { *this = Applied{}; }
 };
 
 struct Counts {

@@ -1,0 +1,28 @@
+# harness: flags --wwe2k14_wm30=8 --wwe2k14_wm30_direct --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# S112 TASSELS2 diagnosis (2026-12-04, Jarrod: "Macho man tassels still apparently stiff in 0.5.1"), fast-forwarded.
+# 30 Years match 8 (WrestleMania VIII, Savage's match against Flair, arena 35): Savage wears the kind-4 attire 19714 whose PACH holds the Havok Cloth
+# jacket (entry 10500, docs/research/s112/TASSELS.md). Question: does the game's cloth step give us rows? Read every
+# `[scene][cloth]` line (every 600 guest frames): `rows written` > 0 and `meshes drawn from rows` > 0 = the cloth runs and we draw it;
+# `pieces with cloth off` / `drawn skinned with cloth off` = the game has the cloth OFF in that phase; `cloth on without rows drawn as v0.5.0` > 0 =
+# the cloth is on and our read finds no rows. Shots every 60 frames from the card's READY (the fringe: hangs, or a rigid fan).
+# Runs 7447 / 7448 (menu route) stalled before the entrance; this is s105_chk_caption's direct recipe (S105 T2b: one A once READY is armed).
+on_fail quit
+log tassels2: start wm30 8 direct
+include boot_to_menu
+wait_file EVTDSC 1200
+# run 7449: the match intro movie follows the wall clock while fast-forwarded frames run ~1000 / s, so 6000 frames ended inside the movie
+wait_state 0x83924744>80>0 0x820353E0 400000 2
+wait_state 0x83924744>4 3 400000 2
+wait_state 0x83924744>80>352 2 120 2
+wait_state 0x836F3AA4 <=0 600 1
+press_until_state A 0x83924744>80>16 !=2 4 30 6 unreadable
+log scene=card_ready
+mark 1 card_ready
+screenshot_every 60 tas
+wait_frames 6000
+screenshot_every 0
+log scene=card_ready_plus_6000
+mark 2 end
+log tassels2: done
+wait_frames 10
+quit

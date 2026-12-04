@@ -22,6 +22,7 @@
 //   category 13 = the model +48 of every object of the weapon table 0x836F4B40 (12 rows x 6 words) whose id +44 is 7, 107 or 104: the desk TOP ("m2 weapon N", desk_keys.h).
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -38,7 +39,9 @@ namespace rdr_scene::live::caaoverlay {
 
 // Test only (tools\scene\caa_overlay_unit.cpp --plant): 1 switch_ignored (no slot is read as switched: every part draws its plain effect, the old rule); 2 next_buffer (the picture is read from the
 // buffer the encoder will write next, not the one it bound); 3 gen_ignored (the picture's key ignores the unlock flush: two encodes between takes keep the old picture); 4 all_slots (every stage slot's
-// +604 is read, not only the switch's own slots); 5 ring_ignored (the ring's covers / post logos are never read as switched); 6 desk_ignored (the desk top is never read as switched).
+// +604 is read, not only the switch's own slots); 5 ring_ignored (the ring's covers / post logos are never read as switched); 6 desk_ignored (the desk top is never read as switched);
+// 7 bind_ignored (S112 CAAFLASH: the picture is read whenever a placement picture exists, before the encoder's first raster bound it: the old rule); 8 skip_noted (a raster call that skipped its
+// bind block, so left the buffer word +80 as it was, is noted as a bind).
 inline int g_plant = 0;
 
 inline constexpr uint32_t kSlotModels = 6164, kModelSwitch = 604, kSlots = 400;
@@ -56,6 +59,19 @@ inline constexpr uint32_t kPaintMgr = 0x836F2C04u, kMgrEncoder = 52;
 inline constexpr uint32_t kEncPlacement = 52, kEncBuffers = 68, kEncToggle = 80;
 inline constexpr uint32_t kWrapHeader[3] = {80, 88, 84};   // sub_82BD4288: the first non-zero of these
 inline constexpr uint32_t kMaxPicture = 2048u * 2048u * 4u;
+// S112 CAAFLASH (docs\research\s112\CAAFLASH.md): WHICH picture the game has at fetch 14. Placement open (sub_822B7C18) makes two NEW buffers and writes neither; the close it runs just before
+// (sub_822A5D70 -> sub_822B5298) bound the encoder's default +76 (cleared to 0 by its constructor sub_822B5548: nothing to lay), and it stays bound until the first raster sub_822B79B8 binds a
+// buffer. The hooks (caa_overlay_hooks.h) note both binds: g_fetch14 = the encoder whose placement buffer is bound, 0 = the default. Reading the buffer before that showed its old memory.
+inline std::atomic<uint32_t> g_fetch14{0};
+inline void NoteRasterBound(uint32_t enc) { g_fetch14.store(enc, std::memory_order_release); }
+inline void NoteDefaultBound(uint32_t) { g_fetch14.store(0u, std::memory_order_release); }
+// The raster hook's rule (caa_overlay_hooks.h REX_HOOK_RAW(sub_822B79B8)): the call bound a buffer exactly when its bind block ran, and the block is the only writer of +80 in the call (toggle 0 <-> 1,
+// then the bind; a call that skips the block, no argument picture or no record word for the selected logo, leaves +80 and fetch 14 as they were). Threads: every raster that can follow an open runs
+// on the game thread (sub_822A3DA0, the edit machine's state 3 while placing); the edit job sub_822A5218 queued with +44 clear reaches the raster only if a placement opens while it runs (CAACRASH's
+// race, removed by running the job in the tick: CAARACE).
+inline void OnRaster(uint32_t enc, uint32_t toggle_before, uint32_t toggle_after) {
+  if (toggle_after != toggle_before || g_plant == 8) NoteRasterBound(enc);
+}
 
 inline bool HasValue(const std::vector<uint16_t>& v, int x) {
   if (x < 0 || x > 0xFFFF) return false;
@@ -208,6 +224,7 @@ class Store {
     const uint32_t mgr = mem.u32(kPaintMgr);
     const uint32_t enc = mgr && !mem.fail ? mem.u32(mgr + kMgrEncoder) : 0;
     if (mem.fail || !enc || !mem.u32(enc + kEncPlacement) || mem.fail) return Forget();   // no placement picture: nothing at fetch 14 but the encoder's default
+    if (g_plant != 7 && g_fetch14.load(std::memory_order_acquire) != enc) return Forget();   // S112 CAAFLASH: open, not yet rasterised: the game still binds its default (nothing laid)
     const uint32_t toggle = mem.u32(enc + kEncToggle);
     const uint32_t index = g_plant == 2 ? (toggle & 1u) : ((toggle + 1u) & 1u);   // the buffer sub_822B79B8 used before its toggle
     const uint32_t obj = mem.u32(enc + kEncBuffers + 4 * index);

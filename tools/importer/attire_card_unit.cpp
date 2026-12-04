@@ -24,7 +24,7 @@ static uint32_t Be(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[
 static bool SameList(const importer::AttireList& a, const importer::AttireList& b) {
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); ++i)
-    if (a[i].ring != b[i].ring || a[i].entrance != b[i].entrance || a[i].ring_has_entrance != b[i].ring_has_entrance) return false;
+    if (a[i].ring != b[i].ring || a[i].entrance != b[i].entrance || a[i].ring_has_entrance != b[i].ring_has_entrance || a[i].name != b[i].name) return false;
   return true;
 }
 // The card through seat_card.h's writer, back through its reader: the extra lines an older reader keeps.
@@ -129,7 +129,8 @@ int main() {
   {
     const auto r = at::CosRecordBE(498, 3);
     Check(Be(&r[0]) == 498 && Be(&r[4]) == 3, "record: id 498, 3 slots");
-    Check(Be(&r[8]) == at::kOriginalAttireText && Be(&r[16]) == at::kLabelBase + 1 && Be(&r[24]) == at::kLabelBase + 2, "record: labels 9, 66001, 66002");
+    Check(Be(&r[8]) == at::kOriginalAttireText && Be(&r[16]) == 84981 && Be(&r[24]) == 84982 && at::SeatLabelId(498, 2) == 84982,
+          "record: labels 9, 84981, 84982 (his seat's own texts)");
     Check(Be(&r[12]) == 0xFFFFFFFFu && Be(&r[20]) == 0xFFFFFFFFu && Be(&r[28]) == 0xFFFFFFFFu, "record: every slot open (unlock -1)");
     Check(Be(&r[32]) == 0 && Be(&r[36]) == 0, "record: slot 3 empty");
     Check(Be(&at::CosRecordBE(400, 12)[4]) == 10 && Be(&at::CosRecordBE(400, 0)[4]) == 1, "record: the count is clamped to 1..10");
@@ -139,12 +140,60 @@ int main() {
     for (size_t i = 88; i < 8800; ++i) zero = zero && t[i] == 0;
     Check(zero, "table: nothing between the record and the count");
   }
-  // ---- 6. the labels the text find answers
+  // ---- 6. the label ids the text find answers (S112 ATTIRENAME): seat S slot k = text 80000 + S x 10 + k (S 100..499, k 1..9)
   {
-    const std::string* a = at::LabelOf(66001);
-    const std::string* b = at::LabelOf(66009);
-    Check(a && *a == "Attire 2" && b && *b == "Attire 10", "labels: 66001 = Attire 2, 66009 = Attire 10");
-    Check(!at::LabelOf(66000) && !at::LabelOf(66010) && !at::LabelOf(9) && !at::LabelOf(64497), "labels: no other text id is ours");
+    int s = 0, k = 0;
+    Check(at::SeatSlotOf(84981, s, k) && s == 498 && k == 1 && at::SeatSlotOf(81009, s, k) && s == 100 && k == 9, "labels: 84981 = seat 498 slot 1, 81009 = seat 100 slot 9");
+    Check(!at::SeatSlotOf(84980, s, k) && !at::SeatSlotOf(80999, s, k) && !at::SeatSlotOf(85000, s, k) && !at::SeatSlotOf(9, s, k) && !at::SeatSlotOf(66001, s, k) &&
+              !at::SeatSlotOf(64497, s, k),
+          "labels: slot 0 and every other text id are not ours");
+  }
+  // ---- 8. S112 ATTIRENAME: the rows' names, with and without names; an old card reads the defaults; the cap and the characters
+  {
+    importer::AttireList l(4);
+    l[0].ring = "x", l[0].name = "ROW ZERO";                      // (row 0's name is the game's own: never a line)
+    l[1].ring = "sources\\r1.pac", l[1].name = "  Black Trunks 2  ";
+    l[2].ring = "sources\\r2.pac";                                // no name: "Attire 3"
+    l[3].ring = "sources\\r3.pac", l[3].name = "Attire 4";        // its default typed in: no line
+    sc::Card c = Base();
+    at::PutLines(c.extra, l);
+    int names = 0;
+    for (auto& kv : c.extra) names += kv.first == at::kNameKey;
+    Check(names == 1, "names: only row 1's name is a line (row 0, a blank name and the default are not), got " + std::to_string(names));
+    const sc::Card r = RoundTrip(c);
+    const importer::AttireList got = at::GetLines(r.extra, "SRC");
+    Check(got.size() == 4 && got[0].name.empty() && got[1].name == "Black Trunks 2" && got[2].name.empty() && got[3].name.empty(),
+          "names: row 1's reads back trimmed; the others have none");
+    const auto nm = at::NamesOf(r.extra);
+    Check(nm[1] == "Black Trunks 2" && nm[2] == "Attire 3" && nm[3] == "Attire 4" && nm[9] == "Attire 10", "names: the game's labels (his name, else Attire k+1)");
+    importer::AttireList bare = l;
+    for (auto& x : bare) x.name.clear();
+    sc::Card unnamed = Base();
+    at::PutLines(unnamed.extra, bare);
+    Check(at::AttireLinesOf(r.extra) == at::AttireLinesOf(unnamed.extra), "names: a rename is not a change of his file (AttireLinesOf leaves names out)");
+    sc::Card c2 = r;
+    importer::AttireList renamed = got;
+    renamed[1].name = "Other";
+    renamed[2].name = "New one";
+    at::PutLines(c2.extra, renamed);
+    int n2 = 0;
+    for (auto& kv : c2.extra) n2 += kv.first == at::kNameKey;
+    Check(n2 == 2 && at::GetLines(c2.extra, "S")[1].name == "Other", "names: writing again replaces the old name lines, got " + std::to_string(n2));
+    sc::Card old = Base();
+    old.extra.emplace_back(at::kRingKey, "1 0 a.pac");
+    old.extra.emplace_back(at::kRingKey, "2 0 b.pac");
+    const auto on = at::NamesOf(old.extra);
+    Check(at::GetLines(old.extra, "S")[1].name.empty() && on[1] == "Attire 2" && on[2] == "Attire 3", "names: an old card (no name line) reads Attire 2, Attire 3");
+    Check(at::CleanName(std::string(40, 'W')).size() == at::kMaxNameChars, "names: cut at kMaxNameChars");
+    Check(at::CleanName("A\tB\xC3\xA9 C ") == "AB C", "names: printable ASCII only, trimmed");
+    Check(at::CleanName("   ").empty(), "names: blank = no name (the default)");
+    sc::Card bad = Base();
+    bad.extra.emplace_back(at::kRingKey, "1 0 a.pac");
+    bad.extra.emplace_back(at::kNameKey, "0 Zero");
+    bad.extra.emplace_back(at::kNameKey, "1 " + std::string(30, 'x'));
+    bad.extra.emplace_back(at::kNameKey, "x y");
+    const importer::AttireList bl = at::GetLines(bad.extra, "S");
+    Check(bl[0].name.empty() && bl[1].name == std::string(at::kMaxNameChars, 'x'), "names: row 0's and bad lines are not read; a long hand-edited name is cut");
   }
   // ---- 7. his file keeps what his rows replaced (attire_save.h): written as a pac, read back and undone, his EMD is his model again, so a rebuild writes
   //         exactly the card's current rows (a removed row's model leaves his file, his own entrance comes back)

@@ -212,6 +212,7 @@ struct ImporterPanel::Impl {
   importer::AttireList attires = importer::AttireList(1);
   int att_row = 0;
   bool att_entr = false, attires_open = false;
+  AttireEdit att_edit;  // S112 ATTIRENAME: the row being renamed in the ATTIRES panel (ui_attires.h)
   std::string model_note;
   Tex rtex[3];
   bool rdirty = true;
@@ -417,6 +418,7 @@ struct ImporterPanel::Impl {
     src_note.clear(), src_err.clear(), src_warn.clear();
     have_model = false;
     attires = importer::AttireList(1), att_row = 0, att_entr = false, attires_open = false;  // S112 ATTUI: a new superstar has his one ring attire
+    att_edit = AttireEdit();
     rdirty = true;
   }
   void Edit(int i) {
@@ -431,6 +433,7 @@ struct ImporterPanel::Impl {
     attires = draft.attires;  // S112 ATTCORE: his rows as his card holds them (an empty list = his one ring attire)
     if (attires.empty()) attires.resize(1);
     att_row = 0, att_entr = false, attires_open = false;
+    att_edit = AttireEdit();
     LoadPreview();
   }
   // The preview: the ATTIRES cell picked (S112 ATTUI; row 0's ring = the source pac, a bare pac or one copied out of a zip) into the scene
@@ -731,6 +734,7 @@ struct ImporterPanel::Impl {
 
   // ---------------------------------------------------------------- drawing
   bool SlantButton(const ImporterCtx& cx, const char* label, ImVec2 size, bool primary, bool enabled = true) {
+    size.y = ImporterTouch(host && host->phone, cx.d, size.y);  // (the phone's touch floor, ui_importer.h; a caller that places by the height asks it too)
     const float d = cx.d, sk = size.y * 0.22f;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::BeginDisabled(!enabled);
@@ -789,22 +793,28 @@ struct ImporterPanel::Impl {
         rtex[k].id = cx.make_tex(draft.render_rgba[k].data(), draft.render_w[k], draft.render_h[k]), rtex[k].w = draft.render_w[k], rtex[k].h = draft.render_h[k];
     }
   }
+  // A combo list's row (S112 ATTIRENAME review): touch-sized on the phone (ImporterTouch; its label centred by the caller's SelectableTextAlign), 0 =
+  // ImGui's own on the PC. (FontScaleDpi is ImporterCtx::d: ui.cpp ApplyStyle sets both.)
+  ImVec2 ComboRow() const { return ImVec2(0, ImporterTouch(host && host->phone, ImGui::GetStyle().FontScaleDpi, 0.f)); }
   bool WrestlerCombo(const char* id, const std::vector<int>& ids, int& value, const char* none_label, char* filter, size_t filter_n, float w) {
     const std::string cur = value < 0 ? std::string(none_label ? none_label : "-") : WrestlerName(value) + "  (" + std::to_string(value) + ")";
     bool changed = false;
     ImGui::SetNextItemWidth(w);
     if (ImGui::BeginCombo(id, cur.c_str(), ImGuiComboFlags_HeightLarge)) {
+      const ImVec2 rs = ComboRow();
+      ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
       if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
       ImGui::SetNextItemWidth(-1);
       ImGui::InputTextWithHint("##filter", "Search name or id", filter, filter_n);
       const std::string q = Upper(filter);
-      if (none_label && ImGui::Selectable(none_label, value < 0)) value = -1, changed = true;
+      if (none_label && ImGui::Selectable(none_label, value < 0, 0, rs)) value = -1, changed = true;
       for (int wid : ids) {
         const std::string n = WrestlerName(wid);
         if (!q.empty() && Upper(n).find(q) == std::string::npos && std::to_string(wid).find(q) == std::string::npos) continue;
         const std::string row = n + "  (" + std::to_string(wid) + ")";
-        if (ImGui::Selectable(row.c_str(), wid == value)) value = wid, changed = true;
+        if (ImGui::Selectable(row.c_str(), wid == value, 0, rs)) value = wid, changed = true;
       }
+      ImGui::PopStyleVar();
       ImGui::EndCombo();
     }
     return changed;
@@ -828,13 +838,16 @@ struct ImporterPanel::Impl {
     const std::string label = tu::ChoiceLabel(cur, lib.listed, &lib, [](int id) { return WrestlerName(id); });
     ImGui::SetNextItemWidth(field);
     if (ImGui::BeginCombo("##tron", label.c_str(), ImGuiComboFlags_HeightLarge)) {
-      if (ImGui::Selectable("ENTRANCE WRESTLER'S", cur.kind == tu::Choice::kEntrance)) tu::Apply({tu::Choice::kEntrance, 0}, draft.tron_from, draft.tron_slot);
-      if (ImGui::Selectable("ANOTHER WRESTLER'S ...", cur.kind == tu::Choice::kWrestler))
+      const ImVec2 rs = ComboRow();
+      ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
+      if (ImGui::Selectable("ENTRANCE WRESTLER'S", cur.kind == tu::Choice::kEntrance, 0, rs)) tu::Apply({tu::Choice::kEntrance, 0}, draft.tron_from, draft.tron_slot);
+      if (ImGui::Selectable("ANOTHER WRESTLER'S ...", cur.kind == tu::Choice::kWrestler, 0, rs))
         tu::Apply({tu::Choice::kWrestler, draft.entrance_from > 0 ? draft.entrance_from : draft.base_id}, draft.tron_from, draft.tron_slot);
       for (const auto& sl : lib.listed)
-        if (ImGui::Selectable((sl.name + "##tron" + std::to_string(sl.id)).c_str(), cur.kind == tu::Choice::kSlot && cur.value == sl.id))
+        if (ImGui::Selectable((sl.name + "##tron" + std::to_string(sl.id)).c_str(), cur.kind == tu::Choice::kSlot && cur.value == sl.id, 0, rs))
           tu::Apply({tu::Choice::kSlot, sl.id}, draft.tron_from, draft.tron_slot);
-      if (cur.kind == tu::Choice::kSlot && !tu::IsFilled(lib.listed, cur.value)) ImGui::Selectable(label.c_str(), true);  // the saved one stays until he picks another
+      if (cur.kind == tu::Choice::kSlot && !tu::IsFilled(lib.listed, cur.value)) ImGui::Selectable(label.c_str(), true, 0, rs);  // the saved one stays until he picks another
+      ImGui::PopStyleVar();
       ImGui::EndCombo();
     }
     if (cur.kind == tu::Choice::kWrestler) {
@@ -856,7 +869,11 @@ struct ImporterPanel::Impl {
     const float d = cx.d;
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const bool narrow = disp.x < 1100 * d || disp.y < 640 * d;  // a phone (or a small window): tighter, finger-sized rows
-    if (host && host->phone) ImGui::GetStyle().FramePadding = ImVec2(12 * d, 11 * d);
+    if (host && host->phone) {  // S112 ATTIRENAME: d is kImporterPhoneScale smaller here (ui.cpp Draw); a frame stays >= kImporterPhoneMinTouch unscaled units tall
+      const float font = ImGui::GetStyle().FontSizeBase * ImGui::GetStyle().FontScaleDpi;
+      const float frame = ImporterTouch(true, d, font + 22 * d);
+      ImGui::GetStyle().FramePadding = ImVec2(12 * d, (frame - font) / 2);
+    }
     const float head = (narrow ? 44 : 56) * d, foot = (narrow ? 58 : 66) * d;
     const float left_w = std::max(300 * d, std::floor(disp.x * (narrow ? 0.46f : 0.42f)));
     const float body_h = disp.y - head - foot;
@@ -973,7 +990,7 @@ struct ImporterPanel::Impl {
         cx.text_raw(dl, ImVec2(a.x, b.y + 3 * d), 10 * d, kDim, kCap[k]);
       }
     }
-    const float bh2 = std::min(36 * d, (th - 8 * d) / 2);
+    const float bh2 = ImporterTouch(host && host->phone, d, std::min(36 * d, (th - 8 * d) / 2));  // (the height SlantButton draws: the second is placed by it)
     ImGui::SetCursorScreenPos(ImVec2(row.x + 3 * tw + 2 * gap + 10 * d, row.y));
     if (SlantButton(cx, "RE-TAKE", ImVec2(bw2, bh2), false, have_model)) cx.queued->push_back([this] {
       if (Retake()) Say("Portrait rendered from the model with the match light (turn him in the preview first to pick the angle).");
@@ -986,12 +1003,12 @@ struct ImporterPanel::Impl {
       else if (!assets::mods_lookup::Plat().pick_error.empty()) Say(assets::mods_lookup::Plat().pick_error, true);
     });
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Your own PNG or JPG, framed in the next step");
-    ImGui::SetCursorScreenPos(ImVec2(row.x, row.y + th + 15 * d));
+    ImGui::SetCursorScreenPos(ImVec2(row.x, row.y + std::max(th + 15 * d, 2 * bh2 + 8 * d)));  // (under the pictures, or the two buttons if taller)
 
     ImGui::Dummy(ImVec2(0, 6 * d));
     Head(cx, "IN THE MOD PACK");
     ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(1, 1, 1, 0.035f));
-    const float row_h = (host && host->phone ? 40 : 26) * d;
+    const float sel_h = ImporterTouch(host && host->phone, d, (host && host->phone ? 36 : 22) * d), row_h = sel_h + 4 * d;  // (a row's touch target: its Selectable)
     const float list_h = std::max(row_h * 4.5f, std::min(row_h * (pack.stars.size() + 1.6f), 260 * d));
     if (ImGui::BeginTable("##pack", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingStretchProp,
                           ImVec2(inner, list_h))) {
@@ -1008,7 +1025,7 @@ struct ImporterPanel::Impl {
         char id[48];
         if (s.slot >= 0) std::snprintf(id, sizeof id, "%d##row%d", s.slot, i);
         else std::snprintf(id, sizeof id, "NOT SEATED##row%d", i);
-        if (ImGui::Selectable(id, list_sel == i, ImGuiSelectableFlags_SpanAllColumns, ImVec2(0, row_h - 4 * d)) && !bulk_running) {
+        if (ImGui::Selectable(id, list_sel == i, ImGuiSelectableFlags_SpanAllColumns, ImVec2(0, sel_h)) && !bulk_running) {
           const int k = i;
           cx.queued->push_back([this, k] { cropping = false, bulk_open = false, Edit(k); });
         }
@@ -1122,7 +1139,7 @@ struct ImporterPanel::Impl {
     lk.d = cx.d, lk.phone = host && host->phone;
     lk.button = [this, &cx](const char* l, ImVec2 s, bool primary, bool on) { return SlantButton(cx, l, s, primary, on); };
     lk.head = [this, &cx](const char* t) { Head(cx, t); };
-    const AttireAsk a = DrawAttires(lk, w, attires, att_row, att_entr, bulk_running || Building());
+    const AttireAsk a = DrawAttires(lk, w, attires, att_row, att_entr, bulk_running || Building(), att_edit);
     if (a.kind == AttireAsk::kClose) attires_open = false;
     else if (a.kind != AttireAsk::kNone) cx.queued->push_back([this, a] { DoAttire(a, std::string()); });
   }
@@ -1157,9 +1174,18 @@ struct ImporterPanel::Impl {
       case AttireAsk::kRemove: {
         if (a.row < 1) return;  // (row 0 is his own pac: CHOOSE .ZIP OR .PAC changes it)
         attires.erase(attires.begin() + a.row);
+        att_edit = AttireEdit();
         if (att_row == a.row) ShowAttire(0, false);
         else if (att_row > a.row) --att_row;
         return Say("Attire " + std::to_string(a.row + 1) + " removed.");
+      }
+      case AttireAsk::kRename: {  // S112 ATTIRENAME: rows 1.. (row 0's name is the game's own); kept with SAVE CHANGES like every attire change
+        if (a.row < 1) return;
+        std::string nm = importer::attires::CleanName(a.name);
+        if (nm == importer::attires::DefaultName(a.row)) nm.clear();
+        attires[size_t(a.row)].name = nm;
+        return Say("Attire " + std::to_string(a.row + 1) + " is \"" + (nm.empty() ? importer::attires::DefaultName(a.row) + "\" again" : nm + "\"") +
+                   " in the game's attire select. SAVE CHANGES keeps it.");
       }
       default:
         return;
@@ -1195,7 +1221,7 @@ struct ImporterPanel::Impl {
     std::string s = "[";
     for (size_t i = 0; i < attires.size(); ++i)
       s += std::string(i ? "," : "") + "{\"ring\":\"" + Esc(attires[i].ring) + "\",\"entrance\":\"" + Esc(attires[i].entrance) + "\",\"own\":" +
-           (attires[i].ring_has_entrance ? "true" : "false") + "}";
+           (attires[i].ring_has_entrance ? "true" : "false") + ",\"name\":\"" + Esc(attires[i].name) + "\"}";
     return s + "]";
   }
 
@@ -1309,7 +1335,7 @@ struct ImporterPanel::Impl {
     const ImVec2 o = ImGui::GetWindowPos();
     dl->AddLine(o, ImVec2(o.x + w, o.y), IM_COL32(255, 255, 255, 50), 1.f * d);
     // the switch: the launcher's USE MY SUPERSTARS (the same setting, mirrored through its settings file)
-    const float tw = 250 * d, th = std::min(40 * d, h - 18 * d), y = (h - th) / 2;
+    const float tw = 250 * d, th = ImporterTouch(host && host->phone, d, std::min(40 * d, h - 18 * d)), y = (h - th) / 2;  // (SlantButton's height)
     ImGui::SetCursorPos(ImVec2(18 * d, y));
     char tl[48];
     std::snprintf(tl, sizeof tl, "USE MY SUPERSTARS: %s##sw", enabled ? "ON" : "OFF");
@@ -1464,6 +1490,8 @@ struct ImporterPanel::Impl {
       DoAttire({AttireAsk::kPickEntrance, int(c.num("attire_row", 0)), true}, c.str("attire_entrance"));
     if (c.has("attire_clear_entrance")) DoAttire({AttireAsk::kClearEntrance, int(c.num("attire_clear_entrance", 0)), true}, std::string());
     if (c.has("attire_remove")) DoAttire({AttireAsk::kRemove, int(c.num("attire_remove", 0)), false}, std::string());
+    // S112 ATTIRENAME: "attire_rename":N with "attire_name":TEXT = RENAME then OK on row N ("" = its default)
+    if (c.has("attire_rename")) DoAttire({AttireAsk::kRename, int(c.num("attire_rename", 0)), false, c.str("attire_name")}, std::string());
     if (c.has("retake")) Retake();
     if (c.has("upload")) LoadImage(c.str("upload"));
     if (c.has("crop_kind")) crop_kind = std::clamp(int(c.num("crop_kind", 0)), 0, 2);
@@ -1501,6 +1529,7 @@ ImporterPanel::ImporterPanel() : p_(std::make_unique<Impl>()) {}
 ImporterPanel::~ImporterPanel() = default;
 void ImporterPanel::SetHost(ImporterHost* h) { p_->host = h; }
 bool ImporterPanel::Active() const { return p_->host != nullptr; }
+float ImporterPanel::UiScale() const { return p_->host && p_->host->phone ? kImporterPhoneScale : 1.f; }
 void ImporterPanel::Draw(const ImporterCtx& cx) { p_->Draw(cx); }
 bool ImporterPanel::Pump(const ImporterCtx& cx) {
   // S114 VIEWEROPT: compare what the footer / list / form show before and after (hashes: no copy per pass); a running build or bulk

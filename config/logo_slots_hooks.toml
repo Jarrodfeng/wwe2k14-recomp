@@ -30,3 +30,13 @@ address = 0x833B1848
 name = "wwe2k14_logo_thumbs_busy"
 registers = ["r31"]
 jump_address_on_true = 0x833B1C24
+
+# S112 LOGOPREVIEW2 (docs\research\s112\LOGOPREVIEW2.md; body in src\logo_store_side_preview.h): sub_833E2C30, the Create-a-Superstar
+# EDIT LAYERS preview. 0x833E2D8C is `lis r30,-31844` (+0x15C), reached by both logo types (66 / 67) before the picker table's readiness
+# ask: r29 = the layer record's u16 k, r30 = its type byte. A layer whose entry is in the side store gets r9 = its preview texture and
+# jumps to 0x833E2DB0 (`cmpwi cr6,r9,0`, the table read's zero test): the ask and the read are skipped. Every other layer: false.
+[[midasm_hook]]
+address = 0x833E2D8C
+name = "wwe2k14_logo_preview_side"
+registers = ["r9", "r29", "r30"]
+jump_address_on_true = 0x833E2DB0

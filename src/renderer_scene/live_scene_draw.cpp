@@ -95,6 +95,11 @@ void LiveSceneDraw::EnsureFrontEnd() {
   if (!root_.empty())   // S103 B2F: the rope proxy's arena pac is read from the game folder
     for (FrameHooks* h : {mirror_hooks_.get(), live_hooks_.get()})
       if (h->maps()) h->maps()->SetGameRoot(root_);
+  // S112 OWNPIPES (docs\research\s112\OWNPIPES.md): our own draws' pipelines are declared now (rdr::Renderer::PreparePipeline) and built by the next frame's render, before any scene draw asks
+  // for them (every scene entry, Warm / DrawLive / WarmUp, makes the front-end first). Not from a captured list: from the draws' own state functions.
+  fe_->PrepareOwnPipelines();
+  for (FrameHooks* h : {mirror_hooks_.get(), live_hooks_.get()})
+    if (h->maps()) h->maps()->PrepareOwnPipelines();
 }
 
 // The loader thread: loads what the live cache and lane C's arena seam missed, with its own source (asset_load.h is not shared between threads).

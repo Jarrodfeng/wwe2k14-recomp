@@ -19,6 +19,7 @@ struct AttireSource {
   std::string ring;      // the picked .pac (or .zip) path, as CHOOSE .ZIP OR .PAC gives it today; row 0's ring is the card's main source
   std::string entrance;  // a separately picked .pac whose model is this row's ENTRANCE attire; "" = none picked
   bool ring_has_entrance = false;  // the ring pac carries its own entrance attire (InspectSource's has_entrance); used when `entrance` is ""
+  std::string name;  // S112 ATTIRENAME: the name the game's attire select shows for rows 1.. ("" = "Attire N"; attire_card.h CleanName / DefaultName)
 };
 
 // Row 0 always exists (the ring attire every card has); rows 1.. are the added attires, at most kMaxAttires in all.

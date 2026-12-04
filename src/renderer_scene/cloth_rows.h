@@ -8,11 +8,13 @@
 // command thread (sub_82C189F0 -> op 18 sub_82C26B88), which packs them into the part's vertex buffer. The job is dispatched before task group 30 (sub_824F5C38 +0x14C) and waited
 // in the sequence manager's slot 2 (sub_824F6498 -> sub_824F6350 +0x13C, sub_8251D3F0) after every group, before the walk and the park: the latch reads finished arrays.
 // Ours: the latch reads them (scene_live\cloth_read.h), the wrestlers contributor writes one ClothPart + its ClothVertex run per (body, piece, part), rf_wrestlers carries them
-// to the frame by the body's engine object, and the front end draws a yCh_cloth* chunk of a LIVE frame from them (ClothChunkRule). A live cloth chunk is never a hole where v0.5.0
+// to the frame by the body's engine object, and the front end draws a yCh_cloth* chunk of a frame from them (ClothChunkKey, ClothChunkRule). A cloth chunk is never a hole where v0.5.0
 // drew something (the main session, S112): with no usable rows it gets v0.5.0's CPU palette pose (the report's rigid fan, so each such case is counted apart on the census line).
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -66,14 +68,67 @@ struct ClothCensus {
   std::atomic<uint64_t> parts_read{0}, parts_unreadable{0}, cloth_off{0}, rows_written{0}, drawn{0}, drawn_off{0}, trans_old{0}, no_rows{0};
 };
 inline ClothCensus g_cloth_census;
+
+// S112 CLOTHMISS (docs\research\s112\CLOTHMISS.md): the front end's cloth classification, counted whole. Every chunk of a cloth effect the item loop walks is counted ("cloth chunks
+// walked"); each takes one of ClothChunkRule's four outcomes (a chunk of a cloth piece) or "of a plain piece, drawn skinned" (a cloth effect on a piece with no cloth model: its +612
+// stays 1 from the model init, so the game draws it skinned by the palette). A walked chunk with neither is a miss: "cloth meshes no rule N" (a report SHORTFALL, src\launcher\
+// report_facts.inc phrase "no rule"), the first kClothMissNamed distinct ones named (engine object, frame object, pac, key, the cloth piece id of the object's rows or 0). v0.5.1's
+// fault was such a miss: a test before the rule ("live = not viewer space") that no game frame passed, so the jacket drew the palette pose with all four outcomes at 0.
+// The cloth effects: the model build tests ych_cloth and ych_cloth_flex (sub_82BDB460, the ych_gear / ych_gear_flex swap at +396); ych_cloth_trans keeps its own pair. The shader
+// registry has these three yCh_cloth* effects and no other.
+inline bool ClothEffectAny(const std::string& effect) { return ClothEffectIs(effect, "ych_cloth") || ClothEffectIs(effect, "ych_cloth_flex") || ClothEffectIs(effect, "ych_cloth_trans"); }
+inline constexpr uint32_t kClothMissNamed = 4;
+struct ClothMissName { uint32_t engine = 0, object = 0, piece = 0; int key = 0; std::string pac; };
+struct ClothMissCensus {
+  std::atomic<uint64_t> walked{0}, plain{0}, meshes{0};
+  std::atomic<uint32_t> named{0};   // entries of `first` filled (a full list never takes the lock again)
+  std::mutex mu;                    // guards `first`
+  ClothMissName first[kClothMissNamed];
+};
+inline ClothMissCensus g_cloth_miss;
+inline void NoteClothMiss(uint32_t engine, uint32_t object, const std::string& pac, int key, uint32_t piece) {
+  g_cloth_miss.meshes.fetch_add(1, std::memory_order_relaxed);
+  if (g_cloth_miss.named.load(std::memory_order_acquire) >= kClothMissNamed) return;
+  std::lock_guard<std::mutex> lock(g_cloth_miss.mu);
+  const uint32_t n = g_cloth_miss.named.load(std::memory_order_relaxed);
+  for (uint32_t i = 0; i < n; ++i) {
+    const ClothMissName& f = g_cloth_miss.first[i];
+    if (f.engine == engine && (engine != 0 || f.object == object) && f.key == key && f.pac == pac) return;   // the same mesh source again (the engine object is stable across frames)
+  }
+  if (n >= kClothMissNamed) return;
+  ClothMissName& f = g_cloth_miss.first[n];
+  f.engine = engine, f.object = object, f.piece = piece, f.key = key, f.pac = pac;
+  g_cloth_miss.named.store(n + 1, std::memory_order_release);
+}
+inline std::string ClothMissText() {
+  const auto u = [](const std::atomic<uint64_t>& a) { return std::to_string((unsigned long long)a.load(std::memory_order_relaxed)); };
+  std::lock_guard<std::mutex> lock(g_cloth_miss.mu);
+  std::string s = ", cloth chunks walked " + u(g_cloth_miss.walked) + " (of a plain piece, drawn skinned " + u(g_cloth_miss.plain) + "), cloth meshes no rule " + u(g_cloth_miss.meshes);
+  const uint32_t n = g_cloth_miss.named.load(std::memory_order_relaxed);
+  for (uint32_t i = 0; i < n && i < kClothMissNamed; ++i) {
+    const ClothMissName& f = g_cloth_miss.first[i];
+    char b[64];
+    std::snprintf(b, sizeof b, "%sengine 0x%08X obj %u pac ", i ? "; " : " (first: ", unsigned(f.engine), unsigned(f.object));
+    s += b;
+    s += f.pac.empty() ? std::string("-") : f.pac;
+    std::snprintf(b, sizeof b, " key %d piece %u", f.key, unsigned(f.piece));
+    s += b;
+  }
+  if (n) s += ")";
+  return s;
+}
 inline std::string ClothCensusText() {
   const auto u = [](const std::atomic<uint64_t>& a) { return std::to_string((unsigned long long)a.load(std::memory_order_relaxed)); };
   return "[scene][cloth] parts read " + u(g_cloth_census.parts_read) + " (unreadable " + u(g_cloth_census.parts_unreadable) + ", pieces with cloth off " + u(g_cloth_census.cloth_off) + "), rows written " + u(g_cloth_census.rows_written) +
          ", meshes drawn from rows " + u(g_cloth_census.drawn) + ", drawn skinned with cloth off " + u(g_cloth_census.drawn_off) + ", cloth_trans drawn as v0.5.0 " + u(g_cloth_census.trans_old) +
-         ", cloth on without rows drawn as v0.5.0 " + u(g_cloth_census.no_rows);
+         ", cloth on without rows drawn as v0.5.0 " + u(g_cloth_census.no_rows) + ClothMissText();   // S112 CLOTHMISS: + walked / plain piece / no rule (first: ...)
 }
 
-// TEST ONLY (tools\scene\cloth_rows_unit.cpp --plant cloth_rigid): PoseClothFromRows leaves the bind vertices as they are and reports success (the old rigid pose). The game never sets it.
+// TEST ONLY (tools\scene\cloth_rows_unit.cpp): 1 (--plant cloth_rigid) = PoseClothFromRows leaves the bind vertices as they are and reports success (the old rigid pose); 2 (--plant
+// rows_mirrored) = the rows take the viewer mirror (y negated: the v0.5.2-pre rule that put the jacket below the floor, run 7452); 3 (--plant cloth_gate, S112 CLOTHMISS) = ClothItemStep
+// closes a gate before the rule, as v0.5.1's "live = not viewer space" test did in every game frame (PickClothChunk: every pass); 4 (tools\scene\piece_cast_unit.cpp --plant cloth_cast_identity,
+// S112 CLOTHSHADOW review) = live_maps.h LiveMapsHook::ClothCastSlot is the identity (the casters' rows then draw the cast cloth y-mirrored); 5 (tools\scene\piece_cast_unit.cpp --plant
+// cloth_push_each, S112 CLOTHPUSH) = front_end_cloth.h FrontEnd::ClothPosedRange ignores the Record's poses (every ask poses and pushes again: two copies a frame). The game never sets it.
 inline std::atomic<int> g_cloth_plant{0};
 
 // The writer: one part's vertices (6 floats each: position xyz, normal xyz) appended under one row.
@@ -123,24 +178,105 @@ inline bool ClothRowFits(const ClothFrameRow* row, const std::vector<uint32_t>& 
   return true;
 }
 
+// S112 TASSELS2 (docs\research\s112\TASSELS2.md, review): the front end's key of one chunk (both loops): its piece id when it is a cloth chunk of a cloth piece, else 0 (the palette pose).
+// No frame-space input: every frame the game builds is in the viewer's space (record_frame.cpp BuildFrame converts a Live record), so the v0.5.1 test "live = not viewer space" never
+// passed in the game and no cloth chunk ever reached the rows. A frame without rows (a viewer record) gets ClothDraw::NoRows, i.e. the CPU pose it always had.
+inline uint32_t ClothChunkKey(bool cloth, int src_key) { return cloth && ClothPieceKey(src_key) ? uint32_t(src_key) : 0u; }
+
 inline ClothDraw ClothChunkRule(const std::vector<ClothFrameRow>& rows, uint32_t object, uint32_t piece_id, uint32_t part, const std::vector<uint32_t>& src, const std::string& effect) {
   if (ClothRowFits(FindClothRow(rows, object, piece_id, part), src)) return ClothDraw::Rows;
   if (FindClothRow(rows, object, piece_id, kClothOffPart)) return ClothOffDrawsSkinned(effect) ? ClothDraw::Skinned : ClothDraw::OldPose;
   return ClothDraw::NoRows;
 }
 
-// The front end's pose of a cloth chunk: vertex i = the game's vertex src[i] (position and normal), y times `mir` (the viewer-space mirror; 1 for a live frame).
-// false = no usable row: `posed` is left as it is (the front end calls it only for ClothDraw::Rows; every other outcome takes the palette pose).
+// S112 CLOTHSHADOW (docs\research\s112\CLOTHSHADOW.md): THE pick every pass makes for a cloth chunk, so the colour pass (front_end.cpp, both loops) and the caster passes (live_maps.h
+// LiveMapsHook::CasterClothRow: RecordShadow, MeasureCasters, RecordRim, MeasureRimDepth, RecordPlane) draw one pose per frame: the chunk's key (ClothChunkKey), its rule (ClothChunkRule) and, for
+// ClothDraw::Rows, its row. key 0 = not a cloth chunk of a cloth piece (the caller's own pose). The game draws one pose in its passes too: the cloth part draw sub_82C189F0 repoints the part's stream
+// slot at the posed copy while the cloth is on, and the cloth model's class (vtable 0x820218F8) has the shadow (+188) and rim (+196) draws of any model.
+struct ClothChunkPick {
+  uint32_t key = 0;                     // the piece id the rows name it by (0 = not a cloth chunk of a cloth piece)
+  ClothDraw draw = ClothDraw::NoRows;   // the rule's outcome (meaningful when key != 0)
+  const ClothFrameRow* row = nullptr;   // the row the chunk is drawn from: set exactly when draw == Rows
+};
+inline ClothChunkPick PickClothChunk(const std::vector<ClothFrameRow>& rows, uint32_t object, bool cloth, int src_key, uint32_t part, const std::vector<uint32_t>& src, const std::string& effect) {
+  ClothChunkPick p;
+  p.key = g_cloth_plant.load(std::memory_order_relaxed) == 3 ? 0u : ClothChunkKey(cloth, src_key);   // (plant 3, TEST ONLY: v0.5.1's gate before the rule, in every pass)
+  if (!p.key) return p;
+  p.draw = ClothChunkRule(rows, object, p.key, part, src, effect);
+  if (p.draw == ClothDraw::Rows) p.row = FindClothRow(rows, object, p.key, part);
+  return p;
+}
+
+// S112 CLOTHMISS: the cloth piece id of an object's own rows (0 = none), the piece a miss is named with.
+inline uint32_t ClothRowsPiece(const std::vector<ClothFrameRow>& rows, uint32_t object) {
+  for (const ClothFrameRow& r : rows)
+    if (r.object == object && ClothPieceKey(int(r.piece_id))) return r.piece_id;
+  return 0;
+}
+
+// S112 CLOTHMISS: the front end's item-loop step for one mesh (FrontEnd::Record): the walk count, the chunk's pick (PickClothChunk: key + rule, the same one the pose loop and the caster
+// passes take) and its outcome count (counted here only, once per chunk a frame), the plain-piece count. true = a miss (a walked cloth-effect chunk that took none of the five outcomes):
+// the caller names it (NoteClothMiss, with the engine object only it can join). `chunk` / `cloth` = the mesh's ModelData flags, `effect` = its material effect (null = no material),
+// `part` / `src` = its draw part and file vertices.
+inline bool ClothItemStep(bool chunk, bool cloth, const std::string* effect, int src_key, const std::vector<ClothFrameRow>& rows, uint32_t object, uint32_t part, const std::vector<uint32_t>& src) {
+  const bool walked = cloth || (chunk && effect && ClothEffectAny(*effect));   // `cloth` (set only on a chunk, by the prefix test IsClothEffect) is walked whatever its name: every chunk the rule sees is in the walk
+  if (walked) g_cloth_miss.walked.fetch_add(1, std::memory_order_relaxed);
+  const ClothChunkPick pick = PickClothChunk(rows, object, cloth, src_key, part, src, effect ? *effect : std::string());   // S112 CLOTHSHADOW: the one rule
+  if (pick.key) {
+    const ClothDraw cd = pick.draw;
+    (cd == ClothDraw::Rows ? g_cloth_census.drawn : cd == ClothDraw::Skinned ? g_cloth_census.drawn_off : cd == ClothDraw::OldPose ? g_cloth_census.trans_old : g_cloth_census.no_rows)
+        .fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+  if (!walked) return false;
+  if (!ClothPieceKey(src_key)) { g_cloth_miss.plain.fetch_add(1, std::memory_order_relaxed); return false; }   // no cloth model for this piece: the game's palette pose, classified
+  return true;
+}
+
+// S112 TASSELS2 round 2 (check 7452: the robe invisible): THE SPACE A POSED CLOTH CHUNK ENTERS THE DRAW IN is the game's file space (-Y up), the space every character effect takes
+// (char_effects.cpp ResolveChar "Space": the bone rows and the view-projection mirror Y once by CharCtx::mirror; a CPU-posed cloth chunk's position goes in as it is). Both poses end there:
+//  - the palette pose (PoseClothFromPalette) skins the bind vertices (the loader's viewer space) by the frame's palette (BuildFrame's S X S: viewer space) and then negates y (`mir` -1 in
+//    every frame the game builds): file space;
+//  - the game's rows are its own world positions, already in file space: they go in AS THEY ARE (no mirror). The y-negated rows of the TASSELS2 review put the jacket mirrored below the floor.
+// PoseClothFromRows: vertex i = the game's vertex src[i] (position and normal). false = no usable row: `posed` is left as it is (the caller then takes the palette pose).
 template <class V>
-inline bool PoseClothFromRows(const ClothFrameRow* row, const std::vector<ClothVertex>& pool, const std::vector<uint32_t>& src, float mir, std::vector<V>& posed) {
+inline bool PoseClothFromRows(const ClothFrameRow* row, const std::vector<ClothVertex>& pool, const std::vector<uint32_t>& src, std::vector<V>& posed) {
   if (!ClothRowFits(row, src) || posed.size() != src.size() || uint64_t(row->first) + row->count > pool.size()) return false;
-  if (g_cloth_plant.load(std::memory_order_relaxed) == 1) return true;   // the planted twin: the bind vertices stay (the old rigid picture)
+  const int plant = g_cloth_plant.load(std::memory_order_relaxed);
+  if (plant == 1) return true;   // the planted twin: the bind vertices stay (the old rigid picture)
+  const float y = plant == 2 ? -1.f : 1.f;   // plant 2: the review's mirrored rows
   for (size_t i = 0; i < posed.size(); ++i) {
     const ClothVertex& g = pool[size_t(row->first) + src[i]];
-    posed[i].pos[0] = g.pos[0], posed[i].pos[1] = mir * g.pos[1], posed[i].pos[2] = g.pos[2];
-    posed[i].normal[0] = g.nrm[0], posed[i].normal[1] = mir * g.nrm[1], posed[i].normal[2] = g.nrm[2];
+    posed[i].pos[0] = g.pos[0], posed[i].pos[1] = y * g.pos[1], posed[i].pos[2] = g.pos[2];
+    posed[i].normal[0] = g.nrm[0], posed[i].normal[1] = y * g.nrm[1], posed[i].normal[2] = g.nrm[2];
   }
   return true;
+}
+
+// The palette pose of a cloth chunk (moved from front_end.cpp FrontEnd::Record unchanged, so the unit compares the two poses): each vertex skinned by its weights over `slots` (the chunk's
+// palette slots, world included, row vectors; a node outside `nodes` takes slot 0), then y times `mir` (-1 in a viewer-space frame: into the file space the draw takes).
+template <class V, class Nodes, class Mat>
+inline void PoseClothFromPalette(std::vector<V>& posed, const Nodes& nodes, const std::vector<Mat>& slots, float mir) {
+  if (slots.empty()) return;
+  for (V& v : posed) {
+    float p[3] = {0, 0, 0}, n[3] = {0, 0, 0}, wsum = 0;
+    for (int k = 0; k < 4; ++k) {
+      const float w = v.weights[k];
+      if (!(w > 0.f)) continue;
+      size_t sl = 0;
+      while (sl < size_t(nodes.size()) && nodes[sl] != v.bones[k]) ++sl;
+      if (sl >= slots.size()) sl = 0;
+      const Mat& M = slots[sl];
+      for (int c = 0; c < 3; ++c) {
+        p[c] += w * (v.pos[0] * M[size_t(c)] + v.pos[1] * M[size_t(4 + c)] + v.pos[2] * M[size_t(8 + c)] + M[size_t(12 + c)]);
+        n[c] += w * (v.normal[0] * M[size_t(c)] + v.normal[1] * M[size_t(4 + c)] + v.normal[2] * M[size_t(8 + c)]);
+      }
+      wsum += w;
+    }
+    if (!(wsum > 0.f)) continue;
+    v.pos[0] = p[0], v.pos[1] = mir * p[1], v.pos[2] = p[2];
+    v.normal[0] = n[0], v.normal[1] = mir * n[1], v.normal[2] = n[2];
+  }
 }
 
 }  // namespace rdr_scene

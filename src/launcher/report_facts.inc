@@ -63,6 +63,7 @@ shortfall | mgr missing | the manager object was not found | -
 shortfall | no handle | no handle | -
 shortfall | no header | no header | -
 shortfall | no key | no key | -
+shortfall | no rule | a mesh the game draws its own way reached none of our rules for it: drawn the plain way | src/renderer_scene/cloth_rows.h @ cloth meshes no rule
 line | [wwe2k14] modified: | modified | src/wwe2k14_app.h
 line | [wwe2k14][scene] | scene | src/session_log.h
 line | [wwe2k14][match] card ( | card | src/session_log.h

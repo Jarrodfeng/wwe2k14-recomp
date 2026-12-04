@@ -62,6 +62,7 @@ const LiveMapsHook::CasterModel* LiveMapsHook::CasterOf(uint32_t asset, bool pro
       const assets::Material& mat = model->materials[size_t(me.material)];
       if (prop ? (mat.alpha_blend || mat.additive) : !wrestler_caster::Casts(mat, true)) continue;   // S111 LAYERS review: every wrestler part some pass casts (the translucent node's marked: each pass gates it, wrestler_caster.h). S103 MBC: a prop's opaque meshes of any effect cast (a glow / additive layer does not)
       const bool translucent = !prop && wrestler_caster::InTranslucentNode(mat);
+      uint32_t chunk_no = 0;   // S112 CLOTHPUSH: the ordinal of the chunk add_piece is given (set by the chunk loop below)
       const auto add_piece = [&](const std::vector<assets::Vertex>& verts, const std::vector<uint32_t>& indices, const SkinChunk* chunk) {
         CasterMesh cmesh;
         cmesh.vb_offset = uint32_t((vb.size() + 15) & ~size_t(15));
@@ -75,7 +76,7 @@ const LiveMapsHook::CasterModel* LiveMapsHook::CasterOf(uint32_t asset, bool pro
         cmesh.piece = !prop && PiecesOnlyMeshDrawn(MeshAnswersPieceRow(me.src_kind), me.src_key);   // S111 PIECEROUTE review
         cmesh.row_key = prop ? -1 : PieceRowKey(MeshAnswersPieceRow(me.src_kind), me.src_key);   // S111 SOCKSHADOW: the key its owner's piece rows name it by
         cmesh.sample_first = uint32_t(cm->samples.size());   // S103 E3: every 8th vertex, for the bounds
-        for (size_t vi = 0; vi < verts.size(); vi += 8) {
+        for (size_t vi = 0; vi < verts.size(); vi += kSampleStride) {
           SamplePt sp;
           sp.p[0] = verts[vi].pos[0], sp.p[1] = verts[vi].pos[1], sp.p[2] = verts[vi].pos[2];
           uint32_t heavy = 0;   // review 5: the heaviest of the vertex's bones
@@ -89,16 +90,25 @@ const LiveMapsHook::CasterModel* LiveMapsHook::CasterOf(uint32_t asset, bool pro
         if (chunk) {
           cmesh.chunk = true;
           cmesh.nodes = chunk->nodes;
+          if (IsClothEffect(mat.shader))   // S112 CLOTHSHADOW: the front end's cloth chunk (FrontEnd::AddModelImpl, ModelMesh::cloth): the inputs of its pick (cloth_rows.h PickClothChunk)
+            cmesh.cloth = true, cmesh.cloth_key = me.src_key, cmesh.cloth_part = uint32_t(me.src_record), cmesh.cloth_src = chunk->src, cmesh.cloth_effect = mat.shader, cmesh.cloth_chunk = chunk_no;
           cmesh.sv_offset = uint32_t((svb.size() + 15) & ~size_t(15));
           svb.resize(cmesh.sv_offset);
           svb.insert(svb.end(), reinterpret_cast<const uint8_t*>(chunk->skin.data()), reinterpret_cast<const uint8_t*>(chunk->skin.data() + chunk->skin.size()));
+          if (cmesh.cloth) {   // S112 CLOTHSHADOW review: the cast's skin stream (every vertex slot 0, weight 1) is the same every frame: built here once, never pushed per frame
+            std::vector<SkinVertex> one(chunk->skin.size(), SkinVertex{});
+            for (SkinVertex& sv : one) sv.w[0] = 1.f;
+            cmesh.cloth_sv_offset = uint32_t((svb.size() + 15) & ~size_t(15));
+            svb.resize(cmesh.cloth_sv_offset);
+            svb.insert(svb.end(), reinterpret_cast<const uint8_t*>(one.data()), reinterpret_cast<const uint8_t*>(one.data() + one.size()));
+          }
         }
         cm->meshes.push_back(std::move(cmesh));
       };
       if (me.skinned && !prop) {
         std::vector<SkinChunk> chunks;
         if (!BuildSkinChunks(me, chunks)) continue;
-        for (const SkinChunk& c : chunks) add_piece(c.vertices, c.indices, &c);
+        for (const SkinChunk& c : chunks) chunk_no = uint32_t(&c - chunks.data()), add_piece(c.vertices, c.indices, &c);   // S112 CLOTHPUSH: the chunk's ordinal
       } else {
         add_piece(me.vertices, me.indices, nullptr);
       }
@@ -120,6 +130,36 @@ const LiveMapsHook::CasterModel* LiveMapsHook::CasterOf(uint32_t asset, bool pro
 
 bool LiveMapsHook::CasterMeshCasts(const SceneFrame& frame, uint32_t obj_no, const CasterMesh& m) const {   // S111 SOCKSHADOW (live_maps.h)
   return faults_.caster_piece_rows_ignored || PieceRowCasts(frame.piece_alphas, obj_no, m.row_key);
+}
+
+const ClothFrameRow* LiveMapsHook::CasterClothRow(const SceneFrame& frame, uint32_t obj_no, const CasterMesh& m) const {   // S112 CLOTHSHADOW (live_maps.h)
+  if (!m.cloth) return nullptr;
+  return PickClothChunk(frame.cloth_rows, obj_no, m.cloth, m.cloth_key, m.cloth_part, m.cloth_src, m.cloth_effect).row;
+}
+
+bool LiveMapsHook::CasterClothCast(const StageCtx& ctx, rdr::FrameBuilder& fb, uint32_t obj_no, uint32_t asset, const CasterModel& cm, const CasterMesh& m, ClothCast& out) const {   // S112 CLOTHPUSH (live_maps.h)
+  if (!ctx.cloth || !ctx.frame || !ctx.cloth->ClothPosed(fb, *ctx.frame, obj_no, asset, m.cloth_key, m.cloth_part, m.cloth_chunk, out.v0)) return false;   // the owner's one pose of the Record (front_end_cloth.h)
+  out.v1 = {cm.svb, m.cloth_sv_offset};   // the one-bone stream CasterOf built (constant, never pushed)
+  return true;
+}
+
+assets::Matrix LiveMapsHook::ClothCastSlot(float mirror) {   // S112 CLOTHSHADOW review (live_maps.h)
+  assets::Matrix s = assets::Identity();
+  s[size_t(5)] = g_cloth_plant.load(std::memory_order_relaxed) == 4 ? 1.f : mirror;   // y -> mirror * y: the rows' own mirror on the output y then gives the vertex back as it was (plant 4, TEST ONLY: identity)
+  return s;
+}
+
+void LiveMapsHook::SamplePoint(const CasterModel& cm, const CasterMesh& m, uint32_t i, const std::vector<assets::Matrix>& slots, const ClothFrameRow* cloth_row, const std::vector<ClothVertex>& cloth_verts, float mirror, float q[3]) {   // S112 CLOTHSHADOW (live_maps.h)
+  if (cloth_row) {   // PickClothChunk's Rows: the colour pass's vertex (the pose its owner pushes, front_end_cloth.h) through the slot the draws take, so the fit's own y mirror gives that vertex back
+    std::vector<assets::Vertex> p(1, assets::Vertex{});
+    PoseClothFromRows(cloth_row, cloth_verts, std::vector<uint32_t>{m.cloth_src[size_t(kSampleStride) * i]}, p);
+    const assets::Matrix s = ClothCastSlot(mirror);
+    for (int k = 0; k < 3; ++k) q[k] = p[0].pos[0] * s[size_t(k)] + p[0].pos[1] * s[size_t(4 + k)] + p[0].pos[2] * s[size_t(8 + k)] + s[size_t(12 + k)];
+    return;
+  }
+  const SamplePt& sp = cm.samples[size_t(m.sample_first) + i];
+  const assets::Matrix& mt = slots[std::min<size_t>(sp.slot, slots.size() - 1)];
+  for (int k = 0; k < 3; ++k) q[k] = sp.p[0] * mt[size_t(k)] + sp.p[1] * mt[size_t(4 + k)] + sp.p[2] * mt[size_t(8 + k)] + mt[size_t(12 + k)];
 }
 
 // S103 E3: the casters' bounding sphere, in the game's space, from the same objects / pieces / palettes the draw loop uses. Every piece's sampled vertices are skinned with their dominant bone
@@ -152,11 +192,10 @@ bool LiveMapsHook::MeasureCasters(const SceneFrame& frame, float center[3], floa
         }
       }
       if (slots.empty()) slots.push_back(world);
+      const ClothFrameRow* cloth_row = CasterClothRow(frame, uint32_t(&obj - frame.objects.data()), m);   // S112 CLOTHSHADOW: a cloth chunk drawn from the game's vertices is measured where it is drawn
       for (uint32_t i = 0; i < m.sample_count; ++i) {
-        const SamplePt& sp = cm->samples[size_t(m.sample_first) + i];
-        const assets::Matrix& mt = slots[std::min<size_t>(sp.slot, slots.size() - 1)];
         float q[3];
-        for (int k = 0; k < 3; ++k) q[k] = sp.p[0] * mt[size_t(k)] + sp.p[1] * mt[size_t(4 + k)] + sp.p[2] * mt[size_t(8 + k)] + mt[size_t(12 + k)];
+        SamplePoint(*cm, m, i, slots, cloth_row, frame.cloth_verts, mirror, q);
         q[1] *= mirror;
         if (!std::isfinite(q[0]) || !std::isfinite(q[1]) || !std::isfinite(q[2])) continue;
         for (int k = 0; k < 3; ++k) lo[k] = std::min(lo[k], q[k]), hi[k] = std::max(hi[k], q[k]);
@@ -380,7 +419,7 @@ bool LiveMapsHook::RecordShadow(const StageCtx& ctx, rdr::FrameBuilder& fb) {
   counts_.mapb_ring_gate = frame.ring_gate > 0;
   const bool walks33 = wrestler_caster::WalksTranslucent(wrestler_caster::Pass::MapB, props_cast, frame.phase_word);   // S111 LAYERS review: map B mode 0 walks the translucent node (category 33) unless the scene word is 1
   // S103 MBC: one mesh drawn into map B (the wrestlers' and the props' share it): `slots` = the palette slot -> world rows; a chunk mesh is the skinned program, anything else the rigid one
-  const auto draw_mesh = [&](const CasterModel& cm_, const CasterMesh& m, const std::vector<assets::Matrix>& slots, bool is_prop) {
+  const auto draw_mesh = [&](const CasterModel& cm_, const CasterMesh& m, const std::vector<assets::Matrix>& slots, bool is_prop, const ClothCast* cloth) {   // S112 CLOTHSHADOW: cloth = the game's cloth vertices (CasterClothCast: the owner's one pose), else the mesh's own buffers
     const bool skinned = m.chunk;
     const int vs = skinned ? vs_skinned_ : vs_single_;
     const rdr::fx::Variant& vvar = rdr::fx::kVariants[vs];
@@ -417,8 +456,8 @@ bool LiveMapsHook::RecordShadow(const StageCtx& ctx, rdr::FrameBuilder& fb) {
     op.textures = tex_id;
     op.vs_constants = fb.PushConstants(block.data(), uint32_t(block.size()));
     op.fs_constants = fs_const;
-    op.vertex[0] = {cm_.vb, m.vb_offset};
-    if (skinned) op.vertex[1] = {cm_.svb, m.sv_offset};
+    op.vertex[0] = cloth ? cloth->v0 : rdr::BufferRange{cm_.vb, m.vb_offset};
+    if (skinned) op.vertex[1] = cloth ? cloth->v1 : rdr::BufferRange{cm_.svb, m.sv_offset};
     op.index = {cm_.ib, m.ib_offset};
     op.index_32bit = 1;
     op.count = m.index_count;
@@ -478,7 +517,7 @@ bool LiveMapsHook::RecordShadow(const StageCtx& ctx, rdr::FrameBuilder& fb) {
           if (m.src < 32 ? !((obj.mesh_mask_lo >> m.src) & 1u) : (m.src < 64 && !((obj.mesh_mask_hi >> (m.src - 32)) & 1u))) continue;
           std::vector<assets::Matrix>& slots = slots_scratch_;
           slots.assign(1, world);
-          draw_mesh(*pm, m, slots, true);
+          draw_mesh(*pm, m, slots, true, nullptr);
           ++draws, ++counts_.casters_meshes;
           if (tagged) ++counts_.mapb_props_meshes;
         }
@@ -512,7 +551,12 @@ bool LiveMapsHook::RecordShadow(const StageCtx& ctx, rdr::FrameBuilder& fb) {
         if (m.chunk && rdr_scene::SkinChunkAbsent(m.nodes, skin, skin_count)) continue;   // S103 W2B (review C): a chunk that skins to an absent spring-hair piece (zero rows) is not part of the fit / mask
         std::vector<assets::Matrix>& slots = slots_scratch_;
         slots.clear();
-        if (m.chunk) {
+        ClothCast cast;
+        const uint32_t cloth_obj = uint32_t(&obj - frame.objects.data());
+        const bool cloth_cast = CasterClothRow(frame, cloth_obj, m) && CasterClothCast(ctx, fb, cloth_obj, obj.asset, *cm, m, cast);   // S112 CLOTHSHADOW: the colour pass's pick; S112 CLOTHPUSH: the owner's one pose of the Record
+        if (cloth_cast) {
+          slots.push_back(ClothCastSlot(mirror));   // the posed cloth vertices are the colour pass's game-space positions: the slot cancels the rows' y mirror
+        } else if (m.chunk) {
           for (uint16_t node : m.nodes) {
             assets::Matrix sk = assets::Identity();
             if (skin && node < skin_count) std::memcpy(sk.data(), skin[node].m, sizeof(float) * 16);
@@ -520,7 +564,7 @@ bool LiveMapsHook::RecordShadow(const StageCtx& ctx, rdr::FrameBuilder& fb) {
           }
         }
         if (slots.empty()) slots.push_back(world);
-        draw_mesh(*cm, m, slots, false);
+        draw_mesh(*cm, m, slots, false, cloth_cast ? &cast : nullptr);
         ++draws, ++counts_.casters_meshes;
         any = true;
       }

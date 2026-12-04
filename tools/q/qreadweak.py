@@ -66,7 +66,7 @@ def hint(ctx, uid):
     return 'decomp: ' + '  '.join('q decomp sub_%08X (%d B)' % (a, s) for s, a in top_funcs(ctx, uid))
 
 
-def write(units, outdir, ctx=None, deep=0, why='weak', code_first=False):
+def write(units, outdir, ctx=None, deep=0, why='weak', code_first=False, tags=None):
     """sheets + batch_list_NN -> number of batches. deep N: the deep-read block of the N biggest functions appended (qreaddeep.py).
     code_first (S112 DEEPSHEET2, needs deep): the sheet kind of qreadcodefirst.py (the decomp first, no stored reading), batches by its own budget"""
     import qsheet
@@ -90,7 +90,7 @@ def write(units, outdir, ctx=None, deep=0, why='weak', code_first=False):
                 text += qreaddeep.deep_block(ctx, u, deep)
         with open(os.path.join(outdir, '%d.txt' % u), 'w', encoding='utf-8') as fh:
             fh.write(text)
-        rows.append(('%d.txt\tunit %d\t%d B\t%s' % (u, u, len(text.encode('utf-8')), why), len(text.encode('utf-8'))))
+        rows.append(('%d.txt\tunit %d\t%d B\t%s%s' % (u, u, len(text.encode('utf-8')), (tags[u] + '\t') if tags and u in tags else '', why), len(text.encode('utf-8'))))   # S112 BATCHPRIO: the tier column (qprio.py)
     if deep:
         import qreadissued                                       # S112 DEEPINFER: the deep sheets issued, one short transaction in the read store
         qreadissued.record(units, outdir)
@@ -113,7 +113,10 @@ def main(rest):
     finally:
         c.close()
     import qreaddeep
-    nb = write(allu, outdir, deep=qreaddeep.parse(rest), code_first='--code-first' in rest)
+    import qprio                                                 # S112 BATCHPRIO: the priority order, its tier in the batch lines
+    ranked = qprio.prioritise(allu, rest)
+    allu = [u for u, _t in ranked]
+    nb = write(allu, outdir, deep=qreaddeep.parse(rest), code_first='--code-first' in rest, tags=dict(ranked))
     for p, us in per.items():
         print('%-40s %d units' % (p, len(us)))
     print('weak: %d units (%d page rows), %d batches (qbatches.PER_BATCH sheets / BUDGET bytes at most) -> %s' % (len(allu), sum(map(len, per.values())), nb, outdir))

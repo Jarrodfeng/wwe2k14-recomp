@@ -23,6 +23,7 @@
 #include "light_state_rows.h"
 #include "live_maps_e2.h"   // S103 E2: the plane, rim, pre-light and sweat maps' inputs and state
 #include "record_io.h"
+#include "cloth_rows.h"   // S112 CLOTHSHADOW: ClothFrameRow / ClothVertex (the casters' cloth pick)
 #include "scene_record.h"
 #include "rows_circle.h"   // S106 G4-2
 #include "stage_hook.h"
@@ -163,6 +164,9 @@ class LiveMapsHook final : public StageHook {
   void LiveLiquidImages(std::vector<LiveLiquidImage>& out) const;
   const char* Name() const override { return "live_maps"; }
   void Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& builder) override;
+  // S112 OWNPIPES (docs\research\s112\OWNPIPES.md): declares (rdr::Renderer::PreparePipeline) the pipelines of the circle blobs and of the liquid map passes, made by the same program / layout /
+  // state code their draws use, so the renderer builds them before any scene asks for them. Called once when the drawer's hooks are made (LiveSceneDraw::EnsureFrontEnd), on the thread that runs Record.
+  void PrepareOwnPipelines() { PrepareCirclePipelines(); PrepareSweatPipelines(); }
 
   const LiveMaps& maps() const { return maps_; }   // SceneFrame::maps points at this
   const MapsCounts& counts() const { return counts_; }
@@ -184,6 +188,14 @@ class LiveMapsHook final : public StageHook {
     bool translucent = false;       // S111 LAYERS review: a wrestler part of the character's translucent node (wrestler_caster.h): cast only by a pass that walks category 33
     bool piece = false;             // S111 PIECEROUTE review: a SUBM piece mesh of a wrestler entry (piece_row_rule.h PiecesOnlyMeshDrawn): the only meshes a kObjPiecesOnly owner casts (wrestler_caster.h MeshCastsFor)
     int row_key = -1;               // S111 SOCKSHADOW: the key SceneFrame::piece_alphas names this mesh by (piece_row_rule.h PieceRowKey: a wrestler entry mesh's piece id, 0 the body; -1 = none, a prop); CasterMeshCasts reads it
+    // S112 CLOTHSHADOW: a cloth chunk (a yCh_cloth* material's skin chunk: the front end's ModelMesh::cloth) and the inputs of its pick (cloth_rows.h PickClothChunk), the colour pass's own
+    bool cloth = false;
+    int cloth_key = 0;                   // the mesh's src_key
+    uint32_t cloth_part = 0;             // the mesh's src_record (the game's draw part)
+    std::vector<uint32_t> cloth_src;     // SkinChunk::src: the file vertex of each chunk vertex
+    std::string cloth_effect;            // the material's effect (ClothChunkRule's cloth-off swap)
+    uint32_t cloth_sv_offset = 0;        // S112 CLOTHSHADOW review: the chunk's one-bone skin stream in `svb` (every vertex slot 0, weight 1), built once: what a cast of the posed vertices binds
+    uint32_t cloth_chunk = 0;            // S112 CLOTHPUSH: the chunk's ordinal in its source mesh (BuildSkinChunks order, as FrontEnd::AddModelImpl counts it): the pose owner's key
   };
   struct SamplePt { float p[3]; uint16_t slot; };   // S103 E3: a bind-space vertex and the palette slot of its first bone (the bounds are measured with the dominant bone only)
   struct CasterModel {
@@ -198,6 +210,22 @@ class LiveMapsHook final : public StageHook {
   // S111 SOCKSHADOW (piece_row_rule.h PieceRowCasts): does mesh `m` of frame.objects[obj_no] cast? false = its row says the owner's merged mesh does not draw that piece (hidden / detached). Every
   // wrestler caster loop asks it: RecordShadow, MeasureCasters (live_map_shadow.cpp), RecordRim (live_map_rim.cpp), MeasureRimDepth (live_map_chain.cpp), RecordPlane (live_map_plane.cpp).
   bool CasterMeshCasts(const SceneFrame& frame, uint32_t obj_no, const CasterMesh& m) const;
+  // S112 CLOTHSHADOW (cloth_rows.h PickClothChunk, live_map_shadow.cpp): the row mesh `m` of frame.objects[obj_no] is drawn from this frame (the colour pass's pick), or null = the palette pose of the
+  // mesh's own buffers.
+  const ClothFrameRow* CasterClothRow(const SceneFrame& frame, uint32_t obj_no, const CasterMesh& m) const;
+  // S112 CLOTHPUSH (docs\research\s112\CLOTHPUSH.md): a chunk with a row is drawn by every caster pass from the Record's ONE pose of it, which its owner makes and pushes under the posed budget
+  // (StageCtx::cloth = FrontEnd::ClothPosed, front_end_cloth.h; the colour pass draws the same copy): v0 = that pose (the game's file-space positions as they are, which the cloth effect draws as it
+  // gets them, fx_gear.glsl FX_CLOTH), v1 = the chunk's one-bone skin stream (CasterMesh::cloth_sv_offset); the pass's rows are the one slot ClothCastSlot. false = no owner (an offline maps rig),
+  // or the owner does not draw it from the rows: the mesh's own palette pose, as the colour pass draws it then.
+  struct ClothCast { rdr::BufferRange v0, v1; };
+  bool CasterClothCast(const StageCtx& ctx, rdr::FrameBuilder& fb, uint32_t obj_no, uint32_t asset, const CasterModel& cm, const CasterMesh& m, ClothCast& out) const;
+  // S112 CLOTHSHADOW review: the one palette slot of a cast cloth chunk. Every caster pass puts `mirror` on its rows' output y (they take the frame's viewer-space matrices to the game's space); the
+  // cast vertices are the colour pass's file-space positions already, so the slot's y is `mirror` too and the two cancel: the pass draws (and SamplePoint measures) exactly the colour pass's vertex.
+  static assets::Matrix ClothCastSlot(float mirror);
+  // S103 E3: CasterOf keeps every kSampleStride-th vertex of a piece as a bounds sample. S112 CLOTHSHADOW: SamplePoint = sample i of mesh m before the fit's y mirror: with a cloth row the colour pass's
+  // vertex of chunk vertex kSampleStride * i through ClothCastSlot (as the draws take it), otherwise the bind sample through its dominant bone's slot (MeasureCasters, MeasureRimDepth).
+  static constexpr uint32_t kSampleStride = 8;
+  static void SamplePoint(const CasterModel& cm, const CasterMesh& m, uint32_t i, const std::vector<assets::Matrix>& slots, const ClothFrameRow* cloth_row, const std::vector<ClothVertex>& cloth_verts, float mirror, float q[3]);
   void ReleaseCasters();
   void RetireModel(CasterModel& m);                       // buffers go to the graveyard
   void Retire(rdr::BufferId b);
@@ -217,6 +245,11 @@ class LiveMapsHook final : public StageHook {
   struct Measured { bool tried = false, ok = false; float c[3] = {}; float r = 0.f; uint32_t n = 0; } meas_;
   bool RecordShadow(const StageCtx& ctx, rdr::FrameBuilder& fb);
   bool RecordCircles(const StageCtx& ctx, rdr::FrameBuilder& fb);
+  // S112 OWNPIPES (live_map_circles.cpp): the blob program / layout, made once (RecordCircles, PrepareCirclePipelines; false = not in the registry); the blob draw's state (ONE function: the draw and
+  // its declaration ask for the same pipeline); the declaration of its two pipelines.
+  bool EnsureCircleProgram();
+  rdr::DrawState CircleState() const;
+  void PrepareCirclePipelines();
   // S103 PMS (live_map_props.cpp): the circle image handed to the floor as MapRole::PropsMap (matrix / prm from the circle entry and the props light state); false = not handed over (props_skip says why)
   bool PublishProps(const MapsInput& in);
   // S103 PM2 (live_map_props.cpp): will the props map be handed to the floor this frame (the switches, the props light known)? The prop casters are drawn into it only then.
@@ -237,6 +270,9 @@ class LiveMapsHook final : public StageHook {
   uint32_t DrawRopeProxies(rdr::FrameBuilder& fb, const E2Input& in, const float* head, uint32_t dyn_id, uint32_t tex_id, uint32_t fs_const);
   bool RecordPreLight(const StageCtx& ctx, rdr::FrameBuilder& fb);
   bool RecordSweat(const StageCtx& ctx, rdr::FrameBuilder& fb);
+  // S112 OWNPIPES (live_map_sweat.cpp): the liquid programs / layout, made once (RecordSweat, PrepareSweatPipelines; false = not in the registry); the declaration of every liquid pass's pipeline.
+  bool EnsureSweatPrograms();
+  void PrepareSweatPipelines();
   // S103 L7: the filter chains behind the raw shadow and rim maps (live_map_chain.cpp): the maps this frame made are replaced by their filtered images and say raw = false
   void ChainMaps(rdr::FrameBuilder& fb);
   std::unique_ptr<ChainState> chain_;

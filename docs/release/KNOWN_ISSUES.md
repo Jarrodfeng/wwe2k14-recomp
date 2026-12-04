@@ -17,11 +17,14 @@
 - A Create a Superstar crash was reported to me; its cause is not found yet. v0.4.3 writes more about it into the log: if it happens to you, please send a report straight after (launcher: Report a problem).
 - On the phone, the first time you see a crowd camera flash or another effect I draw myself, it can hitch once while the graphics driver prepares it; after that it is remembered. (The PC build prepares these ahead of time since v0.4.2.)
 - v0.5.1 fixes made from the game's code and not yet seen in the game by me: the Royal Rumble entrant hitch (entrants now load early;
-  a full 30- or 40-man Rumble and run-ins not played through), cloth swinging in entrances (Macho Man's fringe, long coats), and the
-  Create an Arena logo you are placing on the stage, fence, corner covers, posts and desk. If one is still wrong for you, please send a
-  report (launcher: Report a problem).
+  a full 30- or 40-man Rumble and run-ins not played through) and the Create an Arena logo you are placing on the stage, fence, corner
+  covers, posts and desk. If one is still wrong for you, please send a report (launcher: Report a problem).
+- v0.5.2 changes made from the game's code and not yet seen in the game by me: clicking or tapping LT / RT on the letter strip, the
+  invisible wrestler after Superstar Threads / Create a Superstar, and the attire rename button on the phone's importer.
+- Logos past the old limit (new in v0.5.2) live in a small file next to the superstar's save: opened on an older version, or with that
+  file missing, the superstar keeps only the logos the console could hold.
 - Custom titantrons: big screen only. On phones, v0.5.1's decoder fix (10-bit and HDR videos) is not seen on a phone yet; a video without a frame-rate tag plays at 29.97 pictures a second, and a video's rotation tag is not applied (on PC either). A removed custom titantron cannot be brought back from the launcher.
-- Alphabetical order (every select-screen tab and the full-screen superstar pickers new in v0.5.0): LT / RT jump by letter instead of their old use there; to get the old use back, add `--wwe2k14_letter_jump=false` in Settings -> Advanced (extra flags). The letter strip beside the full-screen pickers (Create a Move-set and the others) is placed from the screen's layout and not seen in game yet; the Universe team list (CUSTOMIZE) stays in the game's order; the CHANGE PARTICIPANTS list of a Royal Rumble has no letter box. The letter jump has not been tried with a phone's touch controls.
+- Alphabetical order (every select-screen tab and the full-screen superstar pickers new in v0.5.0): LT / RT jump by letter instead of their old use there; to get the old use back, add `--wwe2k14_letter_jump=false` in Settings -> Advanced (extra flags). The letter strip beside the full-screen pickers (Create a Move-set and the others) is placed from the screen's layout and not seen in game yet; the Universe team list (CUSTOMIZE) stays in the game's order; the CHANGE PARTICIPANTS list of a Royal Rumble has no letter box. The letter strip takes clicks and taps since v0.5.2 (built from the game's code, not seen in game yet).
 - A crash in the Move-set editor was reported to me; I could not make it happen. If it happens to you, please send a report (launcher: Report a problem).
 - The game now uses a memory feature of Windows 10 1803 or newer, tested by me only on Windows 11 build 26100. If your Windows cannot
   do it, the game shows a clear message and stops: please send a report with your Windows version.
@@ -72,9 +75,9 @@
   `--wwe2k14_mem_unbound=false` in Settings -> Advanced (extra flags) to get the console's layout back, and please send a report.
 - Phones (v0.5.0): your saves, mods and user files move to a WWE 2K14 folder in Downloads (or a folder you pick) on the first start of this
   version. Checked on my own phone; to be safe, keep a copy of your saves before updating, and send a report if anything is missing afterwards.
-- Some realme / MediaTek (Mali graphics) phones: a black screen from boot, with the game visible in the app switcher. v0.5.1 stops asking
-  the phone for its low-latency display mode, the likely trigger; not confirmed on such a phone yet. If it still happens, please send the
-  report zip (it now records the screen setup).
+- Phones with Mali graphics (Mali-G610, realme / MediaTek Mali-G57): a black screen from boot. v0.5.2 applies Arm's own workaround for
+  the driver fault behind it (and v0.5.1 stopped asking for the low-latency display mode); neither is confirmed on such a phone yet. If it
+  still happens, please send the report zip (it records the screen setup).
 - Typing on the PC keyboard into the game's name fields was tested in the championship name; other fields use the
   same on-screen keyboard. Keyboard layouts other than US English type what their keys show, but only the characters
   the game's on-screen keyboard has.

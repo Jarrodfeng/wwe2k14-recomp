@@ -12,6 +12,8 @@ answers stored with --role); the batches of a folder are named cfNN_01, ... (bat
      (a pick records its sheets as issued, so it never runs over sheets whose answers are still out);
   d  picks role sheets for big units whose code is read now (`q read pick --roles PREFIX --min-funcs 10 --min-reads 1 --ready`, --skip-units: units already on an
      unstored role sheet) into the next folder;
+  d2 picks a top-up folder tuNN for the units of stored batches whose reading says `listing needed: yes` (tools\harness\batch_topup.py, tools\q\qreadtopup.py: the full
+     decomp of what was asked; stored with --deep; never held by a pilot), and holds a pilot's blind audit prompt while a pilot unit waits for its top-up;
   e  plans every new folder (batch_tool.plan: the lists are checked);
   f  prints, for every batch not yet assigned and not stored, the reader prompt lines grouped --per-reader (default 2) batches to a reader, with the agent type, and the
      store command of each (--deep / --role). A folder of several batches shows only its first until `measure` printed GO for it AND the blind audit of its pilot passed
@@ -34,16 +36,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import batch_tool  # noqa: E402
+import batch_topup  # noqa: E402
 import pilot_gate  # noqa: E402
 
 CAPPED = os.path.join(HERE, 'capped.py')
 Q = os.path.join(ROOT, 'tools', 'q', 'q.py')
 CAP_GB, TIMEOUT_S = 6, 1500
-FOLDER = re.compile(r'^(cf|rl)(\d+)$')
+FOLDER = re.compile(r'^(cf|rl|tu)(\d+)$')         # tu: a top-up folder (S112 LISTINGTOPUP, tools\harness\batch_topup.py)
 RE_CAPPED = re.compile(r'^capped: (exited|KILLED over memory cap|KILLED over time cap) rc=(-?\d+|None) after (\d+) s.*$', re.M)
 STATE = 'next_state.json'
 AGENT = 'code-reader'
-STORE = {'cf': '--deep', 'rl': '--role'}
+STORE = {'cf': '--deep', 'rl': '--role', 'tu': '--deep'}
 
 
 def q_env():
@@ -202,7 +205,9 @@ def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, 
     elif unread_sheets and dry:        # S111: a pick records its sheets as issued in the read store, so a dry run does not pick; it says what it would
         out('batch_next: --dry: would pick %d units for code-first sheets (nothing picked, nothing recorded)' % unread_sheets)
     elif unread_sheets:
-        name, good = pick_folder(out_root, 'cf', ['read', 'pick', '--unread', prefix, '--decomp', '3', '--code-first', '--body', '80'], out, run, 'code-first')
+        held = sorted(batch_topup.waiting(folders, stored_set(db), db))      # S112 LISTINGTOPUP: a unit waiting for its full listing is not re-picked at the cut depth
+        name, good = pick_folder(out_root, 'cf', ['read', 'pick', '--unread', prefix, '--decomp', '3', '--code-first', '--body', '80']
+                                 + (['--skip-units', ','.join(map(str, held))] if held else []), out, run, 'code-first')
         ok = ok and good
         if name:
             new.append(name)
@@ -219,6 +224,10 @@ def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, 
         ok = ok and good
         if name:
             new.append(name)
+    # d2 (S112 LISTINGTOPUP): a stored reading that says `listing needed: yes` gets its top-up (the full listing) in a tuNN folder
+    tnew, good = batch_topup.step(out_root, db, scan(out_root), stored_set(db), out, run, pick_folder, dry)
+    ok = ok and good
+    new += tnew
     # e: plan the new folders (the lists are checked; the prompt lines come from f below)
     for n in new:
         buf = []
@@ -249,10 +258,14 @@ def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, 
             if gs == 'stop':
                 out('batch_next: pilot %s: the blind audit STOPPED it: fix the sheet tool, then re-pick the pilot with --changed (the rest stays withheld)' % f['name'])
             elif gs == 'none' and pilot_done and verdict_go(first, gate):
-                out('batch_next: pilot %s: measure is GO, the blind audit is still to do (the rest withheld until `batch_tool pilot-verdict %s` passes):' % (f['name'], f['name']))
-                for ln in pilot_gate.audit_prompt(f, pilot_dir):
-                    out(ln)
-        if len(f['batches']) > 1 and not (verdict_go(first, gate) and gs in ('open', 'pass')):
+                hold = batch_topup.pilot_blocked(f, npil, db)      # S112 LISTINGTOPUP: the audit waits for the pilot's top-up
+                if hold:
+                    out('batch_next: pilot %s: measure is GO; the blind audit is withheld until the top-up is read: %s' % (f['name'], hold))
+                else:
+                    out('batch_next: pilot %s: measure is GO, the blind audit is still to do (the rest withheld until `batch_tool pilot-verdict %s` passes):' % (f['name'], f['name']))
+                    for ln in pilot_gate.audit_prompt(f, pilot_dir):
+                        out(ln)
+        if f['kind'] != batch_topup.KIND and len(f['batches']) > 1 and not (verdict_go(first, gate) and gs in ('open', 'pass')):
             printable, withheld = f['batches'][:npil], withheld + [b for b, _l, _s in f['batches'][npil:]]
         todo += [(f, b, lst, len(sh)) for b, lst, sh in printable if b not in stored and b not in assigned]
     readers = []
@@ -408,14 +421,14 @@ def selftest():
                 json.dump([{'id': i, 'unit': u, 'grade': k} for i, (u, k) in enumerate(zip(units, kinds))], fh)
             return p
         msgs = []
-        code = pilot_gate.verdict_from_grades('cf05', grades(sample5[:-1] + [999], ['RIGHT'] * 10, 'g_other.json'), pil, out=msgs.append)
+        code = pilot_gate.verdict_from_grades('cf05', grades(sample5[:-1] + [999], ['RIGHT'] * 10, 'g_other.json'), pil, out=msgs.append, audit_db=db)
         expect('pilot-verdict: a grades file for another unit set is refused and records nothing', code == 2 and 'REFUSED' in msgs[-1] and rf('cf05_02'), msgs)
-        code = pilot_gate.verdict_from_grades('cf05', grades(sample5, ['RIGHT'] * 7 + ['PARTLY'] * 2 + ['WRONG'] * 1, 'g_stop.json'), pil, out=msgs.append)
+        code = pilot_gate.verdict_from_grades('cf05', grades(sample5, ['RIGHT'] * 7 + ['PARTLY'] * 2 + ['WRONG'] * 1, 'g_stop.json'), pil, out=msgs.append, audit_db=db)
         expect('pilot-verdict: the tool counts the grades itself (7 right of 10 = STOP) and the store keeps refusing', code == 1 and 'RIGHT 7, PARTLY 2, WRONG 1 of 10' in '\n'.join(msgs) and rf('cf05_02'), msgs)
-        code = pilot_gate.verdict_from_grades('cf05', grades(sample5, ['RIGHT'] * 9 + ['PARTLY'], 'g_pass.json'), pil, out=msgs.append)
+        code = pilot_gate.verdict_from_grades('cf05', grades(sample5, ['RIGHT'] * 9 + ['PARTLY'], 'g_pass.json'), pil, out=msgs.append, audit_db=db)
         expect('pilot-verdict: 9 right, 1 partly passes: batch 02 and 03 now store, the verdict keeps the grades file hash', code == 0 and rf('cf05_02') is None and rf('cf05_03') is None
                and pilot_gate._load(pilot_gate.fname('cf05', 'pilot', pil)).get('grades_sha'), msgs)
-        expect('pilot-verdict: a grade that is not RIGHT / PARTLY / WRONG is refused', pilot_gate.verdict_from_grades('cf05', grades(sample5, ['GOOD'] * 10, 'g_bad.json'), pil, out=msgs.append) == 2, msgs)
+        expect('pilot-verdict: a grade that is not RIGHT / PARTLY / WRONG is refused', pilot_gate.verdict_from_grades('cf05', grades(sample5, ['GOOD'] * 10, 'g_bad.json'), pil, out=msgs.append, audit_db=db) == 2, msgs)
         # through the real `q read store` (the hook in qread.main): batch 02 refused, batch 01 stored
         pil2 = os.path.join(d, 'pil2')
         pilot_gate.write_gate(dict(g5, name='cf08', path=os.path.join(d, 'cf08')), pil2)

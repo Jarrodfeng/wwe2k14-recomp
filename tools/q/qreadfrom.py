@@ -27,8 +27,11 @@ cheap sheet-readers (.claude/agents/sheet-reader.md) before narrow probes settle
   path      every sheet's second line: `reached: depth D from sub_SEED via sub_PARENT (unit U)` (entries: `reached: depth 0 (entry)`); a unit
             first reached through a class slot ends `(unit U; class slot: sub_PARENT builds the table that holds it)`: that parent does not
             call it and sits at the same depth (cae entries: 118 of 305 non-entry units).
-  output    sheets for units with no stored reading (DIR/<unit>.txt) and batch.txt in reach order (entries first); with --with-read one
-            line per already-read unit with its stored purpose. --count writes nothing.
+  output    sheets for units with no stored reading (DIR/<unit>.txt) and batch.txt in PRIORITY order (S112 BATCHPRIO, qprio.py: entries /
+            dispatchers, then units our code touches, then units recent notes / claims cite, then the rest by depth; a `tier N: ...` column
+            per line; `--order given` keeps the reach order); with --with-read one line per already-read unit with its stored purpose.
+            --count writes nothing. --code-first --decomp N: a code-first sheet (qreadcodefirst.py) for EVERY reached unit, read or not
+            (qreadunits.write), the deep mapping pass's sheets in one call.
   --recall  a db/*.json file: how many of its functions the reached set holds, and for each miss the reason.
 
 SOUNDNESS: reached = "the index shows a call path of <= depth edges from an entry"; it is NOT "belongs to the system". An edge the
@@ -532,8 +535,12 @@ def main(rest):
     outdir = opt('--out')
     ctx, g, entries, res = reach_set(entries, depth, k, opt('--classes', 'on'), opt('--expand', 'all'), int(opt('--slot-k', SLOT_K)), qsheet.Ctx(), opt('--middleware', 'on'), gates, up)
     answered, _rs = qreadpick.read_state()
+    import qprio                                                    # S112 BATCHPRIO: the reached units in priority order, a tier column per line (qprio.py)
+    ranked = qprio.for_reach(g, res, rest)
+    tag = {u: t for u, _d, t in ranked}
+    code_first = '--code-first' in rest                             # S112 BATCHPRIO: code-first sheets of EVERY reached unit (qreadunits.write)
     purposes = read_purposes() if '--with-read' in rest else {}
-    build_sheets = '--count' not in rest or '--bytes' in rest       # S111 REACHSCALE: a count builds no sheet (its bytes line needs --bytes)
+    build_sheets = ('--count' not in rest or '--bytes' in rest) and not code_first       # S111 REACHSCALE: a count builds no sheet (its bytes line needs --bytes)
     if build_sheets:
         ctx.hooks()          # the source scan (13 s) feeds the sheets only
 
@@ -542,8 +549,8 @@ def main(rest):
 
     def top(u, n=4):
         return ' '.join(x for x in (nm(f) for f in sorted(g.members.get(u, ())) if f in ctx.game or f in ctx.db) if x)[:200] if n else ''
-    unread = [(u, d) for u, d in res['units'] if u not in answered]
-    isread = [(u, d) for u, d in res['units'] if u in answered]
+    unread = [(u, d) for u, d, _t in ranked if u not in answered]
+    isread = [(u, d) for u, d, _t in ranked if u in answered]
     nreach = collections.Counter(g.uof[f] for f in res['funcs'] if f in g.uof)
     if outdir and '--count' not in rest:
         os.makedirs(outdir, exist_ok=True)
@@ -557,15 +564,24 @@ def main(rest):
             text = with_reached(text, reached_line(res, g.uof, u, d))
             with open(os.path.join(outdir, '%d.txt' % u), 'w', encoding='utf-8') as fh:
                 fh.write(text)
+    if code_first and outdir and '--count' not in rest:
+        import qreaddeep
+        import qreadunits
+        if not qreaddeep.parse(rest):
+            raise ValueError('--from ... --code-first needs --decomp N (the deep block of the N biggest functions)')
+        wr = qreadunits.write([(u, '%s\tdepth %d\t%d reached of %d funcs\t%s' % (tag[u], d, nreach[u], len(g.members.get(u, ())), top(u))) for u, d, _t in ranked],
+                              outdir, ctx, deep=qreaddeep.parse(rest), code_first=True)
+        total = sum(b for _u, b in wr)
+        print('code-first: %d sheets (every reached unit, read or not; --decomp %d) -> %s' % (len(wr), qreaddeep.parse(rest), outdir))
     batch, sheet_rows = [], []
-    for u, d in res['units']:
+    for u, d, _t in ([] if code_first else ranked):
         if u in answered:
             if '--with-read' in rest:
-                batch.append('read\tunit %d\tdepth %d\t%d reached of %d funcs\t%s\n' % (u, d, nreach[u], len(g.members.get(u, ())), (purposes.get(u) or '(no purpose)').replace('\n', ' ')))
+                batch.append('read\tunit %d\t%s\tdepth %d\t%d reached of %d funcs\t%s\n' % (u, tag[u], d, nreach[u], len(g.members.get(u, ())), (purposes.get(u) or '(no purpose)').replace('\n', ' ')))
         else:
-            batch.append('%d.txt\tunit %d\tdepth %d\t%d reached of %d funcs\t%d B\t%s\n' % (u, u, d, nreach[u], len(g.members.get(u, ())), sizes.get(u, 0), top(u)))
+            batch.append('%d.txt\tunit %d\t%s\tdepth %d\t%d reached of %d funcs\t%d B\t%s\n' % (u, u, tag[u], d, nreach[u], len(g.members.get(u, ())), sizes.get(u, 0), top(u)))
             sheet_rows.append((batch[-1], sizes.get(u, 0)))
-    if outdir and '--count' not in rest:
+    if outdir and '--count' not in rest and not code_first:
         with open(os.path.join(outdir, 'batch.txt'), 'w', encoding='utf-8') as fh:
             fh.writelines(batch)
         import qbatches                                          # S112 BATCHSPLIT: batch_list_NN by count and bytes (sheets only: a `read` row has no sheet)

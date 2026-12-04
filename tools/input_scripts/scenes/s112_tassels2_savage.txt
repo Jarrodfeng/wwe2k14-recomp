@@ -1,0 +1,28 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=197::3,324 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# S112 TASSELS2 diagnosis (2026-12-04, Jarrod: "Macho man tassels still apparently stiff in 0.5.1"; "Just use Macho man in a regular match"), fast-forwarded.
+# Exhibition (the lesnar_bryan launch, Over the Limit BG04) with slot 0 = Randy Savage 197, attire 3 = the gold WrestleMania VIII attire
+# (Jarrod 2026-12-04: "It's macho man's WrestleMania 8 attire, a more golden look"; the 30 Years WM VIII match loads 19732, run 7450), so he comes out first.
+# Runs 7451 / 7452 used attire 1 (the white "MACHO MAN" robe, also cloth). Every one of his kind-4
+# (entrance) keys 19704 / 19714 / 19724 / 19734 holds the Havok Cloth jacket entry 10500 (`q asset pac ch197 N`).
+# Question: does the game's cloth step give us rows? Read every `[scene][cloth]` line (every 600 guest frames): `rows written` > 0 and
+# `meshes drawn from rows` > 0 = the cloth runs and we draw it; `pieces with cloth off` / `drawn skinned with cloth off` = the game has the cloth OFF;
+# `cloth on without rows drawn as v0.5.0` > 0 = the cloth is on and our read finds no rows. Shots every 60 frames from his entrance step 1.
+on_fail quit
+log tassels2: start exhibition savage
+include boot_to_menu
+wait_file INGAMELUA.PAC 7200
+log tassels2: match launched
+wait_file BG04.PAC 3600
+wait_state entrance_step_0 >=1 400000 2
+log scene=savage_step1
+mark 1 savage_step1
+screenshot_every 60 sav
+wait_state entrance_step_0 >=15 400000 2 optional
+log scene=savage_step15
+wait_frames 1800
+screenshot_every 0
+log scene=end
+mark 2 end
+log tassels2: done
+wait_frames 10
+quit

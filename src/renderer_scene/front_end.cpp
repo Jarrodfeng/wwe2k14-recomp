@@ -53,6 +53,7 @@
 #include "body_order.h"   // S111 FADEORDER: the opaque list's turns around the wrestler bodies (OrderOpaque)
 #include "piece_owner.h"   // S111 FADEORDER review: OwnerBodySlot / kObjPieceLinkFlags (a wrestler object's character slot: the Body turn's order)
 #include "char_alpha.h"   // S111 CHALPHA: a wrestler colour draw is tested + blended only where its alpha can fall below 1
+#include "stage_vertex_alpha.h"   // S112 MINIREFL: a stage piece whose vertex alpha falls below 1 is tested + blended (the screens' baked floor reflections)
 #include "../renderer/shaders/spv/rdr_flash_vert.h"   // S110 CUTGREY (front_end_flashes.h)
 #include "../renderer/shaders/spv/rdr_flash_frag.h"
 #include "../scene_live/prop_colour.h"   // S108 THB: the entrance props' colours (ChangeColor of a prop draw, the census)
@@ -74,9 +75,14 @@ rdr::DynamicState AlphaDynamic(const rdr::DynamicState& base, pass_state::PassCl
 // Variant::out_alpha == 2 (the fragment multiplies in its slot-0 texture's alpha) and a diffuse texture with real alpha (Material::diffuse_alpha_clear > 0). Then the part is tested + blended like a flagged
 // cut-out, even when the loader's alpha_test rule (jboy.h AlphaCutsOut: >= 8 % of texels <= 32) did not mark it. An alpha-free texture, or a variant whose output alpha is not the texture's
 // (FX_ALPHA_SPEC / FX_ALPHA_GLOSS: out_alpha 0), is a no-op in the game and stays untested here (a 360 habit, CLAUDE.md rule 6). `plant` = the planted twin of the old rule.
+// S112 MINIREFL (stage_vertex_alpha.h): the same always-on blend also shows through the COLOUR alpha (vertex colour alpha x MatAmbCol.w x MatDifCol.w), which every yBG_ / yProp_ variant
+// multiplies into its output alpha (fx_bg.glsl / fx_prop.glsl): a stage slot in the opaque group whose colour alpha can fall below 1 (the "titan...ref" floor reflections) is tested + blended
+// too. The yDefault branch of GameTestsAlpha asks the same rule (yDefault.frag carries the same term).
 bool YbgTestsAlpha(const assets::Material& mat, const rdr::fx::Variant& ps, bool plant) {
-  if (plant || !ps.bytes_alpha || ps.out_alpha != 2 || !(mat.diffuse_alpha_clear > 0.f)) return false;
-  return mat.shader.rfind("yBG_", 0) == 0 || mat.shader.rfind("yProp_", 0) == 0;
+  if (plant || !ps.bytes_alpha) return false;
+  if (!(mat.shader.rfind("yBG_", 0) == 0 || mat.shader.rfind("yProp_", 0) == 0)) return false;
+  if (ps.out_alpha == 2 && mat.diffuse_alpha_clear > 0.f) return true;
+  return stage_vertex_alpha::Shows(mat, stage_vertex_alpha::g_plant_opaque.load(std::memory_order_relaxed));
 }
 // S112 CAALOGO2 review: the alpha of a caa bind (BindMaterial's and BindRule's alike). The overlay / caa / logo fragment outputs max(diffuse, picture) alpha (fx_bg.glsl FX_OVERLAY), which
 // tools\renderer\compile_shaders.py alpha_meta leaves at out_alpha 0 (FX_OVERLAY / FX_CAA are in its break list), so GameTestsAlpha says untested. The game tests every arena draw (B2): a card whose
@@ -120,7 +126,9 @@ bool GameTestsAlpha(const assets::Material& mat, int ps_index, int tech_ps, bool
     return (technique_pick::ShowsDiffuseAlpha(ft->defines) && mat.diffuse_alpha_clear > 0.f) || colour_alpha;
   }
   if (g_table_pick_all.load(std::memory_order_relaxed) && !technique_pick::PlantOld() && tech_ps >= 0 && technique_pick::IsYDefault(read_rule::Lower(mat.shader))) {   // S103 TQ2: yDefault, the table's variant decides (its defines; the registry's out_alpha is not computed for this effect)
-    if (plant || !ps.bytes_alpha || !(mat.diffuse_alpha_clear > 0.f)) return false;
+    if (plant || !ps.bytes_alpha) return false;
+    if (stage_vertex_alpha::Shows(mat, stage_vertex_alpha::g_plant_opaque.load(std::memory_order_relaxed))) return true;   // S112 MINIREFL review: a yDefault stage piece's colour alpha (yDefault.vert outLit.w, every variant)
+    if (!(mat.diffuse_alpha_clear > 0.f)) return false;
     const fxt::VariantTable* ft = T().by_index[size_t(tech_ps)];
     return ft && technique_pick::YDefaultShowsAlpha(ft->defines);
   }
@@ -610,6 +618,7 @@ struct FrontEnd::ModelData {
     std::vector<assets::Vertex> cpu;  // ... its bind vertices
     std::vector<uint32_t> cpu_src;    // S112 TASSELS: parallel to `cpu` for a cloth chunk: the source mesh vertex each came from (SkinChunk::src) = the game's vertex index in the part
     bool chunk = false;               // a skin chunk of a character mesh: the second vertex stream below and `nodes` are valid
+    uint32_t chunk_no = 0;            // S112 CLOTHPUSH: its ordinal among the skin chunks of its source mesh (BuildSkinChunks order, as live_map_shadow.cpp CasterOf counts it): part of the cloth pose's key
     uint32_t sv_offset = 0;           // into ModelData::svb
     std::vector<uint16_t> nodes;      // palette slot -> skeleton node
     std::vector<uint32_t> extra_pieces;   // S103 W2B: the piece ids whose extra nodes (Bone::piece_id) `nodes` includes (ascending order of first use); empty = the chunk skins to the body's nodes only
@@ -1189,6 +1198,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
     ++src_index;
     const int material = (me.material >= 0 && size_t(me.material) < m->materials.size()) ? me.material : -1;
     std::vector<uint32_t> src_extra;   // S103 W2B (review F2): the piece ids whose extra (spring-hair) nodes ANY chunk of this source mesh skins to (SceneFrame::absent_extras skips all its chunks)
+    uint32_t chunk_no = 0;   // S112 CLOTHPUSH: the ordinal of the chunk add_piece is given (set by the chunk loop below)
     // Appends one drawable piece (the whole mesh, or a skin chunk of it) to the model's buffers.
     const auto add_piece = [&](const std::vector<assets::Vertex>& verts, const std::vector<uint32_t>& indices, const SkinChunk* chunk) {
       ModelData::Mesh mm;
@@ -1218,6 +1228,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
       }
       if (chunk) {
         mm.chunk = true;
+        mm.chunk_no = chunk_no;   // S112 CLOTHPUSH
         m->skinned_model = true;   // S111 OLDCHAIN review: the pass rule's model-skinned bit (CharPassOf)
         mm.nodes = chunk->nodes;
         mm.extra_pieces = src_extra;   // S103 W2B (review F2): the SOURCE mesh's pieces, on every chunk of it: a partial hair mesh never draws
@@ -1245,7 +1256,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
               const uint32_t pid = m->extra_tags[size_t(nd - m->main_node_count)].first;
               if (std::find(src_extra.begin(), src_extra.end(), pid) == src_extra.end()) src_extra.push_back(pid);
             }
-      for (const SkinChunk& c : chunks) add_piece(c.vertices, c.indices, &c);
+      for (const SkinChunk& c : chunks) chunk_no = uint32_t(&c - chunks.data()), add_piece(c.vertices, c.indices, &c);   // S112 CLOTHPUSH: the chunk's ordinal
     } else {
       add_piece(me.vertices, me.indices, nullptr);
     }
@@ -2387,12 +2398,10 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       // S112 TASSELS (cloth_rows.h ClothChunkRule): a live frame draws a cloth chunk as the game does: from the game's cloth output (the record's row for this body, piece and part) while the
       // piece's cloth is on; with it off (the latch's off marker) the game draws the file vertices skinned by the palette for a ych_cloth / ych_cloth_flex part (its ych_gear swap), which is
       // our CPU pose; a ych_cloth_trans part then also gets the CPU pose (v0.5.0's picture; the game's own is [L]). Cloth on with no fitting row also gets v0.5.0's pose, counted as its own
-      // number on the [scene][cloth] line (never a hole where v0.5.0 drew something). Only Rows is drawn from the game's vertices (the pose loop below). A viewer frame keeps its CPU pose.
-      if (me.cloth && !frame.viewer_space && rdr_scene::ClothPieceKey(me.src_key)) {
-        const rdr_scene::ClothDraw cd = rdr_scene::ClothChunkRule(frame.cloth_rows, obj_no, uint32_t(me.src_key), uint32_t(me.src_record), me.cpu_src, m.materials[size_t(me.material)].shader);
-        (cd == rdr_scene::ClothDraw::Rows ? rdr_scene::g_cloth_census.drawn : cd == rdr_scene::ClothDraw::Skinned ? rdr_scene::g_cloth_census.drawn_off
-         : cd == rdr_scene::ClothDraw::OldPose ? rdr_scene::g_cloth_census.trans_old : rdr_scene::g_cloth_census.no_rows).fetch_add(1, std::memory_order_relaxed);
-      }
+      // number on the [scene][cloth] line (never a hole where v0.5.0 drew something). Only Rows is drawn from the game's vertices (the pose loop below). A frame without rows (a viewer record) keeps
+      // its CPU pose. S112 TASSELS2 review: no frame-space test (cloth_rows.h ClothChunkKey): every frame the game builds is a viewer-space frame, so "live = not viewer space" kept every chunk off the rows.
+      if (rdr_scene::ClothItemStep(me.chunk, me.cloth, me.material >= 0 ? &m.materials[size_t(me.material)].shader : nullptr, me.src_key, frame.cloth_rows, obj_no, uint32_t(me.src_record), me.cpu_src))   // S112 CLOTHMISS: the walk count, the pick (PickClothChunk, S112 CLOTHSHADOW: the one rule the pose loop and the casters take) and its outcome count (cloth_rows.h); true = a walked cloth chunk no outcome took
+        rdr_scene::NoteClothMiss(rdr_scene::EngineObjectOf(frame.object_engine, obj_no), obj_no, me.src_pac, me.src_key, rdr_scene::ClothRowsPiece(frame.cloth_rows, obj_no));
       if (me.skinned && !me.chunk) {  // a skinned piece of a class that is not a character: its bone inputs are not wired (counted, not drawn)
         EffectCoverage& cov = coverage_[me.material >= 0 ? m.materials[size_t(me.material)].shader : "(no material)"];
         cov.effect = me.material >= 0 ? m.materials[size_t(me.material)].shader : "(no material)";
@@ -2566,6 +2575,8 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
   StageCtx sctx;
   sctx.frame = &frame, sctx.view_proj = vp, sctx.eye = eye, sctx.color = tg.color, sctx.depth = tg.depth;
   sctx.width = tg.width, sctx.height = tg.height, sctx.renderer = &renderer_;
+  sctx.cloth = this;   // S112 CLOTHPUSH: the caster passes ask this Record's one cloth pose (front_end_cloth.h); the colour pass's pose loop below takes the same entry
+  cloth_posed_.clear(), cloth_posed_epoch_ = fb.Epoch();   // a pose belongs to one Record (a second Record into the same builder poses its own frame)
   const auto run_stage = [&](Stage s) { for (StageHook* h : frame.stage_hooks) if (h) h->Record(s, sctx, fb); };
   run_stage(Stage::Maps);
   rdr::TargetsOp targets;
@@ -3275,9 +3286,13 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       if (PosedRingBase(fb, m, ring_base))
         op.vertex[0] = {rdr::kFrameGeometry, ring_base + me.vb_offset + (g_plant_posed_ring.load(std::memory_order_relaxed) == 1 ? uint32_t(sizeof(assets::Vertex)) : 0u)};
     }
-    if ((me.cloth && !b.debug && !slots.empty()) || debug_posed) {
+    rdr::BufferRange rows_at{};   // S112 TASSELS / CLOTHSHADOW / CLOTHPUSH: a chunk the pick draws from the game's own vertices (Rows) takes the Record's ONE pose of it (front_end_cloth.h ClothPosedRange:
+                                  // posed and pushed at the first ask, the caster passes' in Stage::Maps or this one's); Skinned / OldPose / NoRows or an unusable row: the palette pose below
+    if (me.cloth && !b.debug && !slots.empty() && !debug_posed && ClothPosedRange(fb, frame, objs[it.object].frame_object, m, uint32_t(&me - m.meshes.data()), rows_at))
+      op.vertex[0] = rows_at.buffer == rdr::kFrameGeometry ? rdr::BufferRange{rdr::kFrameGeometry, rows_at.offset + (g_plant_posed_ring.load(std::memory_order_relaxed) == 1 ? uint32_t(sizeof(assets::Vertex)) : 0u)} : rows_at;
+    else if ((me.cloth && !b.debug && !slots.empty()) || debug_posed) {
       // S101 lane 13: skinned cloth is posed here (the viewer skins it like any piece; the effect takes its position as it is, in the game's space)
-      const uint64_t key = (uint64_t(it.object) << 32) | uint32_t(&me - m.meshes.data());
+      const uint64_t key = (uint64_t(objs[it.object].frame_object) << 32) | uint32_t(&me - m.meshes.data());   // S112 CLOTHPUSH: by FRAME object, as ClothPosedRange keys the chunk's buffer (one buffer a chunk, whichever pose fills it)
       rdr::BufferId& buf = m.cloth_bufs[key];
       uint32_t cloth_off = 0;   // S103 PVR: with g_posed_ring the posed piece goes into this frame's geometry ring (once per piece; the twin pass reuses the offset)
       bool in_ring = false;
@@ -3286,28 +3301,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       else if (cloth_done.insert(key).second || buf == rdr::kNoBuffer) {
       std::vector<assets::Vertex> posed = me.cpu;
       const float mir = (frame.viewer_space && !debug_posed) ? -1.f : 1.f;  // (the debug colour stays in the viewer's space)
-        if (me.cloth && !frame.viewer_space && !debug_posed && rdr_scene::ClothPieceKey(me.src_key) &&   // S112 TASSELS: the game's own vertices (Rows); Skinned / OldPose / NoRows: the palette pose below
-            rdr_scene::ClothChunkRule(frame.cloth_rows, objs[it.object].frame_object, uint32_t(me.src_key), uint32_t(me.src_record), me.cpu_src, m.materials[size_t(me.material)].shader) == rdr_scene::ClothDraw::Rows)
-          rdr_scene::PoseClothFromRows(rdr_scene::FindClothRow(frame.cloth_rows, objs[it.object].frame_object, uint32_t(me.src_key), uint32_t(me.src_record)), frame.cloth_verts, me.cpu_src, mir, posed);
-        else
-      for (assets::Vertex& v : posed) {
-        float p[3] = {0, 0, 0}, n[3] = {0, 0, 0}, wsum = 0;
-        for (int k = 0; k < 4; ++k) {
-          const float w = v.weights[k];
-          if (!(w > 0.f)) continue;
-          size_t sl = size_t(std::find(me.nodes.begin(), me.nodes.end(), v.bones[k]) - me.nodes.begin());
-          if (sl >= slots.size()) sl = 0;
-          const assets::Matrix& M = slots[sl];
-          for (int c = 0; c < 3; ++c) {
-            p[c] += w * (v.pos[0] * M[size_t(c)] + v.pos[1] * M[size_t(4 + c)] + v.pos[2] * M[size_t(8 + c)] + M[size_t(12 + c)]);
-            n[c] += w * (v.normal[0] * M[size_t(c)] + v.normal[1] * M[size_t(4 + c)] + v.normal[2] * M[size_t(8 + c)]);
-          }
-          wsum += w;
-        }
-        if (!(wsum > 0.f)) continue;
-        v.pos[0] = p[0], v.pos[1] = mir * p[1], v.pos[2] = p[2];
-        v.normal[0] = n[0], v.normal[1] = mir * n[1], v.normal[2] = n[2];
-      }
+        rdr_scene::PoseClothFromPalette(posed, me.nodes, slots, mir);
       const size_t bytes = posed.size() * sizeof(assets::Vertex);
       if (g_posed_ring.load(std::memory_order_relaxed) && g_plant_posed_ring.load(std::memory_order_relaxed) == 3 && plant_cloth_prev_.count(key)) cloth_off = plant_cloth_prev_[key], cloth_ring[key] = cloth_off, in_ring = true;   // PLANT 3 (rig only): the previous Record's offset, nothing pushed
       else if (g_posed_ring.load(std::memory_order_relaxed) && PosedPush(fb, posed.data(), uint32_t(bytes), cloth_off)) cloth_ring[key] = cloth_off, in_ring = true, plant_cloth_prev_[key] = cloth_off;
@@ -3444,6 +3438,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
 }
 
 #include "front_end_flashes.h"   // S110 CUTGREY: FlashMeshesOf, DrawFlashesAfterPost (in this TU: FrontEnd::ModelData is private to this file)
+#include "front_end_cloth.h"     // S112 CLOTHPUSH: FrontEnd::ClothPosed / ClothPosedRange (the same reason)
 
 // S103 lane D (FRAME_CONTRACT.md 5: a class's StageHook draws what the generic material path cannot: here instancing). One instanced draw per mesh of the model; the material is
 // bound by name like any object's (BindMaterial), its yAudience vertex variant swapped for the instanced twin, the constants filled by name (Resolve) for an identity world.

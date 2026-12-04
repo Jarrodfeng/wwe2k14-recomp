@@ -197,7 +197,12 @@ bool LiveMapsHook::RecordRim(const StageCtx& ctx, rdr::FrameBuilder& fb) {
         if (m.chunk && rdr_scene::SkinChunkAbsent(m.nodes, skin, skin_count)) continue;   // S103 W2B (review C): a chunk that skins to an absent spring-hair piece (zero rows) is not part of the fit / mask
         std::vector<assets::Matrix>& slots = slots_scratch_;
         slots.clear();
-        if (m.chunk)
+        ClothCast cast;
+        const uint32_t cloth_obj = uint32_t(&obj - frame.objects.data());
+        const bool cloth_cast = CasterClothRow(frame, cloth_obj, m) && CasterClothCast(ctx, fb, cloth_obj, obj.asset, *cm, m, cast);   // S112 CLOTHSHADOW: the colour pass's pick; S112 CLOTHPUSH: the owner's one pose of the Record
+        if (cloth_cast) {
+          slots.push_back(ClothCastSlot(mirror));   // the posed cloth vertices are the colour pass's game-space positions: the slot cancels the rows' y mirror
+        } else if (m.chunk)
           for (uint16_t node : m.nodes) {
             assets::Matrix sk = assets::Identity();
             if (skin && node < skin_count) std::memcpy(sk.data(), skin[node].m, sizeof(float) * 16);
@@ -238,8 +243,8 @@ bool LiveMapsHook::RecordRim(const StageCtx& ctx, rdr::FrameBuilder& fb) {
         op.textures = tex_id;
         op.vs_constants = fb.PushConstants(block.data(), uint32_t(block.size()));
         op.fs_constants = fs_const;
-        op.vertex[0] = {cm->vb, m.vb_offset};
-        if (skinned) op.vertex[1] = {cm->svb, m.sv_offset};
+        op.vertex[0] = cloth_cast ? cast.v0 : rdr::BufferRange{cm->vb, m.vb_offset};
+        if (skinned) op.vertex[1] = cloth_cast ? cast.v1 : rdr::BufferRange{cm->svb, m.sv_offset};
         op.index = {cm->ib, m.ib_offset};
         op.index_32bit = 1;
         op.count = m.index_count;

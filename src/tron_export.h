@@ -57,6 +57,7 @@
 #include "input_script.h"     // SavePngWic
 #include "kernel_overrides.h"  // g_vdswap_hook
 #include "tron_shim.h"         // Ld32 / St32, the Bink function symbols, MF startup
+#include "bink_serve.h"        // S112 BINKSERVE1: the shared Bink core (open, frame buffers, plane copy, close, PNG) and the stage-movie list
 
 REXCVAR_DECLARE(std::string, wwe2k14_tron_export);
 REXCVAR_DECLARE(std::string, wwe2k14_tron_export_only);
@@ -72,10 +73,6 @@ REXCVAR_DECLARE(bool, wwe2k14_tron_export_media_mp4);
 REXCVAR_DECLARE(std::string, wwe2k14_tron_export_media_only);
 
 REXCVAR_DECLARE(std::string, wwe2k14_tron_export_media_at);
-
-REX_EXTERN(sub_83599C58);  // BinkSetIOSize
-REX_EXTERN(sub_83599C68);  // BinkSetIO
-REX_EXTERN(sub_83599390);  // BinkGetError
 
 namespace wwe2k14::tron_export {
 
@@ -285,11 +282,7 @@ inline void EndItem(const std::string& kind, const std::string& name, bool ok, u
   if (g_rows.size() % 10 == 0) WriteTimings(false);
 }
 
-struct Planes {  // one decoded frame on the host
-  uint32_t w = 0, h = 0;          // visible size
-  std::vector<uint8_t> y, u, v;   // y: w*h; u (cB) / v (cR): (w/2)*(h/2), w and h even
-  std::vector<uint8_t> a;         // w*h opacity (0 = clear) when the movie has alpha (the title reveals), else empty
-};
+using Planes = bink::Planes;  // one decoded frame on the host (src\bink_core.h)
 
 // Session 18: a movie with alpha is previewed as a "stacked alpha" frame (colour on top, the alpha as grey below,
 // limited range) so any MP4 player shows it and the launcher can rebuild the transparency.
@@ -320,41 +313,10 @@ inline Planes FlattenOverBlack(const Planes& f) {
   return g;
 }
 
-// Calls a guest function with up to 4 word arguments; returns r3.
-inline uint32_t Call(void (*fn)(PPCContext&, uint8_t*), uint8_t* base, uint32_t a0 = 0, uint32_t a1 = 0,
-                     uint32_t a2 = 0, uint32_t a3 = 0) {
-  PPCContext& ctx = *rex::runtime::ThreadState::Get()->context();
-  const PPCContext saved = ctx;
-  ctx.r3.u64 = a0, ctx.r4.u64 = a1, ctx.r5.u64 = a2, ctx.r6.u64 = a3;
-  fn(ctx, base);
-  const uint32_t r = ctx.r3.u32;
-  ctx = saved;
-  return r;
-}
-
+// S112 BINKSERVE1: the one PNG writer (src\bink_serve.h SavePng: the game's own movie matrix, src\renderer_scene\yuv_rgba.h).
 inline bool WritePng(const std::filesystem::path& path, const Planes& f) {
   Timed timed(g_ph.png);
-  rex::ui::RawImage img;
-  img.width = f.w, img.height = f.h, img.stride = f.w * 4;
-  img.data.resize(size_t(img.stride) * f.h);
-  for (uint32_t yy = 0; yy < f.h; ++yy) {
-    for (uint32_t xx = 0; xx < f.w; ++xx) {
-      const float Y = 1.164f * (float(f.y[size_t(yy) * f.w + xx]) - 16.0f);
-      const size_t ci = size_t(yy / 2) * (f.w / 2) + xx / 2;
-      const float U = float(f.u[ci]) - 128.0f, V = float(f.v[ci]) - 128.0f;
-      uint8_t* d = img.data.data() + size_t(yy) * img.stride + xx * 4;
-      d[0] = uint8_t(std::clamp(Y + 1.596f * V, 0.0f, 255.0f));
-      d[1] = uint8_t(std::clamp(Y - 0.392f * U - 0.813f * V, 0.0f, 255.0f));
-      d[2] = uint8_t(std::clamp(Y + 2.017f * U, 0.0f, 255.0f));
-      d[3] = f.a.empty() ? 255 : f.a[size_t(yy) * f.w + xx];
-    }
-  }
-#if defined(_WIN32)
-  return SavePngWic(path, img, !f.a.empty());
-#else
-  // (SavePngWic is the diagnostic run's JPEG path off Windows and writes nothing outside it: stb_image_write, alpha kept)
-  return diag::WritePngRgba(path, img.data.data(), img.width, img.height, img.stride, !f.a.empty());
-#endif
+  return bink::SavePng(path, f);
 }
 
 #if defined(_WIN32)
@@ -670,46 +632,19 @@ struct Result {
 inline Result ExportOne(uint8_t* base, int tron, const std::filesystem::path& dir) {
   Result r;
   r.tron = tron;
-  auto* mem = REX_KERNEL_MEMORY();
   uint64_t open_t0 = NowNs();  // (timings: open = BinkOpen .. BinkRegisterFrameBuffers)
-  const std::string path = "GAME:\\movies\\titantron\\" + std::to_string(tron) + ".bik2";
-  const uint32_t name = mem->SystemHeapAlloc(uint32_t(path.size() + 1));
-  std::memcpy(GP(base, name), path.c_str(), path.size() + 1);
-  Call(sub_83599C58, base, 0x400000);  // BinkSetIOSize (the movie slot's default)
-  Call(sub_83599C68, base, 0x83598F78);  // BinkSetIO (the game's IO provider)
-  // Session 18: files with alpha (header flag 0x100000: the title reveals) are opened with BINKALPHA (the same bit as
-  // an open flag), else Bink decodes no alpha plane.
-  const tron_shim::BinkHeader hd = tron_shim::ReadGameBinkHeader(tron);  // Session 26: through GAME: (ISO too)
-  const uint32_t h = Call(sub_8359E140, base, name, 0x03000400 | (hd.flags & 0x00100000u));
-  mem->SystemHeapFree(name);
-  if (!h) {
-    const uint32_t e = Call(sub_83599390, base);
-    r.error = e ? std::string(reinterpret_cast<const char*>(GP(base, e))) : "BinkOpen failed";
+  // S112 BINKSERVE1: the open (BinkSetIOSize / BinkSetIO, BinkOpen with the header's alpha bit: Session 18, the title reveals), the frame
+  // buffers, the plane copy and the close are the shared Bink core, src\bink_serve.h (the headless self-test runs the same).
+  bink::Stream s;
+  if (!bink::OpenTron(base, tron, s)) {
+    r.error = s.error;
+    bink::Close(base, s);
     g_ph.open += NowNs() - open_t0;
     return r;
   }
-  r.w = Ld32(base, h + 0), r.h = Ld32(base, h + 4), r.frames = Ld32(base, h + 8);
-  r.fps_num = hd.ok ? hd.fps_num : 30000, r.fps_den = hd.ok ? hd.fps_den : 1001;  // the header (30000/1001 if none)
-  // Frame buffers: the info block, then our own planes in guest memory (pitch rounded up to 128).
-  const uint32_t fb = mem->SystemHeapAlloc(128);
-  std::memset(GP(base, fb), 0, 128);
-  Call(sub_8359AB88, base, h, fb);
-  const uint32_t total = std::max(1u, std::min(2u, Ld32(base, fb + 0)));
-  const uint32_t yw = Ld32(base, fb + 4), yh = Ld32(base, fb + 8), cw = Ld32(base, fb + 12), ch = Ld32(base, fb + 16);
-  std::vector<uint32_t> allocs;
-  for (uint32_t f = 0; f < total; ++f) {
-    const uint32_t rec = fb + 24 + f * 48;
-    for (uint32_t pl = 0; pl < 4; ++pl) {
-      if (!Ld32(base, rec + pl * 12)) continue;  // not allocated (e.g. no alpha)
-      const uint32_t pw = pl == 0 || pl == 3 ? yw : cw, ph = pl == 0 || pl == 3 ? yh : ch;
-      const uint32_t pitch = (pw + 127) & ~127u;
-      const uint32_t a = mem->SystemHeapAlloc(pitch * ph, 4096);
-      allocs.push_back(a);
-      St32(base, rec + pl * 12 + 4, a);
-      St32(base, rec + pl * 12 + 8, pitch);
-    }
-  }
-  Call(sub_8359AC90, base, h, fb);
+  const uint32_t h = s.handle, fb = s.fb, total = s.total;  // (the debug lines below read the handle and the buffer block)
+  r.w = s.w, r.h = s.h, r.frames = s.frames;
+  r.fps_num = s.hd.ok ? s.hd.fps_num : 30000, r.fps_den = s.hd.ok ? s.hd.fps_den : 1001;  // the header (30000/1001 if none)
   g_ph.open += NowNs() - open_t0;
   const double src_fps = double(r.fps_num) / r.fps_den;
   // Output rate: the file's own (every frame) unless --wwe2k14_tron_export_fps asks for fewer.
@@ -737,11 +672,10 @@ inline Result ExportOne(uint8_t* base, int tron, const std::filesystem::path& di
     const uint32_t index_before = Ld32(base, fb + 20);
     {
       Timed timed(g_ph.decode);
-      Call(sub_8359E6E8, base, h);  // BinkDoFrame
+      bink::DoFrame(base, s);
     }
     ++r.decoded;
     Tick(i, want);
-    const uint32_t slot = Ld32(base, fb + 20) % total;
     if (REXCVAR_GET(wwe2k14_tron_export_debug) && i < 8) {
       auto meanY = [&](uint32_t k) {  // sparse mean of buffer k's Y plane
         const uint32_t rec = fb + 24 + k * 48, yb = Ld32(base, rec + 4), yp = Ld32(base, rec + 8);
@@ -760,23 +694,7 @@ inline Result ExportOne(uint8_t* base, int tron, const std::filesystem::path& di
     if (need) {
       uint64_t conv_t0 = NowNs();  // (timings: convert = the copy out of guest memory + Shrink)
       Planes f;
-      f.w = vw, f.h = vh;
-      f.y.resize(size_t(vw) * vh), f.u.resize(size_t(vw / 2) * (vh / 2)), f.v.resize(f.u.size());
-      const uint32_t rec = fb + 24 + slot * 48;
-      const uint32_t yb = Ld32(base, rec + 4), yp = Ld32(base, rec + 8);
-      const uint32_t rb = Ld32(base, rec + 16), rp = Ld32(base, rec + 20);
-      const uint32_t bb = Ld32(base, rec + 28), bp = Ld32(base, rec + 32);
-      const uint32_t ab = Ld32(base, rec + 36) ? Ld32(base, rec + 40) : 0, ap = Ld32(base, rec + 44);
-      for (uint32_t y = 0; y < vh; ++y) std::memcpy(&f.y[size_t(y) * vw], GP(base, yb) + size_t(y) * yp, vw);
-      if (ab) {
-        f.a.resize(f.y.size());
-        for (uint32_t y = 0; y < vh; ++y) std::memcpy(&f.a[size_t(y) * vw], GP(base, ab) + size_t(y) * ap, vw);
-        r.alpha = true;
-      }
-      for (uint32_t y = 0; y < vh / 2; ++y) {
-        std::memcpy(&f.v[size_t(y) * (vw / 2)], GP(base, rb) + size_t(y) * rp, vw / 2);  // cR = V
-        std::memcpy(&f.u[size_t(y) * (vw / 2)], GP(base, bb) + size_t(y) * bp, vw / 2);  // cB = U
-      }
+      if (bink::CopyFrame(base, s, f)) r.alpha = true;
       if (max_w > 0) f = Shrink(std::move(f), uint32_t(max_w));
       g_ph.convert += NowNs() - conv_t0;
       for (const auto& a : at_frames)
@@ -812,15 +730,13 @@ inline Result ExportOne(uint8_t* base, int tron, const std::filesystem::path& di
     }
     {
       Timed timed(g_ph.decode);
-      Call(sub_8359E6F0, base, h);  // BinkNextFrame
+      bink::NextFrame(base, s);
     }
   }
   {
     Timed timed(g_ph.close);
-    Call(sub_8359EBC8, base, h);  // BinkClose
+    bink::Close(base, s);  // BinkClose + our guest buffers
   }
-  for (uint32_t a : allocs) mem->SystemHeapFree(a);
-  mem->SystemHeapFree(fb);
   std::error_code ec;
   bool mp4_done = false;
   if (mp4_ok && TimedLessMux(g_ph.close, [&] { return mp4.Close(); })) {
@@ -849,12 +765,10 @@ inline Result ExportOne(uint8_t* base, int tron, const std::filesystem::path& di
 
 // ---- Session 97: the memory movies (stage art). pac\evt\evtmov*.pac hold Bink files the game opens from a buffer
 // (sub_82806020: flags 0x07000400, the whole buffer byte-swapped per 32-bit word first, then BinkOpen). Same Bink calls
-// as ExportOne, no MP4. Output: DIR\evtmov\<GROUP>_<Mnnn>.png (the first frame with picture in it) and, for movies with
-// alpha, <GROUP>_<Mnnn>_end.png (the last frame: the settled header art). Group "MOV " is written MOV.
-struct MediaEntry {
-  std::string pac, group, key;  // pac: guest path; group: MOV / MOVT / MVSW / ...; key: M005
-  uint64_t offset = 0;
-};
+// as ExportOne. Output: DIR\evtmov\<GROUP>_<Mnnn>.png (the first frame with picture in it) and, for movies with
+// alpha, <GROUP>_<Mnnn>_end.png (the last frame: the settled header art). Group "MOV " is written MOV. An MP4 only for the
+// groups the viewer plays (ExportMedia `played`, --wwe2k14_tron_export_media_mp4).
+using MediaEntry = bink::MediaEntry;  // (S112 BINKSERVE1: the pac directory lives in src\bink_core.h / bink_serve.h ListMedia)
 struct MediaResult {
   std::string group, key;
   bool ok = false, alpha = false;
@@ -862,27 +776,6 @@ struct MediaResult {
   uint32_t decoded = 0, encoded = 0;  // Session 98 timings
   std::string error;
 };
-
-// The directory of one evtmov pac (16 KB header): at 0x800 group records {tag4, words, pad4} then words/3 records
-// {name4, offset in 2 KB sectors from 0x4000, size/256} (S97 reader, stage_video.md section 1).
-inline void ListMedia(const std::string& pac, std::vector<MediaEntry>& out) {
-  std::vector<uint8_t> hd(0x4000);
-  if (game_files::Read(pac, {hd.data(), hd.size()}) != hd.size() || std::memcmp(hd.data(), "EPAC", 4) != 0) return;
-  auto le = [&](size_t o) { uint32_t v; std::memcpy(&v, &hd[o], 4); return v; };
-  size_t p = 0x800;
-  while (p + 12 <= hd.size() && hd[p] == 'M') {
-    std::string group(reinterpret_cast<const char*>(&hd[p]), 4);
-    while (!group.empty() && (group.back() == ' ' || group.back() == '\0')) group.pop_back();
-    const uint32_t words = le(p + 4);
-    p += 12;
-    for (uint32_t r = 0; r < words / 3 && p + 12 <= hd.size(); ++r, p += 12) {
-      MediaEntry e;
-      e.pac = pac, e.group = group, e.key.assign(reinterpret_cast<const char*>(&hd[p]), 4);
-      e.offset = 0x4000 + uint64_t(le(p + 4)) * 2048;
-      out.push_back(e);
-    }
-  }
-}
 
 // Fraction (0..1) of pixels that are visible (alpha > 32) and not dark (Y > 40); for opaque movies the mean luma.
 inline double Coverage(const Planes& f) {
@@ -900,60 +793,25 @@ inline double Coverage(const Planes& f) {
 inline MediaResult ExportMedia(uint8_t* base, const MediaEntry& e, const std::filesystem::path& dir) {
   MediaResult r;
   r.group = e.group, r.key = e.key;
-  auto* mem = REX_KERNEL_MEMORY();
   uint64_t read_t0 = NowNs();  // (timings: read = the pac reads + the word swap)
-  uint32_t head[11] = {};
-  if (game_files::Read(e.pac, {reinterpret_cast<uint8_t*>(head), sizeof(head)}, e.offset) != sizeof(head) ||
-      (std::memcmp(head, "BIK", 3) != 0 && std::memcmp(head, "KB2", 3) != 0)) {
-    r.error = "no Bink header";
-    g_ph.read += NowNs() - read_t0;
-    return r;
-  }
-  const tron_shim::BinkHeader hd = tron_shim::ParseBinkHeader(head, true);
-  const size_t size = size_t(head[1]) + 8, padded = (size + 3) & ~size_t(3);
-  std::vector<uint8_t> file(padded + 4, 0);
-  if (game_files::Read(e.pac, {file.data(), size}, e.offset) != size) {
-    r.error = "short read";
-    g_ph.read += NowNs() - read_t0;
-    return r;
-  }
-  // The guest buffer: every 32-bit word byte-swapped, as the loop in sub_82806020 does (bytes 0<->3, 1<->2).
-  const uint32_t buf = mem->SystemHeapAlloc(uint32_t(padded + 16), 4096);
-  uint8_t* dst = GP(base, buf);
-  for (size_t i = 0; i < padded; i += 4)
-    dst[i] = file[i + 3], dst[i + 1] = file[i + 2], dst[i + 2] = file[i + 1], dst[i + 3] = file[i];
+  // S112 BINKSERVE1: the read into guest memory (every word byte-swapped, as sub_82806020 does), the open from memory, the frame buffers,
+  // the plane copy and the close are the shared Bink core, src\bink_serve.h.
+  bink::Stream s;
+  const bool loaded = bink::LoadMedia(base, e, s);
   g_ph.read += NowNs() - read_t0;
+  if (!loaded) {
+    r.error = s.error;
+    return r;
+  }
+  const tron_shim::BinkHeader& hd = s.hd;
   const uint64_t open_t0 = NowNs();
-  Call(sub_83599C58, base, 0x400000);
-  Call(sub_83599C68, base, 0x83598F78);
-  const uint32_t h = Call(sub_8359E140, base, buf, 0x07000400 | (hd.flags & 0x00100000u));
-  if (!h) {
-    const uint32_t er = Call(sub_83599390, base);
-    r.error = er ? std::string(reinterpret_cast<const char*>(GP(base, er))) : "BinkOpen failed";
-    mem->SystemHeapFree(buf);
+  if (!bink::OpenMedia(base, s)) {
+    r.error = s.error;
+    bink::Close(base, s);
     g_ph.open += NowNs() - open_t0;
     return r;
   }
-  r.w = Ld32(base, h + 0), r.h = Ld32(base, h + 4), r.frames = Ld32(base, h + 8);
-  const uint32_t fb = mem->SystemHeapAlloc(128);
-  std::memset(GP(base, fb), 0, 128);
-  Call(sub_8359AB88, base, h, fb);
-  const uint32_t total = std::max(1u, std::min(2u, Ld32(base, fb + 0)));
-  const uint32_t yw = Ld32(base, fb + 4), yh = Ld32(base, fb + 8), cw = Ld32(base, fb + 12), ch = Ld32(base, fb + 16);
-  std::vector<uint32_t> allocs;
-  for (uint32_t f = 0; f < total; ++f) {
-    const uint32_t rec = fb + 24 + f * 48;
-    for (uint32_t pl = 0; pl < 4; ++pl) {
-      if (!Ld32(base, rec + pl * 12)) continue;
-      const uint32_t pw = pl == 0 || pl == 3 ? yw : cw, ph = pl == 0 || pl == 3 ? yh : ch;
-      const uint32_t pitch = (pw + 127) & ~127u;
-      const uint32_t a = mem->SystemHeapAlloc(pitch * ph, 4096);
-      allocs.push_back(a);
-      St32(base, rec + pl * 12 + 4, a);
-      St32(base, rec + pl * 12 + 8, pitch);
-    }
-  }
-  Call(sub_8359AC90, base, h, fb);
+  r.w = s.w, r.h = s.h, r.frames = s.frames;
   g_ph.open += NowNs() - open_t0;
   const double src_fps = hd.fps_den ? double(hd.fps_num) / hd.fps_den : 30.0;
   const uint32_t vw = r.w & ~1u, vh = r.h & ~1u;
@@ -970,36 +828,28 @@ inline MediaResult ExportMedia(uint8_t* base, const MediaEntry& e, const std::fi
   // get no MP4.
   Mp4Writer mp4;
   bool mp4_ok = false;
-  const bool want_mp4 = REXCVAR_GET(wwe2k14_tron_export_media_mp4) && r.frames > 1;
+  // S112 TRONBUILD: MP4s only for the groups a player opens (src\assets\view\tron_video.h `pick`: wall = MVSW else MOV, mini = MVSB
+  // else MVAB). MOVT / MOVN / MOVL are shown as stills only (the viewer's frame list in ui.cpp, stage_media.h's A/B map): their MP4s were
+  // decoded to the end, encoded and never read. Without an MP4 an opaque movie stops after its first picture (the break below); an alpha
+  // one still decodes to its last frame for <stem>_end.png. A stale MP4 of such a group from an older export is removed (the zip packs it).
+  const bool played = e.group == "MOV" || e.group == "MVSW" || e.group == "MVSB" || e.group == "MVAB";
+  const bool want_mp4 = REXCVAR_GET(wwe2k14_tron_export_media_mp4) && r.frames > 1 && played;
+  if (!played) {
+    std::error_code stale_ec;
+    std::filesystem::remove(dir / (stem + ".mp4"), stale_ec);
+  }
   const std::filesystem::path mp4_part = dir / (stem + ".mp4.part");
   g_prog.part = want_mp4 ? mp4_part : std::filesystem::path();
   for (uint32_t i = 0; i < std::max(1u, r.frames); ++i) {
     {
       Timed timed(g_ph.decode);
-      Call(sub_8359E6E8, base, h);  // BinkDoFrame
+      bink::DoFrame(base, s);
     }
     ++r.decoded;
     Tick(i, r.frames);
     uint64_t conv_t0 = NowNs();  // (timings: convert = the copy out of guest memory)
-    const uint32_t slot = Ld32(base, fb + 20) % total;
     Planes f;
-    f.w = vw, f.h = vh;
-    f.y.resize(size_t(vw) * vh), f.u.resize(size_t(vw / 2) * (vh / 2)), f.v.resize(f.u.size());
-    const uint32_t rec = fb + 24 + slot * 48;
-    const uint32_t yb = Ld32(base, rec + 4), yp = Ld32(base, rec + 8);
-    const uint32_t rb = Ld32(base, rec + 16), rp = Ld32(base, rec + 20);
-    const uint32_t bb = Ld32(base, rec + 28), bp = Ld32(base, rec + 32);
-    const uint32_t ab = Ld32(base, rec + 36) ? Ld32(base, rec + 40) : 0, ap = Ld32(base, rec + 44);
-    for (uint32_t y = 0; y < vh; ++y) std::memcpy(&f.y[size_t(y) * vw], GP(base, yb) + size_t(y) * yp, vw);
-    if (ab) {
-      f.a.resize(f.y.size());
-      for (uint32_t y = 0; y < vh; ++y) std::memcpy(&f.a[size_t(y) * vw], GP(base, ab) + size_t(y) * ap, vw);
-      alpha_movie = true;
-    }
-    for (uint32_t y = 0; y < vh / 2; ++y) {
-      std::memcpy(&f.v[size_t(y) * (vw / 2)], GP(base, rb) + size_t(y) * rp, vw / 2);  // cR = V
-      std::memcpy(&f.u[size_t(y) * (vw / 2)], GP(base, bb) + size_t(y) * bp, vw / 2);  // cB = U
-    }
+    if (bink::CopyFrame(base, s, f)) alpha_movie = true;
     g_ph.convert += NowNs() - conv_t0;
     for (const auto& a : at_frames)
       if (a.first == i) WritePng(dir / (stem + a.second + ".png"), f);
@@ -1028,13 +878,13 @@ inline MediaResult ExportMedia(uint8_t* base, const MediaEntry& e, const std::fi
     g_ph.convert += NowNs() - conv_t0;
     {
       Timed timed(g_ph.decode);
-      Call(sub_8359E6F0, base, h);  // BinkNextFrame
+      bink::NextFrame(base, s);
     }
     if (have_first && !alpha_movie && !mp4_ok && i >= last_at) break;  // opaque: the first picture (and the asked-for times) are enough (no MP4 wanted)
   }
   {
     Timed timed(g_ph.close);
-    Call(sub_8359EBC8, base, h);  // BinkClose
+    bink::Close(base, s);  // BinkClose + our guest buffers + the movie's guest copy
   }
   if (mp4_ok && TimedLessMux(g_ph.close, [&] { return mp4.Close(); })) {
     Timed timed(g_ph.close);
@@ -1060,9 +910,6 @@ inline MediaResult ExportMedia(uint8_t* base, const MediaEntry& e, const std::fi
     }
 #endif
   }
-  for (uint32_t a : allocs) mem->SystemHeapFree(a);
-  mem->SystemHeapFree(fb);
-  mem->SystemHeapFree(buf);
   r.alpha = alpha_movie;
   if (!have_first && !best.y.empty()) first = best, have_first = true;
   if (have_first) r.ok = WritePng(dir / (stem + ".png"), first);
@@ -1084,14 +931,7 @@ inline void Run(uint64_t frame) {
   if (!REXCVAR_GET(wwe2k14_tron_export_trons)) {
     trons.clear();
   } else if (trons.empty()) {
-    for (const std::string& name : game_files::ListFiles("game:\\movies\\titantron")) {
-      const std::filesystem::path p(name);
-      const std::string stem = p.stem().string();
-      std::string ext = p.extension().string();
-      std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-      if (ext == ".bik2" && !stem.empty() && std::all_of(stem.begin(), stem.end(), ::isdigit))
-        trons.insert(std::atoi(stem.c_str()));
-    }
+    trons = bink::TronNumbers(game_files::ListFiles("game:\\movies\\titantron"));  // every NNN.bik2 (src\bink_core.h)
   }
   // Session 97: the stage movies (evtmov pacs), through the same Bink with the buffer opened from memory. (Session 98: listed before
   // the trons start, so the progress knows the whole count.)
@@ -1101,9 +941,7 @@ inline void Run(uint64_t frame) {
   std::vector<MediaEntry> media;
   size_t media_listed = 0;
   if (want_media) {
-    std::vector<MediaEntry> list;
-    for (const char* f : {"evtmov", "evtmov2", "evtmov2_2", "evtmov3"})
-      ListMedia(std::string("game:\\pac\\evt\\") + f + ".pac", list);
+    const std::vector<MediaEntry> list = bink::ListAllMedia();  // the four evtmov pacs (src\bink_serve.h)
     media_listed = list.size();
     std::set<std::string> only_media;
     std::stringstream os(media_only);

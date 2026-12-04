@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; ++i)
     if (std::string(argv[i]) == "--plant") {
       const std::string p = argv[i + 1];
-      co::g_plant = p == "switch_ignored" ? 1 : p == "next_buffer" ? 2 : p == "gen_ignored" ? 3 : p == "all_slots" ? 4 : p == "ring_ignored" ? 5 : p == "desk_ignored" ? 6 : 0;
+      co::g_plant = p == "switch_ignored" ? 1 : p == "next_buffer" ? 2 : p == "gen_ignored" ? 3 : p == "all_slots" ? 4 : p == "ring_ignored" ? 5 : p == "desk_ignored" ? 6 : p == "bind_ignored" ? 7 : p == "skip_noted" ? 8 : 0;
       rr::g_plant_array = p == "overlay_over_selector" ? 1 : 0;
     }
   // S112 CAALOGO2: the read rule's array order (sub_82C04DF0 0x82C05990..0x82C059DC): the selector wins over the switch, so a switched part whose selector is set draws the +388 twin, not the overlay
@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
   for (uint32_t i = 0; i < 32 * 32; ++i) g_phys[4 * i + 3] = i == 33 ? 255 : 0, g_phys[4 * i] = 10;            // buffer 0: one opaque texel (the selected logo)
   for (uint32_t i = 0; i < 32 * 32; ++i) g_phys[0x8000 + 4 * i + 3] = 255, g_phys[0x8000 + 4 * i] = 99;       // buffer 1: the next one (stale)
 
+  co::NoteRasterBound(enc);   // S112 CAAFLASH: the encoder's raster bound its buffer (the sub_822B79B8 hook's note)
   co::Store st;
   st.OnLatch(stage, Rd, Phys);
   auto s = st.Current();
@@ -129,10 +130,20 @@ int main(int argc, char** argv) {
   auto s2 = st.Current();
   Check(s2 && s2->pic && s2->key != s->key && (*s2->bgra)[0] == (co::g_plant == 2 ? 10 : 99), "overlay.new_picture_on_toggle");
   W(enc + co::kEncPlacement, 0);   // placement closed: no picture
+  co::NoteDefaultBound(enc);   // S112 CAAFLASH: the close's sub_822B5298 binds the encoder's default at fetch 14
   st.OnLatch(stage, Rd, Phys);
   Check(st.Current() && !st.Current()->pic, "overlay.none_after_close");
   // S112 CAALOGO review: the next placement rebuilds its buffers (sub_822B7C18), very likely at the same addresses: its first picture is read, never the last placement's kept copy
   W(enc + co::kEncPlacement, 0x45000000u);
+  // S112 CAAFLASH: open made NEW buffers that nothing has written (here: the stale texels of the last placement stand in for their old memory); until the first raster the game binds its default
+  // at fetch 14, so no picture is laid
+  st.OnLatch(stage, Rd, Phys);
+  Check(st.Current() && st.Current()->Any() && !st.Current()->pic, "flash.default_until_raster", "a placement picture exists but the encoder has not rasterised since open");
+  // S112 CAAFLASH review: a raster call that skipped its bind block (no argument picture / no record word: +80 unchanged) bound nothing, so the default stays at fetch 14
+  co::OnRaster(enc, 0u, 0u);
+  st.OnLatch(stage, Rd, Phys);
+  Check(st.Current() && !st.Current()->pic, "flash.skipped_raster_no_note", "a raster call that left the buffer word as it was is not a bind");
+  co::OnRaster(enc, 1u, 0u);   // the first raster that ran its bind block (+80 moved)
   const int reads3 = g_phys_reads;
   st.OnLatch(stage, Rd, Phys);
   Check(g_phys_reads > reads3 && st.Current() && st.Current()->pic, "overlay.reopen_reread");

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-PLANTS = {'hold_even': 'cut.even_never_changed', 'no_gate_scaled': 'gate.scaled'}
+PLANTS = {'hold_even': 'cut.even_never_changed', 'no_gate_scaled': 'gate.scaled', 'no_window': 'cut.no_overshoot'}
 
 
 def main():
@@ -45,10 +45,15 @@ def main():
             return f.read()
     need = [
         ('src/camera_cut_hold.h', 'REX_HOOK_RAW(sub_825B69E0)', 'the hook on Camera01\'s motion step'),
-        ('src/camera_cut_hold.h', 'cc::HoldAtCut(t, slot.pose_t, prev, now)', 'the hook runs the unit-tested rule after the original'),
+        ('src/camera_cut_hold.h', 'cc::HoldOdd(t, slot.pose_t, prev, now, read ? ahead.ev : nullptr)', 'the hook runs the unit-tested rule after the original'),
+        ('src/camera_cut_hold.h', 'cc::t_ahead.player = cam + 1488;', 'the hook arms the read of the evens on the eye channel player'),
+        ('src/camera_cut_hold.h', 'std::fabs(cc::F32(base, cam + 1544) - t) < 1.0e-3f', 'the census counts odd updates whose eye player stands at the camera time (not clamped)'),
+        ('src/camera_cut_ahead.h', 'a.have = true;  // read (all four evens equal)', 'a constant eye track counts as read (its evens are its constant)'),
         ('src/camera_cut_hold.h', 'cc::GameShowsEvenFramesOnly(lever, gw, hz)', 'the hook runs the unit-tested gate'),
+        ('src/motion_fix.h', 'wwe2k14::camera_cut::SampleAhead<__imp__sub_823D91C8, true>(ctx, base);', 'the byte-key sampler reads the evens first'),
+        ('src/motion_fix.h', 'wwe2k14::camera_cut::SampleAhead<__imp__sub_823D9608, false>(ctx, base);', 'the 16-bit-key sampler reads the evens first'),
         ('src/wwe2k14_app.h', '#include "camera_cut_hold.h"', 'the hook is compiled into the app'),
-        ('src/cvars/cvars_0.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_fix_camera_cut, true', 'the switch, default on'),
+        ('src/cvars/cvars_1.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_fix_camera_cut, true', 'the switch, default on'),
         ('src/replay_carried.h', '"wwe2k14_fix_camera_cut"', 'a recording carries the switch (it changes what the game computes from its camera)'),
     ]
     for rel, needle, what in need:

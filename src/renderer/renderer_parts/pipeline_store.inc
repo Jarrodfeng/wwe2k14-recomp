@@ -448,3 +448,59 @@ Renderer::PipelineStoreCounts Renderer::published_store_counts() const {
   c.left_resolvable = impl_->store_pub_left.load(std::memory_order_relaxed), c.unresolved = impl_->store_pub_unresolved.load(std::memory_order_relaxed);
   return c;
 }
+
+// ---- S112 OWNPIPES: the pipelines our own draws declare (renderer.h PreparePipeline; docs\research\s112\OWNPIPES.md) ----
+
+void Renderer::PreparePipeline(const DrawState& state, const PipelineTargets& targets) {
+  Impl& im = *impl_;
+  std::lock_guard<std::mutex> lock(im.declared_mutex);
+  im.declared_pipelines.emplace_back(state, targets);
+  im.declared_waiting.store(true, std::memory_order_release);
+}
+
+// Render thread, at the start of Render: every declared pipeline not made yet is built now. The key is GetPipeline's (the same dyn::KeyState, the pass class of the declared
+// formats made as RecordPass makes it from the target images), so the draw that asks later finds it. Not written to the store's list (it is declared again every session);
+// the driver cache is marked dirty so the next session's build of it is a cache hit.
+void Renderer::Impl::PrepareDeclared() {
+  if (!declared_waiting.exchange(false, std::memory_order_acq_rel)) return;
+  std::vector<std::pair<DrawState, Renderer::PipelineTargets>> todo;
+  {
+    std::lock_guard<std::mutex> lock(declared_mutex);
+    todo.swap(declared_pipelines);
+  }
+  if (todo.empty()) return;
+  const uint64_t t0 = RenderNow();
+  uint32_t built = 0, known = 0, refused = 0;
+  for (const auto& d : todo) {
+    const DrawState& want = d.first;
+    const Renderer::PipelineTargets& targets = d.second;
+    PassClassKey ck{};
+    const uint32_t colors = std::min<uint32_t>(targets.color_count, uint32_t(kMaxColorTargets));
+    for (uint32_t c = 0; c < colors; ++c) ck.formats[c] = uint16_t(ToVk(targets.color[c], device.caps()));
+    if (targets.depth) ck.formats[kMaxColorTargets] = uint16_t(ToVk(Format::Depth, device.caps()));
+    ck.color_count = uint8_t(colors);
+    ck.has_depth = targets.depth ? 1 : 0;
+    ck.samples = targets.samples ? targets.samples : 1;
+    const uint32_t pass_class = GetPassClass(ck);
+    const DrawState ks = dyn::KeyState(want, device.caps().dyn_mask);
+    PipelineKey key{};
+    std::memcpy(&key.state, &ks, sizeof(DrawState));
+    key.pass_class = pass_class;
+    if (pipelines.count(key)) {
+      ++known;
+      continue;
+    }
+    building_declared = true;
+    last_build_ns = 0;
+    const VkPipeline pipeline = BuildPipeline(ks, pass_class);
+    building_declared = false;
+    if (!pipeline) {   // (named by BuildPipeline; the draw tries again when it asks)
+      ++refused;
+      continue;
+    }
+    pipelines.emplace(key, PipelineEntry{pipeline, -1});
+    ++built;
+    if (store_on) store_cache_dirty = true;
+  }
+  Log("[rdr] own pipelines prepared: %u built (%.1f ms), %u already made, %u refused, of %zu declared", built, double(RenderNow() - t0) / 1e6, known, refused, todo.size());
+}

@@ -107,10 +107,22 @@ inline uint32_t RowKey(Read&& read, int slot, bool& usable) {
   return key;
 }
 
+// S112 ALTINVIS (docs\research\s112\ALTINVIS.md): did the game build the character `ch` from Create-a-Superstar parts under a stock key? The character constructor sub_825A20A0 stores
+// [ch + 5072] = sub_822C2AC0([ch + 44]) (0x825A21E4..0x825A21EC, at construction): non-zero when the PACH name "/CASD/<key>" resolves for a key above 9999.
+// The match loader makes the same test on the loaded key (sub_8258C288 +0xBC..+0x104): such a key goes to the /CASD/ part loader ([mgr+20] + 68 x slot), not to the stock reader that
+// reads the chNNN.pac (sub_8271E530), so its chNNN.pac model is not the one the game draws (the created predicate sub_8259F0E0 is set too). Unnamed, the GuestModel rows draw the game's own.
+template <class Read>
+inline bool BuiltFromCasd(Read&& read, uint32_t ch) {
+  uint32_t v = 0;
+  return ch && read(ch + 5072, v) && v != 0;
+}
+
 // What the hook submits: the character's own model key (CharModelKey) for slots 0..8. S111 SLOTKEY: the participant-row fallback (RowKey, once behind a switch) is gone; RowKey is census only.
+// S112 ALTINVIS: 0 for a character built from its /CASD/ parts (BuiltFromCasd): its key names a stock pac whose model is not the one the game draws.
 template <class Read>
 inline uint32_t SlotKeyOf(Read&& read, int slot, uint32_t ch) {
   if (slot < 0 || slot > 8) return 0;
+  if (BuiltFromCasd(read, ch)) return 0;
   return CharModelKey(read, ch);
 }
 

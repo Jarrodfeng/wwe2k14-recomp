@@ -9,6 +9,8 @@ Files (OUT\readaudit of the main checkout, `pilot_dir` in the functions):
   FOLDER.pilot_blind.json   {"folder", "kind", "batch", "units": [pilot batch unit ids]}            written by `batch_tool next` when it first shows the folder's batch 01
   FOLDER.pilot_labels.json  {"unit id": stored purpose}   of those units, written once batch 01 is stored (the labels the blind audit is graded against)
   FOLDER.pilot.json         {"right","partly","wrong","n","pass","kind","stamp","when","path"}     the verdict. PASS = RIGHT >= 85 % of the graded units and WRONG <= 1
+S112 LISTINGTOPUP: pilot-verdict and final-audit are REFUSED while a unit of the pilot batches / of the page says `listing needed: yes` and is not read at full listing
+(tools\q\qreadtopup.py: its top-up sheet, the full decomp, comes first; `batch_tool next` picks it as a tuNN folder).
 A folder kind (cf / rl) whose pilot passed under the SAME sheet-tool stamp (sha1 of tools\q\qreadrole*.py + qreadparts.py) is not gated again; any edit of those files makes
 the next folder of that kind a pilot again.
 """
@@ -29,6 +31,24 @@ import qnames  # noqa: E402
 PILOT_DIR = os.environ.get('WWE_PILOT_DIR') or os.path.join(qnames.MAIN, 'out', 'readaudit')       # the env var is for the selftests
 QDIR = os.path.normpath(os.path.join(HERE, '..', 'q'))
 BAR_RIGHT, BAR_WRONG = 0.85, 1
+READ_DB = os.path.join(qnames.IDX, 'read.s2.db')
+
+
+def topup_refusal(blind, db=None):
+    """S112 LISTINGTOPUP: the refusal text while a unit of the pilot batches (or of the sample) says `listing needed: yes` and is not read at full listing yet
+    (tools\\q\\qreadtopup.py), else None"""
+    import qreadtopup
+    db = db or READ_DB
+    if not os.path.exists(db):
+        return None
+    c = sqlite3.connect('file:%s?mode=ro' % db.replace('\\', '/'), uri=True)
+    try:
+        us = {int(u) for u in blind.get('units', [])} | qreadtopup.batch_units(c, blind.get('batches') or [blind.get('batch')])
+        return qreadtopup.gate_text(qreadtopup.blocking(c, us), 'the pilot of %s' % blind.get('folder'))
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        c.close()
 
 
 def stamp(qdir=None):
@@ -96,6 +116,10 @@ def verdict_from_grades(folder, grades, pilot_dir=None, out=print, audit_db=None
     blind = _load(fname(folder, 'pilot_blind', pilot_dir))
     if not blind:
         out('pilot-verdict: no %s: the tool has not written this folder\'s sample (run `batch_tool next` first)' % fname(folder, 'pilot_blind', pilot_dir))
+        return 2
+    why = topup_refusal(blind, audit_db)        # audit_db: the read store (its audit_note table gets the notes below)
+    if why:
+        out('pilot-verdict: REFUSED: %s' % why)
         return 2
     try:
         cnt, sha = read_grades(grades, blind['units'])
@@ -175,7 +199,7 @@ def write_verdict(folder, right, partly, wrong, kind=None, stp=None, pilot_dir=N
 
 def state(f, pilot_dir=None, stp=None):
     """-> 'open' (no gate: one batch, or the folder kind passed before under this stamp), 'pass', 'stop' or 'none' (no verdict yet)"""
-    if len(f['batches']) <= 1:
+    if len(f['batches']) <= 1 or f.get('kind') == 'tu':        # a top-up folder (S112 LISTINGTOPUP) is no pilot
         return 'open'
     stp = stp or stamp()
     mine = _load(fname(f['name'], 'pilot', pilot_dir))
@@ -309,6 +333,11 @@ def final_audit(prefix, n=FINAL_N, pilot_dir=None, db=None, out=print):
         for r in qreadbest.rows(c):
             if r['unit_id'] in members:
                 per.setdefault(r['unit_id'], []).append(r)
+        import qreadtopup
+        why = qreadtopup.gate_text(qreadtopup.blocking(c, members | qreadtopup.system_units(c, prefix), stuck=True), 'final-audit %s' % prefix)      # S112 LISTINGTOPUP: no audit while a top-up is out or a unit is stuck
+        if why:
+            out('final-audit: REFUSED: %s' % why)
+            return 2
         roled = [u for u, rows in per.items() if qreadrole.has_role(rows)]
         got = pick_final(roled, earlier_samples(pilot_dir), n, prefix)
         labels = {str(u): (qreadbest.best_row(c, u) or {}).get('purpose', '') for u in got}

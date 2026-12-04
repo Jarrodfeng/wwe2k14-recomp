@@ -32,6 +32,16 @@ struct LiveTargets {
   bool clear = true;                   // clear colour + depth before the first draw
 };
 
+// S112 CLOTHPUSH (docs\research\s112\CLOTHPUSH.md): the owner of the frame's posed cloth (FrontEnd, front_end_cloth.h). A cloth chunk drawn from the game's own vertices (cloth_rows.h
+// PickClothChunk: ClothDraw::Rows) is posed and pushed ONCE a Record, at the first ask, and every pass of that Record (the caster passes in Stage::Maps, then the colour pass) draws that one copy.
+// ClothPosed: chunk `chunk_no` (its ordinal among the skin chunks of its source mesh, BuildSkinChunks order) of the mesh (src_key, part = src_record) of model `asset`, drawn by frame object
+// `obj_no`: true = `out` is its vertex stream (assets::Vertex), false = it is not drawn from the rows this frame (the caller draws its own palette pose).
+class ClothPoses {
+ public:
+  virtual ~ClothPoses() = default;
+  virtual bool ClothPosed(rdr::FrameBuilder& fb, const SceneFrame& frame, uint32_t obj_no, uint32_t asset, int src_key, uint32_t part, uint32_t chunk_no, rdr::BufferRange& out) = 0;
+};
+
 struct StageCtx {
   const SceneFrame* frame = nullptr;
   const float* view_proj = nullptr;    // 16 floats, row vectors (clip = p * W * VP)
@@ -39,6 +49,7 @@ struct StageCtx {
   rdr::ImageId color = rdr::kNoImage, depth = rdr::kNoImage;
   uint32_t width = 0, height = 0;
   rdr::Renderer* renderer = nullptr;
+  ClothPoses* cloth = nullptr;         // S112 CLOTHPUSH: the frame's cloth pose owner (FrontEnd::Record sets it); null = none (an offline maps rig): a cloth chunk casts its palette pose
 };
 
 class StageHook {

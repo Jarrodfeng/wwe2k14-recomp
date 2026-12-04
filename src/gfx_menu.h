@@ -40,6 +40,9 @@
 #include "input_script.h"  // g_request_quit (the clean quit)
 #include "keep_stream.h"   // S105 A1b: WWE2K14_STREAM() (the stream-free build offers no upscaler and ignores --wwe2k14_renderer)
 #include "music_slots.h"   // Session 75: names of the new songs in the MUSIC list
+#include "jukebox_custom.h"  // S112 JUKEBOX: the CUSTOM MUSIC tab of OPTIONS > MUSIC JUKEBOX (its hooks; its tab text in the GetString hook below)
+#include "jukebox_header.h"  // S112 JUKEHEAD: that page's two-tab header (titles, arrows, slanted marks, the custom-music tick), drawn by the game
+#include "jukebox_legend.h"  // S112 JUKELEGEND: PREVIOUS TAB / NEXT TAB on the jukebox's bottom legend (its hooks; their labels in the GetString hook below)
 
 namespace wwe2k14::gfx_menu {
 // A "+dev" version string marks a development build (CMakeLists.txt); a release applies the launcher's settings to
@@ -992,7 +995,7 @@ inline void QuitPoll(uint8_t* base) {
 
 // Text lookup (the text manager's GetString): our ids are answered here; while the GRAPHICS screen is open the ids
 // of the stock screen's header and row labels are swapped; everything else is the game's own.
-// SKIP-ORIGINAL: our text ids (new songs, custom trons, the user playlist hint, the graphics screen labels) are answered here with our string; every other id runs the original
+// SKIP-ORIGINAL: our text ids (new songs, custom trons, the user playlist hint, the graphics screen labels, the jukebox's CUSTOM MUSIC tab title, its legend's PREVIOUS TAB / NEXT TAB) are answered here with our string; every other id runs the original
 REX_HOOK_RAW(sub_822563F8) {
   using namespace wwe2k14::gfx_menu;
   const uint32_t id = ctx.r4.u32, lr = uint32_t(ctx.lr);
@@ -1002,6 +1005,14 @@ REX_HOOK_RAW(sub_822563F8) {
     return;
   }
   if (const uint32_t s = wwe2k14::tron_slots::NameFor(id)) {  // S110 TRONSLOT: the custom trons' names in the MOVIE list (src/tron_slots.h)
+    ctx.r3.u64 = s;
+    return;
+  }
+  if (const uint32_t s = wwe2k14::jukebox_custom::TabTextFor(base, id)) {  // S112 JUKEBOX: "Music Tracks" reads CUSTOM MUSIC on that tab (src/jukebox_custom.h)
+    ctx.r3.u64 = s;
+    return;
+  }
+  if (const uint32_t s = wwe2k14::jukebox_legend::TextFor(id)) {  // S112 JUKELEGEND: the jukebox legend's PREVIOUS TAB / NEXT TAB (src/jukebox_legend.h)
     ctx.r3.u64 = s;
     return;
   }

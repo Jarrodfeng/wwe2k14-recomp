@@ -75,6 +75,10 @@ CACHES = [
     ('creates.s1.json', 'creates.s1.json', ['qcreatescale.py'], CODE, r'qcodestamp\.stamp\(\*CODE_FILES\)'),   # S112 SHAPE-CREATE: one row per model create (qcreatescale / qslice / qdecomp code stamp + index meta + the ours files read)
     ('clocks.s1.json', 'clocks.s1.json', ['qclocks.py'], CODE, r'qcodestamp\.stamp\('),   # S112 SHAPE-TIMING: the clock-site index (our src stat walk + this stamp)
     ('camcuts.s1.json', 'camcuts.s1.json', ['qcamcuts.py'], CODE, r'qcodestamp\.stamp\('),   # S112 CAMIDX: the camera-cut index (qcamcuts + yanm / image_names / pac code stamp + a stat of every pac read and the guest image)
+    ('elemwrites.s1.json', 'elemwrites.s1.json', ['qelem.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QELEMWRITES: element run-time layout word writes (qelem / qbranches / qlisting / qdecomp / qreach code stamp + the field index signature)
+    ('sound.s1.json', 'sound.s1.json', ['qsound.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QSOUND: sound scenes + Wwise event actions (sound.pac / pck stamps + qsound / pac / wwise reader code stamp)
+    ('baseoff.s1.json', 'baseoff.s1.json', ['qbaseoff.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QBASEOFF: per function read, its rows through a derived base + offset (qbaseoff / qdecomp code stamp + build_fields.signature of generated\)
+    ('jobs.s1.json', 'jobs.s1.json', ['qjobs.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QJOBTHREAD: the job index of `q thread` (qjobs / qdecomp / qcallargs / qslice code stamp + index.db / image.bin size and mtime)
 ]
 # tools\q modules that write under the index folder as a PART of a cache above (their own file name is no cache), or whose write is no cache
 NOT_CACHE = {

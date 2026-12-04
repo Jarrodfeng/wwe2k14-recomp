@@ -353,6 +353,92 @@ static void ListCases() {
         "the List box's numbers and anchor can be overridden for a run");
 }
 
+// S112 LETTERTAP: the strip's hit areas. The tokens are StripRow2's, at the centres RunFor's advances give (the current one where the underline is); each token
+// takes the box up to the midpoints with its neighbours; the top row (the page text) takes no click; a placed strip takes a layout point into its group's space
+// (offset, scale, a mirror); a letter's row is its first selectable row, the row the trigger lands on for it.
+static char TokChar(const lu::StripToken* t) { return t ? (t->dir ? (t->dir < 0 ? '<' : '>') : t->letter) : char(0); }
+static void TapCases() {
+  lu::BoxLayout d;
+  const std::vector<char> pres = L("ABMRS");
+  const lu::StripTokens tk = lu::TokensFor(pres, 'M', lu::Box::Regular, d, d.text_scale);
+  Check(tk.n == 5 && tk.t[0].dir == -1 && tk.t[4].dir == 1 && tk.t[1].dir == 0 && tk.t[2].dir == 0 && tk.t[3].dir == 0 && tk.t[1].letter == 'B' &&
+            tk.t[2].letter == 'M' && tk.t[3].letter == 'R',
+        "Regular: the tokens are LT, the previous letter, the current, the next, RT (StripRow2's order)");
+  bool ascending = tk.n == 5;
+  for (int i = 1; i < tk.n; ++i) ascending = ascending && tk.t[i].x > tk.t[i - 1].x;
+  Check(ascending && Near(tk.t[0].x, -tk.t[4].x) && Near(tk.t[1].x, -tk.t[3].x) && Near(tk.t[2].x, 0),
+        "Regular: the token centres ascend and the run is centred on the text (LT / RT and B / R the same width: mirror images)");
+  Check(Near(tk.t[2].x, lu::UnderlineOffset(lu::RunFor(pres, 'M', lu::Box::Regular, d, d.text_scale))), "the current letter's token is where the underline is (one run)");
+  const lu::StripTokens sm = lu::TokensFor(pres, 'M', lu::Box::Small, d, d.small_scale);
+  Check(sm.n == 3 && sm.t[0].dir == -1 && sm.t[1].letter == 'M' && sm.t[1].dir == 0 && sm.t[2].dir == 1, "Small: LT, the current letter, RT");
+  Check(lu::TokensFor(pres, 0, lu::Box::Regular, d, d.text_scale).n == 0, "no current letter: no tokens (no strip)");
+  // the area: the drawn box, the nearest token
+  const lu::Placed p = lu::PlaceBox(d, lu::Box::Regular, false, 0, 0);
+  const lu::StripArea a = lu::AreaFor(p, tk, false);
+  Check(a.set && Near(a.x0, p.x0()) && Near(a.x1, p.x0() + p.w) && Near(a.y0, p.y0()) && Near(a.y1, p.y0() + p.h), "one row: the area is the drawn box");
+  Check(TokChar(lu::TokenAt(a, p.x0() + 0.5f, p.cy)) == '<' && TokChar(lu::TokenAt(a, p.x0() + p.w - 0.5f, p.cy)) == '>', "the box's ends (the caps beside LT / RT) are LT / RT");
+  Check(TokChar(lu::TokenAt(a, p.text_x + tk.t[1].x, p.cy)) == 'B' && TokChar(lu::TokenAt(a, p.text_x + tk.t[2].x, p.cy)) == 'M' &&
+            TokChar(lu::TokenAt(a, p.text_x + tk.t[3].x, p.cy)) == 'R',
+        "each letter where it is drawn (the text's centre plus its token's offset)");
+  const float mid = p.text_x + (tk.t[0].x + tk.t[1].x) / 2;
+  Check(TokChar(lu::TokenAt(a, mid - 0.2f, p.cy)) == '<' && TokChar(lu::TokenAt(a, mid + 0.2f, p.cy)) == 'B', "between two tokens the midpoint divides them");
+  Check(TokChar(lu::TokenAt(a, p.x0() - 1, p.cy)) == 0 && TokChar(lu::TokenAt(a, p.x0() + p.w + 1, p.cy)) == 0 && TokChar(lu::TokenAt(a, p.text_x, p.y0() - 1)) == 0 &&
+            TokChar(lu::TokenAt(a, p.text_x, p.y0() + p.h + 1)) == 0,
+        "outside the box: nothing");
+  // two rows (the DOWNLOADED tab's page text above): only the bottom half, the letters' row
+  const lu::Placed p2 = lu::PlaceBox(d, lu::Box::Regular, true, 0, 0);
+  const lu::StripArea a2 = lu::AreaFor(p2, tk, false);
+  Check(TokChar(lu::TokenAt(a2, p2.text_x + tk.t[0].x, p2.row1_y)) == 0 && TokChar(lu::TokenAt(a2, p2.text_x + tk.t[0].x, p2.row2_y)) == '<',
+        "two rows: the top row (the page text) takes no click, the bottom row does");
+  // the right side: the box mirrored, the text order not
+  const lu::Placed pr = lu::PlaceBox(d, lu::Box::Regular, false, 2, 0);
+  const lu::StripArea ar = lu::AreaFor(pr, tk, false);
+  Check(TokChar(lu::TokenAt(ar, pr.x0() + 0.5f, pr.cy)) == '<' && TokChar(lu::TokenAt(ar, pr.x0() + pr.w - 0.5f, pr.cy)) == '>', "the right side's box: LT still on the left, RT on the right");
+  // pills (use_pills): the string has no glyphs; LT / RT are the pills at their own places
+  const lu::StripTokens np = lu::TokensFor(pres, 'M', lu::Box::Small, d, d.small_scale, false);
+  const lu::Placed ps = lu::PlaceBox(d, lu::Box::Small, false, 2, 0);
+  const lu::StripArea ap = lu::AreaFor(ps, np, true);
+  Check(np.n == 1 && ap.tk.n == 3 && Near(ap.tk.t[0].x, ps.pill_lx) && ap.tk.t[0].dir == -1 && Near(ap.tk.t[2].x, ps.pill_rx) && ap.tk.t[2].dir == 1 && ap.tk.t[1].letter == 'M',
+        "pills: the letter from the string, LT / RT at the pills' places");
+  // a placed strip: a layout point taken into the group's space
+  lu::PlacedStrip s;
+  s.ox = 182, s.oy = 163, s.area = a;
+  Check(TokChar(lu::StripTokenAt(s, 182 + p.text_x + tk.t[4].x, 163 + p.cy)) == '>' && TokChar(lu::StripTokenAt(s, 182 + p.text_x + tk.t[1].x, 163 + p.cy)) == 'B',
+        "a placed strip: the group's origin added");
+  s.sx = s.sy = 0.5f;
+  Check(TokChar(lu::StripTokenAt(s, 182 + 0.5f * (p.text_x + tk.t[1].x), 163 + 0.5f * p.cy)) == 'B' && TokChar(lu::StripTokenAt(s, 182 + p.text_x + tk.t[1].x, 163 + p.cy)) != 'B',
+        "a placed strip: the group's scale applied");
+  s.sx = -1, s.sy = 1;
+  Check(TokChar(lu::StripTokenAt(s, 182 - (p.text_x + tk.t[0].x), 163 + p.cy)) == '<', "a mirrored group: the point is mirrored back");
+  s.sx = 0;
+  Check(TokChar(lu::StripTokenAt(s, 182, 163)) == 0, "a zero scale: nothing");
+  // a letter's row
+  const std::vector<lj::Row> rows = {{0, 'A', true}, {1, 'B', false}, {2, 'B', true}, {3, 'C', true}};
+  Check(lj::FirstRowOf(rows, 'B') == 2 && lj::FirstRowOf(rows, 'A') == 0 && lj::FirstRowOf(rows, 'Z') == -1, "FirstRowOf: the first SELECTABLE row of the letter, -1 = none");
+  Check(lj::NextRow(rows, 0, 1) == lj::FirstRowOf(rows, 'B'), "RT from A lands where a click on B does");
+}
+
+// S112 LETTERTAP review: a strip click is taken only while its panel has the input (the mixin tick's own gates, the reach of the trigger it stands for), and
+// each click is one jump: two quick clicks on RT before the panel's next fill are two jumps (one per fill), never one; a letter's click is a place, not a step.
+static void TapActCases() {
+  Check(lu::MixinHasInput(2, 5, 5) && lu::MixinHasInput(2, 6, 5), "input word 2 and the focus level at least the global: the panel has the input");
+  Check(!lu::MixinHasInput(1, 5, 5) && !lu::MixinHasInput(0, 5, 5), "input word 0 / 1 (no input, the page's first tick): not the panel's");
+  Check(!lu::MixinHasInput(2, 4, 5), "a focus level below the global (a page or pop-up above has the input): not the panel's");
+  Check(lu::MixinHasInput(2, 0, 0xFFFFFFFFu) && !lu::MixinHasInput(2, 0xFFFFFFFFu, 0), "the focus compare is signed (sub_823BD358's cmpw): -1 is below 0");
+  const uint32_t rt = lu::ActAfterClick(0, false, 1, 0);
+  Check((rt & lu::kActLive) && lu::ActDir(rt) == 1 && lu::ActCount(rt) == 1, "a click on RT: one jump owed, dir +1");
+  const uint32_t rt2 = lu::ActAfterClick(rt, true, 1, 0);
+  Check(lu::ActCount(rt2) == 2 && lu::ActDir(rt2) == 1, "a second click on RT before the fill (its arm still ours and live): two jumps owed");
+  Check(lu::ActCount(lu::ActAfterClick(rt, false, 1, 0)) == 1, "the earlier arm gone (replaced, expired or done): the click starts over at one");
+  const uint32_t lt = lu::ActAfterClick(rt2, true, -1, 0);
+  Check(lu::ActDir(lt) == -1 && lu::ActCount(lt) == 1, "a click on LT while RT is owed: LT replaces it (the last click's token)");
+  const uint32_t b = lu::ActAfterClick(lu::ActAfterClick(0, false, 0, 'B'), true, 0, 'B');
+  Check(lu::ActDir(b) == 0 && lu::ActLetter(b) == 'B' && lu::ActCount(b) == 1, "two clicks on a letter: one jump (its first row is a place, not a step)");
+  const uint32_t after = lu::ActAfterJump(rt2);
+  Check(lu::ActCount(after) == 1 && lu::ActDir(after) == 1 && lu::ActAfterJump(after) == 0, "each fill takes one jump: two owed = two fills, then nothing");
+  Check(lu::ActAfterJump(0) == 0, "nothing owed: nothing taken");
+}
+
 int main() {
   SizeCases();
   StripCases();
@@ -363,6 +449,8 @@ int main() {
   PlaceCases();
   EvenCapCases();
   ListCases();
+  TapCases();
+  TapActCases();
   std::printf("%d checks, %d failed\n", g_checks, g_fail);
   std::printf("%s letter_ui_unit\n", g_fail ? "FAIL" : "PASS");
   return g_fail ? 1 : 0;

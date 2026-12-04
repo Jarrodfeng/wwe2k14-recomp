@@ -13609,6 +13609,34 @@
           "size": 11954176
         }
       ]
+    },
+    {
+      "id": "pin-4a38dcd-1204-1857",
+      "sdk_commit": "4a38dcd204a5839abe8eb8f9df3054a27e06ce67",
+      "sdk_branch": "wwe2k14-local",
+      "patch": "121-session112-xnotify-filtered-event.diff",
+      "patch_match": "named by the main session: export_series.py PASS (upstream + 120 diffs = s112-xnotify 4a38dcd2, the XNOTIFYJAM review); wwe2k14-local fast-forwarded to it; the auto-detect looked at the old 00NN series",
+      "date": "2026-12-04",
+      "built": "build_sdk.ps1 -Run s112_xnotifyjam, 2026-12-04T18:57:28 (log C:\\Users\\Jarrod\\wwe2k14-recomp\\logs\\sdk_build_s112_xnotifyjam.log)",
+      "verified": "SDK tree clean at pin time (submodule working-tree noise ignored)",
+      "note": "S112 XNOTIFYJAM",
+      "files": [
+        {
+          "name": "rexglue.exe",
+          "sha256": "22e0227b019b0f240e46dd87079bc142cfa7f8388600cb4c8f2c62eb9d6cbfba",
+          "size": 3647488
+        },
+        {
+          "name": "rexgpu-xenos.dll",
+          "sha256": "286e7d8b9cf4a0a94e789d95da60567423144854dc24a701d92ee4c5767d4e30",
+          "size": 19508224
+        },
+        {
+          "name": "rexruntime.dll",
+          "sha256": "4fe64b506bff924e6cf11b868f73ac0560e5d354946440f6f30e9961a2d55fbb",
+          "size": 11954176
+        }
+      ]
     }
   ]
 }

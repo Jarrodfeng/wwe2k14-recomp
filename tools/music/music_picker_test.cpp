@@ -241,17 +241,17 @@ int main() {
     const auto legacy = up::ParseChoices("*\tb.mp3\n");
     CHECK(up::ChooseSong(legacy, "298", songs) == 1 && up::CurrentChoice(legacy, "", songs) == 1 && up::CurrentChoice(legacy, "298", songs) == size_t(-1));
   }
-  // the frame stop rule: the editor (sequence 25) is not killed by the entrance rule; an entrance still is
+  // the frame stop rule: only "the sequence the song started in was left" (S112 MODVICTORY review: the game stops its USER PLAYLIST
+  // song itself through XMPStop; the old "match clock > 0" rule killed the winner's post-match theme 6 ms after it started)
   {
     using up::ShouldStop;
     using up::StopWhy;
-    CHECK(ShouldStop(25, 25, 0) == StopWhy::None);
-    CHECK(ShouldStop(25, 9, 0) == StopWhy::SequenceLeft);
-    CHECK(ShouldStop(25, -1, 0) == StopWhy::SequenceLeft);
-    CHECK(ShouldStop(9, 9, 0) == StopWhy::None);
-    CHECK(ShouldStop(9, 9, 5) == StopWhy::MatchStarted);
-    CHECK(ShouldStop(9, 25, 0) == StopWhy::SequenceLeft);
-    CHECK(ShouldStop(-1, 9, 0) == StopWhy::None);  // unreadable at Play: the entrance's 9
+    CHECK(ShouldStop(25, 25) == StopWhy::None);
+    CHECK(ShouldStop(25, 9) == StopWhy::SequenceLeft);
+    CHECK(ShouldStop(25, -1) == StopWhy::SequenceLeft);
+    CHECK(ShouldStop(9, 9) == StopWhy::None);  // in the match, clock running or not (the victory theme plays on)
+    CHECK(ShouldStop(9, 25) == StopWhy::SequenceLeft);
+    CHECK(ShouldStop(-1, 9) == StopWhy::None);  // unreadable at Play: the entrance's 9
   }
   // ID3v2.4 tag: UTF-8 title, UTF-16 artist, a cover
   {

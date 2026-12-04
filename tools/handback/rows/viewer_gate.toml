@@ -1,0 +1,4 @@
+name = "viewer_gate"
+order = 610
+reads = '''every src\ file: a negated viewer_space test or a one-line skip on it (every frame the game builds is viewer space, so such a gate switches the game's path off: v0.5.1 cloth, S103 particles); planted twins: --selftest'''
+script = 'tools/scene/viewer_gate_lint.py'

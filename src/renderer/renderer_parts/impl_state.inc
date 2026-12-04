@@ -297,6 +297,12 @@ struct Renderer::Impl {
   uint32_t store_caps_mask = 0;                                   // RendererOptions::format_caps_mask, written in the list header
   uint32_t store_save_interval_ms = 30000;
   bool prebuild_allowed = true;                                   // false while a scene is live (SetPipelinePrebuildAllowed): no slices then
+  // S112 OWNPIPES: the pipelines our own draws declared (Renderer::PreparePipeline, any thread), built by PrepareDeclared at the start of the next Render
+  std::mutex declared_mutex;
+  std::vector<std::pair<DrawState, Renderer::PipelineTargets>> declared_pipelines;
+  std::atomic<bool> declared_waiting{false};
+  bool building_declared = false;                                 // BuildPipeline's log line names a declared build
+  void PrepareDeclared();
   std::thread store_worker;                                       // the save's serialise + hash + write, one in flight
   std::atomic<bool> store_worker_busy{false}, store_redo_list{false}, store_redo_cache{false};
   std::atomic<uint64_t> store_saved_list{0}, store_saved_cache{0};

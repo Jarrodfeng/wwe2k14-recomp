@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>   // S112 CLOTHPUSH: cloth_posed_'s key
 #include <unordered_map>
 #include <vector>
 
@@ -363,11 +364,13 @@ inline bool g_plant_screen_reupload = false;
 // `id` = the feed's content id of the pixels (rf_c.h ScreenFeed: equal id + size = equal bytes; never 0 here); `rgba` = the bytes, valid for the call.
 struct ScreenPic { size_t texture = 0; uint32_t w = 0, h = 0; const uint8_t* rgba = nullptr; uint64_t id = 0; };
 
-class FrontEnd {
+class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame's posed cloth (stage_hook.h)
  public:
   rdr::Renderer& renderer() { return renderer_; }   // S103 D2: the renderer this front-end draws with (a class applier's hook makes its own images)
   explicit FrontEnd(rdr::Renderer& renderer, const FrontEndOptions& options = FrontEndOptions());
   ~FrontEnd();
+  // S112 CLOTHPUSH (stage_hook.h ClothPoses, front_end_cloth.h): the Record's one pose of a Rows cloth chunk, for the caster passes (StageCtx::cloth) and the colour pass alike
+  bool ClothPosed(rdr::FrameBuilder& fb, const SceneFrame& frame, uint32_t obj_no, uint32_t asset, int src_key, uint32_t part, uint32_t chunk_no, rdr::BufferRange& out) override;
 
   // Registers a model (an arena or wrestler) as an asset: uploads its textures and geometry once, remembers its materials by name.
   // Returns the asset index objects refer to. Warnings (a texture that could not be uploaded) are appended.
@@ -492,6 +495,9 @@ class FrontEnd {
   // S103 lane G (SCENE_PACING.md 3b): attach the kept draw lists (null = today: every draw's constants are resolved from scratch). The caller owns the lists
   // and calls DrawLists::Census() when it likes; Record does BeginFrame / EndFrame itself.
   void SetDrawLists(DrawLists* lists) { draw_lists_ = lists; }
+  // S112 OWNPIPES (docs\research\s112\OWNPIPES.md): declares (rdr::Renderer::PreparePipeline) the crowd camera flash's pipeline (front_end_flashes.h), made by the same program / layout / state code
+  // its draw uses, so the renderer builds it before any scene asks for it. Called once when the drawer makes this front-end (LiveSceneDraw::EnsureFrontEnd), on the thread that runs Record.
+  void PrepareOwnPipelines();
   // S103 lane D: records one instanced draw into the caller's builder, inside a stage hook (the colour and depth targets are set). Returns the draws made;
   // a mesh that cannot be drawn instanced (no twin variant, an unsupported input) is counted in `stats` with the first reason, never drawn another way.
   uint32_t DrawInstanced(const InstancedDraw& draw, const StageCtx& ctx, rdr::FrameBuilder& fb, InstancedStats& stats);
@@ -587,6 +593,8 @@ class FrontEnd {
   };
   bool FlashMeshesOf(int model, std::vector<FlashMesh>& out);
   uint32_t DrawFlashesAfterPost(const SceneFrame& frame, rdr::FrameBuilder& fb, rdr::ImageId colour, rdr::ImageId depth, const StageCtx& sctx);
+  void EnsureFlashProgram();                              // S112 OWNPIPES: the flash program / layout, made once (DrawFlashesAfterPost, PrepareOwnPipelines)
+  rdr::DrawState FlashState(bool plant_pixel_z) const;    // S112 OWNPIPES: the flash draw's state (ONE function: the draw and its declaration ask for the same pipeline)
   bool flash_made_ = false, flash_nodepth_logged_ = false;
   uint64_t flash_given_ = 0, flash_drawn_ = 0, flash_nodepth_ = 0;   // S110 RDRPREP F3: sprites given to the after-post draw / drawn by it / skipped because the depth was not sampled
   uint64_t flash_near_ = 0; float flash_nearest_ = 0.f; uint32_t flash_near_lines_ = 0;   // S110 FLASHOCC: drawn sprites with centre view z < kFlashNearViewZ, the smallest centre view z seen (0 = none), near lines logged (cap 32)
@@ -660,6 +668,11 @@ class FrontEnd {
   uint64_t posed_epoch_ = 0;
   uint32_t posed_bytes_ = 0, other_est_ = 0, const_est_ = 0;
   std::map<uint64_t, uint32_t> plant_cloth_prev_;   // PLANT 3 (rig only): the cloth pieces' ring offsets of the previous Record
+  // S112 CLOTHPUSH (front_end_cloth.h): ClothPosed's work on a found chunk (mesh `mesh` of `m`), and the Record's poses: (frame object, src_key, src_record, chunk ordinal) -> its vertex stream (the
+  // ring offset, or the chunk's cloth buffer when the posed budget said no). Cleared at every Record's start and on a new FrameBuilder epoch.
+  bool ClothPosedRange(rdr::FrameBuilder& fb, const SceneFrame& frame, uint32_t obj_no, ModelData& m, uint32_t mesh, rdr::BufferRange& out);
+  std::map<std::tuple<uint32_t, int, uint32_t, uint32_t>, rdr::BufferRange> cloth_posed_;
+  uint64_t cloth_posed_epoch_ = 0;
   bool PosedDirectOn() const;   // S103 PF2: the direct path is wanted here (g_posed_ring && g_posed_direct && a unified-memory device or the test force)
   bool PosedDirectWrite(ModelData& m, const assets::Model& model);   // S103 PF2: the skinned vertices straight into the next free mapped copy; false = no copy free (counted) or none could be made: the caller takes the other paths
   rdr::BufferId PosedVertexBuffer(ModelData& m);   // S103 PF2: the buffer a draw of this model reads its vertices from (the current copy, marked in use by this frame's renders, or `vb`)

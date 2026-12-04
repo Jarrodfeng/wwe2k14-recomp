@@ -75,6 +75,9 @@ struct PicBackend {
   void Destroy(uint32_t id) { r.DestroyImage(rdr::ImageId(id)); }
 };
 
+// S112 OWNPIPES: one liquid pass's state (defined at the end of this file): RecordSweat's make_state records with it and LiveMapsHook::PrepareSweatPipelines declares it.
+rdr::DrawState LiquidPassState(uint16_t program, uint16_t layout, bool disc, bool blend, uint8_t write_mask);
+
 }  // namespace
 
 bool LiveMapsHook::RecordSweat(const StageCtx& ctx, rdr::FrameBuilder& fb) {
@@ -87,44 +90,12 @@ bool LiveMapsHook::RecordSweat(const StageCtx& ctx, rdr::FrameBuilder& fb) {
   if (in.liquid.empty() && s.liquid.empty() && in.liquid_images.empty()) return false;
   ++s.liq_frames;
 
-  // ---- programs, layout, meshes, scratch image: once ----
+  // ---- programs, layout (EnsureSweatPrograms: made once, also by PrepareSweatPipelines), meshes, scratch image: once ----
+  if (!EnsureSweatPrograms()) {
+    s.sweat_skip = "the yLiquidMap effect is not in the registry";
+    return false;
+  }
   if (!s.liquid_ready) {
-    s.liq_vs_local = md::FindVariant("yLiquidMap_local_area_vertex");
-    s.liq_vs_base = md::FindVariant("yLiquidMap_base_vertex");
-    s.liq_fs_sweat = md::FindVariant("yLiquidMap_sweat_fragment");
-    s.liq_fs_sweat_dim = md::FindVariant("yLiquidMap_sweat_dim_fragment");
-    s.liq_fs_paste = md::FindVariant("yLiquidMap_paste_fragment");
-    s.liq_fs_copy = md::FindVariant("yLiquidMap_copy_prev_fragment");
-    s.liq_fs_copy_dim = md::FindVariant("yLiquidMap_copy_prev_dim_fragment");
-    s.liq_fs_copy_q4 = md::FindVariant("yLiquidMap_copy_prev_q4_fragment");   // S111 LIQUID4BIT: ours (no game hash), the resolve's rounding
-    s.liq_vs_plain = md::FindVariant("yLiquidMap_plain_vertex");          // S108 BLD2: the rebuild's region quads (T_Paste p1 / p4)
-    s.liq_fs_tint = md::FindVariant("yLiquidMap_tint_fragment");
-    s.liq_fs_tint_dim = md::FindVariant("yLiquidMap_tint_dim_fragment");
-    if (s.liq_vs_local < 0 || s.liq_vs_base < 0 || s.liq_fs_sweat < 0 || s.liq_fs_sweat_dim < 0 || s.liq_fs_paste < 0 || s.liq_fs_copy < 0 || s.liq_fs_copy_dim < 0 || s.liq_fs_copy_q4 < 0 || s.liq_vs_plain < 0 || s.liq_fs_tint < 0 || s.liq_fs_tint_dim < 0) {
-      s.sweat_skip = "the yLiquidMap effect is not in the registry";
-      return false;
-    }
-    const auto prog = [&](const char* name, int vs, int fs) {
-      rdr::ProgramDesc d;
-      d.name = name;
-      d.vertex_spirv = rdr::fx::Words(size_t(vs), false), d.vertex_bytes = rdr::fx::kVariants[vs].bytes;
-      d.fragment_spirv = rdr::fx::Words(size_t(fs), false), d.fragment_bytes = rdr::fx::kVariants[fs].bytes;
-      return renderer_.AddProgram(d);
-    };
-    s.liq_prog_sweat = prog("yLiquidMap_sweat", s.liq_vs_local, s.liq_fs_sweat);
-    s.liq_prog_sweat_dim = prog("yLiquidMap_sweat_dim", s.liq_vs_local, s.liq_fs_sweat_dim);
-    s.liq_prog_paste = prog("yLiquidMap_paste", s.liq_vs_local, s.liq_fs_paste);
-    s.liq_prog_copy = prog("yLiquidMap_copy_prev", s.liq_vs_base, s.liq_fs_copy);
-    s.liq_prog_copy_dim = prog("yLiquidMap_copy_prev_dim", s.liq_vs_base, s.liq_fs_copy_dim);
-    s.liq_prog_copy_q4 = prog("yLiquidMap_copy_prev_q4", s.liq_vs_base, s.liq_fs_copy_q4);
-    s.liq_prog_tint = prog("yLiquidMap_tint", s.liq_vs_plain, s.liq_fs_tint);
-    s.liq_prog_tint_dim = prog("yLiquidMap_tint_dim", s.liq_vs_plain, s.liq_fs_tint_dim);
-    rdr::VertexLayoutDesc l{};
-    l.strides[0] = sizeof(sp::DiscVertex);
-    l.attributes[0] = {0, 0, kRG32F, 0};
-    l.attributes[1] = {1, 0, kRGBA32F, 8};
-    l.attribute_count = 2;
-    s.liq_layout = renderer_.AddVertexLayout(l);
     std::vector<sp::DiscVertex> verts;
     std::vector<uint16_t> idx;
     sp::BuildDisc(verts);
@@ -173,20 +144,7 @@ bool LiveMapsHook::RecordSweat(const StageCtx& ctx, rdr::FrameBuilder& fb) {
 
   // One pass's state: the disc (indexed strips with restart) or the quad (a four-vertex strip), the item blend (SrcAlpha / InvSrcAlpha, add, mask 0xF: SWB S2-1 [C 3,668 of 3,668 captured draws]) or none.
   const auto make_state = [&](uint16_t program, bool disc, bool blend, uint8_t write_mask = 0xF) {   // S108 BLD2: write_mask = the rebuild's channel masks (R 1, G 2, B 4: liquid_plan.h)
-    rdr::DrawState st{};   // DEPARTS: habit 360_HABITS:24; the copy passes draw unblended (the game blends every pass of the node: a plain write there)
-    st.program = program;
-    st.vertex_layout = s.liq_layout;
-    st.topology = 4;
-    st.primitive_restart = disc ? 1 : 0;
-    st.cull = 0;
-    st.front_face = 1;
-    st.blend[0].write_mask = write_mask;
-    if (blend) {
-      st.blend[0].enable = 1;
-      st.blend[0].src_color = 6, st.blend[0].dst_color = 7, st.blend[0].color_op = 0;   // SrcAlpha, InvSrcAlpha, add
-      st.blend[0].src_alpha = 6, st.blend[0].dst_alpha = 7, st.blend[0].alpha_op = 0;
-    }
-    return fb.State(st);
+    return fb.State(LiquidPassState(program, s.liq_layout, disc, blend, write_mask));   // S112 OWNPIPES: the state is LiquidPassState (end of this file), the one PrepareSweatPipelines declares
   };
   const auto make_dynamic = [&](uint32_t w, uint32_t h) {
     rdr::DynamicState d{};
@@ -553,5 +511,90 @@ void LiveMapsHook::LiveLiquidImages(std::vector<LiveLiquidImage>& out) const {
     out.push_back(li);
   }
 }
+
+// S112 OWNPIPES (docs\research\s112\OWNPIPES.md): the liquid programs and layout, made once (RecordSweat, PrepareSweatPipelines). false = the effect is not in the registry.
+bool LiveMapsHook::EnsureSweatPrograms() {
+  E2State& s = *e2_;
+  if (s.liq_programs_ready) return true;
+  s.liq_vs_local = md::FindVariant("yLiquidMap_local_area_vertex");
+  s.liq_vs_base = md::FindVariant("yLiquidMap_base_vertex");
+  s.liq_fs_sweat = md::FindVariant("yLiquidMap_sweat_fragment");
+  s.liq_fs_sweat_dim = md::FindVariant("yLiquidMap_sweat_dim_fragment");
+  s.liq_fs_paste = md::FindVariant("yLiquidMap_paste_fragment");
+  s.liq_fs_copy = md::FindVariant("yLiquidMap_copy_prev_fragment");
+  s.liq_fs_copy_dim = md::FindVariant("yLiquidMap_copy_prev_dim_fragment");
+  s.liq_fs_copy_q4 = md::FindVariant("yLiquidMap_copy_prev_q4_fragment");   // S111 LIQUID4BIT: ours (no game hash), the resolve's rounding
+  s.liq_vs_plain = md::FindVariant("yLiquidMap_plain_vertex");          // S108 BLD2: the rebuild's region quads (T_Paste p1 / p4)
+  s.liq_fs_tint = md::FindVariant("yLiquidMap_tint_fragment");
+  s.liq_fs_tint_dim = md::FindVariant("yLiquidMap_tint_dim_fragment");
+  if (s.liq_vs_local < 0 || s.liq_vs_base < 0 || s.liq_fs_sweat < 0 || s.liq_fs_sweat_dim < 0 || s.liq_fs_paste < 0 || s.liq_fs_copy < 0 || s.liq_fs_copy_dim < 0 || s.liq_fs_copy_q4 < 0 || s.liq_vs_plain < 0 || s.liq_fs_tint < 0 || s.liq_fs_tint_dim < 0)
+    return false;
+  const auto prog = [&](const char* name, int vs, int fs) {
+    rdr::ProgramDesc d;
+    d.name = name;
+    d.vertex_spirv = rdr::fx::Words(size_t(vs), false), d.vertex_bytes = rdr::fx::kVariants[vs].bytes;
+    d.fragment_spirv = rdr::fx::Words(size_t(fs), false), d.fragment_bytes = rdr::fx::kVariants[fs].bytes;
+    return renderer_.AddProgram(d);
+  };
+  s.liq_prog_sweat = prog("yLiquidMap_sweat", s.liq_vs_local, s.liq_fs_sweat);
+  s.liq_prog_sweat_dim = prog("yLiquidMap_sweat_dim", s.liq_vs_local, s.liq_fs_sweat_dim);
+  s.liq_prog_paste = prog("yLiquidMap_paste", s.liq_vs_local, s.liq_fs_paste);
+  s.liq_prog_copy = prog("yLiquidMap_copy_prev", s.liq_vs_base, s.liq_fs_copy);
+  s.liq_prog_copy_dim = prog("yLiquidMap_copy_prev_dim", s.liq_vs_base, s.liq_fs_copy_dim);
+  s.liq_prog_copy_q4 = prog("yLiquidMap_copy_prev_q4", s.liq_vs_base, s.liq_fs_copy_q4);
+  s.liq_prog_tint = prog("yLiquidMap_tint", s.liq_vs_plain, s.liq_fs_tint);
+  s.liq_prog_tint_dim = prog("yLiquidMap_tint_dim", s.liq_vs_plain, s.liq_fs_tint_dim);
+  rdr::VertexLayoutDesc l{};
+  l.strides[0] = sizeof(sp::DiscVertex);
+  l.attributes[0] = {0, 0, kRG32F, 0};
+  l.attributes[1] = {1, 0, kRGBA32F, 8};
+  l.attribute_count = 2;
+  s.liq_layout = renderer_.AddVertexLayout(l);
+  s.liq_programs_ready = true;
+  return true;
+}
+
+// S112 OWNPIPES: every liquid pass's pipeline, declared before any scene asks for them. Every pass draws into a level of the RGBA8 map (no depth); the (program, shape, blend, mask) sets are
+// RecordSweat's: the copies (copy_prev_dim pass A, copy_prev_q4 after the items, copy_prev / copy_prev_dim into the mips: a quad, no blend, every channel), the items (sweat / sweat_dim
+// pass 0, paste pass 1: the disc, blended, every channel), the rebuild's sweat discs (blended, mask B) and its region quads (tint / tint_dim, blended, mask R or G): liquid_plan.h.
+// Run 7444 built copy_prev_q4 on demand 5.3 s into an entrance.
+void LiveMapsHook::PrepareSweatPipelines() {
+  if (!EnsureSweatPrograms()) return;
+  const E2State& s = *e2_;
+  namespace lp = liquid_plan;
+  struct Pass { uint16_t program; bool disc, blend; uint8_t mask; };
+  const Pass passes[] = {
+      {s.liq_prog_copy, false, false, lp::kMaskAll},     {s.liq_prog_copy_dim, false, false, lp::kMaskAll}, {s.liq_prog_copy_q4, false, false, lp::kMaskAll},
+      {s.liq_prog_sweat, true, true, lp::kMaskAll},      {s.liq_prog_sweat_dim, true, true, lp::kMaskAll},   {s.liq_prog_paste, true, true, lp::kMaskAll},
+      {s.liq_prog_sweat, true, true, lp::kMaskB},        {s.liq_prog_sweat_dim, true, true, lp::kMaskB},
+      {s.liq_prog_tint, false, true, lp::kMaskR},        {s.liq_prog_tint_dim, false, true, lp::kMaskR},
+      {s.liq_prog_tint, false, true, lp::kMaskG},        {s.liq_prog_tint_dim, false, true, lp::kMaskG}};
+  rdr::Renderer::PipelineTargets t;
+  t.color[0] = rdr::Format::RGBA8, t.color_count = 1;
+  for (const Pass& p : passes) renderer_.PreparePipeline(LiquidPassState(p.program, s.liq_layout, p.disc, p.blend, p.mask), t);
+}
+
+namespace {
+
+// S112 OWNPIPES: one liquid pass's state: the disc (indexed strips with restart) or the quad (a four-vertex strip), the item blend (SrcAlpha / InvSrcAlpha, add) or none, the channel mask.
+// ONE function: RecordSweat's make_state records with it and PrepareSweatPipelines declares it, so both name the same pipeline.
+rdr::DrawState LiquidPassState(uint16_t program, uint16_t layout, bool disc, bool blend, uint8_t write_mask) {
+  rdr::DrawState st{};   // DEPARTS: habit 360_HABITS:24; the copy passes draw unblended (the game blends every pass of the node: a plain write there)
+  st.program = program;
+  st.vertex_layout = layout;
+  st.topology = 4;
+  st.primitive_restart = disc ? 1 : 0;
+  st.cull = 0;
+  st.front_face = 1;
+  st.blend[0].write_mask = write_mask;
+  if (blend) {
+    st.blend[0].enable = 1;
+    st.blend[0].src_color = 6, st.blend[0].dst_color = 7, st.blend[0].color_op = 0;   // SrcAlpha, InvSrcAlpha, add
+    st.blend[0].src_alpha = 6, st.blend[0].dst_alpha = 7, st.blend[0].alpha_op = 0;
+  }
+  return st;
+}
+
+}  // namespace
 
 }  // namespace rdr_scene

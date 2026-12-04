@@ -48,6 +48,7 @@
 
 #include "equiv/equiv_api.h"
 #include "equiv/equiv_cov.h"
+#include "headless_start.h"  // QuietProcess, StartToolRuntime (shared with the Bink self-test, src\bink_serve.h)
 
 #ifdef _WIN32
 #include <csignal>
@@ -453,23 +454,12 @@ inline int RunHeadless(const rex::PPCImageInfo& image, const std::filesystem::pa
   std::vector<uint32_t> allow;
   std::string why;
   if (!ReadAllow(REXCVAR_GET(wwe2k14_equiv_allow), plan.builtin, allow, why)) return fail(why);
-  if (game_root.empty()) return fail("no game files (--game_data_root, or game_data\\extracted above the exe)");
-
-  // 1. the SDK's tool mode, then the image
-  auto* runtime = new rex::Runtime(game_root, user_root);  // never destroyed (_Exit)
-  rex::RuntimeConfig config;
-  config.kernel_init = rex::kernel::InitializeKernel;
-  config.tool_mode = true;
-  if (const rex::X_STATUS s = runtime->Setup(std::move(config)); XFAILED(s)) return fail(fmt::format("Runtime::Setup {:08X}", s));
-  if (const rex::X_STATUS s = runtime->LoadXexImage("game:\\default.xex"); XFAILED(s)) {
-    return fail(fmt::format("LoadXexImage(game:\\default.xex) {:08X} (game files: {})", s, game_root.string()));
-  }
+  // 1. the SDK's tool mode, then the image, then the empty indirect-call table (src\headless_start.h, shared with the Bink self-test)
+  auto* runtime = headless::StartToolRuntime(image, game_root, user_root, why);
+  if (!runtime) return fail(why);
 
   // 2. the indirect-call table: the allowlist only (static tier) or every mapping (coverage build: the prologue seam checks)
   auto* dispatcher = runtime->function_dispatcher();
-  if (!dispatcher->InitializeFunctionTable(image.code_base, image.code_size, image.image_base, image.image_size, true)) {
-    return fail("InitializeFunctionTable");
-  }
   auto& mappings = H().mappings;
   for (int i = 0; image.func_mappings && image.func_mappings[i].guest != 0; ++i) {
     if (image.func_mappings[i].host) mappings[uint32_t(image.func_mappings[i].guest)] = image.func_mappings[i].host;
@@ -540,10 +530,8 @@ inline bool MaybeRun(const rex::PPCImageInfo& image, const std::filesystem::path
                      const std::filesystem::path& user_root) {
   const std::string test = REXCVAR_GET(wwe2k14_equiv);
   if (test.empty()) return false;
-  // headless: no Windows error dialog for a fault, no abort() message box / report dialog (REX_FATAL ends in std::abort)
-  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-  _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-  std::signal(SIGABRT, [](int) { std::_Exit(9); });
+  // headless: no Windows error dialog for a fault, no abort() message box / report dialog (REX_FATAL ends in std::abort -> exit 9)
+  headless::QuietProcess();
   REXLOG_INFO("[wwe2k14][equiv] {}: headless tester (no window, GPU, save or game thread)", test);
   const int rc = RunHeadless(image, game_root, user_root, test);
   rex::FlushLogging();

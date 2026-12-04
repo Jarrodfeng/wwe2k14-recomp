@@ -1,0 +1,15 @@
+name = "thread"
+module = "qthread"
+needs = "con"
+errors = ["qthread.ThreadError", "qjobs.JobsError"]
+
+[[usage]]
+order = 64
+text = '''  thread FUNC [--json] | --jobs [FUNC]   WHICH THREAD runs a game function: every thread whose roots reach it, each with how: direct calls up to a
+                                 thread-table entry (CGameMainThread ...), a QUEUED JOB (enqueuer + constructor -> callback -> the queue's runner's
+                                 thread), a draw node's walk key (key-0 walk = main thread; worker key only for the match table's key >= 1 categories),
+                                 a task update; dead ends listed; --jobs = the job index (tools/q/qthread.py, tools/q/qjobs.py)'''
+
+[[route]]
+order = 150
+text = '''- which thread runs a function, a queued job's callback, a draw node's slot (main / worker / parallel draw): thread FUNC; every queued job: thread --jobs'''

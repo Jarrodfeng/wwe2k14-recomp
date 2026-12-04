@@ -70,6 +70,7 @@
 #include "ui_list_rules.h"   // S111 MOUSEBOX review: a UI list's items the cursor cannot rest on
 #include "mouse_script_core.h"  // S111 MOUSEVERBS: the script's mouse verbs (parse, pointer, pixel <-> screen, the event-source gate)
 #include "touch_tap.h"          // S114 TOUCHMENU: the touch tap policy (the slots' press; a non-touch press disarms it)
+#include "mouse_letter_strip.h"  // S112 LETTERTAP: a click / tap on the select screen's letter strip = the letter jump
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus);
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus_log);
@@ -1745,6 +1746,11 @@ class Listener final : public rex::ui::WindowInputListener {
     {  // the button legend's A / B (bottom left), on every screen outside a match
       float ux = 0, uy = 0;
       if (ToUi(e.x(), e.y(), ux, uy) && LegendClick(ux, uy)) return;
+    }
+    {  // S112 LETTERTAP: the SELECT SUPERSTAR letter strip's LT / RT and letters, before every family (only a strip drawn now, of the panel the mouse
+       // drives, while that panel has the input: mouse_letter_strip::At)
+      float ux = 0, uy = 0;
+      if (ToUi(e.x(), e.y(), ux, uy) && mouse_letter_strip::OnClick(ux, uy)) return;
     }
     {  // S111 WIRE: the creation suite (colour square, CAS tabs, editor pages, Create-an-Arena, story, mixin pages)
       float ux = 0, uy = 0;

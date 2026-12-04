@@ -153,7 +153,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
   vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
   pc.clears += LoadClearCount(load_clear_mask, load_clear_depth);  // S102 M1: one per attachment whose load op is CLEAR
   const bool dyn_on = device.caps().dyn_mask != 0;   // S111 DYNSTATE (dyn_state.h): the draw state the pipelines do not bake is set per draw below
-  dyn::Applied dyn_last;                             // what was last set in THIS render pass (nothing yet: the first draw sets all)
+  dyn::Applied dyn_last;                             // what was last set in THIS render pass since the last bind (nothing yet: the first draw sets all)
   dyn::Counts dyn_n;
   // S102 G11 (offline census, rplay --frame-trace FILE): one line per frame-class pass and per draw / clear in it (numbers only). Nothing is recorded differently.
   std::FILE* trace = nullptr;
@@ -248,6 +248,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
         if (cut_plant == 3) continue;  // plant 3: the prepass records nothing (the counters below stay as if it had run: the check compares the picture's fragment count)
         if (twin != pre_pipeline) {
           vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, twin);
+          dyn_last.Bound();   // S112 MALIROWS: the draw below sets every per-draw state again (Arm erratum 3809538: dyn_state.h)
           pre_pipeline = twin;
           ++pc.pipeline_binds;
         }
@@ -500,10 +501,11 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
     if (!pipe_now) continue;  // named by BuildPipeline
     if (pipe_now != bound_pipeline) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_now);
+      dyn_last.Bound();   // S112 MALIROWS: the draw below sets every per-draw state again (Arm erratum 3809538: dyn_state.h)
       bound_pipeline = pipe_now;
       ++pc.pipeline_binds;  // S102 M1
     }
-    if (dyn_on) {  // S111 DYNSTATE: for EVERY draw (two draws on one pipeline differ in exactly this state); only a changed value is a command
+    if (dyn_on) {  // S111 DYNSTATE: for EVERY draw (two draws on one pipeline differ in exactly this state); only a changed value is a command, and after a bind every value (S112 MALIROWS)
       if (af_this || dyn_compare != frame.states[draw.state].depth_compare) {   // a twin: the state it was built from, not the draw op's
         DrawState es = frame.states[draw.state];
         es.depth_compare = dyn_compare;

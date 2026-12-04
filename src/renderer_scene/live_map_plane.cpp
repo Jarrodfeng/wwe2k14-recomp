@@ -183,11 +183,17 @@ bool LiveMapsHook::RecordPlane(const StageCtx& ctx, rdr::FrameBuilder& fb) {
       if (!CasterMeshCasts(frame, uint32_t(&obj - frame.objects.data()), m)) continue;   // S111 SOCKSHADOW: a piece the game hides or detached casts no plane mask either (whatever node the plane pass walks, a piece goes through sub_8259E488)
       std::vector<assets::Matrix>& slots = slots_scratch_;
       slots.clear();
-      for (uint16_t node : m.nodes) {
-        assets::Matrix sk = assets::Identity();
-        if (skin && node < skin_count) std::memcpy(sk.data(), skin[node].m, sizeof(float) * 16);
-        slots.push_back(assets::Mul(sk, world));
-      }
+      ClothCast cast;
+      const uint32_t cloth_obj = uint32_t(&obj - frame.objects.data());
+      const bool cloth_cast = CasterClothRow(frame, cloth_obj, m) && CasterClothCast(ctx, fb, cloth_obj, obj.asset, *cm, m, cast);   // S112 CLOTHSHADOW: the colour pass's pick; S112 CLOTHPUSH: the owner's one pose of the Record
+      if (cloth_cast) {
+        slots.push_back(ClothCastSlot(mirror));   // the posed cloth vertices are the colour pass's game-space positions: the slot cancels the rows' y mirror (the four-bone path: ids 0, weight 1)
+      } else
+        for (uint16_t node : m.nodes) {
+          assets::Matrix sk = assets::Identity();
+          if (skin && node < skin_count) std::memcpy(sk.data(), skin[node].m, sizeof(float) * 16);
+          slots.push_back(assets::Mul(sk, world));
+        }
       if (slots.empty()) continue;
       std::memset(block, 0, sizeof block);
       std::memcpy(block + 0, e2_faults_.plane_eye_ring ? kPlaneEyeRing : in.plane_eye, 16);   // S103 E4: plane_eye_ring plants the ring proxy's point
@@ -216,8 +222,8 @@ bool LiveMapsHook::RecordPlane(const StageCtx& ctx, rdr::FrameBuilder& fb) {
       op.textures = tex_id;
       op.vs_constants = fb.PushConstants(block, sizeof block);
       op.fs_constants = fs_const;
-      op.vertex[0] = {cm->vb, m.vb_offset};
-      op.vertex[1] = {cm->svb, m.sv_offset};
+      op.vertex[0] = cloth_cast ? cast.v0 : rdr::BufferRange{cm->vb, m.vb_offset};
+      op.vertex[1] = cloth_cast ? cast.v1 : rdr::BufferRange{cm->svb, m.sv_offset};
       op.index = {cm->ib, m.ib_offset};
       op.index_32bit = 1;
       op.count = m.index_count;

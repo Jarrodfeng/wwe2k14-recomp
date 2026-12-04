@@ -11,9 +11,11 @@
 // game's own "do not play" path.
 //
 // So: with a replacement file for music id N in <mods>\music\ (N.mp3 / .m4a / .wav / .flac / .wma / .aac, any file
-// Windows' Media Foundation decodes), the hook blanks the name and returns 0 (the game plays nothing for that theme)
-// and starts our file instead when the play method asked (return address 0x82AF1C84). Ours stops when another
-// music event is played, when the match starts (match clock running), or when the in-game sequence ends.
+// Windows' Media Foundation decodes), the hook blanks the name where the music command PREPARES it (return address
+// 0x82AF1C84: no stock media is loaded) and keeps it where the command POSTS it (0x82AF0D74, t_pending):
+// src\entrance_theme.h answers that post with our file (S112 VICTORYTHEME2: ours starts when the game's theme would). Ours
+// stops at the game's own stop of its theme, with that stop's fade (the scene's Stop_All_Audio post, a stop of our emitter:
+// src\entrance_theme.h), at another theme's post, or when the sequence it started in is left.
 // Music ids are written with four digits by the game; the roster's theme id is its character id (343 = Lesnar), so a
 // file is named after the wrestler's id like the trons (343.mp3). Unconfirmed for every wrestler (alternative themes
 // may use other ids): --wwe2k14_music_probe logs every music event name the game builds.
@@ -54,6 +56,7 @@
 #include "music_player_app.h"  // Lane 288: --wwe2k14_music_mix_into_game (the song joins the game's own mix)
 #include "music_slots.h"  // Session 75: new songs in the MUSIC list (their ids play through this player)
 #include "superstars.h"   // Session 98: imported superstars' music ids
+#include "entrance_theme_core.h"  // S112 VICTORYTHEME2: the theme's post / stop decisions
 
 REXCVAR_DECLARE(bool, wwe2k14_entrance_music);
 REXCVAR_DECLARE(double, wwe2k14_entrance_music_volume);
@@ -132,12 +135,16 @@ inline int MusicIdOf(const char* name) {
 struct Command {
   int id = -1;  // -1 = stop
   std::filesystem::path file;
+  uint32_t fade_ms = 0;  // a stop's fade-out (0 = at once); S112 VICTORYTHEME2: the game's own stop fade
 };
 inline std::mutex g_mutex;
 inline std::deque<Command> g_queue;
 inline bool g_worker_started = false;
 inline std::atomic<int> g_playing_id{-1};
 inline std::atomic<bool> g_preview{false};  // lane 281: the playing file is a Create-an-Entrance MUSIC preview (src\music_preview.h)
+inline std::atomic<uint32_t> g_song_emitter{0};  // S112 VICTORYTHEME2: the emitter the game posted our theme on (0 = global)
+// The theme name the music command's post expansion kept for a song of ours (sub_82ACFDE0 hook below -> src\entrance_theme.h).
+inline thread_local char t_pending[48] = {};
 
 // MFPlay talks to its player through a hidden window on the creating thread: the worker is a single-threaded
 // apartment with a message loop (without one the player is created but never starts: run 2523, Session 33).
@@ -146,6 +153,22 @@ inline HANDLE g_wake = nullptr;
 #if !defined(_WIN32)
 inline void Post(Command) {}  // Session 63 (Android port): never reached (FindMusic finds nothing there)
 #else
+// S112 VICTORYTHEME2: a stop of the game's fades out (Stop_All_Audio: 2 s, linear): MFPlay's volume is ramped down over fade_ms while
+// the worker's messages are pumped (MFPlay needs them); a newly posted command cuts the ramp short (the worker's loop takes it next).
+inline void FadeOut(IMFPMediaPlayer* player, uint32_t fade_ms) {
+  float v0 = 1.0f;
+  if (FAILED(player->GetVolume(&v0))) return;
+  const ULONGLONG t0 = GetTickCount64();
+  for (ULONGLONG ms = 0; ms < fade_ms; ms = GetTickCount64() - t0) {
+    player->SetVolume(v0 * (1.0f - float(ms) / float(fade_ms)));
+    const DWORD r = MsgWaitForMultipleObjects(1, &g_wake, FALSE, 10, QS_ALLINPUT);
+    if (r == WAIT_OBJECT_0) return;
+    if (r == WAIT_OBJECT_0 + 1) {
+      MSG m;
+      while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) TranslateMessage(&m), DispatchMessageW(&m);
+    }
+  }
+}
 inline void Worker() {
   const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   IMFPMediaPlayer* player = nullptr;
@@ -166,6 +189,7 @@ inline void Worker() {
         g_queue.pop_front();
       }
       if (player) {
+        if (c.id < 0 && c.fade_ms > 0) FadeOut(player, c.fade_ms);
         player->Stop();
         player->Shutdown();
         player->Release();
@@ -241,19 +265,23 @@ inline bool PreviewIsCurrent() {
   return music_app::g_created.load() && music_app::Active() ? music_app::Player().CurrentKind() == music::Kind::Preview : g_preview.load();
 }
 
-inline void Stop() {
+// fade_ms: the stop's fade-out; 0 = the player's own short stop (the shared player: 20 ms; MFPlay: at once). S112 VICTORYTHEME2:
+// the game's stops pass their own fade (src\entrance_theme_core.h StopFadeMs).
+inline void Stop(uint32_t fade_ms = 0) {
   g_playing_id = -1;
   g_preview = false;
+  g_song_emitter = 0;
   if (music_app::Active()) {  // lane 288: the music player + SDK inject hook (the game's own mix); not the Playlist's song
     if (music_app::g_created.load()) {
-      music_app::Stop(music::Kind::Entrance);
+      music_app::Stop(music::Kind::Entrance, fade_ms ? music::FramesOfMs(fade_ms) : music::kFadeFrames);
       music_app::Stop(music::Kind::Preview);
     }
     return;
   }
-  Post({});
+  Post({-1, {}, fade_ms});
 }
 inline void Play(int id, std::filesystem::path file) {
+  g_song_emitter = 0;
   g_playing_id = id;
   g_preview = false;
   NoteStart();
@@ -279,7 +307,8 @@ inline void PlayPreview(int id, std::filesystem::path file) {
 // Defined in src\music_preview.h (it knows the preview object).
 inline void OnPreviewFrame(uint8_t* base);
 
-// Called from the game's frame (VdSwap): stop ours when the match starts or the in-game sequence ends.
+// Called from the game's frame (VdSwap): the backstop (the game's own stops come first: src\entrance_theme.h): the in-game
+// sequence the song started in is left.
 inline void OnFrame(uint8_t* base) {
   g_base = base;
   UpdateGameVolumeFromAddr(base);
@@ -299,19 +328,11 @@ inline void OnFrame(uint8_t* base) {
     OnPreviewFrame(base);
     return;
   }
-  uint32_t clock = 0, seq = 0;
+  uint32_t seq = 0;
   const bool seq_known = ReadSeq(base, &seq);
-  bool clock_known = false;
-  if (GuestWordReadableFast(0x836F3928)) {
-    uint32_t v;
-    std::memcpy(&v, rex::memory::GuestPtr(base, 0x836F3928), 4);
-    clock = _byteswap_ulong(v), clock_known = true;
-  }
-  const bool mix_on = music_app::Active();  // OFF = exactly the old rule (seq != 9 or the clock runs)
-  const bool stop = music::EntranceShouldStop(mix_on, seq_known, seq, g_start_seq.load(), clock_known, clock);
-  const bool match_started = clock_known && clock > 0;
-  if (stop) {  // states.toml seq / match_clock
-    REXLOG_INFO("[wwe2k14][music] {}: custom theme stops", match_started ? "the match started" : "the in-game sequence ended");
+  const bool mix_on = music_app::Active();  // OFF = the old sequence rule (seq != 9)
+  if (music::EntranceShouldStop(mix_on, seq_known, seq, g_start_seq.load())) {  // states.toml seq
+    REXLOG_INFO("[wwe2k14][music] the in-game sequence ended: custom theme stops");
     Stop();
   }
 }
@@ -319,6 +340,15 @@ inline void OnFrame(uint8_t* base) {
 inline bool ReplayLike() {
   return !rex::cvar::GetFlagByName("wwe2k14_replay_play").empty() ||
          !rex::cvar::GetFlagByName("wwe2k14_reshoot").empty() && rex::cvar::GetFlagByName("wwe2k14_reshoot") != "false";
+}
+
+// The song of ours for a theme id (empty: the game's own theme stays): the switches as at an entrance (Session 33 / 75, lane 282).
+inline std::filesystem::path SongFor(int id) {
+  if (id < 0 || ReplayLike()) return {};
+  const bool on = REXCVAR_GET(wwe2k14_entrance_music);
+  if (!on && !music_slots::Active() && !g_user_playlist_file) return {};
+  if (!on && !music_slots::IsSlotId(id) && id != kUserPlaylistId) return {};  // slots alone: only the new songs' ids (+ USER PLAYLIST)
+  return FindMusic(id);
 }
 
 }  // namespace wwe2k14::entrance_music
@@ -335,7 +365,9 @@ REX_HOOK_RAW(sub_82ACFDE0) {
   // All four call sites pass a 256-byte stack buffer; 48 bytes are plenty for "Play_MUS_0343_0_0" (review fix).
   char buf[48] = {};
   std::memcpy(buf, base + name, sizeof(buf) - 1);
-  const bool play = lr == 0x82AF1C84;
+  const bool play = lr == wwe2k14::entrance_theme::kRetPrepareExpand;  // the music command's prepare (the media load)
+  const bool post = lr == wwe2k14::entrance_theme::kRetPostExpand;     // the music command's post: the theme starts there
+  if (post) t_pending[0] = 0;
   if (stars) {  // "Play_MUS_0397_0_0" -> "Play_MUS_0100_0_0" in the game's own buffer (same length; src\superstars.h)
     const int from = MusicIdOf(buf), to = wwe2k14::superstars::RemapMusic(buf, sizeof(buf));
     if (to >= 0) {
@@ -347,23 +379,21 @@ REX_HOOK_RAW(sub_82ACFDE0) {
     static std::mutex probe_mutex;
     std::lock_guard probe_lock(probe_mutex);
     static std::string last;
-    if (play || last != buf) {
+    if (play || post || last != buf) {
       last = buf;
-      REXLOG_INFO("[wwe2k14][music] event '{}' ({} from 0x{:08X}) frame {}", buf, play ? "play" : "poll", lr,
+      REXLOG_INFO("[wwe2k14][music] event '{}' ({} from 0x{:08X}) frame {}", buf, play ? "play" : post ? "post" : "poll", lr,
                   wwe2k14::g_guest_frame.load());
     }
   }
   if (!on && !slots && !g_user_playlist_file) return;
   const int id = MusicIdOf(buf);
-  if (play && id != g_playing_id.load() && g_playing_id.load() >= 0) Stop();  // the next theme: ours ends
-  if (id < 0 || ReplayLike()) return;
-  if (!on && !wwe2k14::music_slots::IsSlotId(id) && id != kUserPlaylistId) return;  // slots alone: only the new songs' ids (+ USER PLAYLIST)
-  const auto file = FindMusic(id);
+  const auto file = SongFor(id);  // (another theme's post ending ours: src\entrance_theme.h)
   if (file.empty()) return;
+  if (post) {  // S112 VICTORYTHEME2: the name goes on to the post, which src\entrance_theme.h answers with our song
+    std::memcpy(t_pending, buf, sizeof(t_pending));
+    return;
+  }
   base[name] = 0;  // as the game's own "do not play" path: no name, return 0
   ctx.r3.u64 = 0;
-  if (play) {
-    REXLOG_INFO("[wwe2k14][music] theme {} ('{}') muted: {} instead", id, buf, wwe2k14::mods::U8(file.filename()));
-    Play(id, file);
-  }
+  if (play) REXLOG_INFO("[wwe2k14][music] theme {} ('{}') muted: {} instead", id, buf, wwe2k14::mods::U8(file.filename()));
 }

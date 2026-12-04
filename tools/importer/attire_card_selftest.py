@@ -28,7 +28,21 @@ PLANTS = [
     # row 0's ring is the card's `source`, never a line
     ('row0_ring_written', r'for \(size_t k = 1; k < n; \+\+k\)\r?\n    extra\.emplace_back\(kRingKey', 'for (size_t k = 0; k < n; ++k)\n    extra.emplace_back(kRingKey'),
     # writing again must replace the old attire lines
-    ('old_lines_kept_on_write', r'if \(kv\.first != kRingKey && kv\.first != kEntranceKey\) kept\.push_back\(kv\);', 'kept.push_back(kv);'),
+    ('old_lines_kept_on_write', r'if \(kv\.first != kRingKey && kv\.first != kEntranceKey && kv\.first != kNameKey\) kept\.push_back\(kv\);', 'kept.push_back(kv);'),
+    # S112 ATTIRENAME: ... and the old name lines
+    ('old_name_lines_kept', r'if \(kv\.first != kRingKey && kv\.first != kEntranceKey && kv\.first != kNameKey\) kept\.push_back\(kv\);',
+     'if (kv.first != kRingKey && kv.first != kEntranceKey) kept.push_back(kv);'),
+    # a row's name is written
+    ('name_line_not_written', r'!nm\.empty\(\) && nm != DefaultName\(int\(k\)\)\) extra\.emplace_back\(kNameKey', '!nm.empty() && false) extra.emplace_back(kNameKey'),
+    # a name is cut at the cap
+    ('name_not_capped', r'if \(o\.size\(\) > kMaxNameChars\) o\.resize', 'if (false) o.resize'),
+    # a name holds printable ASCII only
+    ('name_not_ascii', r'if \(ch >= 0x20 && ch < 0x7F\) o \+= char\(ch\);', 'o += char(ch);'),
+    # a rename is not a change of his file
+    ('names_make_his_file', r'if \(kv\.first == kRingKey \|\| kv\.first == kEntranceKey\) v\.push_back\(kv\);',
+     'if (kv.first == kRingKey || kv.first == kEntranceKey || kv.first == kNameKey) v.push_back(kv);'),
+    # each seat has its own ten label ids
+    ('seat_label_stride', r'kSeatLabelBase \+ uint32_t\(seat\) \* 10u \+ uint32_t\(k\)', 'kSeatLabelBase + uint32_t(seat) + uint32_t(k)'),
     # a gap ends the rows
     ('gap_does_not_end_rows', r'for \(int k = 1; k < kMaxAttires && !ring\[k\]\.empty\(\); \+\+k\)', 'for (int k = 1; k < kMaxAttires; ++k)'),
     # a row with no ring stops the writer
@@ -41,11 +55,11 @@ PLANTS = [
     ('record_little_endian', r'p\[0\] = uint8_t\(v >> 24\), p\[1\] = uint8_t\(v >> 16\), p\[2\] = uint8_t\(v >> 8\), p\[3\] = uint8_t\(v\);',
      'p[3] = uint8_t(v >> 24), p[2] = uint8_t(v >> 16), p[1] = uint8_t(v >> 8), p[0] = uint8_t(v);'),
     # slot 0 keeps the game's "Original Attire"
-    ('slot0_label_ours', r's == 0 \? kOriginalAttireText : kLabelBase \+ uint32_t\(s\)', 'kLabelBase + uint32_t(s)'),
+    ('slot0_label_ours', r's == 0 \? kOriginalAttireText : SeatLabelId\(id, s\)', 'SeatLabelId(id, s)'),
     # the record's count is at least 1 (a record of 0 slots would offer no attire at all)
     ('record_count_floor_zero', r'  count = std::clamp\(count, 1, int\(kCosSlots\)\);', '  count = std::clamp(count, 0, int(kCosSlots));'),
     # only slots 1..9 are our labels
-    ('label_slot0_answered', r'if \(k < 1 \|\| k >= int64_t\(kCosSlots\)\) return nullptr;', 'if (k < 0 || k >= int64_t(kCosSlots)) return nullptr;'),
+    ('label_slot0_answered', r'return k >= 1;  // \(slot 0 is the game', 'return k >= 0;  // (slot 0 is the game'),
 ]
 
 SAVE_PLANTS = [

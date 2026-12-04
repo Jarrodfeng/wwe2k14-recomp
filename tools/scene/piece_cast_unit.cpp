@@ -7,7 +7,15 @@
 //   2. the rule (piece_row_rule.h PieceRowCasts): undrawn rows do not cast, the EYF row and a mesh with no row do.
 //   3. MeasureCasters over one owner with 4 meshes (body, sock 28, pad 10000, lid 20002): 4 casters with no rows, 2 with the pre-pass's rows.
 // Planted twins (--plant NAME; exit 0 = the twin was caught, as cs1b_unit): ignore_game_hide = rf::Plants().ignore_game_hide (the sock has no row: checks 1 / 3 fail);
-// ignore_detached = rf::Plants().ignore_detached_flag (the pad has no row); caster_rows = MapsFaults::caster_piece_rows_ignored (the old casters: check 3 fails).
+// ignore_detached = rf::Plants().ignore_detached_flag (the pad has no row); caster_rows = MapsFaults::caster_piece_rows_ignored (the old casters: check 3 fails);
+// cloth_cast_identity = g_cloth_plant 4 (LiveMapsHook::ClothCastSlot is the identity: check 4 fails); cloth_push_each = g_cloth_plant 5 (FrontEnd::ClothPosedRange ignores the Record's poses: check 5 fails).
+//   5. S112 CLOTHPUSH: the pose owner (FrontEnd::ClothPosed, which the casters reach through StageCtx::cloth and the colour pass's pose loop takes too) pushes ONE copy of a Rows chunk's pose a
+//      frame: two asks of one frame give one push and one range, a new frame pushes again; with the ring off both asks get the same buffer and nothing is pushed. Through FrontEnd::Record (review):
+//      two caster asks at Stage::Maps (StageCtx::cloth) of a wearer that is frame object 1 behind an undrawn object 0 make ONE push a Record, and each Record its own. (The colour pass's half is
+//      not reached offline: with no effect table the yCh_cloth draw is a counted hole; cloth_rows_unit push.owner checks it asks by the frame object.)
+//   4. S112 CLOTHSHADOW review: a cloth chunk drawn from the game's cloth rows (ClothDraw::Rows) is measured where the colour pass draws it, in a viewer-space frame (every game frame): the colour
+//      pass's vertex is PoseClothFromRows (FrontEnd::Record's pose loop: the game's file-space vertex as it is), which the cloth effect takes as its position (fx_gear.glsl FX_CLOTH);
+//      MeasureCasters' sample (SamplePoint through ClothCastSlot, then the fit's own y mirror, the same slot the draws take) must be that point, not its y mirror.
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -18,11 +26,13 @@
 #include "../../src/renderer_scene/live_maps.h"
 #include "../../src/renderer_scene/piece_row_rule.h"
 #include "../../src/renderer_scene/record_frame.h"
+#include "../../src/renderer_scene/record_io.h"   // IdentityMat4 (S112 CLOTHPUSH review: check 5's Record)
 #include "../../src/renderer_scene/rf_wrestlers.h"
 
 namespace rdr_scene {
 struct LiveMapsTestAccess {
   static bool Measure(LiveMapsHook& h, const SceneFrame& f, uint32_t& n) { float c[3]; float r; return h.MeasureCasters(f, c, r, n); }
+  static bool MeasureAt(LiveMapsHook& h, const SceneFrame& f, float c[3], float& r, uint32_t& n) { return h.MeasureCasters(f, c, r, n); }
 };
 }  // namespace rdr_scene
 
@@ -31,6 +41,21 @@ using namespace rdr_scene;
 namespace {
 
 constexpr int kKeys[4] = {0, 28, 10000, 20002};   // the body, the sock (hidden), the People's Elbow pad (detached), the lid layer (an EYF fade)
+
+// S112 CLOTHPUSH review: a caster pass's ask of the pose owner as LiveMapsHook::CasterClothCast makes it (Stage::Maps, through StageCtx::cloth, before the colour pass), for check 5's Record.
+struct ClothAskHook : StageHook {
+  uint32_t obj = 0, asset = 0, asks = 0;
+  bool ok = false;
+  rdr::BufferRange at{};
+  const char* Name() const override { return "cloth_ask"; }
+  void Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) override {   // the shadow pass's ask, then the rim pass's (live_maps.cpp LiveMapsHook::Record's order): one range
+    if (stage != Stage::Maps || !ctx.cloth || !ctx.frame) return;
+    rdr::BufferRange first{}, second{};
+    ok = ctx.cloth->ClothPosed(fb, *ctx.frame, obj, asset, 10500, 3u, 0u, first) && ctx.cloth->ClothPosed(fb, *ctx.frame, obj, asset, 10500, 3u, 0u, second) &&
+         first.buffer == second.buffer && first.offset == second.offset;
+    asks += 2, at = first;
+  }
+};
 
 // One owner model: 4 skinned yCh_skin meshes of a wrestler entry (src_kind 2), one per key, 3 vertices each (MeasureCasters samples every 8th vertex: 1 sample a mesh).
 assets::Model OwnerModel() {
@@ -114,7 +139,9 @@ const rf::OwnerPieceRow* RowOf(const std::vector<rf::OwnerPieceRow>& rows, unsig
 
 int main(int argc, char** argv) {
   const std::string plant = (argc > 2 && !std::strcmp(argv[1], "--plant")) ? argv[2] : "";
-  if (!plant.empty() && plant != "ignore_game_hide" && plant != "ignore_detached" && plant != "caster_rows") { std::printf("usage: piece_cast_unit [--plant ignore_game_hide|ignore_detached|caster_rows]\n"); return 2; }
+  if (!plant.empty() && plant != "ignore_game_hide" && plant != "ignore_detached" && plant != "caster_rows" && plant != "cloth_cast_identity" && plant != "cloth_push_each") { std::printf("usage: piece_cast_unit [--plant ignore_game_hide|ignore_detached|caster_rows|cloth_cast_identity|cloth_push_each]\n"); return 2; }
+  if (plant == "cloth_cast_identity") g_cloth_plant.store(4);   // S112 CLOTHSHADOW review (cloth_rows.h plant registry: 4): the cast cloth's slot is the identity, check 4 fails
+  if (plant == "cloth_push_each") g_cloth_plant.store(5);       // S112 CLOTHPUSH (plant registry: 5): every ask poses and pushes again, check 5 fails
   rf::Plants().ignore_game_hide = plant == "ignore_game_hide";
   rf::Plants().ignore_detached_flag = plant == "ignore_detached";
   int bad = 0;
@@ -156,6 +183,108 @@ int main(int argc, char** argv) {
     std::printf("      casters' samples: %u with no rows, %u with the pre-pass's rows\n", n_none, n_rows);
     check(ok_none && n_none == 4, "MeasureCasters with no rows: all 4 meshes cast (body, sock, pad, lid)");
     check(ok_rows && n_rows == 2, "MeasureCasters with the rows: the body and the faded lid cast, the hidden sock and the detached pad do not (twin caster_rows: 4)");
+    renderer->WaitIdle();
+  }
+  {   // 4. S112 CLOTHSHADOW review: the cast cloth is where the colour pass draws it
+    assets::Model cloth;
+    cloth.label = "cloth wearer";
+    assets::Material mat;
+    mat.shader = "yCh_cloth";
+    mat.char_part = true;
+    cloth.materials.push_back(mat);
+    assets::Mesh me;
+    me.part = "fringe";
+    me.material = 0;
+    me.skinned = true;
+    me.src_kind = 2;
+    me.src_key = 10500;   // a cloth piece (cloth_rows.h ClothPieceKey)
+    me.src_record = 3;
+    me.vertices.resize(3);
+    for (int i = 0; i < 3; ++i) {
+      assets::Vertex& v = me.vertices[size_t(i)];
+      std::memset(&v, 0, sizeof v);
+      v.pos[0] = float(i), v.pos[1] = 1.f, v.pos[2] = 0.f;   // the bind pose: far from the game's vertices below
+      v.normal[1] = 1.f;
+      v.color = 0xFFFFFFFFu;
+      v.weights[0] = 1.f;
+    }
+    me.indices = {0, 1, 2};
+    cloth.meshes.push_back(me);
+    SceneFrame f = FrameOf(rows, false);
+    f.viewer_space = true;   // record_frame.cpp BuildFrame: every game frame
+    f.cloth_rows.push_back(ClothFrameRow{0u, 10500u, 3u, 0u, 3u});
+    f.cloth_verts.resize(3);
+    for (int i = 0; i < 3; ++i) f.cloth_verts[size_t(i)] = ClothVertex{{5.f + float(i), 7.f, 9.f}, {0.f, 1.f, 0.f}};
+    std::vector<assets::Vertex> want(1, assets::Vertex{});
+    const bool posed = PoseClothFromRows(&f.cloth_rows[0], f.cloth_verts, std::vector<uint32_t>{0u}, want);   // the colour pass's vertex 0 (the chunk's vertex 0 is the file's vertex 0)
+    LiveMapsHook hook(*renderer, [&](uint32_t a) -> const assets::Model* { return a == 0 ? &cloth : nullptr; });
+    uint32_t n = 0;
+    float c[3] = {0, 0, 0}, r = 0;
+    const bool ok = LiveMapsTestAccess::MeasureAt(hook, f, c, r, n);
+    std::printf("      cloth fit: %u sample(s), centre (%.2f, %.2f, %.2f); the colour pass's vertex (%.2f, %.2f, %.2f)\n", n, c[0], c[1], c[2], want[0].pos[0], want[0].pos[1], want[0].pos[2]);
+    check(posed && ok && n == 1 && c[0] == want[0].pos[0] && c[1] == want[0].pos[1] && c[2] == want[0].pos[2] && c[1] == 7.f,
+          "cloth.fit: a Rows cloth chunk is measured at the colour pass's file-space vertex (PoseClothFromRows: the game's vertex as it is), not at its y mirror (the cast's slot cancels the rows' mirror)");
+    {   // 5. S112 CLOTHPUSH: one copy of the pose a frame, made by its owner (the shadow pass's ask, then the rim / plane / colour pass's ask of the same chunk)
+      FrontEnd fe(*renderer);
+      std::vector<std::string> warnings;
+      const int id = fe.AddModel(cloth, warnings);
+      const bool ring_was = g_posed_ring.load();
+      g_posed_ring.store(true);
+      rdr::FrameBuilder fb;
+      fb.Begin(1);
+      rdr::BufferRange a, b, c2;
+      const uint32_t g0 = fb.GeometryBytes();
+      const bool ok_a = id >= 0 && fe.ClothPosed(fb, f, 0u, uint32_t(id), 10500, 3u, 0u, a);
+      const uint32_t g1 = fb.GeometryBytes();
+      const bool ok_b = id >= 0 && fe.ClothPosed(fb, f, 0u, uint32_t(id), 10500, 3u, 0u, b);
+      const uint32_t g2 = fb.GeometryBytes();
+      fb.Begin(2);
+      const uint32_t h0 = fb.GeometryBytes();
+      const bool ok_c = id >= 0 && fe.ClothPosed(fb, f, 0u, uint32_t(id), 10500, 3u, 0u, c2);
+      const uint32_t h1 = fb.GeometryBytes();
+      const uint32_t one = uint32_t(3 * sizeof(assets::Vertex));
+      std::printf("      cloth push: frame 1 asks %d %d, ring bytes %u then %u (offsets %u %u); frame 2 ask %d, ring bytes %u\n", int(ok_a), int(ok_b), g1 - g0, g2 - g1, a.offset, b.offset, int(ok_c), h1 - h0);
+      check(ok_a && ok_b && a.buffer == rdr::kFrameGeometry && b.buffer == a.buffer && b.offset == a.offset && g1 - g0 >= one && g2 == g1 && ok_c && c2.buffer == rdr::kFrameGeometry && h1 - h0 >= one,
+            "cloth.push_once: two asks of one frame for a Rows chunk give ONE push of its pose and the same range (the casters and the colour pass share it); a new frame pushes its own (twin cloth_push_each: two pushes)");
+      g_posed_ring.store(false);
+      fb.Begin(3);
+      rdr::BufferRange d1, d2, e;
+      const uint32_t k0 = fb.GeometryBytes();
+      const bool ok_d = id >= 0 && fe.ClothPosed(fb, f, 0u, uint32_t(id), 10500, 3u, 0u, d1) && fe.ClothPosed(fb, f, 0u, uint32_t(id), 10500, 3u, 0u, d2);
+      check(ok_d && d1.buffer != rdr::kFrameGeometry && d1.buffer != rdr::kNoBuffer && d2.buffer == d1.buffer && fb.GeometryBytes() == k0,
+            "cloth.push_fallback: with no ring room (ring off) every pass of the frame takes the chunk's one cloth buffer, nothing is pushed");
+      check(id >= 0 && !fe.ClothPosed(fb, f, 0u, uint32_t(id), 10500, 3u, 1u, e) && !fe.ClothPosed(fb, f, 0u, uint32_t(id), 10501, 3u, 0u, e),
+            "cloth.push_key: a chunk the model does not have (chunk 1 of a one-chunk mesh, another piece id) is not posed (the caller draws its palette pose)");
+      {   // S112 CLOTHPUSH review: the production entry, FrontEnd::Record (the asks above call the owner directly). Offline the colour pass drops this draw (no effect table: char_hole_no_table), so
+          // what runs is the casters' half: Record hands StageCtx::cloth to Stage::Maps, the shadow and rim asks (two) share ONE push, and the next Record pushes its own (no offset of the last).
+        g_posed_ring.store(true);
+        SceneFrame g = f;
+        g.width = g.height = 64;
+        g.camera.view = IdentityMat4(), g.camera.proj = IdentityMat4();
+        Object undrawn = g.objects[0];
+        undrawn.flags = 0;   // not visible: the wearer is frame object 1 (the index both sides key by)
+        g.objects.insert(g.objects.begin(), undrawn);
+        for (Object& o : g.objects) o.asset = uint32_t(id);
+        g.cloth_rows[0].object = 1u;
+        ClothAskHook ask;
+        ask.obj = 1u, ask.asset = uint32_t(id);
+        g.stage_hooks.push_back(&ask);
+        std::string rerr;
+        uint64_t pushes[2] = {0, 0};
+        bool rec = id >= 0, asked = true, ringed = true;
+        for (int r = 0; r < 2 && rec; ++r) {
+          ask.asks = 0, ask.ok = false;
+          const uint64_t p0 = g_posed_ring_pushes.load();
+          rec = fe.RecordAndDiscard(g, false, rerr);
+          pushes[r] = g_posed_ring_pushes.load() - p0;
+          asked = asked && ask.ok && ask.asks == 2, ringed = ringed && ask.at.buffer == rdr::kFrameGeometry;
+        }
+        std::printf("      cloth push in a Record (two caster asks at Stage::Maps): %llu then %llu push(es)%s%s\n", (unsigned long long)pushes[0], (unsigned long long)pushes[1], rerr.empty() ? "" : "; error: ", rerr.c_str());
+        check(rec && asked && ringed && pushes[0] == 1 && pushes[1] == 1,
+              "cloth.push_record: FrontEnd::Record hands the owner to Stage::Maps (StageCtx::cloth); two caster asks of a Record share ONE push, the next Record pushes its own (twin cloth_push_each: two)");
+      }
+      g_posed_ring.store(ring_was);
+    }
     renderer->WaitIdle();
   }
   std::printf("%s (%d failed)\n", bad ? "FAIL" : "PASS", bad);

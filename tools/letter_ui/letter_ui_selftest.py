@@ -92,6 +92,26 @@ PLANTS = [
     ('list_box_any_kind', UI, r'rows\[k\]\.kind != 0\) \? Box::None : Box::List', 'false) ? Box::None : Box::List'),
     ('list_line_like_regular', UI, r'if \(box == Box::List\) p\.ul_y = p\.row2_y \+ L\.small_ul_dy;', ';'),
     ('list_keys_unknown', UI, r'\{"list_cx", &BoxLayout::list_cx\}, ', ''),
+    # S112 LETTERTAP: the strip's hit areas
+    ('tap_tokens_are_the_spaces', UI, r'if \(i % 2 == 0 && out\.n < kMaxTokens\)', 'if (i % 2 == 1 && out.n < kMaxTokens)'),
+    ('tap_lt_is_a_letter', UI, r'if \(glyphs && i == 0\) t\.dir = -1;', 'if (false) t.dir = -1;'),
+    ('tap_rt_is_lt', UI, r'else if \(glyphs && i == last\) t\.dir = 1;', 'else if (glyphs && i == last) t.dir = -1;'),
+    ('tap_letters_swapped', UI, r't\.letter = i < r\.cur \? prev : i > r\.cur \? next : cur;', 't.letter = i < r.cur ? next : i > r.cur ? prev : cur;'),
+    ('tap_token_not_centred', UI, r't\.x = before \+ r\.adv\[size_t\(i\)\] / 2 - total / 2;', 't.x = before - total / 2;'),
+    ('tap_top_row_clicks', UI, r'a\.y0 = p\.two_rows \? p\.cy : p\.y0\(\)', 'a.y0 = p.y0()'),
+    ('tap_pills_ignored', UI, r'if \(pills\) add\(p\.pill_lx, -1, 0\);', ';'),
+    ('tap_tokens_not_moved_to_the_text', UI, r'add\(p\.text_x \+ tk\.t\[i\]\.x,', 'add(tk.t[i].x,'),
+    ('tap_outside_the_box_hits', UI, r'gx < a\.x0 \|\| gx > a\.x1 \|\| ', ''),
+    ('tap_first_token_always', UI, r'if \(!best \|\| std::fabs\(a\.tk\.t\[i\]\.x - gx\) < std::fabs\(best->x - gx\)\) best', 'if (!best) best'),
+    ('tap_group_scale_ignored', UI, r'return TokenAt\(s\.area, \(lx - s\.ox\) / s\.sx, \(ly - s\.oy\) / s\.sy\);', 'return TokenAt(s.area, lx - s.ox, ly - s.oy);'),
+    ('tap_letter_row_ignores_selectable', JUMP, r'if \(r\.selectable && r\.letter == l\) return r\.index;', 'if (r.letter == l) return r.index;'),
+    # S112 LETTERTAP review: only while the panel has the input; one jump per click
+    ('tap_focus_unsigned', UI, r'int32_t\(focus\) >= int32_t\(level\)', 'focus >= level'),
+    ('tap_any_input_word', UI, r'return input == 2 && ', 'return '),
+    ('tap_second_click_lost', UI, r'return pending \+ kActOne;', 'return fresh;'),
+    ('tap_letter_clicks_add', UI, r'\(pending & kActLive\) && dir != 0 && ', '(pending & kActLive) && '),
+    ('tap_stale_arm_adds', UI, r'if \(pending_live && \(pending & kActLive\)', 'if ((pending & kActLive)'),
+    ('tap_fill_takes_all', UI, r'return ActCount\(w\) > 1 \? w - kActOne : 0;', 'return 0;'),
 ]
 
 # The game side's wiring contracts (each from the listings: LETTERUI.md claims 4 / 5 and the proof listings of sub_823C54C8 / sub_82860CF0).
@@ -121,16 +141,34 @@ CONTRACTS = [
     ('list_mode_gets_the_list_box', r'list_mode \? ListBox\(rows, k\) : SizeFor\(rows, k, has_vs\)'),
     # S112 ABCSCREENS review: the dump reports the GAME's side byte (entry row +2) and the bar slot that side expects; the List box's placement side 0 (s.side) is ours
     ('dump_side_is_the_games_row_byte', r'const int row_side = int\(seats::P\(base, entry \+ 12 \+ 24 \* uint32_t\(k\)\)\[2\]\);\s*const int expect = BarSlotFor\(row_side, list_mode\);'),
+    # S112 LETTERTAP: the hit area is the drawn one: the draw's own context and placement, the tick's run; live only while drawn
+    ('tap_place_is_the_draws_context', r'pub\.strip\.ox = RdF\(base, r3 \+ 192\), pub\.strip\.oy = RdF\(base, r3 \+ 196\), pub\.strip\.sx = RdF\(base, r3 \+ 208\), pub\.strip\.sy = RdF\(base, r3 \+ 212\);'),
+    ('tap_area_is_the_drawn_placement', r'pub\.strip\.area = AreaFor\(p, s\.tokens, s\.pills\);'),
+    ('tap_tokens_from_the_drawn_run', r's\.tokens = TokensFor\(pl\.present, pl\.cur, box, L, run_scale, !pills\);'),
+    ('tap_only_strips_drawn_lately', r'now <= g_pub\[k\]\.frame \+ 2'),
+]
+
+
+# S112 LETTERTAP review: the mouse side's wiring (src/mouse_letter_strip.h): the strip's click is gated by the panel's input and counted per click.
+STRIP = os.path.join(SRC, 'mouse_letter_strip.h')
+STRIP_CONTRACTS = [
+    ('strip_only_while_the_panel_has_the_input',
+     r'letter_ui::MixinHasInput\(mouse_hit::Word\(m \+ letter_ui::kMixinInput\), mouse_hit::Word\(m \+ letter_ui::kMixinFocus\),\s*mouse_hit::Word\(letter_ui::kFocusLevelGlobal\)\)\)\s*continue;'),
+    ('strip_only_the_panel_the_mouse_drives', r'if \(!mouse_grid_core::PadDrives\(mouse_hit::Word\(m \+ mouse_grid_core::kMixinPadMask\), pad\)\) continue;'),
+    ('strip_click_adds_only_to_its_own_live_arm', r'mouse_press::Live\(h\.mixin\) && mouse_press::P\(\)\.ctx_step\.load\(\) == &Step;'),
+    ('strip_click_adds_or_replaces', r'g_act\.compare_exchange_weak\(w, letter_ui::ActAfterClick\(w, live, h\.tok\.dir, h\.tok\.letter\)\)'),
+    ('strip_fill_takes_one_jump', r'g_act\.compare_exchange_weak\(w, letter_ui::ActAfterJump\(w\)\)[\s\S]*?done = letter_ui::ActAfterJump\(w\) == 0;'),
 ]
 
 
 def check_contracts(problems):
-    text = open(GAME, encoding='utf-8', newline='').read()
-    for name, pat in CONTRACTS:
-        ok = re.search(pat, text) is not None
-        print('contract %-44s %s' % (name, 'held' if ok else 'MISSING'))
-        if not ok:
-            problems.append('contract %s: src/letter_ui.h has no match for %s' % (name, pat))
+    for path, rows in ((GAME, CONTRACTS), (STRIP, STRIP_CONTRACTS)):
+        text = open(path, encoding='utf-8', newline='').read()
+        for name, pat in rows:
+            ok = re.search(pat, text) is not None
+            print('contract %-44s %s' % (name, 'held' if ok else 'MISSING'))
+            if not ok:
+                problems.append('contract %s: src/%s has no match for %s' % (name, os.path.basename(path), pat))
 
 
 def find_clang():

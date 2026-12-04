@@ -13,6 +13,7 @@
 
 #include "imgui.h"
 
+#include "../../importer/attire_card.h"  // S112 ATTIRENAME: kMaxNameChars, DefaultName (+ attire_set.h)
 #include "../../importer/attire_set.h"
 
 namespace view {
@@ -27,11 +28,20 @@ struct AttireAsk {
     kPickEntrance,   // pick a pac to be this row's entrance attire
     kClearEntrance,  // forget this row's picked entrance pac
     kRemove,         // remove this row (rows 1.. only)
-    kClose           // DONE: back to the form
+    kClose,          // DONE: back to the form
+    kRename          // S112 ATTIRENAME: OK / Enter in a row's name field (rows 1.. only): `name` = what was typed
   };
   Kind kind = kNone;
   int row = 0;
   bool entrance = false;  // kShow: the entrance column
+  std::string name;       // kRename
+};
+
+// S112 ATTIRENAME: the row whose name is being edited (RENAME pressed: its text field with OK / CANCEL in place of its name line). The importer keeps it.
+struct AttireEdit {
+  int row = -1;  // -1 = none
+  char buf[importer::attires::kMaxNameChars + 1] = {};
+  bool focus = false;  // put the keyboard in the field on the next frame (the phone's keyboard opens)
 };
 
 // The importer window's look, lent to the panel (its slanted button and its red section head).
@@ -43,8 +53,9 @@ struct AttireLook {
 };
 
 // Draws the panel for `list` in a window `w` wide. shown_row / shown_entrance = the cell the preview shows (framed in red); `busy` (a
-// build or a bulk import running) turns every change off. Returns what was pressed (kind kNone = nothing).
-AttireAsk DrawAttires(const AttireLook& look, float w, const importer::AttireList& list, int shown_row, bool shown_entrance, bool busy);
+// build or a bulk import running) turns every change off. `edit` = the row being renamed (opened, cancelled and closed here). Returns what was
+// pressed (kind kNone = nothing).
+AttireAsk DrawAttires(const AttireLook& look, float w, const importer::AttireList& list, int shown_row, bool shown_entrance, bool busy, AttireEdit& edit);
 
 // The name a cell shows: the pac's file name without its folder.
 std::string AttireCellName(const std::string& path);

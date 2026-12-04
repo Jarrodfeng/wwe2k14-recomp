@@ -1,0 +1,29 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true
+# intent: fixed_seed 1, audio_mute on, owner on
+# S112 MINIREFL check, part 1 of 2 (docs\research\s112\MINIREFL.md; report 006: on RAW the floor under the mini-tron showed a repeated copy of
+# the mini-tron screen). Arena 1 = RAW. Bryan (324) enters first with the entrance on, so the camera faces the stage; shots on his tron
+# (+200 / +600), at entrance step 15, then the ring. Part 2 (s112_minirefl_a53.txt) looks at a53's Wall_Tron, the one entrance-look piece
+# the review found the fix newly reaches.
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_minirefl_raw.txt','tools\input_scripts\scenes\s112_minirefl_a53.txt')
+# Question: is the stage floor under the RAW mini-tron free of the repeated screen image (the stage piece blends as the game draws it)?
+on_fail quit
+log bench: start scene s112_minirefl_raw
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_file 324.bik2 3600
+log scene=tron_324
+wait_frames 200
+screenshot mr_t_200
+wait_frames 400
+screenshot mr_t_600
+wait_state entrance_step_0 >=15 3600 2
+log scene=step15
+screenshot mr_s15
+wait_state match_clock >0 30000
+log scene=match
+wait_frames 60
+screenshot mr_m_60
+log bench: done
+wait_frames 10
+quit

@@ -1,0 +1,80 @@
+# harness: flags --wwe2k14_mods=true --wwe2k14_mods_dir=C:\Users\Jarrod\wwe2k14-recomp\out\l303_theme\mods --wwe2k14_entrance_music=true --wwe2k14_music_mix_into_game=true --wwe2k14_music_arena_fx=true --wwe2k14_music_probe=true --wwe2k14_user_playlist=true --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true
+# intent: mods on, user_playlist on
+# S112 custom wrestler theme: the ONE check of VICTORYTHEME2 (entrance), VICTORYMGR (victory, the music manager) and MODVICTORY (the victory loads with
+# the library serving USER PLAYLIST). Notes: docs\research\s112\VICTORYTHEME2.md, VICTORYMGR.md, MODVICTORY.md (main 8d7b403c4).
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_theme_check.txt') -WaitSeconds 2400
+# DATA: the TEST mods folder out\l303_theme\mods = our own synthetic songs (never game files), made by
+#   py tools\audio\music_live_fixtures.py --out out\l303_theme
+# (music\343.wav replaces Brock Lesnar's theme, music id 343; 2 new slots 6001 / 6002; 3 library songs; the real importer's cache).
+# Match: the lesnar_bryan launch, participants 324,343 = slot 0 Daniel Bryan (stock theme, enters first), slot 1 Brock Lesnar (343: custom theme,
+# enters LAST, so his song meets the entrance end's Stop_All_Audio, not another wrestler's Play_MUS_). Entrances are played, not skipped.
+# Finish (s101_sweep_victory / s110_imp_victory mechanism, slots swapped so the custom-theme wrestler wins): slot 1 full momentum + stock, slot 0
+# passive, the CPU Brock pins; G+472 = 0x8376ACCC != 0 is the finish; the winner (0x8376E3EC) is logged. Then the replays and the victory scene.
+# Read in the log: `the game's theme 'Play_MUS_...' plays as custom theme 343`, `the game posted 'Stop_All_Audio': custom theme 343 stops (2000 ms fade)`
+# (entrance end); `the music manager's theme '...' plays as custom theme 343 (..., arena room | dry ...)` and its stop (`fades out over N ms` /
+# `custom theme (manager id ...) ...`); `the game posted '..._Music_Reverb': custom theme follows`; no `[user_playlist]` / XMP stall; the victory loads.
+# Marks: 1 Bryan's segment, 2 Brock's segment, 3 match clock (entrance over), 4 finish, 5 victory +600, 6 victory +1500, 7 end (after the
+# game left the match sequence).
+on_fail quit
+log s112 theme: start
+include boot_to_menu
+wait_file INGAMELUA.PAC 3600
+log s112 theme: match launched
+wait_file 324.bik2 3600
+wait_state entrance_step_0 >=5 7200 2
+log s112 theme: Bryan's own segment (stock theme)
+mark 1 bryan_segment
+wait_state entrance_step_1 >=5 21600 2
+log s112 theme: Brock's own segment (custom theme 343 should play)
+mark 2 brock_segment
+screenshot th1_entrance_start
+wait_state match_clock >0 60000
+log s112 theme: match clock running (entrance over: the Stop_All_Audio stop expected before here)
+mark 3 match_clock
+screenshot th2_entrance_end
+wait_event render roster_ready 2400 optional
+wait_frames 60
+momentum 1 100
+stock 1 1
+passive 0 on
+wait_frames 120
+wait_state 0x8376ACCC !=0 72000 2
+log s112 theme: finish
+log_state 0x8376ACCC
+log_state 0x8376E3EC
+log_state match_clock
+log_state seq
+mark 4 finish
+screenshot th3_finish
+wait_frames 600
+log_state seq
+log_text 8
+screenshot th4_victory_600
+mark 5 victory_600
+wait_frames 900
+log_state seq
+log_text 8
+screenshot th5_victory_1500
+mark 6 victory_1500
+wait_frames 900
+log_state seq
+log_text 8
+screenshot th6_victory_2400
+# Run 7471: the victory (seq 9) still ran at +2400 frames with the manager's song playing; hold until the game leaves the match sequence
+# (the manager's stop / the sequence change), then one press of A at a time if a post-match screen waits for a player.
+wait_state seq !=9 12000 2 optional
+log s112 theme: after the victory (the manager's stop expected by here)
+log_state seq
+log_state menu
+log_text 8
+screenshot th7_after_victory
+press_until_state A seq !=9 10 300 5 if_needed
+wait_frames 600
+log_state seq
+log_state menu
+log_text 8
+screenshot th8_next_screen
+mark 7 end
+log s112 theme: done
+wait_frames 10
+quit

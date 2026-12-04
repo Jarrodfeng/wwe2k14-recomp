@@ -423,4 +423,114 @@ inline BarPlace PlaceBar(const Placed& p, const PieceSizes& n, const BoxLayout& 
   return b;
 }
 
+// ---------------------------------------------------------------------------------------------------------------- the strip's hit areas (S112 LETTERTAP)
+// Jarrod 2026-12-04: a click / tap on the strip's LT / RT turns the letter as the trigger does. The areas come from the SAME numbers the strip is drawn with:
+// RunFor's advances (the string's tokens) and PlaceBox's box. The draw publishes them with its group's place (src\letter_ui.h), the mouse / touch reads them
+// (src\mouse_letter_strip.h).
+// A token of the bottom row: an LT / RT glyph or pill (dir -1 / +1) or a letter shown (the previous, the current, the next).
+struct StripToken {
+  float x = 0;      // its centre: TokensFor = from the text's centre; AreaFor = in the bar group's space
+  int dir = 0;      // -1 LT, +1 RT, 0 a letter
+  char letter = 0;  // the letter (dir 0)
+};
+constexpr int kMaxTokens = 5;  // LT prev CUR next RT
+struct StripTokens {
+  StripToken t[kMaxTokens];
+  int n = 0;
+};
+// The tokens of StripRow2's string, from RunFor's advances. The run alternates token, space, token, ... (RunFor), so the tokens are its even entries; the first /
+// last is the LT / RT glyph when the string carries them, the others are letters in StripRow2's order. None when there is no strip (no current letter).
+inline StripTokens TokensFor(const std::vector<char>& present, char cur, Box box, const BoxLayout& L, float scale, bool glyphs = true) {
+  StripTokens out;
+  const GlyphRun r = RunFor(present, cur, box, L, scale, glyphs);
+  if (r.cur < 0) return out;
+  char prev = 0, next = 0;
+  if (box == Box::Regular) Neighbours(present, cur, prev, next);
+  float total = 0;
+  for (float a : r.adv) total += a;
+  const int last = int(r.adv.size()) - 1;
+  float before = 0;
+  for (int i = 0; i <= last; ++i) {
+    if (i % 2 == 0 && out.n < kMaxTokens) {
+      StripToken& t = out.t[out.n++];
+      t.x = before + r.adv[size_t(i)] / 2 - total / 2;
+      if (glyphs && i == 0) t.dir = -1;
+      else if (glyphs && i == last) t.dir = 1;
+      else t.letter = i < r.cur ? prev : i > r.cur ? next : cur;
+    }
+    before += r.adv[size_t(i)];
+  }
+  return out;
+}
+
+// The strip's area in the bar group's space: the drawn box (two rows: its bottom half, the letters' row; the top row's page text takes no click) and the tokens
+// at their centres (with use_pills the LT / RT are the pills, at their own places).
+struct StripArea {
+  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+  StripTokens tk;
+  bool set = false;
+};
+inline StripArea AreaFor(const Placed& p, const StripTokens& tk, bool pills) {
+  StripArea a;
+  if (tk.n == 0) return a;
+  a.x0 = p.x0(), a.x1 = p.x0() + p.w;
+  a.y0 = p.two_rows ? p.cy : p.y0(), a.y1 = p.y0() + p.h;
+  auto add = [&](float x, int dir, char letter) {
+    if (a.tk.n < kMaxTokens) a.tk.t[a.tk.n++] = StripToken{x, dir, letter};
+  };
+  if (pills) add(p.pill_lx, -1, 0);
+  for (int i = 0; i < tk.n; ++i) add(p.text_x + tk.t[i].x, tk.t[i].dir, tk.t[i].letter);
+  if (pills) add(p.pill_rx, 1, 0);
+  a.set = true;
+  return a;
+}
+// The token under a point of the bar group's space: inside the area, the token whose centre is nearest in x (each token takes the box up to the midpoints with
+// its neighbours, the end ones to the box's ends: the cap beside LT is LT). nullptr = outside / none.
+inline const StripToken* TokenAt(const StripArea& a, float gx, float gy) {
+  if (!a.set || gx < a.x0 || gx > a.x1 || gy < a.y0 || gy > a.y1) return nullptr;
+  const StripToken* best = nullptr;
+  for (int i = 0; i < a.tk.n; ++i)
+    if (!best || std::fabs(a.tk.t[i].x - gx) < std::fabs(best->x - gx)) best = &a.tk.t[i];
+  return best;
+}
+
+// One drawn strip as the draw published it: its panel's input mixin, the place of the group its copies are drawn in (the draw context's origin +192 / +196
+// and scale +208 / +212: a copy's place = origin + its x times the scale) and its area. Layout units (640 x 360).
+struct PlacedStrip {
+  uint32_t mixin = 0;
+  float ox = 0, oy = 0, sx = 1, sy = 1;
+  StripArea area;
+};
+constexpr int kMaxStrips = 6;
+struct StripSet {
+  PlacedStrip s[kMaxStrips];
+  int n = 0;
+};
+// The token under a layout point (640 x 360) of a placed strip: the point taken into the group's space (a scaled or mirrored group too). nullptr = none.
+inline const StripToken* StripTokenAt(const PlacedStrip& s, float lx, float ly) {
+  if (!(std::fabs(s.sx) > 1e-6f) || !(std::fabs(s.sy) > 1e-6f)) return nullptr;
+  return TokenAt(s.area, (lx - s.ox) / s.sx, (ly - s.oy) / s.sy);
+}
+
+// S112 LETTERTAP review: a strip is taken only while its panel's input mixin HAS the input: the mixin tick's own gates (sub_823BD358: the input word +216
+// is 2 and the focus level +212 is at least the global [0x836F3AA4], a signed compare), the same gates its fill and the dispatch of the trigger's LT / RT
+// action sit behind. A strip still drawn under a page or pop-up that holds the input takes no click (it would arm a jump that waits there and fires late).
+constexpr uint32_t kMixinInput = 216, kMixinFocus = 212, kFocusLevelGlobal = 0x836F3AA4;
+inline bool MixinHasInput(uint32_t input, uint32_t focus, uint32_t level) { return input == 2 && int32_t(focus) >= int32_t(level); }
+
+// The click's action, UI thread -> the panel's fill (src\mouse_letter_strip.h), ONE word: bit 31 live, bits 16..23 the jumps still owed, bits 8..15 the
+// letter, bits 0..7 dir + 1. One jump per click: a click on LT / RT while the same one is still owed (its arm still ours and live) adds one, any other click
+// replaces the word; each fill takes one (two quick clicks before a fill = two jumps at two fills).
+constexpr uint32_t kActLive = 0x80000000u, kActOne = 0x10000u;
+constexpr uint32_t PackAct(int dir, char letter) { return kActLive | kActOne | (uint32_t(uint8_t(letter)) << 8) | uint32_t(uint8_t(dir + 1)); }
+inline int ActDir(uint32_t w) { return int(w & 0xFF) - 1; }
+inline char ActLetter(uint32_t w) { return char((w >> 8) & 0xFF); }
+inline uint32_t ActCount(uint32_t w) { return (w >> 16) & 0xFF; }
+inline uint32_t ActAfterClick(uint32_t pending, bool pending_live, int dir, char letter) {
+  const uint32_t fresh = PackAct(dir, letter);
+  if (pending_live && (pending & kActLive) && dir != 0 && (pending & 0xFFFFu) == (fresh & 0xFFFFu) && ActCount(pending) < 0xFF) return pending + kActOne;
+  return fresh;
+}
+inline uint32_t ActAfterJump(uint32_t w) { return ActCount(w) > 1 ? w - kActOne : 0; }
+
 }  // namespace wwe2k14::letter_ui

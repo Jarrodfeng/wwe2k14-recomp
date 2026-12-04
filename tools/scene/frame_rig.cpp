@@ -57,6 +57,7 @@
 #include "../../src/renderer_scene/body_scale.h"   // S103 L9: --body-scale-one
 #include "../../src/renderer_scene/plane_blank_rule.h"   // S103 SLV: g_skip_blank_plane
 #include "../../src/renderer_scene/plane_game_gate.h"   // S103 RML: g_plane_game_no_module / _suppressed (the rig sets them from the capture: the game built no plane module there)
+#include "../../src/renderer_scene/stage_vertex_alpha.h"   // S112 MINIREFL: WWE_RDR_PLANT_STAGE_VTX_OPAQUE (scr_check.py --case stageref --plant)
 #include "../../src/renderer_scene/sampler_table.h"   // S103 B1: the rig-only old-rules plant
 #include <map>
 #include "../../src/renderer_scene/draw_lists.h"
@@ -1387,7 +1388,9 @@ static int RunJob(int argc, char** argv, Shared& sh) {
   const bool lists_hooks = std::getenv("WWE_RDR_RML_LISTS_HOOKS") != nullptr;   // S103 RML (RIG-ONLY): --lists keeps the maps hook on (the props map exists, so the ring mat's light pass is drawn through the kept lists)
   const bool plane_off = std::getenv("WWE_RDR_PLANE_GAME_OFF") != nullptr;                 // S103 RML (RIG-ONLY): the game built no plane module in this capture (wm30: 3 wrestlers; the live path writes the flag from the latch, inputs_contrib.h)
   rdr_scene::g_plane_game_no_module.store(plane_off, std::memory_order_relaxed);
-  const bool b2_plants = fo.plant_old_alpha_ref || fo.plant_cutout_noblend || fo.plant_untested_alpha || fo.plant_mat_plain_when_no_module || fo.plant_mat_reads_mapb || fo.plant_vs_prm_ps_rows || fo.plant_light_stamp_no_mat || plane_off;   // S103: B2 / RML plants change the front end: never served
+  const bool plant_stage_vtx = std::getenv("WWE_RDR_PLANT_STAGE_VTX_OPAQUE") != nullptr;   // S112 MINIREFL planted twin: a stage piece whose only alpha is its vertex colour draws opaque (the binds are cached: never served)
+  rdr_scene::stage_vertex_alpha::g_plant_opaque.store(plant_stage_vtx, std::memory_order_relaxed);
+  const bool b2_plants = fo.plant_old_alpha_ref || fo.plant_cutout_noblend || fo.plant_untested_alpha || fo.plant_mat_plain_when_no_module || fo.plant_mat_reads_mapb || fo.plant_vs_prm_ps_rows || fo.plant_light_stamp_no_mat || plane_off || plant_stage_vtx;   // S103: B2 / RML plants change the front end: never served
   const bool reusable = !b2_plants && !std::getenv("WWE_RDR_STAGE_CULL_FLIP") && !plant_leak && !async_crowd && plant_crowd.empty() && !skip_in_place && !probe && lists_n <= 0 && also_rec.empty() && rearena < 0;
   if (sh.serve && !reusable) { std::fprintf(stderr, "frame_rig: SERVE REFUSED: this job needs a fresh process (async crowd / crowd plant / skip-in-place / particle probe / lists / also-record / plant-leak): run it alone\n"); return 5; }
   if (sh.serve && sh.built && (sh.game != game || sh.use_offline != use_offline || sh.fo_textures != fo.textures || sh.fo_one_layer != fo.plant_one_layer)) {

@@ -174,6 +174,7 @@ struct E2State {
   int liq_fs_copy_q4 = -1;                            // S111 LIQUID4BIT: copy_prev rounding each channel to 1 / 15 (the game's resolve into its k_4_4_4_4 map texture; docs\systems\liquid_map.md section 5a)
   uint16_t liq_prog_sweat = 0, liq_prog_sweat_dim = 0, liq_prog_paste = 0, liq_prog_copy = 0, liq_prog_copy_dim = 0, liq_prog_copy_q4 = 0, liq_layout = 0;
   bool liquid_ready = false;
+  bool liq_programs_ready = false;   // S112 OWNPIPES: the programs / layout above are made (LiveMapsHook::EnsureSweatPrograms; liquid_ready = the meshes and buffers)
   std::unique_ptr<live::PictureCache> liquid_pics;
   // per frame (reset by RecordSweat) and totals (census)
   uint32_t liq_maps_frame = 0, liq_items_frame = 0, liq_published = 0;

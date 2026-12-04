@@ -12,6 +12,7 @@
 //   footer  SUPERSTARS ON / OFF (the launcher's own setting, mirrored through --settings-file) and BUILD INTO GAME with progress
 // Mods are additive (CLAUDE.md): everything is written under the mods folder by the core; game files are only read.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -59,12 +60,23 @@ struct ImporterCtx {
   std::vector<std::function<void()>>* queued = nullptr;
 };
 
+// S112 ATTIRENAME (Jarrod, 2026-12-04: "scale everything down say 20% for the android importer"): the phone's importer is drawn this much smaller than
+// the viewer's own UI scale (one factor at the root: ui.cpp Draw hands it to ApplyStyle, so the fonts, the ImGui style and ImporterCtx::d all take it);
+// every control he touches stays at least kImporterPhoneMinTouch units of the unscaled UI tall (ImporterTouch). The PC: 1.
+constexpr float kImporterPhoneScale = 0.8f;
+constexpr float kImporterPhoneMinTouch = 36.f;
+// The height of a control `h` tall at the importer's scale `d`: on the phone at least kImporterPhoneMinTouch units of the unscaled UI (d is
+// kImporterPhoneScale smaller there), the PC keeps h. Every importer touch target takes it (ui_importer.cpp: SlantButton, which every button of the
+// importer and the ATTIRES panel goes through; the ImGui frame padding; the IN THE MOD PACK rows; the combo lists' rows).
+inline float ImporterTouch(bool phone, float d, float h) { return phone ? std::max(h, kImporterPhoneMinTouch * d / kImporterPhoneScale) : h; }
+
 class ImporterPanel {
  public:
   ImporterPanel();
   ~ImporterPanel();
   void SetHost(ImporterHost* h);
   bool Active() const;
+  float UiScale() const;  // S112 ATTIRENAME: kImporterPhoneScale on the phone, else 1
   void Draw(const ImporterCtx& cx);  // the whole window (inside the ImGui frame)
   // Outside the frame: the first load, bulk steps, the build's end, texture frees. S114 VIEWEROPT: true = the panel changed or still works
   // (the first load, a bulk run, the build, the pack read again, the launcher's switch, the seats, a new message): the viewer draws.

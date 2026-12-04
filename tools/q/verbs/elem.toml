@@ -1,0 +1,15 @@
+name = "elem"
+module = "qelem"
+errors = ["qelem.ElemError"]
+
+[[usage]]
+order = 102
+text = '''  elem writes [--field 120,124,128,132,136] [--name ELEMENT] [--in FUNC] [--draw | --build] [--limit N | --all] [--json]   every write of a menu
+                                    layout element's run-time position / scale words (+120 x, +124 y, +128 z, +132 / +136 scale) through an element
+                                    getter's return: function, +offset, the value the listing stores, its when path, DRAW (reaches the element draw
+                                    dispatch sub_823C54C8) / DRAW-CALLER / OTHER (build, layout, input), the target element (slot, #number, name)
+                                    [C tool]; store out\harness\index\elemwrites.s1.json, built by itself (tools/q/qelem.py)'''
+
+[[route]]
+order = 102
+text = '''- does a menu element MOVE / GROW at run time (who writes its +120 / +124 / scale, from a draw path or a build path): elem writes --name ELEMENT [--draw]'''

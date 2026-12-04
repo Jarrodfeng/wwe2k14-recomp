@@ -1,6 +1,6 @@
 r"""qreadunread (S112 lane READ100): the member units of a page prefix that no code reading covers, settled mechanically or handed to a deep sheet.
 
-    py tools/q/q.py read pick --unread PAGE_PREFIX [--decomp N=3] --out DIR [--store-tool]
+    py tools/q/q.py read pick --unread PAGE_PREFIX [--decomp N=3] --out DIR [--store-tool] [--skip-units N,N..]
     py tools/q/q.py read tool-read PAGE_PREFIX [--dry]
 
 --unread  selects the member units (qclaimview.page_units of every stored page whose name starts with PAGE_PREFIX, as --weak does) that are not note-read,
@@ -134,16 +134,26 @@ def main(cmd, rest):
             else:
                 n = qreadcode.store_tool(rs)
                 print('stored %d tool readings (model %s, batch %s, confidence medium)' % (n, qreadcode.TOOL_MODEL, qreadcode.TOOL_BATCH))
+        tags = None
+        skip = {int(x) for x in (opt('--skip-units') or '').split(',') if x.strip()}
+        if cmd == 'pick' and skip:                         # S112 LISTINGTOPUP: units waiting for their top-up (batch_next passes them; tools\q\qreadtopup.py)
+            held = [u for u in a['rest'] if u in skip]
+            a['rest'] = [u for u in a['rest'] if u not in skip]
+            print('skip: %d unread units left out (--skip-units: their top-up sheet, the full listing, is open or out)' % len(held))
+        if cmd == 'pick':                                  # S112 BATCHPRIO: the priority order, its tier in the batch lines (qprio.py)
+            import qprio
+            ranked = qprio.prioritise(a['rest'], rest)
+            a['rest'], tags = [u for u, _t in ranked], dict(ranked)
         if cmd == 'pick' and '--code-first' in rest:       # S112 FUNCREAD: several small sheets per unit until its read share is reached (qreadparts.py)
             import qreadparts
-            r = qreadparts.write(a['rest'], outdir, ctx, acc, c, units_con, acc.con(), per_part=deep_n, body=int(opt('--body', qreadparts.PART_BODY)))
+            r = qreadparts.write(a['rest'], outdir, ctx, acc, c, units_con, acc.con(), per_part=deep_n, body=int(opt('--body', qreadparts.PART_BODY)), tags=tags)
             print('sheets: %d for %d units (%d functions, at most %d to a sheet; share %s, %s body lines a function), %d batches (qbatches.CODEFIRST_BUDGET), %d bytes = ~%d tokens at %.1f chars per token'
                   ' (labeller prompt and answers not included) -> %s' % (r['sheets'], r['units'], r['funcs'], deep_n, qreadfunc.SHARE, opt('--body', qreadparts.PART_BODY),
                                                                           r['batches'], r['bytes'], int(r['bytes'] / CPT), CPT, outdir))
             print('%d units cannot reach the share at this body depth (their biggest functions are cut): pick again with a larger --body once the rest is read' % r['capped'])
         elif cmd == 'pick':
             import qreadweak
-            nb = qreadweak.write(a['rest'], outdir, ctx, deep=deep_n, why='unread', code_first=False)
+            nb = qreadweak.write(a['rest'], outdir, ctx, deep=deep_n, why='unread', code_first=False, tags=tags)
             total = folder_bytes(outdir, a['rest'])
             print('sheets: %d (deep block of the %d biggest functions), %d batches (qbatches.PER_BATCH / BUDGET), %d bytes = ~%d tokens at %.1f chars per token (labeller prompt and answers not included) -> %s'
                   % (len(a['rest']), deep_n, nb, total, int(total / CPT), CPT, outdir))

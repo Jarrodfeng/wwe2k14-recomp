@@ -99,7 +99,7 @@ KINDS = [
      'game': [{'fn': 0x823B27F0, 'lo': 0x330, 'hi': 0x388, 'mode': 'set', 'why': 'flash_item_draw, before its +3D4 draw'},
               {'fn': 0x82C0F528, 'lo': 0xE30, 'hi': 0xE34, 'mode': 'set',
                'why': "crowd_flash_pass_draw: the mesh's own cull, 1 when its record word +0x8C has bit 0x2 (+E10..+E2C; every flash mesh has it: docs/formats/model_mesh_record.md)"}],
-     'ours': [{'file': 'src/renderer_scene/front_end_flashes.h', 'after': r'DrawFlashesAfterPost\b', 'end': r'rdr::DynamicState\s+dynamic\s*\{\s*\}'}]},
+     'ours': [{'file': 'src/renderer_scene/front_end_flashes.h', 'after': r'DrawFlashesAfterPost\b', 'end': r'rdr::DynamicState\s+dynamic\s*\{\s*\}|return\s+state\s*;'}]},   # S112 OWNPIPES: the state is FrontEnd::FlashState, after the draw
     {'kind': 'lens_element', 'mirror': True, 'base': True, 'fields': FIELDS,
      'what': "the lens flare's element, an in-scene 2D row (category 36)",
      'game': [{'fn': 0x827D5E98, 'lo': 0x508, 'hi': 0x5A0, 'mode': 'set', 'why': 'the lens element draw (z test from the texture index at +598)'},
@@ -176,7 +176,7 @@ KINDS_COVER_A = [
      'game': [dict(SHADOW_FRAME),
               {'fn': 0x82813228, 'lo': 0x9C, 'hi': 0xF4, 'mode': 'set',
                'why': 'circle_shadow_pass_wrapper: blend 1, code 0, z write 0, z test 0, colour mask groups 14 / 15 (not read: slot 13 only)'}],
-     'ours': [{'file': 'src/renderer_scene/live_map_circles.cpp', 'after': r'LiveMapsHook::RecordCircles\b', 'end': r'const\s+uint32_t\s+state_id\s*=\s*fb\.State'}]},
+     'ours': [{'file': 'src/renderer_scene/live_map_circles.cpp', 'after': r'LiveMapsHook::RecordCircles\b', 'end': r'const\s+uint32_t\s+state_id\s*=\s*fb\.State|return\s+state\s*;'}]},   # S112 OWNPIPES: LiveMapsHook::CircleState
     {'kind': 'props_casters', 'mirror': True, 'base': False, 'fields': FIELDS,
      'what': "the props map's casters (sub_827E7F00 at the frame +AC, through the T_ShadowMap pass)",
      'game': [dict(SHADOW_FRAME),
@@ -219,7 +219,7 @@ KINDS_COVER_A = [
      'what': 'the liquid (sweat / blood) map passes (node sub_8279ACD8)',
      'game': [{'fn': 0x8279ACD8, 'lo': 0x44, 'hi': 0xE0, 'mode': 'set',
                'why': 'sweat_map_node_render_entry: cull 0, z test 0, z write 0, blend 1, alpha test 0, stencil 0 (the blend code inherited)'}],
-     'ours': [{'file': 'src/renderer_scene/live_map_sweat.cpp', 'after': r'const\s+auto\s+make_state\s*=', 'end': r'return\s+fb\.State\s*\(\s*st\s*\)'}]},
+     'ours': [{'file': 'src/renderer_scene/live_map_sweat.cpp', 'after': r'const\s+auto\s+make_state\s*=', 'end': r'return\s+fb\.State\s*\(\s*st\s*\)|return\s+st\s*;'}]},   # S112 OWNPIPES: LiquidPassState
     {'kind': 'sprite_2d', 'mirror': False, 'base': False, 'fields': FIELDS,
      'what': "our 2D layer's sprites and text (the game's T_Sprite / T_XfmFont draw sub_82BC4890)",
      'game': [{'fn': 0x82BC4890, 'lo': 0x128, 'hi': 0xDF8, 'mode': 'set',

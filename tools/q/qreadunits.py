@@ -5,7 +5,9 @@ r"""q read pick --units / --no-page (S111 lane PICKUNITS): fact sheets for a NAM
 
 --slim     (S111 PAGEVOTE, qreadvote.py) the header, the stored readings, each function's header line and strings, the callers / callees by page.
 --vote     a `proposed: PAGE (callers 14/16 on page, ...)` line from the page vote of the unit's caller / callee units.
---units    exactly the named units (ids separated by comma / whitespace; @FILE = such a list, `#` comments), in the order given.
+--units    exactly the named units (ids separated by comma / whitespace; @FILE = such a list, `#` comments), in PRIORITY order (S112 BATCHPRIO,
+           qprio.py: entries / dispatchers > ours (in the reach) > cited > the rest; `--from E[,E] [--depth N]` adds the reach's entries, dispatchers and depth;
+           `--order given` keeps the order given).
 --no-page  every unit with a stored reading whose BEST reading (qreadbest.py, through qreadsys.latest_units) names no page: the page map is
            qreadcoverage.page_map (a stored system page, or a page the readings name / a bundle reached), the same map `q read coverage`
            uses for "sit in no page". A unit whose system is `other`, `unknown` or empty and that no bundle reached is selected.
@@ -104,6 +106,9 @@ def main(rest):
         sel = select(c, parse_units(spec) if spec else None, '--no-page' in rest)
     finally:
         c.close()
+    import qprio                                                 # S112 BATCHPRIO: the priority order (before --skip / --n), its tier in the why column
+    why_of = dict(sel)
+    sel = [(u, '%s\t%s' % (t, why_of[u])) for u, t in qprio.prioritise([u for u, _w in sel], rest, qprio.units_reach(rest) if qprio.order_mode(rest) != 'given' else None)]
     total = len(sel)
     skip, n = int(opt('--skip', 0)), opt('--n')
     sel = sel[skip:skip + int(n)] if n else sel[skip:]

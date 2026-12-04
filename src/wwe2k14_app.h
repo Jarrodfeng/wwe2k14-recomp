@@ -34,12 +34,17 @@
 #include "pacing_hooks.h"
 #include "replay_fx_skip.h"  // S110 TABLEFIRE: GBF-3, the skipped replay's effect stops (no toggle)
 #include "flash_edge_fix.h"  // S112 CUTFLASHPOS: GBF-5, the crowd flash screen test and character box at phase 4 too (no toggle)
+#include "caa_edit_fix.h"  // S112 CAARACE: GBF-7 / GBF-8, Create an Arena's edit job on the editor's thread and the part confirm's category (no toggle)
 #include "logo_slots.h"  // S113 LOGOSLOTS: the one switch for the Create-a-Logo slot count (20 or 100), read by every logo-slot family
 #include "logo_slots_file.h"  // S113 LOGOSLOTS-A: the logo file and the save manager at the switch's count (the game's own at 20)
 #include "logo_slots_loaders.h"  // S113 LOGOSLOTS-E: Championship, Arena, the logo list class and the fourth loader at Count() slots
 #include "logo_slots_paint.h"  // S113 LOGOSLOTS-B: the Paint Tool's holder, thumbnails and slot grid at Count() slots (no-ops at 20)
 #include "logo_slots_picker.h"  // S113 LOGOSLOTS-C: the 10-a-page logo picker (vtable 0x82050C50) at Count() slots (20 = the game's own)
 #include "logo_slots_cas.h"  // S113 LOGOSLOTS family D: Create a Superstar's logo loader over Count() slots (20 = the game's own functions)
+#include "logo_store_ext.h"  // S112 LOGOHOOKS: Create a Superstar logos past 2 high / 10 low in a side store + sidecars
+#include "logo_store_catalog.h"  // S112 LOGOCAP: those logos' layers resolved through the parts catalogue (2 / 10 logo entries) in range
+#include "logo_store_side_preview.h"  // S112 LOGOPREVIEW2: the EDIT LAYERS preview of a selected side logo (one texture, a mid-asm hook)
+#include "logo_store_warn.h"  // S112 LOGOWARN: no 6597 / 6598 logo boxes while the logo store's side is on (logo_store_ext::Enabled())
 #include "logo_scale.h"  // S113 LOGOSCALE: a Create a Superstar logo / layer may be stretched up to its stored byte (255), not 210; LOGOEDIT: no stretch cap in Create a Logo (no toggle)
 #include "tiling_hooks.h"
 #include "kernel_overrides.h"
@@ -48,6 +53,7 @@
 #include "power_throttle.h"  // --wwe2k14_eco_qos / --wwe2k14_pack_cores (Session 95, default off)
 #include "image_dump.h"
 #include "equiv/equiv_host.h"  // --wwe2k14_equiv (S111 EQUIV-A): the headless equivalence tester, default off
+#include "bink_serve.h"        // --wwe2k14_bink_selftest (S112 BINKSERVE1): the game's own Bink, headless, default off
 #include "determinism.h"  // --wwe2k14_fixed_seed (Session 8 task 8a)
 #include "slow_frame.h"   // --wwe2k14_slowframe_ms (Session 8 task 12, default off)
 #include "inspector.h"    // --wwe2k14_inspector (Session 8 task 15, default off)
@@ -89,6 +95,7 @@
 #include "scene_live/stage_fx_glue.h"  // S103 C2: wwe2k14::scene_stagefx_glue::Register (the stage's live writers: moving slot worlds, screen rows), wired in OnPostSetup
 #include "scene_live/movie_planes_tap.h"  // S103 P4: the movie planes from guest memory (Active(), the store); the flush call is in d3d_textures.h
 #include "scene_live/picture_hooks.h"  // S103 PN3: the texture handle birth / death hooks of the stream-free picture source (--wwe2k14_rdr_picture_source, dev only, default off)
+#include "scene_live/caa_overlay_hooks.h"  // S112 CAAFLASH: the Create-an-Arena placement overlay's fetch-14 bind notes (post-hooks on sub_822B79B8 / sub_822B5298; both builds)
 #include "scene_live/screen_planes_glue.h"  // S103 M: wwe2k14::scene_screens_glue::Register (the stage screens' live pictures), wired in OnPostSetup
 #include "scene_live/weapon_glue.h"  // S103 PW-1: scene_weapons_glue::Register (the weapon manager's slots), wired in OnPostSetup
 #include "scene_live/inputs_glue.h"  // S103 A: RegisterInputs (the scene's run-time inputs read outside the walks: post settings S, model alpha), wired in OnPostSetup
@@ -112,6 +119,8 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
 #include "motion_fix.h"     // --wwe2k14_fix_secondary_motion (Session 27.5: Cena's title at 60 fps, default off)
 #include "camera_cut_hold.h"  // --wwe2k14_fix_camera_cut (S112 CUTGLITCH: no in-between camera at a cut of a 30 fps scene shown at 60)
 #include "gfx_menu.h"       // GRAPHICS menu in the Options (Session 28)
+#include "jukebox_play.h"   // S112 JUKEPLAY: custom tracks ticked on the jukebox's CUSTOM MUSIC tab play in the menus; PLAY previews them
+#include "music_singleton.h"  // GBF-6 (game bug fix, no toggle): a USER PLAYLIST that ended by itself frees the XMP player singleton
 #include "dlc.h"            // --wwe2k14_dlc: the player's DLC packs (Session 32, default off)
 #include "seats.h"            // S110 SEAT-B: the library's residents seated at boot (hooks: DSBD, ENEX BIN, table 102, text find, availability; sslib: mount)
 #include "superstars_save.h"  // S105 IMP / S110 SEAT-B: after the game's own new-DLC pass the residents are seated (seats::AfterRowPass)
@@ -856,6 +865,8 @@ class Wwe2k14App : public rex::ReXApp {
   void OnPostInitLogging() override {
     // S111 EQUIV-A: --wwe2k14_equiv runs the headless tester here (before any window, runtime or game thread) and exits.
     if (wwe2k14::equiv::MaybeRun(PPCImageConfig, game_data_root(), user_data_root())) return;
+    // S112 BINKSERVE1: --wwe2k14_bink_selftest decodes one tron and one stage movie through the game's own Bink, headless, and exits.
+    if (wwe2k14::bink::MaybeRun(PPCImageConfig, game_data_root(), user_data_root())) return;
     // Session 73: the black box first, and its crash recorder before the SDK's fault handler (runtime set-up).
     wwe2k14::blackbox::Open();
     wwe2k14::blackbox::InstallCrashRecorder();
@@ -1117,6 +1128,11 @@ class Wwe2k14App : public rex::ReXApp {
     wwe2k14::slot_handover::Install(user_data_root());  // S110 SEAT2: the side record + per-character state files beside the save
     wwe2k14::seat_bind::Install(user_data_root());  // S110 SEAT3: the guests' EV files beside the save (before dlc::Install mounts them)
     wwe2k14::logo_slots_file::Install(user_data_root());  // S113 LOGOSLOTS-A: the logo files on disk decide the logo slot count with the switch (before the game starts)
+    wwe2k14::jukebox_custom::Install(user_data_root());  // S112 JUKEBOX: the CUSTOM MUSIC tab's choice lives beside the save (<user data>\music\jukebox_custom.txt)
+    wwe2k14::mouse_jukebox::g_arrow_source = &wwe2k14::jukebox_header::ArrowsForMouse;  // S112 JUKEHEAD: the header arrows' hit boxes for the jukebox mouse / touch family
+    wwe2k14::mouse_letter_strip::g_strip_source = &wwe2k14::letter_ui::StripsForMouse;  // S112 LETTERTAP: the letter strip's hit areas for the select screen's mouse / touch
+    wwe2k14::mouse_letter_strip::g_jump = &wwe2k14::letter_jump::JumpForMouse;  // S112 LETTERTAP: a strip click's jump (the trigger's own OnTrigger, or OnLetter)
+    wwe2k14::logo_store_ext::Install(user_data_root());  // S112 LOGOHOOKS: the logo sidecars' folder (superstars\logos) and the guest pictures
     wwe2k14::letter_jump::Install();  // S110 LETTER: one line saying whether the select screen's letter jump is on
     wwe2k14::roster_abc::Install();  // S110 DLCRANK / S112 ABCTABS: one line saying whether the select lists are alphabetical
     wwe2k14::touch_padvis::Install();  // S114 PADVIS: the menu touch's switch and its mode step (Android only; nothing elsewhere)

@@ -161,7 +161,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
     begin.pClearValues = clears;
     vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
     const float half_factor_x = factor_x * 0.5f, half_factor_y = factor_y * 0.5f;
-    dyn::Applied half_dyn;   // S111 DYNSTATE: what was last set in this render pass
+    dyn::Applied half_dyn;   // S111 DYNSTATE: what was last set in this render pass since the last bind
     dyn::Counts half_dn;
     VkPipeline bound_pipeline = VK_NULL_HANDLE;
     uint32_t bound_dynamic = ~0u, bound_textures = ~0u;
@@ -181,6 +181,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
       }
       if (pipe != bound_pipeline) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        half_dyn.Bound();   // S112 MALIROWS: the draw below sets every per-draw state again (Arm erratum 3809538: dyn_state.h)
         bound_pipeline = pipe;
         ++pc.pipeline_binds;
       }

@@ -48,4 +48,33 @@ inline bool HoldAtCut(float t, float pose_t, const float prev[3], const float no
   return d2 > lim * lim;
 }
 
+// S112 CUTSTUTTER3 (docs\research\s112\CUTSTUTTER3.md): the scene cameras' odd keys are the cubic (Catmull-Rom) midpoints of the even keys around
+// them, odd t = (-e[t-3] + 9 e[t-1] + 9 e[t+1] - e[t+3]) / 16 (offline scan of the player's Season0N / Winning0N Camera01 tracks: 1039 of the 1050
+// odd frames beside a cut that turn over 1 degree off their evens' midpoint turn 1/16 of the cut; 1 of 292,702 odd frames away from cuts). So a
+// cut between two evens also reaches the odd frame BESIDE it: the still shot swings 1/16 of the cut's turn away from the new shot one frame before
+// it and past it one frame after (up to 10.8 degrees), with the eye still, so HoldAtCut does not see it. The console never shows those frames.
+// ev = the eye at the four evens around odd time t (t0 - 2, t0, t0 + 2, t0 + 4; t0 = the even frame below t). A cut = two evens farther apart than
+// two frames of the largest real move.
+inline bool CutInWindow(const float ev[4][3]) {
+  const float lim = 2.0f * kCutUnitsPerFrame;
+  for (int k = 0; k < 3; ++k) {
+    float d2 = 0.0f;
+    for (int i = 0; i < 3; ++i) d2 += (ev[k + 1][i] - ev[k][i]) * (ev[k + 1][i] - ev[k][i]);
+    if (d2 > lim * lim) return true;
+  }
+  return false;
+}
+
+// One update's decision: HoldAtCut (the eye jumped: the odd frame between the cut's evens), or, with the evens read (ev not null), an odd time within
+// one console step of the pose shown last whose cubic window holds a cut. True = keep the pose shown last (the even frame the console shows).
+inline bool HoldOdd(float t, float pose_t, const float prev[3], const float now[3], const float (*ev)[3]) {
+  if (HoldAtCut(t, pose_t, prev, now)) return true;
+  if (ev == nullptr || !(t >= 0.0f) || !(t < 1.0e6f)) return false;
+  const float t0 = 2.0f * std::floor(t * 0.5f);
+  if (!(t - t0 > 0.0f)) return false;            // an even frame: never changed
+  const float dt = t - pose_t;
+  if (!(dt > 0.0f) || dt > 2.0f) return false;   // a restart, a jump back, or a gap longer than one console step
+  return CutInWindow(ev);
+}
+
 }  // namespace wwe2k14::camera_cut

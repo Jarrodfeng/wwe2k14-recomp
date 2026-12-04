@@ -46,9 +46,11 @@
 #include "step_rate.h"   // --wwe2k14_step_hz (Session 19 item 10, default off)
 #include "discord_status.h"  // --wwe2k14_discord (Session 33 item 3, default off)
 #include "entrance_music.h"  // --wwe2k14_entrance_music (Session 33 item 5, default off)
+#include "entrance_theme.h"  // S112 VICTORYTHEME2: our theme answers the game's own theme post and ends at its stop
 #include "user_playlist.h"   // lane 282: USER PLAYLIST plays the mods folder's songs (XMP play request)
 #include "music_picker.h"    // lane 291: the USER PLAYLIST song picker (the console Guide's part)
 #include "music_preview.h"   // lane 281: custom songs in the Create-an-Entrance MUSIC preview
+#include "victory_theme.h"   // S112 VICTORYMGR: a custom theme the music manager plays (the winner's) answers the manager as its own
 #include "ultrawide.h"       // --wwe2k14_aspect (Session 33 item 6, default off)
 #include "perf_report.h"  // --wwe2k14_perf_report (Session 20 item 9, default off)
 #include "half2_hooks.h"  // SDK gpu_native_half2 (Session 48, Half 2: the game's D3D library draws; default off)
@@ -393,6 +395,7 @@ inline void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped
   entrance_music::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0));  // no-op unless a custom theme plays
   user_playlist::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0));  // no-op unless the user playlist plays
   music_picker::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0));  // lane 291: closes the picker when the game leaves its sequence
+  victory_theme::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0));  // no-op unless a manager theme of ours plays (S112 VICTORYMGR)
   ultrawide::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0), g_guest_frame);  // no-op at 16:9
   perf_report::OnFrame();  // no-op unless --wwe2k14_perf_report (after step_rate: its scene flags)
   ProfilerOnSwap();

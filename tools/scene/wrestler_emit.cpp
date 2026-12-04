@@ -866,6 +866,23 @@ static int SelfTest() {
           Check(we2.RecordCanName(0x3000), "CMB fix 4 control: a plain unverified link still falls back to the slot key");
           rdr_scene::namedfail::Clear();
         }
+        {  // S112 ALTINVIS review: a body the game built from its /CASD/ parts (SubmitSlotKey parts_built; its slot key is then 0) is named by NO route in Collect: a verified body link of its
+           // stock key (13102, CM Punk: the route the slot key does not cover) writes nothing (pac 0, the GuestModel rows draw it), and RecordCanName agrees. The control: the same body built from its pac.
+          for (int parts = 0; parts < 2; ++parts) {
+            rdr_scene::namedfail::Clear();
+            WrestlerContributor wp;
+            wp.SubmitModelLink(0x3000, 13102, 0x1, 0x2, 0x3, {});   // (the link resets the node count: skin after it)
+            SubmitSkinDrawn(wp, 0x3000, 0, 4, pb.data(), 3);
+            wp.SubmitSlotKey(0x3000, parts ? 0u : 13102u, 0, 0, parts != 0);
+            wp.VerifyBodyLink(0x3000, true);
+            const bool can_p = wp.RecordCanName(0x3000);   // (before the Emit: a body link counts only for the latch it was verified in)
+            Counters cp;
+            SceneTables tp = EmitAt(wp, cp, 3);
+            const AssetRef* ap = tp.objects.size() == 1 ? &tp.assets[tp.objects[0].asset] : nullptr;
+            if (parts) Check(!can_p && ap && ap->pac == 0, "ALTINVIS: a parts-built body with a verified body link of its stock key is not named (Collect writes pac 0, RecordCanName false: the GuestModel rows draw it)");
+            else Check(can_p && ap && tp.Str(ap->pac) == "pac\\ch\\ch131.pac", "ALTINVIS control: the same body built from its pac is named from ch131 by its body link");
+          }
+        }
         rdr_scene::namedfail::Clear();
       }
       WrestlerContributor w5;  // latest count, not a high-water mark
