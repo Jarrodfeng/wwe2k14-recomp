@@ -6,11 +6,15 @@
 # CMake user package registry, so the PC game build can never find it.
 #   -SourceRoot <worktree>: build that SDK worktree (S93) in out/android/sdk-build-arm64-wt (or -BuildDir), installing to the shared prefix
 #   -KeepGoing: ninja -k 0 (build every file it can; lists all failures in one pass while porting)
-param([Parameter(Mandatory)][string]$Run, [switch]$Reconfigure, [int]$Jobs = 12, [switch]$KeepGoing, [string]$AllowBranch = '', [string]$SourceRoot = '', [string]$BuildDir = '')
+param([string]$Run = '', [switch]$Reconfigure, [int]$Jobs = 0, [switch]$KeepGoing, [string]$AllowBranch = '', [string]$SourceRoot = '', [string]$BuildDir = '')
+. "$PSScriptRoot\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('Run') 'pwsh -NoProfile -File tools\android\build_sdk_android.ps1 -Run NAME [-Reconfigure] [-AllowBranch BRANCH]'
 . "$PSScriptRoot\env.ps1"
 $ErrorActionPreference = 'Continue'
 . "$ProjectRoot\tools\runlock.ps1"
 . "$ProjectRoot\tools\harness\folderlock.ps1"
+. "$PSScriptRoot\..\harness\thread_share.ps1"
+. "$PSScriptRoot\..\admit\Admit.ps1"
 
 $sdk   = "$ProjectRoot\thirdparty\rexglue-sdk-src"
 $build = if ($BuildDir) { $BuildDir } elseif ($SourceRoot) { "$($AndroidDirs.SdkBuild)-wt" } else { $AndroidDirs.SdkBuild }
@@ -28,6 +32,10 @@ $lock = Enter-RunLock -Name "build_sdk_android.ps1 $Run" -Mode Build
 # lock (tools\harness\folderlock.ps1): build_apk.ps1 (no run lock since S110) and build_game_android.ps1 read it.
 try { $dirLock = Enter-FolderLocks -Write @($inst) -Name "build_sdk_android.ps1 $Run" }
 catch { Exit-RunLock $lock; "build_sdk_android.ps1: REFUSED, nothing built: $($_.Exception.Message)"; exit 6 }
+if ($Jobs -lt 1) {   # S112 RELEASEONE: its share of the threads, as far as memory admits (tools\harness\thread_share.ps1 Request-ShareJobs; was a fixed 12). Exit 75: not admitted
+    try { $Jobs = Request-ShareJobs -Lock $lock -Who "build_sdk_android.ps1 $Run" -Kind cc.sdk }
+    catch { Exit-FolderLocks $dirLock; Exit-RunLock $lock; "build_sdk_android.ps1: NOT BUILT, nothing compiled: $($_.Exception.Message)"; exit 75 }
+}
 try {
 $t0 = Get-Date
 "== SDK android build $Run, $(Get-Date -Format 'yyyy-MM-dd HH:mm'), SDK $(git -C $sdk log --oneline -1)" | Out-File $log
@@ -49,6 +57,7 @@ if ($Reconfigure -or -not (Test-Path "$build\CMakeCache.txt")) {
 $ninjaArgs = if ($KeepGoing) { @('--', '-k', '0') } else { @() }
 & $CMake --build $build --target install -j $Jobs @ninjaArgs *>&1 | Out-File $log -Append
 $code = $LASTEXITCODE
+Release-BuildParallel   # the compile queue's hold ends with the compiles
 "sdk android build exit: $code  elapsed: $([int]((Get-Date) - $t0).TotalSeconds)s  log: $log"
 Get-Content $log | Select-String ': error|FAILED|error:|undefined symbol' | Select-Object -First $(if ($KeepGoing) { 80 } else { 30 }) |
     ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) }

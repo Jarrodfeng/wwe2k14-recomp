@@ -6,7 +6,8 @@
 Checks (exit 1 and one FAIL line each when wrong):
   - every activity's configChanges holds all the bits a running game must survive (SDL cannot rebuild its activity);
   - android:hasFragileUserData is on: uninstalling asks to keep the data (the saves live in the app's files folder);
-  - versionCode is the one android\\VERSION gives and above 18, the last hand-set code: a lower one fails to install as an update;
+  - versionCode is the one android\\VERSION gives and above 502 (android-v0.5.2, the highest code the old three-part sum shipped): a lower
+    one fails to install as an update;
   - versionName is android\\VERSION;
   - the native libraries the activities load are in lib/arm64-v8a (Session 98: libviewer.so for ViewerActivity too);
   - the signing key's SHA-256 is tools\\android\\signing_fingerprint.txt: an APK from another key fails to install as an update,
@@ -21,7 +22,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-LAST_HAND_SET_CODE = 18
+# S112 HOTFIXVER: the highest versionCode ever shipped, android-v0.5.2 under the old sum major*10000 + minor*100 + patch (18 was the last
+# hand-set one before that). Every code the four-part rule gives from android-v0.5.2 on (5020) is above it.
+LAST_SHIPPED_CODE = 502
 ACTIVITIES = ('LauncherActivity', 'GameActivity', 'TouchEditActivity', 'ViewerActivity')  # Session 98: + the Arena Viewer
 # Session 98 (Arena Viewer phone port, stage C): the native libraries every APK must carry (each activity's getLibraries()).
 LIBRARIES = ('libc++_shared.so', 'librexruntime.so', 'libmain.so', 'liblauncher.so', 'libviewer.so')
@@ -35,14 +38,17 @@ CONFIG_BITS = {
 
 
 def version_code(version: str) -> int:
-    """android-vMAJOR.MINOR.PATCH -> major*10000 + minor*100 + patch (the same sum as build_apk.ps1)."""
-    m = re.fullmatch(r'android-v(\d+)\.(\d+)\.(\d+)', version)
+    """S112 HOTFIXVER (Jarrod: hotfixes get a real four-part number): android-vMAJOR.MINOR.PATCH[.HOTFIX] (HOTFIX 1-9, absent = 0)
+    -> major*100000 + minor*1000 + patch*10 + hotfix. The one rule: build_apk.ps1 and bump_version.ps1 ask `--version-code`;
+    tools\\build_stamp.cmake (WWE2K14_BUILD_APK) carries the same sum, tools\\android\\test_version_code.py holds the two together."""
+    m = re.fullmatch(r'android-v(\d+)\.(\d+)\.(\d+)(?:\.([1-9]))?', version)
     if not m:
-        raise ValueError(f'android\\VERSION is not android-vMAJOR.MINOR.PATCH: {version!r}')
-    major, minor, patch = (int(g) for g in m.groups())
+        raise ValueError(f'android\\VERSION is not android-vMAJOR.MINOR.PATCH[.HOTFIX] (hotfix 1-9): {version!r}')
+    major, minor, patch = (int(g) for g in m.groups()[:3])
+    hotfix = int(m.group(4) or 0)
     if minor > 99 or patch > 99:
         raise ValueError(f'android\\VERSION: minor and patch must stay under 100: {version!r}')
-    return major * 10000 + minor * 100 + patch
+    return major * 100000 + minor * 1000 + patch * 10 + hotfix
 
 
 def parse_manifest(text: str):
@@ -90,8 +96,8 @@ def check_manifest(text: str, version: str, release: bool = False) -> list:
     code = int_value(manifest.get('versionCode', ''))
     if code != want_code:
         fails.append(f'versionCode is {code}, android\\VERSION gives {want_code}')
-    if code is None or code <= LAST_HAND_SET_CODE:
-        fails.append(f'versionCode {code} is not above {LAST_HAND_SET_CODE}: it would not install as an update')
+    if code is None or code <= LAST_SHIPPED_CODE:
+        fails.append(f'versionCode {code} is not above {LAST_SHIPPED_CODE}: it would not install as an update')
     name = str_value(manifest.get('versionName', ''))
     if name not in ((version,) if release else (version, version + '-streamfree')):   # S103 ANS: -streamfree marks a stream-free DEV test APK only; a release APK (--release) says exactly android\\VERSION
         fails.append(f'versionName is {name}, android\\VERSION says {version}')
@@ -189,7 +195,24 @@ def check_signature(apk: str, tools: Path) -> list:
     return []
 
 
+def code_command(version: str) -> int:
+    """S112 HOTFIXVER: `check_apk.py --version-code android-vX.Y.Z[.H]` prints the versionCode (exit 0); exit 2 = not a version,
+    exit 3 = not above LAST_SHIPPED_CODE (it would not install over a shipped APK)."""
+    try:
+        code = version_code(version)
+    except ValueError as e:
+        print(f'check_apk: {e}')
+        return 2
+    if code <= LAST_SHIPPED_CODE:
+        print(f'check_apk: versionCode {code} from {version} is not above {LAST_SHIPPED_CODE}: it would not install as an update')
+        return 3
+    print(code)
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == '--version-code':
+        return code_command(sys.argv[2])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('apk')
     ap.add_argument('--build-tools', required=True, help="the Android SDK's build-tools folder (aapt, apksigner)")

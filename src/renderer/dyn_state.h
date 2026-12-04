@@ -35,11 +35,18 @@ enum Group : uint32_t {
 struct Report {
   bool ext1 = false, feature1 = false;                                                   // VK_EXT_extended_dynamic_state listed / extendedDynamicState
   bool ext3 = false, blend_enable = false, blend_equation = false, write_mask = false;   // VK_EXT_extended_dynamic_state3 listed / its three colour blend bits
+  uint32_t vendor = 0;                                                                   // VkPhysicalDeviceProperties::vendorID
 };
+
+// Arm (Mali): S112 MALIROWS2. A Mali-G610 on driver r38p1 stayed black (boot check ROWS BLACK, 2D rows drawn, picture 0,0,0) on v0.5.2, which already
+// re-set every state after each bind (Arm's own workaround for erratum 3809538): dynamic cull / depth are not trusted on Arm at all. Our own S93 GPU matrix
+// (docs\research\gpu_matrix_s93.md, quirks row 8: "Arm / Qualcomm EDS1 off") said so and v0.4.6's DYNSTATE never applied it. Arm bakes every state, as v0.4.5.
+inline constexpr uint32_t kVendorArm = 0x13B5;
 
 // The groups in use: what the device has, and the caller allows (RendererOptions::dynamic_state; a harvest of the pipeline seed allows none).
 inline uint32_t MaskOf(const Report& r, uint32_t allowed) {
   uint32_t m = 0;
+  if (r.vendor == kVendorArm) return 0;
   if (r.ext1 && r.feature1) m |= kRaster;
   if (r.ext3 && r.blend_enable && r.blend_equation && r.write_mask) m |= kBlend;
   return m & allowed;

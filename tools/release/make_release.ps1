@@ -220,6 +220,8 @@ $commit = (git rev-parse --short HEAD).Trim()
 $build = Join-Path $R 'out\release\build'
 . "$R\tools\env.ps1" *> $null
 . "$R\tools\runlock.ps1"
+. "$PSScriptRoot\..\harness\thread_share.ps1"
+. "$PSScriptRoot\..\admit\Admit.ps1"
 $sdkCmake = (Select-String -Path "$R\out\build\win-amd64-release\CMakeCache.txt" -Pattern '^rexglue_DIR:PATH=(.*)$').Matches[0].Groups[1].Value
 if ($GuestProfdata) { "profile: guest code$(if (-not $GuestProfileNarrow) { ' and our sources' }) from $GuestProfdata (clean build)" }
 $lock = Enter-RunLock -Name "make_release $Version"
@@ -230,8 +232,12 @@ try {
     cmake --preset win-amd64-release -B $build -DWWE2K14_RELEASE=ON "-DWWE2K14_VERSION_SUFFIX=$suffix" "-Drexglue_DIR=$sdkCmake" @baseCfg *>&1 | Out-File $log
     if ($LASTEXITCODE) { Fail "configure failed (see $log)" }
     Test-ConfiguredFlags $build 'base'
-    cmake --build $build -j 16 *>&1 | Out-File $log -Append
+    # S112 RELEASEONE: each build asks the compile queue for all the threads (the exclusive hold) and runs what memory admits (was a fixed 16); the hold ends
+    # with that build (the viewer build below takes its own)
+    try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version" -Kind cc.game_src } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
+    cmake --build $build -j $jobs *>&1 | Out-File $log -Append
     if ($LASTEXITCODE) { Fail "build failed (see $log)" }
+    Release-BuildParallel
     $staleBase = if ($GuestProfdata) { Get-ProfileStaleCount $log } else { 0 }   # review 8: the log also holds the wide build, counted apart below
     foreach ($dll in Get-ChildItem "$env:REXSDK\bin\rex*.dll") { Copy-Item $dll.FullName (Join-Path $build $dll.Name) -Force }
     # Session 98 (Jarrod: "Obviously we'll need to add those to the PC build"): the Arena Viewer / Superstar Importer. Our own code; it reads the player's files at run time.
@@ -239,9 +245,11 @@ try {
     if ($LASTEXITCODE) { Fail "wwe2k14_assets.exe failed (see $log)" }
     Copy-Item (Join-Path $R 'out\tools\wwe2k14_assets.exe') (Join-Path $build 'wwe2k14_assets.exe') -Force
     if ($V3Exe -and $V3Narrow) {
-        & py "$R\tools\perf\guest_variant_exe.py" --name v3 --variant $(if ($profFull) { "pgouse+v3" } else { "v3" }) $(if ($profFull) { "--profdata", $profFull }) --tus all --jobs 16 --build-dir $build --dlls $build `
+        try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version v3 (generated code)" -Kind cc.generated } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
+        & py "$R\tools\perf\guest_variant_exe.py" --name v3 --variant $(if ($profFull) { "pgouse+v3" } else { "v3" }) $(if ($profFull) { "--profdata", $profFull }) --tus all --jobs $jobs --build-dir $build --dlls $build `
             --out (Join-Path $build 'v3') --exe-name wwe2k14_v3.exe *>&1 | Out-File $log -Append
         if ($LASTEXITCODE) { Fail "wwe2k14_v3.exe failed (see $log)" }
+        Release-BuildParallel
         Copy-Item (Join-Path $build 'v3\exe\wwe2k14_v3.exe') (Join-Path $build 'wwe2k14_v3.exe') -Force
         # Its own map, kept here and never zipped: a crash line's wwe2k14_v3.exe+0x... offset means nothing against wwe2k14.map.
         Copy-Item (Join-Path $build 'v3\exe\wwe2k14_v3.map') (Join-Path $build 'wwe2k14_v3.map') -Force
@@ -254,8 +262,10 @@ try {
             @wideCfg *>&1 | Out-File $log -Append
         if ($LASTEXITCODE) { Fail "wwe2k14_v3.exe configure failed (see $log)" }
         Test-ConfiguredFlags $buildV3 'v3'
-        cmake --build $buildV3 --target wwe2k14 -j 16 *>&1 | Out-File $log -Append
+        try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version v3" -Kind cc.game_src } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
+        cmake --build $buildV3 --target wwe2k14 -j $jobs *>&1 | Out-File $log -Append
         if ($LASTEXITCODE) { Fail "wwe2k14_v3.exe build failed (see $log)" }
+        Release-BuildParallel
         Copy-Item (Join-Path $buildV3 'wwe2k14.exe') (Join-Path $build 'wwe2k14_v3.exe') -Force
         # Its own map, kept here and never zipped: a crash line's wwe2k14_v3.exe+0x... offset means nothing against wwe2k14.map.
         Copy-Item (Join-Path $buildV3 'wwe2k14.map') (Join-Path $build 'wwe2k14_v3.map') -Force

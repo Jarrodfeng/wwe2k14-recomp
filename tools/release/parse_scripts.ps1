@@ -2,7 +2,7 @@
 # A planted file with a syntax error (-Plant) must make this exit 1.
 param([switch]$Plant)
 $here = $PSScriptRoot
-$files = @('make_release.ps1', 'release.ps1', 'pgo_build.ps1', 'prove_build_flags.ps1', 'release_configure_args.ps1') | ForEach-Object { Join-Path $here $_ }
+$files = @('make_release.ps1', 'release.ps1', 'pgo_build.ps1', 'prove_build_flags.ps1', 'release_configure_args.ps1', 'release_android.ps1', 'bump_version.ps1') | ForEach-Object { Join-Path $here $_ }
 if ($Plant) {
     $bad = Join-Path ([System.IO.Path]::GetTempPath()) 'parse_scripts_planted.ps1'
     Set-Content -LiteralPath $bad -Value 'if ($x -eq 1 { "missing paren" }'

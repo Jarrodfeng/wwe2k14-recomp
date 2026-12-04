@@ -30,7 +30,7 @@ param([string]$Run = '002', [string]$Preset = 'win-amd64-release', [string]$Allo
       [double]$LockWaitMinutes = 3, [double]$LockMaxMinutes = 30,
       [switch]$Symbols, [switch]$NoSymbols, [switch]$GuestLines, [string]$Root = '',
       # S106 C4: tools\exe\lane_exe.ps1 builds a lane's / commit's exe in a slot worktree under a BUILD-class hold (it replaces no exe any game runs from), with its own -j.
-      [ValidateSet('Exclusive', 'Build')][string]$LockMode = 'Exclusive', [int]$Jobs = 16)
+      [ValidateSet('Exclusive', 'Build')][string]$LockMode = 'Exclusive', [int]$Jobs = 0)   # -Jobs 0: the share, as far as memory admits (S112 RELEASEONE, tools\harness\thread_share.ps1 Request-ShareJobs; exit 75 = the compile queue refused, nothing built)
 # S103 WTG: the tree this script builds is the one it lives in (or -Root), never a hardcoded path (a worktree build used to build the MAIN tree silently).
 if (-not $Root) { $Root = Join-Path $PSScriptRoot '..' }
 if (-not (Test-Path -LiteralPath $Root -PathType Container)) { "build.ps1: -Root $Root is not a folder"; exit 2 }
@@ -135,6 +135,8 @@ if (-not $env:REXSDK -or -not (Test-Path -LiteralPath "$env:REXSDK\bin")) {
     exit 6
 }
 . "$repo\tools\runlock.ps1"
+. "$PSScriptRoot\harness\thread_share.ps1"   # this script's own tree (a slot -Root may be an older commit without it)
+. "$PSScriptRoot\admit\Admit.ps1"
 $ErrorActionPreference = 'Continue'
 Set-Location $repo
 # Session 90 guard: no hard-coded 0xE0000000+ host offset (it is 0x1000 on Windows only; the phone read every TRUE
@@ -150,6 +152,10 @@ catch {
     "build.ps1: NOT BUILT, the run lock was not free within $LockWaitMinutes min ($($_.Exception.Message)). Quit the " +
         "game that holds it (a live game: game_quit), or wait longer with -LockWaitMinutes N (no-progress wait) or -LockMaxMinutes N (total, with -QueueAware)."
     exit 4
+}
+if ($Jobs -lt 1) {   # S112 RELEASEONE: its share of the threads, as far as memory admits (was a fixed 16). A given -Jobs is used as given (lane_exe passes tip_exe's admitted count)
+    try { $Jobs = Request-ShareJobs -Lock $lock -Who "build.ps1 $Preset $Run" -Kind cc.game_src }
+    catch { Exit-RunLock $lock; "build.ps1: NOT BUILT, nothing compiled: $($_.Exception.Message)"; exit 75 }
 }
 $buildExit = 0
 try {
@@ -177,6 +183,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
 $global:LASTEXITCODE = 1
 cmake --build "out/build/$Preset" -j $Jobs *>&1 | Out-File $log
 $buildExit = $LASTEXITCODE
+Release-BuildParallel   # the compile queue's hold ends with the compiles
 if (-not (Test-Path -LiteralPath $log)) { "build.ps1: no build log was written ($log): reporting failure"; $buildExit = 1 }
 "build exit: $buildExit  elapsed: $([int]((Get-Date) - $t0).TotalSeconds)s"
 

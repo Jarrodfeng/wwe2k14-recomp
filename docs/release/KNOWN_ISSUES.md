@@ -75,8 +75,8 @@
   `--wwe2k14_mem_unbound=false` in Settings -> Advanced (extra flags) to get the console's layout back, and please send a report.
 - Phones (v0.5.0): your saves, mods and user files move to a WWE 2K14 folder in Downloads (or a folder you pick) on the first start of this
   version. Checked on my own phone; to be safe, keep a copy of your saves before updating, and send a report if anything is missing afterwards.
-- Phones with Mali graphics (Mali-G610, realme / MediaTek Mali-G57): a black screen from boot. v0.5.2 applies Arm's own workaround for
-  the driver fault behind it (and v0.5.1 stopped asking for the low-latency display mode); neither is confirmed on such a phone yet. If it
+- Phones with Mali graphics (Mali-G610, realme / MediaTek Mali-G57): a black screen from boot on graphics drivers r38 to r44. v0.5.2.1 sets
+  the drawing state the way v0.4.5 did on every Mali phone (Arm's own recommended way); not confirmed on such a phone yet. If it
   still happens, please send the report zip (it records the screen setup).
 - Typing on the PC keyboard into the game's name fields was tested in the championship name; other fields use the
   same on-screen keyboard. Keyboard layouts other than US English type what their keys show, but only the characters

@@ -14,7 +14,9 @@
 # (PC with --wwe2k14_test_no_interlock=true: ~1 owned draw a frame vs ~140; tools\native\owned_verdict.py "MOSTLY
 # REFUSED") - the arc's other parts run. Install the APK first: pwsh -File tools\android\build_all.ps1 -Run X -Install
 # (or adb install -r out\android\apk\wwe2k14-android-dev.apk).
-param([Parameter(Mandatory)][int]$First, [string[]]$Only = @('arc', 'off', 'none', 'tag'))
+param([int]$First, [string[]]$Only = @('arc', 'off', 'none', 'tag'))
+. "$PSScriptRoot\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('First') 'pwsh -NoProfile -File tools\android\s80_phone_check.ps1 -First N [-Only arc,off,none,tag]'
 $root = 'C:\Users\Jarrod\wwe2k14-recomp'
 Set-Location $root
 $match = "--wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=56 --wwe2k14_launch_participants=139,103 " +

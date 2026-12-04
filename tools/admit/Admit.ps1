@@ -180,10 +180,21 @@ function Get-AdmitCfgTimeoutS {
   return 1800
 }
 
+function Get-AdmitKindSlots([string]$Kind) {
+  # S112 RELEASEONE review: the kind's max_slots in admit.json ($env:WWE_ADMIT_CONFIG when set); 0 = not known. admit never grants a hold more than this, so
+  # a want above it only raises the minimum the queue waits for (tools\harness\thread_share.ps1 Request-ShareJobs caps its want here)
+  try {
+    $f = if ($env:WWE_ADMIT_CONFIG) { $env:WWE_ADMIT_CONFIG } else { Join-Path $PSScriptRoot 'admit.json' }
+    $v = (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json).kinds.(Resolve-AdmitKind $Kind).max_slots
+    if ($null -ne $v -and [int]$v -gt 0) { return [int]$v }
+  } catch { }
+  return 0
+}
+
 function Request-BuildParallel {
   # -Interactive: a person is waiting (keeps the caller's short limit); otherwise the limit is at least the queue's own (admit.json timeout_s)
   # S109 GATE: -Interactive is kept for the callers' signature. S111 ADMITWAIT: -TimeoutS too: admit waits until admitted (admit.json timeout_s is the cap)
-  param([Parameter(Mandatory = $true)][int]$Want, [string]$Kind = 'cc.tool', [int]$TimeoutS = 0, [switch]$Interactive)
+  param([Parameter(Mandatory = $true)][int]$Want, [string]$Kind = 'cc.tool', [int]$TimeoutS = 0, [switch]$Interactive, [int]$Min = 0)   # -Min: the fewest compiles the caller can start with (0 = the queue's quarter of the want)
   $maxHoldS = 900   # a detached hold never outlives 15 minutes (a script run by hand in a long-lived shell)
   $graceS = 30; $gv = 0; if ([int]::TryParse([string]$env:WWE_ADMIT_GRACE_S, [ref]$gv) -and $gv -ge 0) { $graceS = $gv }   # (S106 C5: a test shortens it)
   $boundS = [int][Math]::Ceiling(1.1 * (Get-AdmitCfgTimeoutS)) + $graceS   # admit answers within the queue's cap + its last ask (S111: never the caller's T: admit waits past it)
@@ -202,7 +213,7 @@ function Request-BuildParallel {
   if ($env:WWE_NO_ADMIT -eq '1') { return $Want }
   $exe = Get-AdmitExe
   if (-not $exe) { Write-AdmitNotInstalled (Get-AdmitExePath); return $Want }
-  $min = [int][Math]::Ceiling($Want / 4.0)
+  $min = if ($Min -ge 1) { [Math]::Min($Min, $Want) } else { [int][Math]::Ceiling($Want / 4.0) }
   $saved = Get-Variable -Name LASTEXITCODE -Scope Global -ValueOnly -ErrorAction SilentlyContinue
   try {
     $k = Resolve-AdmitKind $Kind

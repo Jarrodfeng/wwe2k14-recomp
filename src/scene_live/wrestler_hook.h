@@ -424,15 +424,22 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
                     obs, names[int(why)]);
       }
     }
-    // S112 ALTINVIS: a slot character built from its /CASD/ parts (char+5072; SlotKeyOf gave it no key): the contributor names no chNNN.pac for it. One line per (slot, character), first 32.
-    const bool parts_built = scene_on && slot >= 0 && slotkey::BuiltFromCasd(rd, slot_ch);
-    if (parts_built) {
-      static std::atomic<uint32_t> last_ch[9];
-      static std::atomic<uint32_t> lines{0};
-      if (last_ch[slot].exchange(slot_ch, std::memory_order_relaxed) != slot_ch && lines.fetch_add(1, std::memory_order_relaxed) < 32) {
-        uint32_t k44 = 0;
-        ReadWord(slot_ch + 44, k44);
-        REXLOG_INFO("[scene][live] slot {} char 0x{:08X} key {}: built from its /CASD/ parts (char+5072 set): no chNNN.pac names it, the game's own rows draw it", slot, slot_ch, k44);
+    // S112 ALTINVIS2 (docs\systems\wrestler_model_naming.md): the loader the game used for this slot's model (slot_key.h BodyRoute: the route word sub_8258C288 records). A body built from
+    // parts (route 1 created-superstar loader, 2 /CASD/ loader; SlotKeyOf gave it no key) is named from no chNNN.pac by any route of the contributor. One line per (slot, character, route), the first
+    // 48 of each kind: a parts-built line has its own budget, so a Royal Rumble's stock entrants (one line each) cannot use up the line that tells a report's route 1 from route 2.
+    const int route = scene_on && slot >= 0 ? slotkey::BodyRoute(rd, slot_ch) : -1;
+    const bool parts_built = route == slotkey::kRouteCreated || route == slotkey::kRouteCasd;
+    if (scene_on && slot >= 0 && slot < 9) {
+      static std::atomic<uint64_t> last[9];
+      static std::atomic<uint32_t> lines{0}, parts_lines{0};
+      const uint64_t sig = (uint64_t(slot_ch) << 8) | uint64_t(uint8_t(route));
+      if (last[slot].exchange(sig, std::memory_order_relaxed) != sig && (parts_built ? parts_lines : lines).fetch_add(1, std::memory_order_relaxed) < 48) {
+        const uint32_t d = slotkey::CharModelDesc(rd, slot_ch);
+        uint32_t k28 = 0, k92 = 0, c5076 = 0, c5072 = 0;
+        if (d) ReadWord(d + 28, k28), ReadWord(d + 92, k92);
+        ReadWord(slot_ch + 5076, c5076), ReadWord(slot_ch + 5072, c5072);
+        REXLOG_INFO("[scene][live] slot {} char 0x{:08X} body route {} ({}): desc 0x{:08X} loaded key {} chosen key {}, char+5076 {} char+5072 {}{}", slot, slot_ch, route, slotkey::RouteName(route), d,
+                    k28, k92, c5076, c5072, parts_built ? ": built from parts, no chNNN.pac names it, the game's own rows draw it" : "");
       }
     }
     // S110 SEATREL: the slot's descriptor for EVERY keyed slot (not only under the attire latch above): the file note is per descriptor (model_file_note.h)

@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.5.2.1
+
+**v0.5.2.1: a hotfix for the two big reports on v0.5.2: the black screen on Mali phones, and invisible alternate attires.**
+
+A small hotfix ahead of the next update, made from your reports the same evening. Neither fix has been seen on the reporters' phones yet: if either is still wrong for you, please send it with Report a problem.
+
+### Fixed
+
+- **An alternate attire built from a template was still invisible in matches.**
+  What you saw: a superstar wearing an alternate or template attire you made was invisible in the ring, even after v0.5.2's fix. Cause:
+  my renderer guessed from the superstar's number which file his body came from, and v0.5.2's fix only caught one of the game's ways of
+  building a body from Create a Superstar parts. Fix: my renderer now follows the game's own record of how it built each body, so every
+  way is covered at once. Built from the game's code, not seen in game yet.
+
+### Android
+
+- **Black screen from boot on Mali phones with older graphics drivers.**
+  What you saw: on phones with an Arm Mali GPU on graphics drivers r38 to r44 (for example a Mali-G610 on a Dimensity 7200) the game stayed
+  black from the title on, even on v0.5.2. Cause: since v0.4.6 the game sets a few drawing settings for each draw, and these Mali drivers
+  lose them when the drawing setup changes; v0.5.2's workaround was not enough on them. Fix: on every Mali phone those settings are part of
+  the drawing setup again, as in v0.4.5, Arm's own recommended way. Not seen on such a phone yet; if it is still black for you, please send
+  the report zip.
+- **Invisible alternate attires:** a superstar wearing an alternate or template attire you made is no longer invisible in matches (the
+  same fix as on PC). Built from the game's code, not seen in game yet.
+
 ## v0.5.2
 
 **v0.5.2: as many 256x256 logos as you like on a created superstar, your own music in the Jukebox, no more stuck victory with your own music, cloth that really swings, and the Mali black screen.**

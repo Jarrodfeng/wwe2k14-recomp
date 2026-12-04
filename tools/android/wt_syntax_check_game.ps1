@@ -4,7 +4,9 @@
 # A source that has no statement in that build yet (added after its last configure) borrows main.cpp's flags (the line says so).
 #   pwsh -NoProfile -File tools\android\wt_syntax_check_game.ps1 -Worktree <path> [-Files main.cpp,renderer_scene\arena_ours.cpp]
 #   -Files default: every src\ file in CMakeLists.txt's WWE2K14_SOURCES.   Exit code = number of files with an error.
-param([Parameter(Mandatory = $true)][string]$Worktree, [string[]]$Files = @())
+param([string]$Worktree = '', [string[]]$Files = @())
+. "$PSScriptRoot\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('Worktree') 'pwsh -NoProfile -File tools\android\wt_syntax_check_game.ps1 -Worktree <path> [-Files main.cpp,...]'
 $main = 'C:\Users\Jarrod\wwe2k14-recomp'
 . "$main\tools\android\env.ps1" *> $null
 . "$main\tools\env.ps1" *> $null

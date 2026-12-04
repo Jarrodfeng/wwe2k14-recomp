@@ -2,8 +2,10 @@
 # installs its APK, runs the route with run.ps1 and samples the load with sample.ps1. Results: py tools\android\demo_fps.py
 # <runs> --marks and samples_report.py per run. Keep runs short (Jarrod: 2 minutes unattended).
 #   pwsh -File tools\android\ab.ps1 -First 031 -Apks out\android\apk\b32_base.apk,out\android\apk\b31_waitfix_faultfix.apk -Rounds 2 -Bench match
-param([Parameter(Mandatory)][int]$First, [Parameter(Mandatory)][string[]]$Apks, [int]$Rounds = 2,
+param([int]$First, [string[]]$Apks = @(), [int]$Rounds = 2,
       [ValidateSet('match', 'entrance')][string]$Bench = 'match', [int]$Seconds = 120, [string]$ExtraArgs = '')
+. "$PSScriptRoot\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('First', 'Apks') 'pwsh -NoProfile -File tools\android\ab.ps1 -First 031 -Apks A.apk,B.apk [-Rounds 2] [-Bench match]'
 . "$PSScriptRoot\env.ps1"
 $Apks = @($Apks | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # pwsh -File passes a list as one string
 $benches = @{

@@ -76,34 +76,7 @@ struct Java {
 
 int g_game_fd = -1;  // the launcher's own read of the picked game file
 
-// The newest Android release in GitHub's release list (tags "android-vX.Y.Z"; pre-releases count: the Android builds
-// are playtest pre-releases, Jarrod 2026-10-28) against ours. PC releases (vX.Y.Z) are never offered to the phone.
-launcher::UpdateInfo ReadAndroidRelease(const std::string& body, const std::string& current) {
-  static constexpr const char* kPrefix = "android-";
-  auto number = [](const std::string& tag) { return tag.rfind(kPrefix, 0) == 0 ? tag.substr(8) : std::string(); };
-  launcher::UpdateInfo u;
-  u.state = launcher::UpdateInfo::kLatest;
-  try {
-    const auto list = nlohmann::json::parse(body);
-    std::string best;
-    for (const auto& r : list) {
-      const std::string tag = r.value("tag_name", "");
-      if (r.value("draft", false) || number(tag).empty()) continue;
-      if (best.empty() || launcher::IsNewer(number(tag), number(best))) {
-        best = tag;
-        u.tag = tag, u.name = r.value("name", ""), u.url = r.value("html_url", ""), u.notes = r.value("body", "");
-        u.asset_name = u.asset_url = u.asset_sha256 = "", u.asset_size = 0;
-        launcher::PickAsset(r, "wwe2k14-android-", ".apk", u);  // Session 81: the APK the app installs
-      }
-    }
-    if (!best.empty() && launcher::IsNewer(number(best), number(current))) u.state = launcher::UpdateInfo::kAvailable;
-  } catch (const std::exception&) {
-    u.state = launcher::UpdateInfo::kFailed, u.error = "GitHub's answer could not be read";
-  }
-  if (u.state == launcher::UpdateInfo::kAvailable && u.url.rfind("https://github.com/", 0) != 0)
-    u.state = launcher::UpdateInfo::kFailed, u.error = "unexpected release address";
-  return u;
-}
+// (ReadAndroidRelease, the phone's pick from GitHub's release list, lives in src\launcher\update_check.h since S112 HOTFIXVER.)
 
 }  // namespace
 
@@ -369,7 +342,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_jarrodfeng_wwe2k14_LauncherActi
   if (e.kind == Event::kUpdate) {
     const int status = std::atoi(e.b.c_str());
     if (status == 404) e.update.state = launcher::UpdateInfo::kLatest;
-    else if (status == 200) e.update = ReadAndroidRelease(e.a, g_version);
+    else if (status == 200) e.update = launcher::ReadAndroidRelease(e.a, g_version);
     else e.update.state = launcher::UpdateInfo::kFailed, e.update.error = status ? "GitHub answered " + e.b : "GitHub could not be reached";
     e.a.clear();
   }

@@ -28,10 +28,12 @@
 # (tools\build_sdk.ps1 -Pin) and is NOT wired into make_release.ps1 here.
 # Exit codes: 0 ok, 2 bad arguments, 3 failure, 4 lock timeout, 5 build / configure failed, 6 DLLs missing, 7 another pgo_build on this
 # worktree+stage, 9 a game runs from the staged folder. Last line on success: PGO_BUILD_EXE <path>.
-param([Parameter(Mandatory)][ValidateSet('gen', 'use', 'lto')][string]$Stage,
+param([ValidateSet('gen', 'use', 'lto')][string]$Stage = '',
       [string]$Worktree = 'C:\Users\Jarrod\wwe2k14-recomp\thirdparty\sdk-wt\s95-pgo', [string]$Name = '',
       [string]$ProfdataRuntime = '', [string]$ProfdataGpu = '', [int]$Jobs = 8, [int]$LtoJobs = 8,
       [switch]$ConfigureOnly, [switch]$NoCache, [switch]$Reconfigure, [double]$LockWaitMinutes = 60, [string]$Log = '')
+. "$PSScriptRoot\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('Stage') 'pwsh -NoProfile -File tools\release\pgo_build.ps1 -Stage gen|use|lto [-Worktree PATH] [-Name NAME]'
 $ErrorActionPreference = 'Continue'
 $R = 'C:\Users\Jarrod\wwe2k14-recomp'
 $SdkSrc = "$R\thirdparty\rexglue-sdk-src"

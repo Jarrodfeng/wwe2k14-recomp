@@ -44,10 +44,13 @@ struct Guest {
   bool Read(uint32_t a, uint32_t& v) const { auto it = m.find(a); if (it == m.end()) return false; v = it->second; return true; }
   uint32_t Desc(uint32_t s) const { return ctx + 864 + 80 * s; }
   // S110 DESCKEY: the character's own 192-byte model descriptor, [[0x837635A4] + 8] + 192 i (+52 loaded, +92 chosen key), found through char+3760
-  static constexpr uint32_t kMgr = 0x44000000, kArr = 0x45000000;
+  // S112 ALTINVIS2: + the route words [[mgr + 24] + 4 i] (0 = the stock reader built slot i; sub_8258C288) and the slot count [mgr + 28]
+  static constexpr uint32_t kMgr = 0x44000000, kArr = 0x45000000, kRoutes = 0x46000000;
   static uint32_t MDesc(uint32_t i) { return kArr + 192 * i; }
   void Model(uint32_t ch, uint32_t i, uint32_t key) { W(ch + 3760, i); W(MDesc(i) + 52, 1); W(MDesc(i) + 92, key); }
-  void Init() { W(kRowsRoot, rows); W(kMatchCtx, ctx); W(kSlotMgrWord, kMgr); W(kMgr + 8, kArr); for (uint32_t r = 0; r < 43; ++r) W(rows + 148 + 56 * r + 16, 0); }
+  void Route(uint32_t i, uint32_t r) { W(kRoutes + 4 * i, r); }
+  void Init() { W(kRowsRoot, rows); W(kMatchCtx, ctx); W(kSlotMgrWord, kMgr); W(kMgr + 8, kArr); W(kMgr + 24, kRoutes); W(kMgr + 28, kDescCount); for (uint32_t i = 0; i < kDescCount; ++i) Route(i, 0);
+                for (uint32_t r = 0; r < 43; ++r) W(rows + 148 + 56 * r + 16, 0); }
   void Row(uint32_t r, uint32_t key) { W(rows + 148 + 56 * r + 16, key); }
   // sub_82314128 for manager index i: descriptor key, +1220, slot table entry (no remap)
   void Seat(uint32_t i, uint32_t key, uint32_t table_index) { W(Desc(i), key); W(Char(int(i)) + 1220, i); W(kSlotTable + 4 * table_index, Char(int(i))); Model(Char(int(i)), i, key); }
@@ -292,16 +295,22 @@ int main(int argc, char** argv) {
     Check(Name(g, 0) == 0 || g_plant_row, "bad.freed_descriptor: desc+52 == 0 gives no key (the model is not there)");
     Check(Name(g, 9) == 0, "bad.slot_9: not a slot");
   }
-  {   // S112 ALTINVIS: a character the game built from its /CASD/ parts (char+5072 != 0, sub_825A20A0 0x825A21EC) has no slot key, and the contributor names no pac for its body
+  {   // S112 ALTINVIS2: the slot key follows the game's loader decision, the route word sub_8258C288 records ([[mgr + 24] + 4 i], i = char+3760): only the stock reader (0) is keyed
     Guest g; g.Init();
     g.Seat(0, 13102, 0);
     const uint32_t ch = Guest::Char(0);
     auto rd = [&](uint32_t a, uint32_t& v) { return g.Read(a, v); };
-    Check(SlotKeyOf(rd, 0, ch) == 13102, "casd.stock_keyed: char+5072 unset keeps the stock key");
-    g.W(ch + 5072, 0);
-    Check(SlotKeyOf(rd, 0, ch) == 13102 && !BuiltFromCasd(rd, ch), "casd.flag_zero_keyed: char+5072 == 0 keeps the stock key");
-    g.W(ch + 5072, 1);
-    Check(SlotKeyOf(rd, 0, ch) == 0 && BuiltFromCasd(rd, ch), "casd.parts_built_no_key: char+5072 set gives no slot key (no chNNN.pac is named or asked early)");
+    Check(SlotKeyOf(rd, 0, ch) == 13102 && BodyRoute(rd, ch) == kRouteStock && !BuiltFromParts(rd, ch), "route.stock_keyed: route 0 (the stock pac reader) keeps the stock key");
+    g.W(ch + 5072, 0); g.W(ch + 5076, 1); g.Route(0, 1);   // report 124: a template / created attire (K = a created id) under the chosen key 13102: char+5072 stays 0
+    Check(SlotKeyOf(rd, 0, ch) == 0 && BuiltFromParts(rd, ch), "route.created_no_key: route 1 (the created-superstar loader) gives no key although char+5072 is 0 (report 124)");
+    g.Route(0, 2);
+    Check(SlotKeyOf(rd, 0, ch) == 0 && BuiltFromParts(rd, ch), "route.casd_no_key: route 2 (the /CASD/ part loader) gives no key (report 118)");
+    g.W(ch + 5072, 1); g.Route(0, 0);
+    Check(SlotKeyOf(rd, 0, ch) == 13102, "route.decides: the route word decides, not the constructor's flags");
+    g.W(Guest::kMgr + 28, 0);
+    Check(SlotKeyOf(rd, 0, ch) == 0 && BodyRoute(rd, ch) == -1, "route.out_of_count: a descriptor index at or above the route count gives no key");
+    g.W(Guest::kMgr + 28, kDescCount); g.m.erase(Guest::kMgr + 24);
+    Check(SlotKeyOf(rd, 0, ch) == 0 && BodyRoute(rd, ch) == -1, "route.unreadable: no route word gives no key (a stock pac is named only when the game says it read one)");
     const uint32_t kSkel = 0x61000000;
     WrestlerContributor wt;
     wt.SubmitModelLink(kSkel, 13102, 0, 0, 0x3, {}, 131);   // a verified body link of the same key (the route the slot key does not cover)

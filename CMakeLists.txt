@@ -389,8 +389,11 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/game_logo.ico")
         set(WWE2K14_COMMIT "nogit")
     endif()
     set(WWE2K14_VER_NUMS "0,0,0,0")
-    if(WWE2K14_VERSION MATCHES "^v?([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+    if(WWE2K14_VERSION MATCHES "^v?([0-9]+)\\.([0-9]+)\\.([0-9]+)(\\.([1-9]))?")
         set(WWE2K14_VER_NUMS "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
+        if(CMAKE_MATCH_5)   # S112 HOTFIXVER: a hotfix's fourth number (v0.5.2.1)
+            set(WWE2K14_VER_NUMS "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},${CMAKE_MATCH_5}")
+        endif()
     endif()
     file(WRITE "${WWE2K14_ICON_RC}" "1 ICON \"${WWE2K14_ICO}\"\n"
 "1 VERSIONINFO\nFILEVERSION ${WWE2K14_VER_NUMS}\nPRODUCTVERSION ${WWE2K14_VER_NUMS}\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904B0\"\n  BEGIN\n"

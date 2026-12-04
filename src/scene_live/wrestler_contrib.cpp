@@ -511,7 +511,7 @@ bool WrestlerContributor::RecordCanNameL(uint32_t skel) {   // the same, mutex_ 
   // is tested against the loader's failures (named_load_fail.h); a failed one is not named, so the GuestModel reader is asked and the body is drawn from the game's own rows, not left a hole.
   const bool keep = (faults_ & kFaultNamedFailHole) != 0;   // planted twin: the old answer ("has a key")
   const Known& k = kn->second;
-  if (k.parts_built) return false;   // S112 ALTINVIS: a character built from its /CASD/ parts has no chNNN.pac model: never named, the GuestModel rows are asked (Collect drops its link too)
+  if (k.parts_built) return false;   // S112 ALTINVIS2: a character the game's loader built from parts (slot_key.h BuiltFromParts, the route word) has no chNNN.pac model: never named, the GuestModel rows are asked (Collect drops its link too)
   if (k.declared.known) return keep || !rdr_scene::namedfail::FailedToGuest(k.declared.pac, k.declared.entry, k.declared.variant);
   auto bl = body_links_.find(skel);
   // F4: the cheap test first (one bit while no ref of the character ever failed); the tag (latch mutex + map walk + string) is built only when it can matter
@@ -952,8 +952,9 @@ void WrestlerContributor::Collect(const FrameInfo& f, std::vector<EmitItem>& ite
           // S103 B: no declared link: the participant slot key
           link = SlotKeyLink(kn->second.slot_key, kn->second.slot_desc, kn->second.model_desc);   // S110 SEATREL: + the slot's descriptor. S103 ARM2: + the build step's colours when the game composed this attire. S110 ENTRBODIES: the rule the start's early ask shares
         }
-        // S112 ALTINVIS: a character the game built from its /CASD/ parts (slot_key.h BuiltFromCasd) is named by no route: its key's chNNN.pac holds another model (run 118: CM Punk 13102, 109 nodes,
-        // against the game's 131-row palette: the whole body refused). Unnamed, the GuestModel rows draw it, as a created superstar's (RecordCanName says the same).
+        // S112 ALTINVIS2: a character the game's loader built from parts (slot_key.h BuiltFromParts: route word 1 created-superstar loader or 2 /CASD/ loader) is named by no route: its chosen key's
+        // chNNN.pac holds another model (reports 118 and 124: CM Punk 13102, 109 nodes, against the game's 131-row palette: the whole body refused). Unnamed, the GuestModel rows draw it, as a
+        // created superstar's (RecordCanName says the same).
         if (kn->second.parts_built) link = Link();
         // S108 THR2: a body the game draws recoloured (the Threads editor) is named with the `/m` tag: the loader keeps its PACH's four masks (change_mask.h), a load cached apart
         // from the plain one. Before the failed-load test below, so that test asks about the entry this record really names. A refusal entry ("/r") is never tagged (it stays a hole).

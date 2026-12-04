@@ -253,6 +253,13 @@ int main(int argc, char** argv) {
     Check(dy::MaskOf(r, ~0u) == dy::kRaster, "device.blend_group_needs_all_three_feature_bits");
     r.write_mask = true;
     Check(dy::MaskOf(r, ~0u) == dy::kAll && dy::MaskOf(r, 0) == 0 && dy::MaskOf(r, dy::kRaster) == dy::kRaster, "device.the_callers_leave_is_applied");
+    // S112 MALIROWS2: an Arm (Mali) device bakes every state whatever it lists; another vendor with the same answer keeps its groups.
+    dy::Report arm = r;
+    arm.vendor = dy::kVendorArm;
+    Check(dy::MaskOf(arm, ~0u) == 0, "device.arm_bakes_every_state");
+    dy::Report raster_only = {};
+    raster_only.ext1 = raster_only.feature1 = true, raster_only.vendor = 0x5143;   // Qualcomm Adreno: report 004 draws with raster-only dynamic state
+    Check(dy::MaskOf(raster_only, ~0u) == dy::kRaster, "device.adreno_keeps_raster_dynamic_state");
   }
   // ---- list ----
   {

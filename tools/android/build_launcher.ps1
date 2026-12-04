@@ -9,11 +9,13 @@
 #   -StreamFree (S105 A1b): the launcher of a stream-free game (WWE2K14_KEEP_STREAM=OFF, src\stream_free_target.h): no PREPARE SHADERS precompile,
 #   no DLSS / FSR, the advanced renderer flag ignored. build_all.ps1 passes it with the game library's -StreamFree (a -Release implies both). A change of
 #   this switch reconfigures by itself (the same build tree).
-param([ValidateSet('pc', 'android')][string]$Target = 'pc', [switch]$Reconfigure, [int]$Jobs = 16, [switch]$StreamFree)
+param([ValidateSet('pc', 'android')][string]$Target = 'pc', [switch]$Reconfigure, [int]$Jobs = 0, [switch]$StreamFree)   # -Jobs 0: the share (S112 RELEASEONE)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $src = "$root\src\launcher_mobile"
 . "$root\tools\runlock.ps1"
+. "$PSScriptRoot\..\harness\thread_share.ps1"
+. "$root\tools\admit\Admit.ps1"
 
 if ($Target -eq 'android') {
     . "$PSScriptRoot\env.ps1"
@@ -42,12 +44,16 @@ if ($Target -eq 'pc') {
     $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -and $_.Path.StartsWith("$build\", [StringComparison]::OrdinalIgnoreCase) } catch { $false } })
     if ($running.Count) { "REFUSED: $($running.Count) process(es) run from $build (pid $($running[0].Id) ...): close it and build again"; exit 6 }
     $lock = Enter-RunLock -Name "build_launcher.ps1 $Target" -Mode Build
+    if ($Jobs -lt 1) {   # S112 RELEASEONE: its share of the threads, as far as memory admits (tools\harness\thread_share.ps1 Request-ShareJobs)
+        try { $Jobs = Request-ShareJobs -Lock $lock -Who 'build_launcher.ps1 pc' -Kind cc.tool }
+        catch { Exit-RunLock $lock; "NOT BUILT: $($_.Exception.Message)"; exit 75 }
+    }
 } else {
     . "$root\tools\harness\folderlock.ps1"
-    . "$root\tools\admit\Admit.ps1"
     try { $androidLock = Enter-FolderLocks -Write @($build) -Name "build_launcher.ps1 android" }
     catch { "REFUSED, nothing built: $($_.Exception.Message)"; exit 6 }
-    try { $Jobs = Request-BuildParallel -Want $Jobs -Kind cc.tool }
+    # S112 RELEASEONE: the queue is asked for the share (was a fixed 16); a given -Jobs is asked for as given
+    try { $Jobs = if ($Jobs -lt 1) { Request-ShareJobs -Who 'build_launcher.ps1 android' -Kind cc.tool } else { Request-BuildParallel -Want $Jobs -Kind cc.tool } }
     catch { Exit-FolderLocks $androidLock; "NOT BUILT: $($_.Exception.Message)"; exit 75 }
 }
 # S106 G2LF F9: the BUILD class lets two of these run at once, and two pc builds would write one folder and one log: a per-folder lock file (open with no sharing,
@@ -84,4 +90,4 @@ try {
         if (-not (Test-Path $out)) { "missing $out"; exit 1 }
         "{0}: {1:N1} MB" -f $out, ((Get-Item $out).Length / 1MB)
     }
-} finally { if ($folderLock) { $folderLock.Dispose() }; if ($androidLock) { Release-BuildParallel; Exit-FolderLocks $androidLock }; if ($lock) { Exit-RunLock $lock } }
+} finally { if ($folderLock) { $folderLock.Dispose() }; Release-BuildParallel; if ($androidLock) { Exit-FolderLocks $androidLock }; if ($lock) { Exit-RunLock $lock } }

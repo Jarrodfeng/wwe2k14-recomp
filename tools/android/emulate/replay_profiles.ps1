@@ -2,7 +2,9 @@
 # short\s72_swap_shots.txt's screenshots, at the phone's settings (NATIVE 720p settings file, host render targets),
 # once per profile line ("NAME<TAB>FLAGS"), 3 at a time, normal speed (the route says realtime). ~3.5 min.
 #   & .\tools\android\emulate\replay_profiles.ps1 -Profiles tools\android\emulate\profiles_X.tsv
-param([Parameter(Mandatory)][string]$Profiles)
+param([string]$Profiles = '')
+. "$PSScriptRoot\..\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('Profiles') 'pwsh -NoProfile -File tools\android\emulate\replay_profiles.ps1 -Profiles tools\android\emulate\profiles_X.tsv'
 $root = Split-Path (Split-Path (Split-Path $PSScriptRoot))
 $route = Join-Path $root 'tools\input_scripts\short\s72_swap_shots.txt'
 $base = '--wwe2k14_replay_play=s21_lb --wwe2k14_use_launcher_settings=true ' +

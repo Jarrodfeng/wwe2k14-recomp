@@ -280,6 +280,7 @@ bool Device::Create(const DeviceOptions& options, std::string& error) {
   // S111 DYNSTATE (dyn_state.h): which draw states this device can set per draw. Asked once, here: the answer (Caps::dyn_mask) says for the whole session what a
   // pipeline bakes and what the record sets. Not behind options.windowed: the offline tools' headless device builds the same pipelines.
   dyn::Report dyn_report;
+  dyn_report.vendor = properties_.vendorID;   // S112 MALIROWS2: Arm bakes every state (dyn_state.h kVendorArm)
   VkPhysicalDeviceExtendedDynamicStateFeaturesEXT eds1_has{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT};
   VkPhysicalDeviceExtendedDynamicState3FeaturesEXT eds3_has{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
   {

@@ -6,8 +6,9 @@
 // returns the newest release that is neither a draft nor a pre-release (404 when there is none yet: "no update").
 // One request, no personal data (GitHub sees the address like any web page); WinHTTP, part of Windows.
 //
-// Versions: "vMAJOR.MINOR.PATCH[-suffix][+dev]". Newer = a higher number; at the same number a release without a
-// suffix is newer than one with it (v0.1.5 after v0.1.5-playtest), as in semantic versioning.
+// Versions: "vMAJOR.MINOR.PATCH[.HOTFIX][-suffix][+dev]". Newer = a higher number; at the same number a release without a
+// suffix is newer than one with it (v0.1.5 after v0.1.5-playtest), as in semantic versioning. S112 HOTFIXVER: hotfix
+// releases carry the fourth number (v0.5.2.1, android-v0.5.2.1: after 0.5.2, before 0.5.3); tools\launcher\s112_tests.
 
 // Session 71 (the Android launcher): the version rules and ReadRelease are shared; only CheckForUpdate (WinHTTP) is
 // Windows. The phone asks GitHub through Java (src\launcher_mobile\platform_android.cpp) and reads the answer here.
@@ -94,6 +95,36 @@ inline UpdateInfo ReadRelease(const std::string& body, const std::string& curren
   }
   if (u.state == UpdateInfo::kAvailable && u.url.rfind("https://github.com/", 0) != 0)
     u.state = UpdateInfo::kFailed, u.error = "unexpected release address";  // only ever open GitHub pages
+  return u;
+}
+
+// The newest Android release in GitHub's release list (tags "android-vX.Y.Z[.H]"; pre-releases count: the Android builds
+// are playtest pre-releases, Jarrod 2026-10-28) against ours. PC releases (vX.Y.Z) are never offered to the phone.
+// (S112 HOTFIXVER: moved here from src\launcher_mobile\platform_android.cpp unchanged, so a host unit drives it.)
+inline UpdateInfo ReadAndroidRelease(const std::string& body, const std::string& current) {
+  static constexpr const char* kPrefix = "android-";
+  auto number = [](const std::string& tag) { return tag.rfind(kPrefix, 0) == 0 ? tag.substr(8) : std::string(); };
+  UpdateInfo u;
+  u.state = UpdateInfo::kLatest;
+  try {
+    const auto list = nlohmann::json::parse(body);
+    std::string best;
+    for (const auto& r : list) {
+      const std::string tag = r.value("tag_name", "");
+      if (r.value("draft", false) || number(tag).empty()) continue;
+      if (best.empty() || IsNewer(number(tag), number(best))) {
+        best = tag;
+        u.tag = tag, u.name = r.value("name", ""), u.url = r.value("html_url", ""), u.notes = r.value("body", "");
+        u.asset_name = u.asset_url = u.asset_sha256 = "", u.asset_size = 0;
+        PickAsset(r, "wwe2k14-android-", ".apk", u);  // Session 81: the APK the app installs
+      }
+    }
+    if (!best.empty() && IsNewer(number(best), number(current))) u.state = UpdateInfo::kAvailable;
+  } catch (const std::exception&) {
+    u.state = UpdateInfo::kFailed, u.error = "GitHub's answer could not be read";
+  }
+  if (u.state == UpdateInfo::kAvailable && u.url.rfind("https://github.com/", 0) != 0)
+    u.state = UpdateInfo::kFailed, u.error = "unexpected release address";
   return u;
 }
 

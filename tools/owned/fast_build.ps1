@@ -36,19 +36,19 @@
 #   owned_check.ps1 -Exe <exe> adds all of these itself. Never run from this folder without --wwe2k14_settings_file
 #   (the game would read Jarrod's real launcher settings).
 #
-# Options: -Reconfigure (re-run CMake), -Jobs N (default 8, Session 95: two or three builds may run at once on 32 threads), -NoCache (no sccache), -RefreshExe (copy the main exe
+# Options: -Reconfigure (re-run CMake), -Jobs N (default: its share of the threads, as far as memory admits: tools\harness\thread_share.ps1 Request-ShareJobs, S112 RELEASEONE), -NoCache (no sccache), -RefreshExe (copy the main exe
 # again even if equal), -ExeSource DIR (default the main exe folder, read only), -NoLock (no run lock hold; not for unattended use),
 # -LockWaitMinutes N, -Log PATH. Exit codes: 0 ok, 2 bad arguments, 3 failure, 4 lock timeout, 5 build failed, 6 DLLs missing or
 # the staged ones are not the built ones, 7 another fast_build is running on this worktree, 8 another fast_build has held this
-# exe folder's stage.lock for 3 min, 9 a game is running from the staged exe folder (DLLs built, not staged).
+# exe folder's stage.lock for 3 min, 9 a game is running from the staged exe folder (DLLs built, not staged), 75 the compile queue refused (nothing built).
 # Output ends with "FAST_BUILD_EXE <path>" on success.
 param([Parameter(Mandatory)][string]$Worktree, [Parameter(Mandatory)][string]$Name,
-      [switch]$Reconfigure, [int]$Jobs = 8, [switch]$RefreshExe, [string]$ExeSource = '', [switch]$NoLock,
+      [switch]$Reconfigure, [int]$Jobs = 0, [switch]$RefreshExe, [string]$ExeSource = '', [switch]$NoLock,   # -Jobs 0: the share (S112 RELEASEONE)
       [double]$LockWaitMinutes = 30, [string]$Log = '', [switch]$NoCache)
 # Session 94 (Jarrod: "Cache s would save an amazing amount of time"): compiles go through sccache when it is installed
 # (winget Mozilla.sccache; -NoCache = without). SCCACHE_BASEDIRS = this worktree, so every worktree of the same commit hits
 # the same cache entries (the paths differ only by the worktree folder). A build folder configured before the cache existed
-# is reconfigured once (one full build fills the cache). -Jobs default 8 (Session 95, process report item 4: 3 builds x 10 jobs + -j16 builds made 25 s builds take 176 s). The cache is 40 GB (user env SCCACHE_CACHE_SIZE) and `sccache --show-stats` is printed after every build (hit rate, cache size).
+# is reconfigured once (one full build fills the cache). -Jobs was a fixed 8 (Session 95, process report item 4: 3 builds x 10 jobs + -j16 builds made 25 s builds take 176 s); since S112 it is the share of the builds running, as far as memory admits. The cache is 40 GB (user env SCCACHE_CACHE_SIZE) and `sccache --show-stats` is printed after every build (hit rate, cache size).
 $ErrorActionPreference = 'Continue'
 $R = 'C:\Users\Jarrod\wwe2k14-recomp'
 $SdkSrc = "$R\thirdparty\rexglue-sdk-src"
@@ -128,6 +128,13 @@ try {
         catch { Say "fast_build: $($_.Exception.Message)"; $rc = 4; throw }
         $waited = ((Get-Date) - $tl).TotalSeconds
     }
+    . "$PSScriptRoot\..\admit\Admit.ps1"
+    if ($Jobs -lt 1) {   # S112 RELEASEONE (tools\harness\thread_share.ps1 Request-ShareJobs): its share of the threads, as far as memory admits; was a fixed 8
+        if ($NoLock) { . "$R\tools\runlock.ps1" }
+        . "$PSScriptRoot\..\harness\thread_share.ps1"
+        try { $Jobs = Request-ShareJobs -Lock $lock -Who "fast_build $Name" -Kind cc.sdk }
+        catch { Say "fast_build: NOT BUILT, nothing compiled: $($_.Exception.Message)"; $rc = 75; throw }
+    }
     $tWork = Get-Date
 
     # Links left by an interrupted build go first.
@@ -196,6 +203,7 @@ try {
     $tb = Get-Date
     cmake --build $bdir --config Release --target rexgpu-xenos rexruntime -j $Jobs *>&1 | Out-File -Append -LiteralPath $Log
     $code = $LASTEXITCODE
+    Release-BuildParallel   # the compile queue's hold ends with the compiles
     $tBuild = ((Get-Date) - $tb).TotalSeconds
     if ($code) {
         Say "build FAILED (exit $code) after $([int]$tBuild) s:"

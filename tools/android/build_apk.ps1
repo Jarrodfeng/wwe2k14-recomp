@@ -10,7 +10,8 @@
 # SteamGridDB icon the PC exe uses; F13, Jarrod 2026-10-28).
 # The debug key lives outside the repo (%USERPROFILE%\.android\wwe2k14-debug.jks), made once with keytool; its password
 # is Android's usual debug-key "android" (a development key: release signing is ANDROID_PLAN 9.3).
-# Session 95: versionCode and versionName come from android\VERSION (android-vMAJOR.MINOR.PATCH: major*10000 + minor*100 + patch).
+# Session 95: versionCode and versionName come from android\VERSION (S112 HOTFIXVER: android-vMAJOR.MINOR.PATCH[.HOTFIX], the code from
+# check_apk.py --version-code: major*100000 + minor*1000 + patch*10 + hotfix).
 # tools\android\signing_fingerprint.txt holds the key's SHA-256: an APK signed with another key cannot update an installed game,
 # and a player's only way out is to uninstall, which deletes the saves. With a fingerprint on file a missing key is never remade.
 # The finished APK goes through tools\android\check_apk.py.
@@ -45,13 +46,11 @@ $relVer = (Get-Content "$ProjectRoot\android\VERSION" -TotalCount 1).Trim()
 $apk = if ($Release) { "$($AndroidDirs.Apk)\wwe2k14-$relVer.apk" } elseif ($suffixed) { "$($AndroidDirs.Apk)\wwe2k14-android-dev-streamfree.apk" } else { "$($AndroidDirs.Apk)\wwe2k14-android-dev.apk" }
 $keystore = "$env:USERPROFILE\.android\wwe2k14-debug.jks"
 $fingerprintFile = "$ProjectRoot\tools\android\signing_fingerprint.txt"
-# Session 95: the same sum as check_apk.py. 18 was the last hand-set code; a lower one fails to install as an update.
+# S112 HOTFIXVER: the code is check_apk.py's (one rule; it refuses a malformed version and a code not above the highest shipped one).
 $versionName = (Get-Content "$ProjectRoot\android\VERSION" -TotalCount 1).Trim()
-if ($versionName -notmatch '^android-v(\d+)\.(\d+)\.(\d+)$' -or [int]$Matches[2] -gt 99 -or [int]$Matches[3] -gt 99) {
-    "build_apk.ps1: android\VERSION is not android-vMAJOR.MINOR.PATCH with minor and patch under 100: '$versionName'"; exit 2
-}
-$versionCode = [int]$Matches[1] * 10000 + [int]$Matches[2] * 100 + [int]$Matches[3]
-if ($versionCode -le 18) { "build_apk.ps1: versionCode $versionCode from android\VERSION is not above 18"; exit 2 }
+$versionCode = "$(& py -I "$ProjectRoot\tools\android\check_apk.py" --version-code $versionName)".Trim()
+if ($LASTEXITCODE -or $versionCode -notmatch '^\d+$') { "build_apk.ps1: android\VERSION '$versionName': $versionCode"; exit 2 }
+$versionCode = [int]$versionCode
 $libs = [ordered]@{
     'libc++_shared.so'   = "$Llvm\..\sysroot\usr\lib\aarch64-linux-android\libc++_shared.so"
     'librexruntime.so'   = (In "$($AndroidDirs.SdkInstall)\lib\librexruntime.so")

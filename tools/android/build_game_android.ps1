@@ -4,21 +4,26 @@
 #   pwsh -File tools\android\build_game_android.ps1 -Run g01 -Reconfigure  re-run CMake first
 #   -KeepGoing: ninja -k 0 (every failure in one pass while porting)
 #   -Target wwe2k14_recomp: only the generated code (the long part; needs none of our headers)
-#   -Jobs N: default 12 (Session 95: the PC has 32 threads shared by up to 3 builds; 16 each oversubscribed it)
+#   -Jobs N: default = this build's share of the threads, as far as the compile queue admits for memory (S112 RELEASEONE, tools\harness\thread_share.ps1
+#            Request-ShareJobs: cc.game_src, cc.generated for -Target wwe2k14_recomp). Exit 75: the queue refused, nothing built.
 #   -Cache: Session 95 (process report item 6) compiles through sccache (NDK clang as the CMake compiler launcher). OFF by
 #           default until one measured build proves it (the PCH may block hits). A build folder configured without the cache is
 #           reconfigured once when -Cache is given. Stats are printed after the build. -BuildDir: another build folder (a trial).
 # The generated code comes from the PC build: refused while generated\default\codegen.build.stamp is older than the
 # manifest or any config\*.toml (run the PC build first, which re-runs codegen). The first build compiles all the
 # generated files (tens of minutes). The unstripped libmain.so is copied to out\android\symbols (ndk-stack).
-param([Parameter(Mandatory)][string]$Run, [switch]$Reconfigure, [int]$Jobs = 12, [switch]$KeepGoing,
+param([string]$Run = '', [switch]$Reconfigure, [int]$Jobs = 0, [switch]$KeepGoing,
       [string]$Target = 'wwe2k14', [switch]$Cache, [string]$BuildDir = '', [switch]$StreamFree, [switch]$Release)
+. "$PSScriptRoot\..\harness\required_param_guard.ps1"   # S112 RELEASEONE: never a prompt
+Assert-RequiredParams $PSBoundParameters @('Run') 'pwsh -NoProfile -File tools\android\build_game_android.ps1 -Run NAME [-Reconfigure] [-StreamFree] [-Release]'
 # S103 ANS (docs\research\s103\ANS.md): -StreamFree builds the stream-free game library (WWE2K14_KEEP_STREAM=OFF, KEEP_STREAM_RUN=ON)
 # into its own folder out\android\game-arm64-off (unless -BuildDir), so the stream APK's folder is never reconfigured.
 . "$PSScriptRoot\env.ps1"
 $ErrorActionPreference = 'Continue'
 . "$ProjectRoot\tools\runlock.ps1"
 . "$ProjectRoot\tools\harness\folderlock.ps1"
+. "$PSScriptRoot\..\harness\thread_share.ps1"
+. "$PSScriptRoot\..\admit\Admit.ps1"
 
 $build = if ($BuildDir) { $BuildDir } elseif ($StreamFree) { "$($AndroidDirs.Game)-off" } else { $AndroidDirs.Game }
 $streamOpts = @()
@@ -80,6 +85,10 @@ $pcRexglue = @("$ProjectRoot\thirdparty\rexglue-sdk-vulkan\bin\rexglue.exe", "$P
 $lock = Enter-RunLock -Name "build_game_android.ps1 $Run" -Mode Build
 try { $dirLock = Enter-FolderLocks -Read @($AndroidDirs.SdkInstall) -Write @($build) -Name "build_game_android.ps1 $Run" }
 catch { Exit-RunLock $lock; "build_game_android.ps1: REFUSED, nothing built: $($_.Exception.Message)"; exit 6 }
+if ($Jobs -lt 1) {   # S112 RELEASEONE: its share of the threads, as far as memory admits (was a fixed 12)
+    try { $Jobs = Request-ShareJobs -Lock $lock -Who "build_game_android.ps1 $Run" -Kind $(if ($Target -eq 'wwe2k14_recomp') { 'cc.generated' } else { 'cc.game_src' }) }
+    catch { Exit-FolderLocks $dirLock; Exit-RunLock $lock; "build_game_android.ps1: NOT BUILT, nothing compiled: $($_.Exception.Message)"; exit 75 }
+}
 try {
 $t0 = Get-Date
 "== game android build $Run, $(Get-Date -Format 'yyyy-MM-dd HH:mm'), $(git -C $ProjectRoot log --oneline -1)" | Out-File $log
@@ -100,6 +109,7 @@ if ($Reconfigure -or -not (Test-Path "$build\CMakeCache.txt")) {
 $ninjaArgs = if ($KeepGoing) { @('--', '-k', '0') } else { @() }
 & $CMake --build $build --target $Target -j $Jobs @ninjaArgs *>&1 | Out-File $log -Append
 $code = $LASTEXITCODE
+Release-BuildParallel   # the compile queue's hold ends with the compiles
 if ($sccache) { $st = @(& $sccache --show-stats 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^(Compile requests executed|Cache hits\s|Cache hits rate|Cache misses\s|Non-cacheable|Max cache size)' }); "sccache: " + (($st | ForEach-Object { ($_ -replace '\s{2,}', ' = ').Trim() }) -join '; ') }
 "game android build exit: $code  elapsed: $([int]((Get-Date) - $t0).TotalSeconds)s  log: $log"
 Get-Content $log | Select-String ': error|FAILED|error:|undefined symbol' | Select-Object -First $(if ($KeepGoing) { 80 } else { 30 }) |
