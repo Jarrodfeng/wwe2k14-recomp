@@ -20,8 +20,8 @@ namespace rdr_scene::live::guest_tex_dirty {
 // old fixed table); 3 = refusal_silent (a refused Watch answers true: the reader believes it is watched).
 inline int g_dirty_plant = 0;
 
-// The readers (one of each in the game: beltplate::TheStore, carpaint::TheStore, the guest-model contributor's TexResolver). Unwatch(header, owner) = "no entry of THIS reader reads the header now".
-enum Owner : uint32_t { kOwnerBelt = 1u, kOwnerPaint = 2u, kOwnerModelTex = 4u };
+// The readers (one of each in the game: beltplate::TheStore, carpaint::TheStore, the guest-model contributor's TexResolver, caaoverlay::TheStore). Unwatch(header, owner) = "no entry of THIS reader reads the header now".
+enum Owner : uint32_t { kOwnerBelt = 1u, kOwnerPaint = 2u, kOwnerModelTex = 4u, kOwnerCaa = 8u };
 
 inline constexpr uint32_t kFirstSlots = 1024, kMaxSlots = 1u << 24;   // segment sizes are powers of two (Home keeps 24 bits)
 struct Slot {

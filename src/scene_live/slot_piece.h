@@ -58,6 +58,13 @@ struct OwnRowsProbe {
   uint32_t copy = 0xFFFFFFFFu;      // inst +24: the owner-copy word as read (read in the same block as +8; 0 = the game stopped copying the owner's rows)
 };
 
+// S112 TASSELS (scene_live\cloth_read.h, renderer_scene\cloth_rows.h): one part of a cloth piece as the latch read it: the game's posed vertices of that part (its Havok Cloth output),
+// 6 host floats a vertex (position xyz, normal xyz), in the order of the part's file vertices.
+struct ClothPartRead {
+  uint32_t piece_id = 0, part = 0;
+  std::vector<float> pv;
+};
+
 struct CharPiece {
   uint32_t model = 0, id = 0;
   int32_t slot = -1;
@@ -75,6 +82,7 @@ struct CharPiece {
   OwnRowsProbe probe;      // S105 A5a: the copy words + one mapped node pair (every member after `why` has a default: the aggregate initialisers {model, id, slot, why} stay valid)
   uint32_t owner = 0;      // S111 KEPTPIECES: the skeleton ([char+48]) of the character whose SUBM list holds this instance, named by the reader (ReadCharacterPieces' owner_skel). 0 = not named: no link.
                            // The game draws a piece inside its own character's draw node (sub_825A3908 +3D8 / +478), and a slot can hold two drawn bodies (the editor's kept old character beside the table's new one), so "the slot's first skeleton" is no owner.
+  std::vector<ClothPartRead> cloth;   // S112 TASSELS: a cloth instance's parts (inst +8 = its cloth model; ReadPieceCloth), whatever its proof (a cloth piece is the special-id path); empty for every other piece
 };
 
 }  // namespace scene_inputs

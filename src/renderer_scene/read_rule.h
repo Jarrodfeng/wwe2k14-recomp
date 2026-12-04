@@ -51,6 +51,19 @@ static_assert(Selector(SlotRec{0, 0, 0, 0, 0, true}, 0, false, 0) == 0 && Select
               Selector(SlotRec{}, 0, false, 0) == 1 && Selector(SlotRec{0, 0, 0, 0, 0x40, false}, 0, false, 1) == 0,
               "read_rule::Selector: sel_cycled");
 
+// S112 CAALOGO2: the effect array a part's colour pass draws from, in the game's order (sub_82C04DF0 0x82C05990..0x82C059DC; tools\harvest\choice_predict.py rule_choose_array is the same):
+// the selector set -> +388 (the 'LM' twin); else the model's word +604 set -> +392 (the second registry: the Create-an-Arena table /CART/CSS while a logo is placed on the part, sub_822A4B18);
+// else +608 and +612 both set -> +396; else +384. So a switched part whose selector is 1 draws its +388 twin, not the placement overlay.
+// Test only (tools\scene\caa_overlay_unit.cpp --plant overlay_over_selector): 1 = the switch tested before the selector (the overlay drawn where the game draws the twin).
+inline int g_plant_array = 0;
+inline int ArrayOf(int sel, bool m604, bool m608_612 = false) {
+  if (g_plant_array == 1 && m604) return 392;
+  if (sel != 0) return 388;   // [sel_388: R3]
+  if (m604) return 392;       // [sel_392: R3]
+  if (m608_612) return 396;   // [sel_396: R3]
+  return 384;
+}
+
 // [shadow_p / shadow_gate / shadow_reset: R10 class3, R11] the slot's own rec+9 bit for the phase (pg 0x04 phase 1, pe 0x02 otherwise) AND the extra gate
 // (model+600 bit 0 / no vis object / sub_82699B50(obj,0) / (r and sub_82699B50(obj,1)): `gate_pass`, the predictor's default 1); per slot, never inherited.
 inline bool ShadowSlot(const SlotRec& r, int group, bool phase1, bool gate_pass = true, bool module_active = true) {
@@ -211,5 +224,11 @@ inline std::shared_ptr<const EffectTable> LogoEffectTableNow() { std::lock_guard
 inline std::shared_ptr<const EffectTable>& StsTableSlot() { static std::shared_ptr<const EffectTable> t; return t; }
 inline void PublishStsEffectTable(std::shared_ptr<const EffectTable> t) { std::lock_guard<std::mutex> l(TableMutex()); StsTableSlot() = std::move(t); }
 inline std::shared_ptr<const EffectTable> StsEffectTableNow() { std::lock_guard<std::mutex> l(TableMutex()); return StsTableSlot(); }
+// S112 CAALOGO: the Create-an-Arena editor's table, pac\car\car.pac PACH 4 entry 0 (`/CART/CSS`: sub_8336F188 loads it into the second effect registry [0x83929A94]; a stage model draws from
+// it while its word +604 is set, which sub_822A4B18 sets for the parts of the paint category whose logo is being placed). Its yBG_Default rows are overlay fragments, its yBG_UVScroll T2..T11 rows
+// caa fragments and its yProp_BumpMap rows logo fragments: the picture at pixel slot 14 laid over the diffuse. null = not built (the switched parts keep their plain rows).
+inline std::shared_ptr<const EffectTable>& CaaTableSlot() { static std::shared_ptr<const EffectTable> t; return t; }
+inline void PublishCaaEffectTable(std::shared_ptr<const EffectTable> t) { std::lock_guard<std::mutex> l(TableMutex()); CaaTableSlot() = std::move(t); }
+inline std::shared_ptr<const EffectTable> CaaEffectTableNow() { std::lock_guard<std::mutex> l(TableMutex()); return CaaTableSlot(); }
 
 }  // namespace rdr_scene::read_rule

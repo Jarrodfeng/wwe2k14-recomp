@@ -21,6 +21,7 @@
 #include "scene_record.h"
 #include "wrk_join.h"   // S103 WRK
 #include "sphere_join.h"   // S111 SPHEREOCC: SceneFrame::body_spheres
+#include "cloth_rows.h"   // S112 TASSELS: SceneFrame::cloth_rows (the game's cloth output)
 #include "char_effects.h"  // S101 lane 13: the character path
 #include "post_pass.h"     // S101 lane 34: the post pass
 #include "stage_hook.h"    // S103 lane S: stage hooks, live targets, maps by role
@@ -55,6 +56,8 @@ struct MaterialWants {
   bool refmap = false;     // S103 RFL: ... and a reflection-amount map (sampRefMapPrm) for pixel slot 9 (the reflect_map / reflect_mask variants)
   int planar = 0;          // S103 TQ2 (UVS.md): 0 none, 1 = FX_PLANAR_UV (XZ), 2 = + FX_PLANAR_YZ: the yBG_UVScroll SearchLight techniques 8..11 (world-projected uv); the vertex variant must match exactly
   bool change_colour = false;   // S108 THB: an entrance PROP drawn recoloured (the record's section-67 row, kCcProp; its mask is loaded): the pixel variant is the EDIT/STS table's row (the game's model+392 row while model+604 is set), all cc_mask variants: FX_CC_MASK is allowed and slot 12 is the prop's mask (Material::change_mask[0]); needs `technique`
+  bool caa_overlay = false;     // S112 CAALOGO: a stage part the Create-an-Arena editor draws from its own table while a logo is placed on it (model word +604): the row of `technique` in car.pac's
+                                // table (read_rule.h CaaEffectTableNow), FX_OVERLAY / FX_CAA / FX_LOGO allowed and slot 14 = the picture of the logo being placed; a yBG_UVScroll part of 2+ layers takes the caa fragment
   int technique = -1;      // S103 TQF: the mesh record's technique word (Material::technique) of a yProp_BumpMap / Default / Reflect material: the HARD filter on the pixel variant (the game's table row, technique_pick.h); -1 = unknown / not that class: the sampler scoring only
 };
 struct FxChoice {
@@ -166,6 +169,10 @@ struct SceneFrame {
   std::vector<PieceAlpha> piece_alphas;
   // S103 W2B (W2_ADV.md R2): (object index in `objects`, piece id) pairs whose spring-hair extra nodes the record could not supply: the object's meshes that skin to those nodes are skipped (counted), the rest draw.
   std::vector<std::pair<uint32_t, uint32_t>> absent_extras;
+  // S112 TASSELS (cloth_rows.h): the cloth parts of the wrestler bodies in `objects` (ClothFrameRow::object = the index in `objects`) and their vertices. A yCh_cloth* chunk of a live frame is drawn from
+  // its row (body, piece id = mesh src_key, part = mesh src_record) and nothing else: no row = a counted hole. Filled by rf_wrestlers beside the engine join.
+  std::vector<ClothFrameRow> cloth_rows;
+  std::vector<ClothVertex> cloth_verts;
   // S103 SWF: the record's engine object (the game's skeleton address, kScEngineObjects) of the wrestler bodies in `objects`: (index in `objects`, engine object). `objects` is built by the classes' appliers and is NOT parallel
   // to the record's table, so the join of a body to its liquid map (MapRole::SweatMap, keyed by this address) goes through this list, which the wrestler applier fills where it pushes the body.
   struct ObjectEngine { uint32_t object = 0, engine = 0; int32_t char_mode = -1, char_mode620 = -1, e20_any = -1; };   // S103 WRK: char_mode620 = [model+620], e20_any = some part's E+20 word is set (census only), -1 = not read. S103 YCB: char_mode = the game's model+616 (char +5056; 0..3, technique_pick.h CharPass) of this body when the record carries it, -1 = not read (the per-material mode 0 is used, counted)
@@ -457,6 +464,9 @@ class FrontEnd {
   // S105 A1: the real created sizes of the scene targets (log line / tests): false when the image is not made.
   bool TargetExtent(rdr::ImageId image, uint32_t& w, uint32_t& h, bool& scaled) const { return renderer_.ImageExtent(image, w, h, scaled); }
   const PostPass* post_pass_for_test() const { return post_pass_.get(); }   // S105 A1 (tests): the chain's images
+  // S112 ENTRYWARM review (LiveSceneDraw::WarmUp): the post chain's frame-to-frame state, saved before a hidden Record and put back after it (PostPass::Temporal; no chain yet = a new chain's).
+  PostPass::Temporal PostTemporal() const { return post_pass_ ? post_pass_->SaveTemporal() : PostPass::Temporal{}; }
+  void SetPostTemporal(const PostPass::Temporal& t) { if (post_pass_) post_pass_->RestoreTemporal(t); }
   rdr::ImageId scene_colour_image() const { return color_; }
   rdr::ImageId scene_depth_image() const { return depth_; }
   // S103 lane S (FRAME_CONTRACT.md 8): records the frame into the CALLER's builder and targets (the live render thread's frame). Never begins,
@@ -557,9 +567,10 @@ class FrontEnd {
   struct Bound;
   ModelData& Mod(int id);
   int AddModelImpl(const assets::Model& model, std::vector<std::string>& warnings, int image_owner, std::unordered_map<std::string, rdr::ImageId>* shared);  // S103 R + D
-  const Bound& BindMaterial(ModelData& m, int material, bool skinned, LmMode lm_mode = LmMode::Own, bool shadow = false, bool wet = false, int char_pass = -1, bool light = false, bool change_colour = false);   // S108 THR2: change_colour = a recoloured body's draw (char_pass >= 0 only): the STS row + the masks (change_colour_draw.h)   // S103 YCB: char_pass >= 0 = a wrestler material bound to the game's table row for (technique, pass) (technique_pick.h CharPass; the cache key is the pass, `shadow` / `wet` are then read from the pick); S111 OLDCHAIN: !Ok is a HOLE (no pair, counted: char_effects.h CharHoleOf), and a wrestler material without a pass gets no pair  // S103 SWF: wet / shadow = the liquid-map / FX_SHADOW reader asked by a non-wrestler bind (a wrestler's are its row's)  // S103 L10: lm_mode 0 = the material own rule, 1 = the entrance LM variant (was the bool ent_lm), 2 = a MATCH arena mesh the game gives the page in the VERTEX stage only (Material::vertex_lm), 3 = a MATCH arena mesh with no page at all  // (S101 lane 13: skinned picks the vertex variant of a character)
+  const Bound& BindMaterial(ModelData& m, int material, bool skinned, LmMode lm_mode = LmMode::Own, bool shadow = false, bool wet = false, int char_pass = -1, bool light = false, bool change_colour = false, bool caa_overlay = false);   // S108 THR2: change_colour = a recoloured body's draw (char_pass >= 0 only): the STS row + the masks (change_colour_draw.h)   // S103 YCB: char_pass >= 0 = a wrestler material bound to the game's table row for (technique, pass) (technique_pick.h CharPass; the cache key is the pass, `shadow` / `wet` are then read from the pick); S111 OLDCHAIN: !Ok is a HOLE (no pair, counted: char_effects.h CharHoleOf), and a wrestler material without a pass gets no pair  // S103 SWF: wet / shadow = the liquid-map / FX_SHADOW reader asked by a non-wrestler bind (a wrestler's are its row's)  // S103 L10: lm_mode 0 = the material own rule, 1 = the entrance LM variant (was the bool ent_lm), 2 = a MATCH arena mesh the game gives the page in the VERTEX stage only (Material::vertex_lm), 3 = a MATCH arena mesh with no page at all  // (S101 lane 13: skinned picks the vertex variant of a character)
   void EnsureTargets(uint32_t w, uint32_t h, bool wait_idle = true);   // S103 P: wait_idle = false on the live path (the renderer's deferred DestroyImage covers the old images)
   rdr::ImageId MakeTexture(const assets::Texture& t, std::string& warning);
+  void SyncCaaOverlay(uint32_t w, uint32_t h, const uint8_t* bgra, uint64_t key);   // S112 CAALOGO: the picture of the logo being placed (BGRA8) into caa_image_, once per new picture (key)
   uint16_t ProgramFor(int vs, int ps, bool alpha);
   void ReloadPrograms(const std::vector<int>& changed);  // S101 lane24: the live shader reload changed SPIR-V (shader_reload.h): forget every program and every material's binding
   uint16_t LayoutFor(int vs);
@@ -619,6 +630,9 @@ class FrontEnd {
   bool depth_stored_ = false, want_depth_stored_ = false;    // S103 PRT fix 2: a non-transient depth for the soft-particle depth copy (no post output made for it)
   rdr::ImageId white_ = rdr::kNoImage, grey_ = rdr::kNoImage, color_ = rdr::kNoImage, depth_ = rdr::kNoImage;
   rdr::ImageId black_ = rdr::kNoImage, neutral_normal_ = rdr::kNoImage, black_cube_ = rdr::kNoImage;  // S101 lane 13: all-zero layers / rim map; a normal map with no bump and half gloss
+  rdr::ImageId caa_image_ = rdr::kNoImage;   // S112 CAALOGO: the Create-an-Arena placement picture (the game's pixel fetch 14), bound at slot 14 of a switched part's draw
+  uint32_t caa_w_ = 0, caa_h_ = 0;
+  uint64_t caa_key_ = 0;
   struct CubeEntry { rdr::ImageId image = rdr::kNoImage; float scale[4] = {1, 1, 1, 1}; uint64_t used = 0; };   // S103 E8: used = the tick of the last CubeFor (LRU)
   uint64_t cube_tick_ = 0, cube_built_ = 0, cube_evicted_ = 0;   // S103 E8: the LRU clock and the census
   std::unordered_map<uint64_t, CubeEntry> cubes_;  // the ambient cube of a light set (char_effects.h BuildAmbientCube), by LightSetKey
@@ -657,7 +671,7 @@ class FrontEnd {
   void LeavePage(ModelData& m, bool restore);   // S103 UP: gives the model's reference on its group page back (destroyed with the last); restore = put the model's own image back (a borrowed model that stays alive)
   uint64_t shadow_raw_bound_ = 0;  // S103 L6
   uint64_t d1_rule_ = 0, d1_old_ = 0, d1_shadow_nomap_ = 0, d1_skin_standin_ = 0, d1_no_pass_ = 0, d1_phase_guess_ = 0;   // S103 D1: draws chosen by the read rule / left on the old path / counted stand-ins
-  const Bound* BindRule(ModelData& m, int material, bool skinned, int vs, int ps, bool shadow);   // S103 D1
+  const Bound* BindRule(ModelData& m, int material, bool skinned, int vs, int ps, bool shadow, bool caa = false);   // S103 D1   // S112 CAALOGO2: caa = the pair is the Create-an-Arena table's (+392): pixel slot 14 = the placement picture
   uint64_t plane_wanted_plain_ = 0;   // S103 MSF (RML: only the plain case: no plane map and not the light pass)
   uint64_t props_mat_bound_ = 0;      // S103 RML
   bool mat_probe_on_ = false;         // S103 RML (rig only)

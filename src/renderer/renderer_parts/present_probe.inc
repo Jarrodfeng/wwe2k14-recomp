@@ -2,7 +2,8 @@
 // S114 MALIDIAG (present_probe.h): the boot picture check's GPU half. The host arms it; the next Render that records a present draws the present's picture a
 // second time into an image of our own (RecordProbeTwin, from RecordPresent) and copies, after the present pass (and the cap's blit), F's centre, F's box pixel
 // and the twin's centre into one 16-byte host-visible buffer; the reading is taken when that frame's slot fence has been waited by a later Render (never a wait
-// of its own). Two checks a run: the whole cost is the twin's pass and these copies. The swapchain's images are never read and their usage never widened.
+// of its own). One look in flight at a time, from presented frame 30 until a reading decides (present_probe.h Looker): each costs the twin's pass and these
+// copies on its frame only. The swapchain's images are never read and their usage never widened.
 
 bool Renderer::Impl::EnsureProbeBuffer() {
   if (probe_buffer) return probe_memory.mapped != nullptr;

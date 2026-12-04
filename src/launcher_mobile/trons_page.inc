@@ -7,7 +7,7 @@
   // The rules are src\launcher\trons_page_core.h; the files go through the PC launcher's rules: src\tron_files_core.h (a superstar's tron:
   // AssignTron / RevertTron) and src\tron_slots_ui_core.h (a custom slot: CUSTOM TRONS). The game plays them with USE MY VIDEOS on, the
   // phone's one mods switch (= USE MY MUSIC, as the PC's USE MY VIDEOS is its one switch), through the tron shim (src\tron_shim.h; on the
-  // phone src\tron_video_ndk.h decodes them).
+  // phone src\tron_video_android.h decodes them).
   // S112 LAUNCHOPT's refresh model: the folders are read when the page opens (ModsReadAgain clears tp_read_), after this page's own changes
   // and after a picked video; never on a clock. The card's picture and PLAY come from the Arena Viewer's player (src\assets\view\
   // video_player.h, its worker thread decodes): a custom video, else the game's own tron from TRON PREVIEWS (<files>/trons/NNN.mp4).
@@ -114,6 +114,16 @@
     return "Tron " + std::to_string(tron);
   }
 
+  // S112 TRONAUTOON (Jarrod 2026-12-04: "Automatically."): every place this page gives a tron a video calls this with the assignment's
+  // error; one that succeeded turns USE MY VIDEOS on (s_.music: the phone's one mods switch, USE MY MUSIC too) and saves the settings
+  // once. A delete never calls it. Returns the toast's tail ("" when nothing changed).
+  std::string TronVideosOn(const std::string& err, wwe2k14::tron_auto_on::Change c = wwe2k14::tron_auto_on::Change::kAssign) {
+    if (!wwe2k14::tron_auto_on::AfterChange(c, err, s_.music)) return "";
+    Save();
+    Log("trons: USE MY VIDEOS turned on (a tron was given a video)");
+    return ". USE MY VIDEOS is now on";
+  }
+
   // ---- the picker (LauncherActivity.jPickVideo): the copy lands in TronPickDir, OnTronVideoPicked moves it where `p` says
   void TronPick(const tpage::Purpose& p) {
     std::error_code ec;
@@ -155,8 +165,11 @@
     std::error_code ec;
     fs::remove(staged, ec);  // (gone already when it was moved)
     Log("trons: %s", err.empty() ? done.c_str() : ("not done: " + err).c_str());
-    ShowToast(err.empty() ? done + (s_.music ? "" : ". Switch USE MY VIDEOS on (at the bottom) for the game to play it") : "Not done: " + err,
-              7000);
+    namespace tao = wwe2k14::tron_auto_on;
+    const std::string on = TronVideosOn(err, pu.kind == tpage::Purpose::kAdd      ? tao::Change::kAdd
+                                             : pu.kind == tpage::Purpose::kRefill ? tao::Change::kRefill
+                                                                                  : tao::Change::kAssign);
+    ShowToast(err.empty() ? done + on : "Not done: " + err, 7000);
     if (err.empty() && added >= 0) tp_tab_ = 1, TronSelect(-1, added);
     TronsChanged();
   }
@@ -377,7 +390,12 @@
     fact("FORMAT", custom ? tpage::FormatLabel(ext) : std::string("BINK 2 (GAME'S OWN)"));
     if (tp_tex_.tex) fact("SIZE", tpage::SizeLabel(tp_tex_.w, tp_tex_.h));
     fact("LENGTH", tpage::LengthLabel(tp_duration_));
-    if (!s_.music) y += wrapped(ImVec2(x, y), 0.78f, ImGui::GetColorU32(kBad), "USE MY VIDEOS is off (below)") + D(5);
+    // S114 TRONBLACK review: what the switch being off means for THIS tron (the game gets the mods folder only with it on: MakeContext; a
+    // NEW TRONS slot then has no video and no original, so its big screen stays empty)
+    if (!s_.music)
+      y += wrapped(ImVec2(x, y), 0.78f, ImGui::GetColorU32(kBad),
+                   row ? "USE MY VIDEOS is off (below): the game plays its own tron" : "USE MY VIDEOS is off (below): the game shows nothing for this tron") +
+           D(5);
     const float ch = std::max({th + 2 * pad, D(132), y - o.y + pad});
     split.SetCurrentChannel(dl, 0);
     panel(ch);
@@ -406,7 +424,8 @@
           TronBeforeChange();
           const std::string err = tfiles::Assign(TronModsDir(), row->tron, s.file, false, false);
           Log("trons: tron %d <- custom tron %d: %s", row->tron, s.id, err.empty() ? "ok" : err.c_str());
-          ShowToast(err.empty() ? row->name + " now plays " + s.name : "Not done: " + err, 5000);
+          const std::string on = TronVideosOn(err);
+          ShowToast(err.empty() ? row->name + " now plays " + s.name + on : "Not done: " + err, 5000);
           tp_edit_open_ = false;
           TronsChanged();
           ImGui::PopID();

@@ -14,7 +14,7 @@ struct M { std::string key; bool gates = true; bool bulk = false; };
 struct Job { M m; int arena = -1; };
 int g_fail = 0;
 void Check(const char* name, bool ok, const char* detail) { std::printf("%s %s: %s\n", ok ? "PASS" : "FAIL", name, detail); g_fail += !ok; }
-bool bulk_alone = false, fifo = false, nobulk = false, gate_all = false, gate_mid = false;
+bool bulk_alone = false, fifo = false, nobulk = false, gate_all = false, gate_mid = false, body_mid = false;
 // twin nobulk: the S105 SKB first rule (gating first, else the oldest), blind to `bulk`
 size_t PickNoBulk(const std::deque<Job>& q) { size_t i = 0; for (const Job& j : q) { if (j.arena >= 0 || j.m.gates) return i; ++i; } return 0; }
 size_t Pick(const std::deque<Job>& q, bool allow_bulk = true) { return fifo ? 0 : nobulk ? PickNoBulk(q) : bulk_alone ? rdr_scene::PickJob(q, true) : rdr_scene::PickJob(q, allow_bulk); }
@@ -32,7 +32,7 @@ Job Bulk(const char* k) { Job j; j.m.key = k; j.m.gates = false; j.m.bulk = true
 
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
-    if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) { const char* p = argv[++i]; fifo = !std::strcmp(p, "fifo"); bulk_alone = !std::strcmp(p, "bulk_alone"); nobulk = !std::strcmp(p, "nobulk"); gate_all = !std::strcmp(p, "gate_ambient"); gate_mid = !std::strcmp(p, "gate_midmatch"); }
+    if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) { const char* p = argv[++i]; fifo = !std::strcmp(p, "fifo"); bulk_alone = !std::strcmp(p, "bulk_alone"); nobulk = !std::strcmp(p, "nobulk"); gate_all = !std::strcmp(p, "gate_ambient"); gate_mid = !std::strcmp(p, "gate_midmatch"); body_mid = !std::strcmp(p, "body_gate_midmatch"); }
   {   // run 110: arena, 14 props, 2 wrestlers -> arena, w1, w2, then the props in their order
     std::deque<Job> q;
     q.push_back(Arena());
@@ -100,6 +100,12 @@ int main(int argc, char** argv) {
     Check("entrant_props_gate", g(PropAsk::EventProp) && g(PropAsk::StageStructure), "event props and the match structure hold READY");
     Check("midmatch_asks_do_not_gate", !g(PropAsk::EventProp, false) && !g(PropAsk::StageStructure, false), "once the scene has drawn, event / structure props pop in (twin gate_midmatch: they gate)");
     Check("ambient_props_do_not_gate", !g(PropAsk::M2Weapon) && !g(PropAsk::GmSet) && !g(PropAsk::Blood), "m2 weapons, gm sets, blood stay non-gating");
+  }
+  {   // S114 RUMBLEHITCH: a wrestler body still loading holds the picture only before the scene's first drawn frame or behind a held start; mid-scene (a Rumble entrant, a run-in) it does not.
+      // Twin body_gate_midmatch: every body miss holds (the rule before: the picture stood still at each entrant's walk-in).
+    const auto g = [&](bool open, bool held) { return body_mid ? true : rdr_scene::BodyAskGatesReady(open, held); };
+    Check("body_opening_gates", g(true, false) && g(false, true), "a body loading at the scene's opening or behind a held start holds the picture");
+    Check("body_midmatch_does_not_gate", !g(false, false), "a body the game adds after the scene drew is asked and the frame drawn without him (twin body_gate_midmatch: it holds)");
   }
   {   // S105 SKB fix F3: the prewarm is released once at the match phase when no event prop is wanted or held; an entrance (phase 4) or a wanted prop never releases; re-armed when the phase leaves 1
     bool latch = false, pend = false;

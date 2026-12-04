@@ -68,7 +68,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Exported for the phone test harness (tools/android/run.ps1 starts it with adb). -->
+        <!-- Exported for the phone test harness (tools/android/run.ps1 starts it with adb).
+             S112 MALICOMPOSE (docs/research/s112/MALICOMPOSE.md): no android:preferMinimalPostProcessing. It asked the display for its game
+             content type / low-latency mode while the game was in front, which a phone panel has no use for, and it was the one display
+             request only this window made: a Mali / MediaTek phone (realme RMX5078) showed the game black in front and whole in the app
+             switcher. GameActivity's "window setup:" line says whether the display takes that request. -->
         <activity
             android:name=".GameActivity"
             android:process=":game"
@@ -76,7 +80,6 @@
             android:label="WWE 2K14"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
-            android:preferMinimalPostProcessing="true"
             android:resizeableActivity="false"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc|touchscreen" />

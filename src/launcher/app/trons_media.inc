@@ -49,13 +49,22 @@
     return selected_tron_;
   }
 
+  // S112 TRONAUTOON (Jarrod 2026-12-04: "Automatically."): every place a tron is given a video calls this with the assignment's error;
+  // one that succeeded turns USE MY VIDEOS on (s.mods: the one mods switch, USE MY MUSIC too) and saves the settings once. A revert or a
+  // delete never calls it. Returns the status line's tail ("" when nothing changed).
+  std::string VideosOnAfter(const std::string& err, wwe2k14::tron_auto_on::Change c = wwe2k14::tron_auto_on::Change::kAssign) {
+    if (!wwe2k14::tron_auto_on::AfterChange(c, err, s.mods)) return "";
+    if (save_settings) SaveSettingsSynced();
+    return "  (USE MY VIDEOS is now on)";
+  }
+
   void DoAssign(int tron, const fs::path& file, bool stacked_alpha = false) {
     const std::string err = AssignTron(paths_, tron, file, stacked_alpha);
+    const std::string on = VideosOnAfter(err);
     RefreshOverrides();
     ForgetMedia();
     thumb_.reset();
-    Status(err.empty() ? "Tron " + std::to_string(tron) + " now plays " + PathStr(file.filename()) +
-                             (s.mods ? "" : "  (switch USE MY VIDEOS on)")
+    Status(err.empty() ? "Tron " + std::to_string(tron) + " now plays " + PathStr(file.filename()) + on
                        : "Could not assign tron " + std::to_string(tron) + ": " + err);
   }
 

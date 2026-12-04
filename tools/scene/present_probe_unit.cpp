@@ -1,7 +1,7 @@
-// S114 MALIDIAG: the boot picture check's pure rules (src\renderer\present_probe.h): the three-way classification, the switch rule, the schedule, the line
-// and the flag, each case with a planted twin (the same reading with ONE fact changed, which must flip the answer). 0 game runs, no GPU.
+// S114 MALIDIAG: the boot picture check's pure rules (src\renderer\present_probe.h): the three-way classification, the switch rule, when to look (the Looker,
+// MALIDIAG2), the line and the flag, each case with a planted twin (the same reading with ONE fact changed, which must flip the answer). 0 game runs, no GPU.
 //   pwsh -NoProfile -File tools\scene\build_present_probe_unit.ps1 ; .\out\tools\present_probe_unit.exe
-//   [--plant no_box|pass_ignored|seen_ignored|threshold_zero|lit_ignored|surface_lost_fails]
+//   [--plant no_box|pass_ignored|seen_ignored|threshold_zero|lit_ignored|surface_lost_fails|rows_black_final|late_first|curve_ignored]
 // A plant breaks one rule inside the header (present_probe.h g_plant); the unit must then FAIL (the proof runs each with expect-fail).
 #include <cstdio>
 #include <cstring>
@@ -31,14 +31,76 @@ static pp::Reading Healthy() {
   r.image_index = 2;
   return r;
 }
+// The Mali case the band-aid is for: F lit, the present twin's centre black.
+static pp::Reading BlackTwin() {
+  pp::Reading r = Healthy();
+  r.pass = Px(0, 0, 0);
+  return r;
+}
+// F black (the boot picture not lit yet, or a real ROWS BLACK).
+static pp::Reading BlackF() {
+  pp::Reading r = Healthy();
+  r.f_centre = Px(0, 0, 0), r.f_box = Px(0, 0, 0), r.pass = Px(0, 0, 0);
+  return r;
+}
+
+// Display curves (256 x RGBA8, 4 bytes a level, as SceneHost curve_): `scale` 0..255 per channel, entry = level * scale / 255 (255 = the identity).
+struct Curve {
+  uint8_t t[1024] = {};
+  Curve(int r, int g, int b) {
+    for (int i = 0; i < 256; ++i) t[i * 4] = uint8_t(i * r / 255), t[i * 4 + 1] = uint8_t(i * g / 255), t[i * 4 + 2] = uint8_t(i * b / 255), t[i * 4 + 3] = uint8_t(i);
+  }
+};
+static const Curve kDark(20, 20, 20);       // the game's brightness ramp turned low: a level-180 F centre shows at 14 (black-ish, never "lit")
+static const Curve kHalf(128, 128, 128);    // a level-64 F centre shows at 32
+static const Curve kRedDark(0, 255, 255);   // the red column dark, green and blue the identity: each channel goes through its own column
+// The Mali case under a dark curve: the present's output black is what the game asked for.
+static pp::Reading BlackTwinDarkCurve() {
+  pp::Reading r = BlackTwin();
+  r.curve = kDark.t;
+  return r;
+}
 
 static pp::Verdict V(const pp::Reading& r) { return pp::Classify(r).verdict; }
+
+// MALIDIAG2: drives a Looker the way BootProbe does (Before then After on every presented frame): `fps` presented frames a second, a look's reading answered 2
+// presented frames after it was armed (frames_in_flight 2), `at(frame)` the reading of a look armed at that frame, `picture_from` the first presented frame that
+// puts a picture on F.
+struct Run {
+  int looks = 0, lines = 0;
+  long long first_line = -1, switched = -1, ended = -1;   // presented frames (-1 never)
+  pp::Verdict first = pp::Verdict::Undecided, last = pp::Verdict::Undecided;
+  std::string last_status;
+};
+template <class At>
+static Run Sim(At at, uint64_t frames, double fps = 60.0, bool already_safe = false, uint64_t picture_from = 1) {
+  pp::Looker L;
+  Run out;
+  bool armed = false;
+  uint64_t armed_at = 0;
+  for (uint64_t n = 1; n <= frames; ++n) {
+    if (!armed && L.Due(n, n >= picture_from)) armed = true, armed_at = n, L.Armed();
+    if (armed && n >= armed_at + 2) {
+      armed = false;
+      const pp::Looker::Step s = L.Answer(at(armed_at), n, double(n - 1) / fps, already_safe);
+      if (s.log) {
+        if (out.lines++ == 0) out.first = s.res.verdict, out.first_line = (long long)n;
+        out.last = s.res.verdict, out.last_status = s.status;
+      }
+      if (s.switch_now && out.switched < 0) out.switched = (long long)n;
+      if (L.phase == pp::Looker::Phase::Done && out.ended < 0) out.ended = (long long)n;
+    }
+  }
+  out.looks = L.looks;
+  return out;
+}
 
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--plant") == 0 && i + 1 < argc) {
       const std::string p = argv[++i];
-      pp::g_plant = p == "no_box" ? 1 : p == "pass_ignored" ? 2 : p == "seen_ignored" ? 3 : p == "threshold_zero" ? 4 : p == "lit_ignored" ? 5 : p == "surface_lost_fails" ? 6 : -1;
+      pp::g_plant = p == "no_box" ? 1 : p == "pass_ignored" ? 2 : p == "seen_ignored" ? 3 : p == "threshold_zero" ? 4 : p == "lit_ignored" ? 5 : p == "surface_lost_fails" ? 6
+                  : p == "rows_black_final" ? 7 : p == "late_first" ? 8 : p == "curve_ignored" ? 9 : -1;
       if (pp::g_plant < 0) { std::printf("unknown plant %s\n", p.c_str()); return 2; }
       std::printf("PLANT %s: the unit must FAIL\n", p.c_str());
     }
@@ -76,6 +138,19 @@ int main(int argc, char** argv) {
     pp::Reading m = l;
     m.f_centre = Px(64, 0, 0);
     Check(V(m) == pp::Verdict::PresentBlack, "twin: one channel at 64 is lit enough: PRESENT BLACK");
+    // MALIDIAG2 review: the present applies the display curve, so F's centre is compared THROUGH the curve the present applied (SceneHost curve_)
+    pp::Reading n = m;
+    n.curve = kHalf.t;
+    Check(V(n) == pp::Verdict::Undecided, "twin: the same F centre through a curve that halves it (64 -> 32) is too dark to compare: UNDECIDED");
+    Check(V(BlackTwinDarkCurve()) == pp::Verdict::Undecided, "a lit F centre through a dark curve, the output black: UNDECIDED (a dark curve expects dark), never PRESENT BLACK");
+    pp::Reading o = BlackTwin();
+    o.curve = kHalf.t;
+    Check(V(o) == pp::Verdict::PresentBlack, "twin: a lit F centre through a curve that keeps it lit (180 -> 90), the output black: PRESENT BLACK");
+    pp::Reading q = b;
+    q.f_centre = Px(200, 0, 0), q.curve = kRedDark.t;
+    Check(V(q) == pp::Verdict::Undecided, "a red F centre through a curve whose red column is dark: UNDECIDED");
+    q.f_centre = Px(0, 200, 0);
+    Check(V(q) == pp::Verdict::PresentBlack, "twin: the same curve, a green F centre (its column the identity): PRESENT BLACK");
   }
   // ---- acquire / present results ----
   {
@@ -117,23 +192,53 @@ int main(int argc, char** argv) {
       Check(!w.Note(v, false), "rows black / after our pass / not shown / undecided never switch");
     }
   }
-  // ---- the schedule ----
+  // ---- when to look (MALIDIAG2: v0.5.0's frame-600 / 10 s checks never ran for a player who left the black screen after 297 presented frames) ----
   {
-    pp::Schedule s;
-    Check(s.Due(599, 9.0) == -1, "nothing before frame 600 and 10 s");
-    Check(s.Due(600, 9.0) == 0, "check 1 at frame 600");
-    s.Answered(0, 600, true);
-    Check(s.Due(610, 10.5) == -1, "twin: check 2 waits the gap after check 1");
-    Check(s.Due(660, 10.5) == 1, "check 2 at 10 s, a gap after check 1");
-    s.Answered(1, 661, true);
-    Check(s.Due(100000, 1000.0) == -1, "two checks a run, no more");
-    pp::Schedule slow;   // 30 fps: 10 s comes before frame 600
-    Check(slow.Due(300, 10.0) == 1, "slow device: the 10 s check comes first");
-    slow.Answered(1, 300, true);
-    Check(slow.Due(600, 20.0) == 0, "then frame 600");
-    pp::Schedule retry;
-    retry.Answered(0, 600, false);
-    Check(retry.Due(660, 11.0) == 0, "a NOT SHOWN check is asked again");
+    // the Mali player's run: 297 presented frames at 59 a second, F lit, the present's twin black
+    const Run mali = Sim([](uint64_t) { return BlackTwin(); }, 297, 59.0);
+    Check(mali.switched > 0 && mali.switched <= 40, "a lit picture (through a lit curve) with a black twin switches at the first look (presented frame 32), inside the player's 297 frames");
+    Check(mali.first == pp::Verdict::PresentBlack && mali.lines == 2 && mali.last_status.find("after the switch") != std::string::npos,
+          "the switch's line, then one look at the cleared present, then no more");
+    const Run slow = Sim([](uint64_t) { return BlackTwin(); }, 297, 30.0);
+    Check(slow.switched > 0 && slow.switched <= 40, "a 30 fps device switches at the first look too (the first look is counted in presented frames)");
+    const Run lit_curve = Sim([](uint64_t) { pp::Reading r = BlackTwin(); r.curve = kHalf.t; return r; }, 297, 59.0);
+    Check(lit_curve.switched > 0 && lit_curve.switched <= 40, "twin: the game's curve set and lit (180 -> 90), the twin black: the switch at the first look");
+    // a dark display curve: the black output is what the game asked for; a healthy phone is never switched for it
+    const Run dark_curve = Sim([](uint64_t) { return BlackTwinDarkCurve(); }, 60 * 40);
+    Check(dark_curve.switched < 0 && dark_curve.ended > 0 && dark_curve.last_status.find("no decisive reading") != std::string::npos,
+          "a dark curve with a black twin all along: never switches, the looking ends (UNDECIDED)");
+    const Run dark_then_lit = Sim([](uint64_t f) { return f < 150 ? BlackTwinDarkCurve() : BlackTwin(); }, 600);
+    Check(dark_then_lit.switched > 150 && dark_then_lit.switched <= 150 + 60, "twin: the curve lights at presented frame 150 and the twin stays black: the switch within ~1 s of it");
+    // a look before the boot picture is lit: F black until presented frame 150 (2.5 s), then lit with a black twin
+    const Run fade = Sim([](uint64_t f) { return f < 150 ? BlackF() : BlackTwin(); }, 600);
+    Check(fade.first == pp::Verdict::RowsBlack && fade.first_line <= 40, "the first look's line comes by ~0.5 s, ROWS BLACK while the picture is not lit");
+    Check(fade.switched > 150 && fade.switched <= 150 + 60, "twin: that look re-arms, and the switch comes within ~1 s of the picture lighting");
+    // nothing switches on a device whose picture is seen
+    const Run healthy = Sim([](uint64_t) { return Healthy(); }, 3000);
+    Check(healthy.switched < 0 && healthy.looks == 1 && healthy.lines == 1 && healthy.first == pp::Verdict::AfterOurPass, "a device whose picture is seen: no switch, one look, one line");
+    const Run healthy_late = Sim([](uint64_t f) { return f < 150 ? BlackF() : Healthy(); }, 3000);
+    Check(healthy_late.switched < 0 && healthy_late.last == pp::Verdict::AfterOurPass && healthy_late.ended > 0 && healthy_late.ended <= 150 + 60,
+          "twin: a dark boot, then the picture seen: no switch, the looking ends at the first lit look");
+    // a real ROWS BLACK (F never lit): said at once, said again at the end, bounded
+    const Run rows = Sim([](uint64_t) { return BlackF(); }, 60 * 40);
+    Check(rows.switched < 0 && rows.first == pp::Verdict::RowsBlack && rows.lines == 2 && rows.last_status.find("F never lit") != std::string::npos,
+          "a real ROWS BLACK: the first look's line, one final line saying F never lit, no switch, no line between");
+    Check(rows.looks <= pp::Looker::kMaxTries && rows.ended > 0 && rows.ended <= (long long)(60 * (pp::Looker::kWindow + 1)), "the looking is bounded (about kWindow s)");
+    // a dark centre all along (UNDECIDED): no switch, bounded, the last line says so
+    const Run dim = Sim([](uint64_t) { pp::Reading r = BlackTwin(); r.f_centre = Px(40, 30, 20); return r; }, 60 * 40);
+    Check(dim.switched < 0 && dim.ended > 0 && dim.last_status.find("no decisive reading") != std::string::npos, "an UNDECIDED reading all along: no switch, the looking ends");
+    // a run that started with the flag
+    const Run safe = Sim([](uint64_t) { return BlackTwin(); }, 600, 60.0, true);
+    Check(safe.switched < 0 && safe.looks == 1, "a run that started with the flag: decided, never switched again");
+    // the picture gate: no look before a frame puts a picture on F
+    const Run gate = Sim([](uint64_t) { return Healthy(); }, 600, 60.0, false, 200);
+    Check(gate.first_line >= 200 && gate.first_line <= 203, "twin: no look before a frame puts a picture on F; the first one right after");
+    // one reading in flight: the Looker never asks while one is out (BootProbe's armed_); after an answer, the next look waits kGap frames
+    pp::Looker L;
+    Check(!L.Due(29, true) && L.Due(30, true) && !L.Due(30, false), "the first look at presented frame 30, on a picture frame only");
+    L.Armed();
+    (void)L.Answer(BlackF(), 32, 0.5, false);
+    Check(!L.Due(61, true) && L.Due(62, true), "the next look kGap frames after the answer");
   }
   // ---- the line and the flag ----
   {
@@ -149,6 +254,9 @@ int main(int argc, char** argv) {
     const size_t kept = std::strlen(pp::kTag[0]) + 300;
     Check(line.find("present noclear 1") != std::string::npos && line.find("present noclear 1") + std::strlen("present noclear 1") <= kept, "the device facts fall inside findings.txt's 300 characters");
     Check(line.find("present pass output 0,0,0") != std::string::npos, "the line carries the present twin's pixel");
+    Check(line.find("F centre 180,120,90 (through the display curve 180,120,90)") != std::string::npos, "the line carries F's centre through the curve (the identity here)");
+    const std::string tail = pp::Line(1, 30, 0.5, a, pp::Classify(a), d, "look 1, decided");
+    Check(tail.rfind("[host][boot-diag 2]", 0) == 0 && tail.size() > 17 && tail.compare(tail.size() - 17, 17, "; look 1, decided") == 0, "a later line takes tag 2 and ends with the look's status");
     const std::string flag = pp::FlagText(pp::Classify(a), d, line);
     Check(flag.rfind("PRESENT BLACK at boot on Mali-G57 MC2", 0) == 0 && flag.find('\n') < flag.find("[host][boot-diag 1]"), "the flag's first line says what happened, the second is the check's line");
     Check(pp::FlagGen(flag) == pp::kFlagGen, "the flag carries this build's generation (present_safe.h applies only that)");

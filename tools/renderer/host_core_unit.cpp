@@ -337,7 +337,8 @@ static void LoadFollowArm() {
 // found every load done; both points of one start pass together; a start with no card up, and every later start, never waits. Planted 39-48 must each fail.
 static void StartWaitArm() {
   namespace sw = rdr_scene::startwait;
-  sw::g_plant = sh::g_plant >= 39 && sh::g_plant <= 51 ? sh::g_plant - 38 : 0;
+  sw::g_plant = sh::g_plant >= 39 && sh::g_plant <= 51 ? sh::g_plant - 38 : sh::g_plant == 56 ? 14 : sh::g_plant == 57 ? 15 : 0;   // 56 / 57: S112 ENTRYWARM
+  rdr_scene::startbodies::g_seat_plant = sh::g_plant >= 53 && sh::g_plant <= 55 ? sh::g_plant - 52 : 0;   // S114 RUMBLEHITCH (start_bodies.h SEAT_PLANT)
   Check(sw::WaitOn(-1, false, false) && !sw::WaitOn(-1, true, false) && sw::WaitOn(1, true, true) && !sw::WaitOn(0, false, false), "ENTRWAIT2: normal play waits; det / replay does not unless =1; =0 never");
   Check(!sw::WaitOn(-1, false, true) && sw::WaitOn(1, false, true), "ENTRWAIT2: a scripted run does not wait unless =1 (exact guest frames)");
   Check(sw::PartStartPoint(0x8200A4BCu, 0) && sw::PartStartPoint(0x8200A3C0u, 0) && sw::PartStartPoint(0x8200A410u, 0) && !sw::PartStartPoint(0x8200A4BCu, 1),
@@ -358,7 +359,7 @@ static void StartWaitArm() {
   Check(!sw::MayStart(f), "ENTRWAIT2: a load still queued / running at the newest host frame: wait");
   f.host_frame = 90, f.host_idle = true;
   Check(!sw::MayStart(f), "ENTRWAIT2: an idle frame from before the ask does not count");
-  f.host_frame = 102;
+  f.host_frame = 102, f.host_done = 102;   // S112 ENTRYWARM: and that frame finished (its render, the warm-up with it)
   Check(sw::MayStart(f), "ENTRWAIT2: the first idle frame after the ask starts the scene");
   sw::Facts s = f;
   s.host_idle = false, s.host_on = false;
@@ -376,7 +377,7 @@ static void StartWaitArm() {
     const struct { uint64_t f; bool idle; } builds[] = {{99, true}, {101, false}, {130, false}, {131, true}};
     uint64_t now = 100;
     for (const auto& b : builds) {
-      sw::NoteHostBuild(b.f, b.idle);
+      sw::NoteHostBuild(b.f, b.idle), sw::NoteHostDone(b.f, b.idle);   // S112 ENTRYWARM: each frame also finishes
       const bool part_hold = sw::PartStartPoint(0x8200A4BCu, 0) && sw::Poll(now, true, false, true);
       const bool card_hold = sw::Poll(now, true, false, true);
       part_holds += part_hold ? 1 : 0, card_holds += card_hold ? 1 : 0;
@@ -405,6 +406,7 @@ static void StartWaitArm() {
     sw::NoteHostBuild(700, false);   // the last build asked the arena
     const bool held = sw::Poll(710, true, false, true);
     sw::NoteHostNoBuild(720, sw::HostIdle(false, false, 0, false, false));   // the loader delivered it; the host's frames now build nothing
+    sw::NoteHostDone(720, sw::HostIdle(false, false, 0, false, false));     // S112 ENTRYWARM: and the frame finishes
     const bool opened = !sw::Poll(730, true, false, true);
     Check(held && opened, "ENTRWAIT2: a host whose frames build nothing opens the wait by state (its loader empty)");
     sw::g_armed.store(false);
@@ -423,13 +425,14 @@ static void StartWaitArm() {
     sb::TheBoard().Reset();
     sw::NoteHostBuild(99, true);
     const bool held0 = sw::Poll(100, true, false, true);   // the first poll stamps the ask (101)
-    const bool grew = sb::TheBoard().Add(std::vector<sb::Body>{sb::Body{"pac\\ch\\ch187.pac", "model_key:18700", 0}});
+    const bool grew = sb::TheBoard().Set(0, 0x40001000u, sb::Body{"pac\\ch\\ch187.pac", "model_key:18700", 0});
     if (grew && sw::AskBodiesNow(sw::g_armed.load(), true)) sw::NoteAsked(105);
     sw::NoteHostBuild(104, true);   // an idle host frame from before the body was asked
     const bool held1 = sw::Poll(106, true, false, true);
     sw::NoteHostBuild(110, false);   // the body is loading
     const bool held2 = sw::Poll(111, true, false, true);
     sw::NoteHostBuild(140, sw::HostIdle(false, false, 0, false, false));   // adopted, or failed: nothing queued, running or undelivered
+    sw::NoteHostDone(140, true);   // S112 ENTRYWARM: and the frame finishes
     const bool opened = !sw::Poll(141, true, false, true);
     Check(held0 && grew && held1 && held2 && opened, "ENTRBODIES: a body of the game's characters asked during the hold keeps the start until a host frame after its ask finds it settled (loaded or failed)",
           std::string("held ") + (held0 ? "1" : "0") + (held1 ? "1" : "0") + (held2 ? "1" : "0") + " opened " + (opened ? "1" : "0"));
@@ -438,23 +441,102 @@ static void StartWaitArm() {
     Check(!sw::StartPending(), "ENTRBODIES: no start pending after the pass (the crowd's classes are asked only while one is)");
   }
   Check(!sw::AskBodiesNow(true, false) && !sw::AskBodiesNow(false, true) && sw::AskBodiesNow(true, true),
-        "ENTRBODIES: the bodies are asked only while a start is armed AND the loading card is up (a mid-match entrant asks nothing and is never held)");
-  {   // the board: one set per start, grown once per new body, taken once per change; a new start asks again (a body an arena change retired is asked again)
+        "ENTRBODIES: the start asks the bodies only while it is armed AND the loading card is up (a seat the game fills mid-match is asked by its slot register hook and is never held)");
+  {   // the board: one body per seat, asked once per new body, taken once per change; a new start asks its seats' bodies again (a body an arena change retired is asked again)
     namespace sb = rdr_scene::startbodies;
     sb::Board& b = sb::TheBoard();
-    b.Reset();
+    b.Clear();
     const sb::Body a{"pac\\ch\\ch150.pac", "model_key:15006", 0}, c{"pac\\ch\\ch153.pac", "model_key:15306", 0};
     uint64_t seen = 0;
-    std::vector<sb::Body> got;
-    b.TakeIfNew(seen, got);
-    const bool g1 = b.Add(std::vector<sb::Body>{a}), g2 = b.Add(std::vector<sb::Body>{a}), g3 = b.Add(std::vector<sb::Body>{a, c});
-    const bool t1 = b.TakeIfNew(seen, got) && got.size() == 2 && b.Size() == 2, t2 = !b.TakeIfNew(seen, got);
+    std::vector<sb::Body> got, ret;
+    b.TakeIfNew(seen, got, ret);
+    const bool g1 = b.Set(0, 0x40001000u, a), g2 = !b.Set(0, 0x40001000u, a), g3 = b.Set(1, 0x40002000u, c);
+    const bool t1 = b.TakeIfNew(seen, got, ret) && got.size() == 2 && b.Size() == 2 && ret.empty(), t2 = !b.TakeIfNew(seen, got, ret);
     b.Reset();
-    const bool g4 = b.Add(std::vector<sb::Body>{a});
-    Check(g1 && !g2 && g3 && t1 && t2 && g4, "ENTRBODIES: a start's body set grows once per new body, is taken once per change, and a new start asks its bodies again");
-    b.Reset();
+    const bool g4 = b.Set(0, 0x40001000u, a);
+    Check(g1 && g2 && g3 && t1 && t2 && g4, "ENTRBODIES: a seat's body is asked once, taken once per change, and a new start asks its seats' bodies again");
+    b.Clear();
   }
-  sw::g_host_frame.store(0), sw::g_host_idle.store(false), sw::g_asked_at.store(0), sw::g_bodies_at.store(0);
+  {   // S112 ENTRYWARM: the held start passes only once the host FINISHED an idle frame from after its ask (its render, the held scene's warm-up with it: SceneHost::Handle -> LiveSceneDraw::WarmUp);
+      // an idle frame whose render is still to come, or a finished frame that was not idle, keeps it. Plant 56 (the rule before) and 57 (a warm-up over a shown picture) must fail.
+    sw::g_host_frame.store(0), sw::g_host_idle.store(false), sw::g_host_done.store(0);
+    sw::Arm();
+    sw::NoteHostBuild(299, true), sw::NoteHostDone(299, true);
+    const bool held0 = sw::Poll(300, true, false, true);   // the first poll stamps the ask (301)
+    sw::NoteHostBuild(302, true);   // an idle frame after the ask: its Warm published it; its warm-up and render are still to come
+    const bool held1 = sw::Poll(302, true, false, true);
+    sw::NoteHostDone(302, false);   // that frame finished, but its warm-up asked for something new: not idle
+    const bool held2 = sw::Poll(303, true, false, true);
+    sw::NoteHostBuild(304, true), sw::NoteHostDone(304, true);   // the next idle frame finished whole
+    const bool opened = !sw::Poll(305, true, false, true);
+    Check(held0 && held1 && held2 && opened, "ENTRYWARM: a start whose warm-up frame is not finished (rendered) is not released; the first idle frame after the ask that finished releases it",
+          std::string("held ") + (held0 ? "1" : "0") + (held1 ? "1" : "0") + (held2 ? "1" : "0") + " opened " + (opened ? "1" : "0"));
+    const bool due = sw::WarmUpNow(true, true, true, true, true);
+    const bool shown = !sw::WarmUpNow(true, true, true, true, false);   // a Hold3D / Draw3D plan shows the scene's colour image: never warmed over
+    const bool others = !sw::WarmUpNow(false, true, true, true, true) && !sw::WarmUpNow(true, false, true, true, true) && !sw::WarmUpNow(true, true, false, true, true) &&
+                        !sw::WarmUpNow(true, true, true, false, true);
+    Check(due && shown && others, "ENTRYWARM: the held scene is warmed only while a start is held, on a Warm frame that is ready and idle, under a Black plan (its colour image shown nowhere)");
+    sw::g_armed.store(false), sw::g_host_done.store(0);
+  }
+  {   // S114 RUMBLEHITCH (start_bodies.h, src\scene_mid_bodies.h): the board follows the game's character table. A Royal Rumble of 40 refills the same seats: the board never holds more than
+      // the table's 9 bodies, each leaver's body is handed back to retire (once, and not while another seat's occupant is named by it), and a seat the game fills mid-match is asked at once
+      // (SeatWatch: the register's table against the last one) unless a held start asks every seat itself or the game is not in a match.
+    namespace sb = rdr_scene::startbodies;
+    sb::Board& b = sb::TheBoard();
+    b.Clear();
+    uint64_t seen = 0;
+    std::vector<sb::Body> got, ret;
+    b.TakeIfNew(seen, got, ret);
+    auto body = [](int i) { return sb::Body{"pac\\ch\\ch" + std::to_string(100 + i) + ".pac", "model_key:" + std::to_string((100 + i) * 100), 0}; };
+    sb::SeatWatch watch;
+    uint32_t table[sb::kSeats] = {};
+    size_t most = 0, retired = 0, asked_mid = 0;
+    bool every_leaver_retired = true;
+    for (int i = 0; i < 40; ++i) {   // entrant i takes ring seat i % 6 (sub_826D3E80 pops a freed seat): the one before him in that seat left it (eliminated, then hidden and released)
+      const uint32_t seat = uint32_t(i % 6), ch = 0x40000000u + 0x1000u * uint32_t(i + 1);
+      table[seat] = ch;
+      const sb::SeatChange chg = watch.Step(table);
+      for (uint32_t s = 0; s < sb::kSeats; ++s)
+        if (chg.left[s]) b.Leave(s, chg.left[s]);
+      if (sb::MidAskSeats(chg.arrived, false, true) & (1u << seat)) b.Set(seat, ch, body(i)), ++asked_mid;
+      most = std::max(most, b.Size());
+      if (b.TakeIfNew(seen, got, ret)) {
+        retired += ret.size();
+        if (i >= 6) every_leaver_retired = every_leaver_retired && ret.size() == 1 && ret[0] == body(i - 6);
+      }
+    }
+    Check(most <= sb::kSeats && asked_mid == 40 && retired == 34 && every_leaver_retired,
+          "RUMBLEHITCH: a 40-man Royal Rumble: each entrant's seat is asked when the game registers him, the board holds at most the game's 9 seats, every leaver's body is handed back to retire",
+          "most " + std::to_string(most) + " asked " + std::to_string(asked_mid) + " retired " + std::to_string(retired));
+    // the same wrestler named by two seats (a slot swap, a rematch): the leaver's body is not retired while another seat's occupant is named by it
+    b.Clear();
+    b.TakeIfNew(seen, got, ret);
+    b.Set(2, 0x40100000u, body(1)), b.Set(3, 0x40200000u, body(1));
+    b.Leave(2, 0x40100000u);
+    const bool kept = b.TakeIfNew(seen, got, ret) && ret.empty() && got.size() == 1;
+    b.Leave(3, 0x40999000u);   // not this seat's occupant: nothing
+    const bool stranger = !b.TakeIfNew(seen, got, ret);
+    b.Leave(3, 0x40200000u);
+    const bool last_goes = b.TakeIfNew(seen, got, ret) && ret.size() == 1 && got.empty();
+    Check(kept && stranger && last_goes, "RUMBLEHITCH: a body another seat's occupant is named by is not retired; a leave by another character is ignored; the last holder's leave retires it");
+    // the ask rule: only in a match, never over a held start's own ask (the seats stay pending for after it)
+    Check(sb::MidAskSeats(0x4u, false, true) == 0x4u && sb::MidAskSeats(0x4u, true, true) == 0 && sb::MidAskSeats(0x4u, false, false) == 0,
+          "RUMBLEHITCH: a seat the game fills is asked in a match, never while a held start asks every seat, never outside a match");
+    // SeatWatch: an emptied seat is a leave, a refilled one an arrival, an unchanged one nothing
+    sb::SeatWatch w;
+    uint32_t t2[sb::kSeats] = {};
+    t2[4] = 0x40500000u;
+    const sb::SeatChange s1 = w.Step(t2);
+    const sb::SeatChange s2 = w.Step(t2);
+    t2[4] = 0;
+    const sb::SeatChange s3 = w.Step(t2);
+    t2[4] = 0x40600000u;
+    const sb::SeatChange s4 = w.Step(t2);
+    Check(s1.arrived == 0x10u && s2.arrived == 0 && s2.left[4] == 0 && s3.left[4] == 0x40500000u && s3.arrived == 0 && s4.arrived == 0x10u && s4.left[4] == 0,
+          "RUMBLEHITCH: SeatWatch names an arrival once, a leaver once, and nothing for an unchanged seat");
+    b.Clear();
+  }
+  sw::g_host_frame.store(0), sw::g_host_idle.store(false), sw::g_asked_at.store(0), sw::g_bodies_at.store(0), sw::g_host_done.store(0);
   sw::g_plant = 0;
 }
 static void SceneFactArm() {

@@ -45,6 +45,7 @@
 #include "../tron_sheet_core.h"  // S110 TRONSHEET: the tron sheet's sizes (the shim's, the store's)
 #include "../tron_slots_core.h"  // S110 TRONSLOT: kTronExts (the one tron extension list) and the custom tron slots
 #include "../tron_files_core.h"  // S114 TRONSPHONE: a tron replacement's files (AssignTron / RevertTron / AllOverrides: one rule with the phone)
+#include "../tron_auto_on_core.h"  // S112 TRONAUTOON: an assigned tron turns USE MY VIDEOS on (App::VideosOnAfter)
 #include "logo_slots_setting.h"  // S113 LOGOSLOTS-F: the Create-a-Logo slot setting and its flag
 
 namespace launcher {

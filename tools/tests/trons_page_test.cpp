@@ -13,6 +13,7 @@
 
 #include "assets/id_names.h"
 #include "launcher/trons_page_core.h"
+#include "tron_auto_on_core.h"
 #include "tron_files_core.h"
 #include "tron_slots_ui_core.h"
 
@@ -21,6 +22,7 @@ namespace tp = wwe2k14::trons_page;
 namespace tf = wwe2k14::tron_files;
 namespace ts = wwe2k14::tron_slots_ui;
 namespace tc = wwe2k14::tron_slots_core;
+namespace ta = wwe2k14::tron_auto_on;
 
 static int g_fail = 0, g_pass = 0;
 #define CHECK(x)                                                     \
@@ -61,6 +63,15 @@ static std::map<int, fs::path> TwinOverridesWithSlots(const fs::path& dir) {
       out[std::stoi(stem)] = e.path();
   }
   return out;
+}
+
+// (f) S112 TRONAUTOON: a delete that turns USE MY VIDEOS off when no custom video is left (Jarrod: a delete never turns it off)
+static bool TwinOffWhenNoneLeft(ta::Change c, const std::string& err, bool& on, const fs::path& dir) {
+  if (c == ta::Change::kDelete || c == ta::Change::kRevert) {
+    if (!tf::AnyVideo(dir)) on = false;
+    return false;
+  }
+  return ta::AfterChange(c, err, on);
 }
 
 // ---- the checks (each true when the thing checked is right; used on ours and on the twins)
@@ -126,7 +137,13 @@ int main(int argc, char** argv) {
   fs::create_directories(dir), fs::create_directories(in);
   Touch(dir / "343.bik2", "old"), Touch(dir / "343.banner.txt", "video");
   Touch(in / "pick.mp4", "new");
-  CHECK(tf::Assign(dir, 343, in / "pick.mp4").empty());
+  bool videos_on = false;  // S112 TRONAUTOON: the launcher's USE MY VIDEOS, off
+  {
+    const std::string err = tf::Assign(dir, 343, in / "pick.mp4");
+    CHECK(err.empty());
+    CHECK(ta::AfterChange(ta::Change::kAssign, err, videos_on) && videos_on);  // the assignment turned it on (the caller saves)
+    CHECK(!ta::AfterChange(ta::Change::kAssign, err, videos_on) && videos_on);  // on already: no second save
+  }
   CHECK(tc::FileFor(dir, 343) == dir / "343.mp4" && !fs::exists(dir / "343.bik2") && fs::exists(in / "pick.mp4"));  // copied, the old one gone
   {  // twin (d) caught: the .bik2 left behind still plays
     const fs::path d2 = root / "twin_d";
@@ -136,6 +153,12 @@ int main(int argc, char** argv) {
     CHECK(tc::FileFor(d2, 343) != d2 / "343.mp4");
   }
   CHECK(tf::Assign(dir, 343, in / "nope.mp4") .rfind("file not found", 0) == 0);
+  {  // a failed assignment leaves it off; a new custom tron and a refilled one turn it on
+    bool off = false;
+    CHECK(!ta::AfterChange(ta::Change::kAssign, tf::Assign(dir, 343, in / "nope.mp4"), off) && !off);
+    bool add = false, refill = false;
+    CHECK(ta::AfterChange(ta::Change::kAdd, "", add) && add && ta::AfterChange(ta::Change::kRefill, "", refill) && refill);
+  }
   Touch(in / "song.mp3");
   CHECK(tf::Assign(dir, 343, in / "song.mp3") == "use a .mp4, .mov, .mkv or .bik2 file");
   Touch(in / "Intro.alpha.mov");
@@ -153,6 +176,14 @@ int main(int argc, char** argv) {
   CHECK(tf::Revert(dir, 343) == 1 && !fs::exists(dir / "343.mp4") && !fs::exists(dir / "343.banner.txt") && !fs::exists(dir / "343.banner.mp4"));
   CHECK(ts::RemoveSlot(dir, 823).empty() && !fs::exists(dir / "823.mp4") && ts::IsRetired(tc::ReadSlots(dir), 823));
   CHECK(tf::Revert(dir, 500) == 1 && !tf::AnyVideo(dir));
+  {  // S112 TRONAUTOON: the deletes above left no custom video; the switch stays as the player left it
+    CHECK(!ta::AfterChange(ta::Change::kDelete, "", videos_on) && !ta::AfterChange(ta::Change::kRevert, "", videos_on) && videos_on);
+    bool off = false;
+    CHECK(!ta::AfterChange(ta::Change::kDelete, "", off) && !off);  // nor turns it on
+    bool twin = true;
+    TwinOffWhenNoneLeft(ta::Change::kDelete, "", twin, dir);
+    CHECK(!twin);  // twin (f) caught: it turned the switch off
+  }
   fs::remove_all(root, ec);
 
   std::printf("trons_page_test: %d passed, %d failed\n", g_pass, g_fail);

@@ -129,6 +129,8 @@ const char* SectionName(uint32_t id) {
     case kScGuestModelParams: return "GuestModelParam";  // S111 GUESTHAIR
     case kScGuestModelMats: return "GuestModelMat";  // S111 EYECUBE
     case kScGuestModelTexNames: return "GuestModelTexName";  // S111 EYECUBE
+    case kScClothParts: return "ClothPart";  // S112 TASSELS
+    case kScClothVerts: return "ClothVertex";  // S112 TASSELS
     default: return "unknown";
   }
 }
@@ -168,6 +170,7 @@ void SceneTables::Recycle() {
   plane_eyes.clear(), part_clocks.clear();  // S103 E5
   props_light.clear();  // S103 KS1
   bone_tags.clear();    // S103 W2B
+  cloth_parts.clear(), cloth_verts.clear();   // S112 TASSELS
   change_colours.clear();   // S108 THR2
   body_scales.clear(), liquid_images.clear(), liquid_image_bytes.clear(), snapshot_seen = 0, snapshot_errors = 0;   // S108 SHOT
   liquid_maps.clear(), liquid_items.clear(), liquid_pictures.clear(), liquid_errors = 0;   // S103 SWF
@@ -505,6 +508,8 @@ std::vector<uint8_t> SerializeRecord(const SceneTables& seeded_or_not) {
   if (!t.props_light.empty()) secs.push_back(Sec(kScPropsLight, t.props_light));  // S103 KS1 (65)
   if (!t.bone_tags.empty()) secs.push_back(Sec(kScBoneTags, t.bone_tags));  // S103 W2B (66; an additive section: a record without it is byte-identical to before, so no header version change: the draw side fails closed on a missing tag)
   if (!t.change_colours.empty()) secs.push_back(Sec(kScChangeColour, t.change_colours));  // S108 THR2 (67; additive: a record without it draws every body with its plain row)
+  if (!t.cloth_parts.empty()) secs.push_back(Sec(kScClothParts, t.cloth_parts));  // S112 TASSELS (74; additive: a record without it draws no live cloth mesh, counted)
+  if (!t.cloth_verts.empty()) secs.push_back(Sec(kScClothVerts, t.cloth_verts));  // S112 TASSELS (75)
   if (t.header.flags & kSceneSnapshot) {   // S108 SHOT (68-70; additive): a subject-shot record writes all three, counts may be 0 (the flag says they are all in the directory)
     secs.push_back(Sec(kScBodyScales, t.body_scales));
     secs.push_back(Sec(kScLiquidImages, t.liquid_images));
@@ -621,6 +626,13 @@ bool ParseRecord(const uint8_t* data, size_t size, SceneTables& out, std::string
       case kScPropsLight: {  // S103 KS1: a bad section drops itself only (a non-finite row or an unknown layout is dropped after the loop)
         std::string werr;
         if (!Load(size, data, e, out.props_light, werr)) out.props_light.clear();
+        ok = true;
+        break;
+      }
+      case kScClothParts: case kScClothVerts: {  // S112 TASSELS: a bad section drops the pair (rows of an unknown layout or past the pool are skipped at the carry: cloth_rows.h CarryClothRows); the rest of the record is read
+        std::string werr;
+        const bool good = e.id == kScClothParts ? Load(size, data, e, out.cloth_parts, werr) : Load(size, data, e, out.cloth_verts, werr);
+        if (!good) out.cloth_parts.clear(), out.cloth_verts.clear();
         ok = true;
         break;
       }
@@ -1132,6 +1144,8 @@ static void CopyOtherTables(const SceneTables& t, SceneTables& o) {
   o.part_clocks.assign(t.part_clocks.begin(), t.part_clocks.end());  // S103 E5
   o.props_light.assign(t.props_light.begin(), t.props_light.end());  // S103 KS1
   o.bone_tags.assign(t.bone_tags.begin(), t.bone_tags.end());  // S103 W2B
+  o.cloth_parts.assign(t.cloth_parts.begin(), t.cloth_parts.end());  // S112 TASSELS
+  o.cloth_verts.assign(t.cloth_verts.begin(), t.cloth_verts.end());
   o.change_colours.assign(t.change_colours.begin(), t.change_colours.end());  // S108 THR2
   o.body_scales.assign(t.body_scales.begin(), t.body_scales.end());  // S108 SHOT
   o.liquid_images.assign(t.liquid_images.begin(), t.liquid_images.end());

@@ -30,7 +30,8 @@ namespace rdr_scene::startwait {
 inline int g_plant = 0;   // test only: 1 no wait; 2 a build from before the ask counts; 3 a stalled host keeps the wait; 4 scripts wait; 5 step 3 starts with the entrance word; 6 a pass keeps the arm;
                           // 7 only the story part class is a start (the refuted rule); 8 a start with the card down still holds; 9 a frame that builds nothing publishes nothing (the stale host);
                           // 10 the card counts as up only while a request is posted (G+8 == 1: the landed rule, false while the card is on screen);
-                          // 11 a body asked after the first poll does not re-stamp the decision; 12 the bodies are asked with the card down; 13 a new start keeps the last start's bodies (start_bodies.h)
+                          // 11 a body asked after the first poll does not re-stamp the decision; 12 the bodies are asked with the card down; 13 a new start keeps the last start's bodies (start_bodies.h);
+                          // 14 S112 ENTRYWARM: the start passes before the host finished its idle frame (the warm-up's render); 15 the held scene is warmed under a plan that shows the scene's colour image
 #define START_WAIT_PLANT(n) (::rdr_scene::startwait::g_plant == (n))
 #else
 #define START_WAIT_PLANT(n) false
@@ -50,6 +51,8 @@ inline std::atomic<bool> g_host_idle{false};     // at that frame: nothing new a
 inline std::atomic<bool> g_armed{false};         // a start behind the loading card is to come (a match load's step 0, a card item)
 inline std::atomic<uint64_t> g_asked_at{0};      // the guest frame of the pending start's first poll (0 = none pending)
 inline std::atomic<uint64_t> g_bodies_at{0};     // S110 ENTRBODIES: the guest frame this start's body set last grew (start_bodies.h; 0 = none)
+inline std::atomic<uint64_t> g_arms{0};          // S114 RUMBLEHITCH review: starts armed so far (Arm): the host reopens its body window at each (LiveSceneDraw::DrawLive, ModelCache::StartDrawn)
+inline std::atomic<uint64_t> g_host_done{0};     // S112 ENTRYWARM: the guest frame of the newest frame the host FINISHED (its render, the held scene's warm-up with it) when its loads were idle; 0 = that frame was not idle
 
 // The switch: mode -1 = auto (on in normal play: off under det / replay and in a scripted run), 0 = off, 1 = on (a check run turns it on).
 inline bool WaitOn(int mode, bool det, bool script) { return mode == 1 || (mode < 0 && !det && (!script || START_WAIT_PLANT(4))); }
@@ -70,6 +73,7 @@ struct Facts {
   uint64_t bodies_at = 0;    // S110 ENTRBODIES: g_bodies_at (the last body ask of this start; 0 = none)
   uint64_t host_frame = 0;   // g_host_frame
   bool host_idle = false;    // g_host_idle
+  uint64_t host_done = 0;    // S112 ENTRYWARM: g_host_done
 };
 // A host that cannot finish the wait opens it (by state, never by a clock).
 inline bool HostStalled(const Facts& f) { return !START_WAIT_PLANT(3) && (!f.host_on || f.host_frame == 0 || f.device_lost); }
@@ -77,13 +81,16 @@ inline bool HostStalled(const Facts& f) { return !START_WAIT_PLANT(3) && (!f.hos
 inline bool MayStart(const Facts& f) {
   if (START_WAIT_PLANT(1) || HostStalled(f)) return true;
   const bool after = START_WAIT_PLANT(2) || (f.host_frame > f.asked_at && f.host_frame > f.bodies_at);   // S110 ENTRBODIES: and after the last body ask
-  return after && f.host_idle;
+  // S112 ENTRYWARM: and that idle frame is FINISHED: its render ran, and with it the warm-up of the held scene (LiveSceneDraw::WarmUp: the first-time work of the scene the start will draw)
+  const bool done = START_WAIT_PLANT(14) || (f.host_done != 0 && f.host_done >= f.host_frame);
+  return after && f.host_idle && done;
 }
 // The host side: is this frame idle? asked_now = a build of this frame asked for something new (false for a frame that built nothing).
 inline bool HostIdle(bool asked_now, bool game_arena_pending, uint32_t running, bool undelivered, bool queued) {
   return !asked_now && !game_arena_pending && running == 0 && !undelivered && !queued;
 }
-// S110 ENTRBODIES (start_bodies.h): the game's characters' bodies are asked only while a start is armed AND the loading card is up (a later start, a mid-match entrant: never).
+// S110 ENTRBODIES (start_bodies.h): the game's characters' bodies are asked by the start only while it is armed AND the loading card is up (a later start, a mid-match entrant: never
+// by this path; S114 RUMBLEHITCH: src\scene_mid_bodies.h asks them during play, and never holds anything).
 inline bool AskBodiesNow(bool armed, bool card_up) { return armed && (card_up || START_WAIT_PLANT(12)); }
 // Game thread: this start's body set grew at guest frame `now`: only a host frame after it counts (MayStart).
 inline void NoteAsked(uint64_t now) {
@@ -100,6 +107,7 @@ inline void Arm() {
   g_asked_at.store(0, std::memory_order_relaxed);
   g_bodies_at.store(0, std::memory_order_relaxed);   // S110 ENTRBODIES
   g_armed.store(true, std::memory_order_release);
+  g_arms.fetch_add(1, std::memory_order_release);   // S114 RUMBLEHITCH review
 }
 // Host thread, after each build (LiveSceneDraw::PublishStartWait).
 inline void NoteHostBuild(uint64_t guest_frame, bool idle) {
@@ -111,6 +119,15 @@ inline void NoteHostNoBuild(uint64_t guest_frame, bool loader_idle) {
   if (START_WAIT_PLANT(9)) return;
   NoteHostBuild(guest_frame, loader_idle);
 }
+// S112 ENTRYWARM (docs\research\s112\ENTRYWARM.md). The wait above opens when our LOADS are done; the first frame we DREW after it used to do the scene's first-time work under the game's fade
+// from black (the pipelines its Record names, built by its RenderFrame; the arena pages' compose and upload; the ring's pose; the scene targets; the post chain). Now, while a start is held, a
+// frame that only Warmed also records the held scene, never shown (SceneHost::Handle -> LiveSceneDraw::WarmUp), and the start passes only once an idle frame is FINISHED: an event, no clock.
+// Host thread, at the end of each handled frame (LiveSceneDraw::PublishStartDone, after its RenderFrame): `idle` = that frame's own PublishStartWait verdict.
+inline void NoteHostDone(uint64_t guest_frame, bool idle) { g_host_done.store(idle ? guest_frame : 0u, std::memory_order_release); }
+// Host thread, after the frame's plan: warm the held scene now? held = StartPending; warm_built = this frame's build was a Warm (no draw); ready = that build found every asset resident and
+// nothing that blocks a draw (LiveSceneDraw::Ready); idle = its loads are done (the frame that counts); black = the plan puts black under the rows: the warm-up draws into the scene's own colour
+// image, which a Black plan leaves shown nowhere (Decide: no last 3D picture is valid then). A Hold3D / Draw3D plan shows that image: never warmed over.
+inline bool WarmUpNow(bool held, bool warm_built, bool ready, bool idle, bool black) { return held && warm_built && ready && idle && (black || START_WAIT_PLANT(15)); }
 // This start has happened: forget the ask, spend the arm.
 inline void Spend() {
   g_asked_at.store(0, std::memory_order_relaxed);
@@ -130,6 +147,7 @@ inline bool Poll(uint64_t now, bool host_on, bool device_lost, bool card_up) {
   Facts f;
   f.host_on = host_on, f.device_lost = device_lost, f.asked_at = asked;
   f.bodies_at = g_bodies_at.load(std::memory_order_relaxed);   // S110 ENTRBODIES
+  f.host_done = g_host_done.load(std::memory_order_acquire);   // S112 ENTRYWARM: read first: a finished frame read before the newest one is at most that one
   f.host_frame = g_host_frame.load(std::memory_order_acquire);
   f.host_idle = g_host_idle.load(std::memory_order_relaxed);
   if (!MayStart(f)) return true;

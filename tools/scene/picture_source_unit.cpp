@@ -15,6 +15,9 @@
 // Planted twins (--plant NAME; each must fail its NAMED check): death_ignored [DEATH], counter_ignored [COUNTER], rehash_every_hit [REHASH], rt_as_file [RT], wrong_mip [JOIN], no_swap [JOIN], tiled_ignored [JOIN],
 // race_ignored [RACE], swizzle_ignored [SWZ], unknown_8888 [UNCLASS], file_any_order [SWZ], no_budget [BUDGET], keep_blocks [RELEASE].
 // Lines: PASS|FAIL [TAG] detail. Exit 0 ok, 1 a check failed, 2 an input is missing.
+// The units row (tools\handback\check_units.py) runs it through its driver (clean and every planted twin; the driver passes --game / --cache / --captures from the main checkout):
+// check-cmd: py -I tools\scene\picture_source_check.py --root {root}
+// check-needs: {game}\pac\menu; {main}\out\captures\c2d_menu\images.bin
 #include <chrono>
 #include <cstdio>
 #include <cstring>

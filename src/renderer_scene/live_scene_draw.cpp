@@ -31,6 +31,9 @@
 #include "game_load_follow.h"   // S110 ENTRBLACK round 5: the arena the game just opened is asked for now
 #include "scene_start_wait.h"   // S110 ENTRWAIT2: the game's scene start waits for these loads (PublishStartWait)
 #include "start_bodies.h"   // S110 ENTRBODIES: the game's characters' bodies, asked while the start is held (AskStartBodies)
+#include "rf_wrestlers.h"   // S114 RUMBLEHITCH: LastWrestlerStats().bodies_loading (DrawPortrait)
+
+#include <algorithm>   // S114 RUMBLEHITCH: std::find (RetireLeftBodies)
 
 namespace rdr_scene {
 
@@ -141,31 +144,66 @@ void LiveSceneDraw::PublishStartWait(uint64_t guest_frame, bool built, bool drew
     for (const Job& j : want_) queued = queued || !j.m.bulk;
   }
   const bool idle = crowd_in && startwait::HostIdle((built && asked_now_) || asked_bodies, loadfollow::g_game_arena.load(std::memory_order_acquire) >= 0, running, undelivered, queued);
+  last_idle_ = idle;   // S112 ENTRYWARM: WarmUpDue, PublishStartDone
   if (built) startwait::NoteHostBuild(guest_frame, idle);
   else startwait::NoteHostNoBuild(guest_frame, idle);
 }
 
+// S112 ENTRYWARM (scene_start_wait.h NoteHostDone): the host thread, at the end of a handled frame, after its RenderFrame.
+void LiveSceneDraw::PublishStartDone(uint64_t guest_frame) { startwait::NoteHostDone(guest_frame, last_idle_); }
+
 // S110 ENTRBODIES (start_bodies.h): the bodies the game's characters will need, asked now (the record names a body only once the game poses it, after the start): each goes to the loader under the
 // key the record's Get looks up (ModelCache::Want), so the first frame that names it finds it resident. true = a body was queued by this call (this frame is not idle).
+// S114 RUMBLEHITCH: the board is per seat of the game's character table; a seat the game fills during a match (src\scene_mid_bodies.h) is asked the same way, and the bodies of the characters
+// who left their seats come back in `retire` (RetireLeftBodies).
 bool LiveSceneDraw::AskStartBodies() {
 #if WWE2K14_STREAM()
   return false;
 #else
   if (!live_cache_) return false;   // no front end yet: the board is taken by the first build that has one
-  std::vector<startbodies::Body> bodies;
-  if (!startbodies::TheBoard().TakeIfNew(start_bodies_seen_, bodies)) return false;
+  std::vector<startbodies::Body> bodies, retire;
+  const bool changed = startbodies::TheBoard().TakeIfNew(start_bodies_seen_, bodies, retire);
+  if (changed) {
+    seat_bodies_.clear();
+    for (const startbodies::Body& b : bodies) seat_bodies_.push_back(b.Key());
+    for (const startbodies::Body& b : retire) {
+      const std::string k = b.Key();
+      if (std::find(retire_wait_.begin(), retire_wait_.end(), k) == retire_wait_.end()) retire_wait_.push_back(k);
+    }
+  }
+  RetireLeftBodies();
+  if (!changed) return false;
   bool any = false;
   for (const startbodies::Body& b : bodies) {
     rf::ModelCache::Missed m;
     if (!live_cache_->Want(b.pac, b.entry, b.variant, m)) continue;   // resident, failed or already asked
     roster_signal_.Ask(m.pac);
-    NoteLoadLine(true, "pac " + m.pac + " entry " + m.entry + " variant " + std::to_string(m.variant) + " (gates; a body of the game's characters, asked while the start is held)", m.key, -1);
+    NoteLoadLine(true, "pac " + m.pac + " entry " + m.entry + " variant " + std::to_string(m.variant) + " (gates; a body of a character in the game's seats, asked before the record names it)", m.key, -1);
     std::lock_guard<std::mutex> lock(mu_);
     want_.push_back(Job{std::move(m), -1});
     any = true;
   }
   if (any) cv_.notify_all();
   return any;
+#endif
+}
+
+// S114 RUMBLEHITCH (start_bodies.h Board::Leave): the bodies of characters who left the game's seats (an eliminated Rumble entrant, a run-in gone, the last match's roster) are retired from the
+// live cache once nothing needs them: no seat's occupant is named by it again, the record of the last build does not name it (a departed body the game still draws, drawn_slots.h, keeps it),
+// and it is not loading (a pending load would be adopted after the retire). The front-end model goes through the deferred release (ReleaseRetiredLive). Render thread.
+void LiveSceneDraw::RetireLeftBodies() {
+#if !WWE2K14_STREAM()
+  size_t keep = 0;
+  for (size_t i = 0; i < retire_wait_.size(); ++i) {
+    const std::string& k = retire_wait_[i];
+    if (std::find(seat_bodies_.begin(), seat_bodies_.end(), k) != seat_bodies_.end()) continue;   // a seat's occupant is named by it again: kept, no longer waiting
+    if (live_cache_->RecordNames(k) || live_cache_->Pending(k)) { retire_wait_[keep++] = k; continue; }   // still drawn or loading: asked again next frame
+    if (live_cache_->Find(k) >= 0) {
+      live_cache_->RetireOther(k, "\x01");   // the key itself is the prefix: "pac|model_key:K[/c:..]|variant" is no other key's prefix (the variant is the key's own)
+      rdr::Log("[scene][load] retired body %s: its character left the game's seats and the record no longer names it", k.c_str());
+    }
+  }
+  retire_wait_.resize(keep);
 #endif
 }
 
@@ -366,6 +404,7 @@ void LiveSceneDraw::FlatFacts3D(const SceneTables& rec, scene_kind::FlatFacts& f
 
 void LiveSceneDraw::Warm(const SceneTables& rec, uint32_t w, uint32_t h) {
   EnsureFrontEnd();
+  last_build_warm_ = true;   // S112 ENTRYWARM (WarmUpDue)
   live_cache_->NewFrame();
   rf::crowd::SetSkipInPlace(*fe_, true);   // S103 SG2: a live-side build (the same rule as DrawLive)
   SceneFrame frame;
@@ -382,12 +421,14 @@ void LiveSceneDraw::Warm(const SceneTables& rec, uint32_t w, uint32_t h) {
   uint32_t skipped = 0;   // S103 HN: in OFF a hole does not hold READY, but is still NAMED (the same census, counted as skipped)
   if (SkipHoles()) skipped = terms & uint32_t(kTermHoles), terms &= ~skipped;
   ready_ = terms == 0;
+  warm_terms_ = terms;   // S112 ENTRYWARM review: WarmUpDue's skip line names them
   NoteTerms(/*live=*/false, terms, reports, error, skipped);
   if (ready_) {   // S103 P: a record whose post inputs are missing (no row, stale, no camera) is not ready: the game walks until they are there
     const PostParams* pp = nullptr;
     const char* why = "";
     if (BuildPost(rec, frame.camera, w, h, /*live=*/true, pp, why) == PostResult::Missing && !DevForce()) {
       ready_ = false;
+      warm_terms_ |= kTermOther;
       ++rc_.post_missing, rc_.post_first = rc_.post_first.empty() ? why : rc_.post_first;
       --rc_.ready;   // (NoteTerms counted this call ready)
     }
@@ -500,10 +541,14 @@ bool LiveSceneDraw::DrawLive(const SceneTables& rec, rdr::FrameBuilder& fb, uint
                              std::string& why, rdr::ImageId* out_depth, bool* loading) {
   EnsureFrontEnd();
   ++live_frames_;
+  last_build_warm_ = false;   // S112 ENTRYWARM (WarmUpDue)
   if (loading) *loading = false;
   out = rdr::kNoImage;
   fault_scene_drawn_ = false;   // S103 CHS
   live_cache_->NewFrame();
+  // S114 RUMBLEHITCH review: a start the game armed since the last build (a match load's step 0, a card item: scene_start_wait.h Arm) opens the body window again (ModelCache::StartDrawn), in the
+  // same arena too: its bodies hold the picture until they are in (rf_wrestlers.cpp BodyAskGatesReady). Read before the build, so this frame is built with the window open.
+  if (const uint64_t arms = startwait::g_arms.load(std::memory_order_acquire); arms != arms_seen_) arms_seen_ = arms, live_cache_->SetStartDrawn(false);
   rf::crowd::SetSkipInPlace(*fe_, true);   // S103 SG2: the stream draws a walked frame's signs in place: the rows flagged kCpfInPlace are not drawn twice
   SceneFrame frame;
   std::vector<rf::ClassReport> reports;
@@ -520,7 +565,7 @@ bool LiveSceneDraw::DrawLive(const SceneTables& rec, rdr::FrameBuilder& fb, uint
     LiveScreenFacts lf;
     lf.arena_changed = ep != arena_epoch_seen_;
     arena_epoch_seen_ = ep;
-    if (lf.arena_changed) { live_cache_->SetSceneDrawn(false); SetBulkOk(false); }   // S105 SKB fix F3: a new scene: its event / structure props gate READY again until its first frame is drawn
+    if (lf.arena_changed) { live_cache_->SetSceneDrawn(false); live_cache_->SetStartDrawn(false); SetBulkOk(false); }   // S105 SKB fix F3: a new scene: its event / structure props gate READY again until its first frame is drawn
     if (const LiveScreenWhy w = LiveScreenInvalidation(lf); w != LiveScreenWhy::None) fe_->InvalidateLiveScreen(w);
   }
   NoteStage(rec, built, reports);   // S103 L2d
@@ -570,12 +615,58 @@ bool LiveSceneDraw::DrawLive(const SceneTables& rec, rdr::FrameBuilder& fb, uint
   }
   NoteTerms(true, terms, reports, error, skipped);
   last_drawn_gf_ = rec.header.guest_frame, have_drawn_gf_ = true;   // (diagnostics only; no longer a live-screen rule)
-  live_cache_->SetSceneDrawn(true); SetBulkOk(true);   // S105 SKB2: the roster is in: the evtobj prewarm may start now
+  if (!warm_up_) { live_cache_->SetSceneDrawn(true); live_cache_->SetStartDrawn(true); }   SetBulkOk(true);   // S105 SKB2: the roster is in: the evtobj prewarm may start now
+  // S112 ENTRYWARM: a warm-up behind the loading card (WarmUp) is no drawn frame: the start's body window (StartDrawn) and the props' gate (SceneDrawn) stay as they were. Review: the bulk evtobj
+  // prewarm DOES start at a warm-up (it runs only on an idle READY frame: the roster is in), so the unpack the entrance's first props wait for runs behind the card, not inside the entrance.
    // S105 SKB fix F3: the scene has shown its first OURS frame: event / structure props no longer gate READY (a mid-match ask pops in)
   out = post ? fe_->post_output() : t.color;
   if (out_depth) *out_depth = t.depth;
   for (const rf::ClassReport& r : reports) drawn_ += r.drawn, skipped_ += r.skipped;
   return true;
+}
+
+// S112 ENTRYWARM: see live_scene_draw.h.
+bool LiveSceneDraw::WarmUpDue(bool black, uint64_t guest_frame) {
+#if WWE2K14_STREAM()
+  (void)black, (void)guest_frame;
+  return false;
+#else
+  if (!fe_) return false;
+  const bool held = startwait::StartPending();
+  if (startwait::WarmUpNow(held, last_build_warm_, ready_, last_idle_, black)) return true;
+  // S112 ENTRYWARM review: a held start's idle Warm frame that is not warmed says why, once a start (the held record not READY, with its terms, or a plan that shows a 3D picture); the start
+  // still passes as before, on its finished idle frame. The proving run reads this line to tell "warmed" from "nothing to warm".
+  const uint64_t arms = startwait::g_arms.load(std::memory_order_acquire);
+  if (held && last_build_warm_ && last_idle_ && warm_skip_arm_ != arms) {
+    warm_skip_arm_ = arms;
+    char terms[128];
+    std::snprintf(terms, sizeof terms, "the held record is not READY (terms 0x%X: 1 not built, 2 not resident, 4 holes, 8 no stage, 32 post inputs missing)", unsigned(warm_terms_));
+    rdr::Log("[scene][startwait] warm-up of the held start's scene skipped at guest frame %llu: %s", (unsigned long long)guest_frame,
+             !ready_ ? terms : "this frame's plan shows a 3D picture (its colour image is on screen)");
+  }
+  return false;
+#endif
+}
+
+bool LiveSceneDraw::WarmUp(const SceneTables& rec, rdr::FrameBuilder& fb, uint32_t w, uint32_t h, std::string& why) {
+  EnsureFrontEnd();
+  // S112 ENTRYWARM review: the post chain's frame-to-frame state (the adapted luminance's step, the afterimage history's roles, the retro film's clock) is put back after the hidden Record, so the
+  // first SHOWN frame steps from what the last shown frame left, as before, never from a picture nobody saw (PostPass::Temporal).
+  const PostPass::Temporal post_state = fe_->PostTemporal();
+  warm_up_ = true;
+  rdr::ImageId out = rdr::kNoImage;
+  const bool ok = DrawLive(rec, fb, w, h, /*post=*/nullptr, out, why);
+  warm_up_ = false;
+  fe_->SetPostTemporal(post_state);
+  const uint64_t arms = startwait::g_arms.load(std::memory_order_acquire);
+  if (arms != warm_arm_) warm_arm_ = arms, warm_lines_ = 0;
+  if (++warm_lines_ <= 4) {   // a start is warmed on its idle frames only: a few lines a start
+    const std::string what = ok ? std::string("recorded: its first-time work (pipelines, page uploads, targets) is done by this frame's render; the start may pass after it")
+                                : "refused (the start passes as before): " + why;
+    rdr::Log("[scene][startwait] warm-up of the held start's scene at guest frame %llu (%llu this start): %s", (unsigned long long)rec.header.guest_frame, (unsigned long long)warm_lines_,
+             what.c_str());
+  }
+  return ok;
 }
 
 bool LiveSceneDraw::DrawToPng(const SceneTables& rec, uint32_t w, uint32_t h, const std::vector<uint8_t>& curve, const std::filesystem::path& png,
@@ -675,8 +766,8 @@ bool LiveSceneDraw::DrawPortrait(const SceneTables& rec, const Camera& cam, uint
   const bool built = rf::BuildFrame(t, *live_cache_, 1u << uint32_t(rf::Family::Wrestlers), w, h, frame, reports, error);
   QueueMisses();
   if (!built) { why = "frame not built: " + error; return false; }
-  if (live_cache_->misses_this_frame()) {
-    why = "not resident: " + std::to_string(live_cache_->misses_this_frame()) + " asset(s) loading";
+  if (live_cache_->misses_this_frame() || rf::LastWrestlerStats().bodies_loading) {   // S114 RUMBLEHITCH: a body still loading after the scene drew is not a counted miss (rf_wrestlers.cpp): the portrait still waits for it
+    why = "not resident: " + std::to_string(live_cache_->misses_this_frame() + rf::LastWrestlerStats().bodies_loading) + " asset(s) loading";
     if (loading) *loading = true;
     return false;
   }

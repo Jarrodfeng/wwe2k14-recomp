@@ -27,6 +27,7 @@
 #include "../renderer_scene/car_arena_rows.h"   // S103 CAR: a created arena's part indices row (ReadCarSel / CarToRows)
 #include "../renderer_scene/car_rope_colours.h"   // S111 CAARING: a created arena's twelve rope colours (ReadRopeColours / ToRows)
 #include "car_paint.h"   // S108 CAP: a created arena's painted textures, read at the latch
+#include "caa_overlay.h"   // S112 CAALOGO: the Create-an-Arena placement overlay (the switched stage slots, the picture of the logo being placed), read at the latch
 #include "../renderer_scene/stage_posed.h"   // S110 BARRICADE: the slots the game draws posed (palette rows)
 #include "../renderer_scene/stage_show.h"   // S103 SCF: the game's per-screen / per-art-slot show bits
 #include "inputs_core.h"   // S103 M (B2): kInStageScreens, Capture
@@ -374,7 +375,10 @@ class StageFxContributor final : public Contributor {
         if (f.car_ok) assets::car::Publish(f.car);   // S103 CAR fix (blocker): published at the latch, so the slot provider and the crowd / ring readers (arena_hooks.h, OpenCached) see the venue before the record names the arena
         if (f.car_ok) car_last_.store(uint64_t(f.car.caen) | uint64_t(f.car.casd) << 16 | uint64_t(f.car.carl) << 32 | uint64_t(uint16_t(f.car.bg)) << 48, std::memory_order_relaxed);
         carpaint::OnLatch(f.vis.stage, read_, f.vis.gen);   // S108 CAP: the stage's own texture list [stage + 14452] as the game painted it (car_paint.h), read here with the game threads parked; the generation tells a new stage at a reused address
+        caaoverlay::OnLatch(f.vis.stage, read_);   // S112 CAALOGO: the stage slots the editor switched to car.pac's effects (model word +604) and the logo being placed (the game's fetch 14)
         car_rope::ReadRopeColours([rd](uint32_t a, void* d, size_t n) { return rd(a, d, n); }, f.rope);   // S111 CAARING: G + 128 .. as the paint manager wrote them (sub_822A2088), the rope draw's MatAmbCol
+      } else if (f.vis.marker && f.vis.arena != kVisArenaUnread) {
+        caaoverlay::Leave();   // S112 CAALOGO2: a stage read that is not a created arena: no placement is open, nothing stays switched (caa_overlay.h)
       }
       f.unreadable = uint32_t(census_.unreadable - before_unreadable);
       const bool slots_ready = slots_ready_ ? slots_ready_() : true;

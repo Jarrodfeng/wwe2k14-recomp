@@ -59,6 +59,7 @@
 #include "load_probe.h"     // --wwe2k14_load_probe (Session 12, default off)
 #include "loader_cache_skip.h"  // S105 A6S: skip the loader RAM-cache copy (--wwe2k14_loader_cache_copy, test only)
 #include "scene_start_wait_hooks.h"   // S110 ENTRWAIT2: the game's scene start waits for our scene behind its loading card (sub_8232E1E8 / sub_82331BC0 / sub_8273D0C0 / sub_82331DD8)
+#include "scene_mid_bodies.h"         // S114 RUMBLEHITCH: the game's slot register sub_8251E928 (stream-free build): a character registered during a match has his body asked at once; a seat's leaver gives his up
 #include "scenario.h"       // --wwe2k14_scenario_observe (Session 9 Goal 1 step 1, default off)
 #include "cinecam.h"        // --wwe2k14_cinecam_* (Session 13, M6 CineCam, default off)
 #include "keep_stream.h"     // S103 P9: WWE2K14_KEEP_STREAM

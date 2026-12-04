@@ -1156,6 +1156,15 @@ void SceneHost::Handle(Msg& m) {
   } else if (f.ours && f.draw == DrawResult::Miss && f.loading) scene_frame::Miss(j, true);
 
   if (plan.remake_f) MakeF(plan.width, plan.height), f_stale_ = false, out_ok_ = false;   // (a new F: what the plan below puts in it is the picture)
+  // S112 ENTRYWARM (scene_start_wait.h WarmUpNow): while a start is held behind the loading card, a frame that only Warmed and whose plan shows no 3D picture also records the held scene into the
+  // scene's own images (never shown): its first-time work (the pipelines its Record names, built by this frame's RenderFrame below; the arena pages; the ring's pose; the targets; the post chain)
+  // is done here, and the start passes only once such an idle frame is finished (PublishStartDone, after the render). The in-scene rows it drew are in no picture; the colour image holds no 3D one.
+  if (built_this_frame && m.record && plan.present && f_ != rdr::kNoImage && draw_->WarmUpDue(plan.source == Source::Black, j)) {
+    scene2d_j_ = j;   // (the movie planes of the in-scene rows: this record's, as the drawing branch sets them)
+    std::string warm_why;
+    draw_->WarmUp(*m.record, fb, f.width, f.height, warm_why);
+    scene2d_frame_ = uint64_t(-1), out_ok_ = false;
+  }
   ShownKind shown = ShownKind::Unchanged;   // S111 BLACKFRAME: what this frame puts on the screen (set in the switch below; no present = Unchanged)
   if (plan.present && f_ != rdr::kNoImage) {
     const rdr::Rect full{0, 0, out_w_, out_h_};
@@ -1242,7 +1251,7 @@ void SceneHost::Handle(Msg& m) {
     rdr_scene::StageTimer render_timer(rdr_scene::StageCensusRef().render_ns, rdr_scene::StageCensusRef().render_n);
     // S105 B3: no pipeline-store slice while a 3D scene is the frame's source (a cold build is 25-117 ms on Intel: the freeze at the first match frames); the precompile boot builds them all.
     renderer_->SetPipelinePrebuildAllowed(store_progress::PrebuildAllowed(opts_.precompile_mode, m.record != nullptr, plan.source == Source::Black));
-    boot_probe_.Before(*renderer_, out_w_, out_h_, game_w_, game_h_);   // S114 MALIDIAG: arms a check when one is due (the next RenderFrame's present copies the pixels)
+    boot_probe_.Before(*renderer_, out_w_, out_h_, game_w_, game_h_, rows_f || shown == ShownKind::Picture, curve_set_ ? curve_.data() : nullptr);   // S114 MALIDIAG(2): arms a look when one is due on a frame that puts a picture on F (the next RenderFrame's present copies the pixels); the curve is the one this frame's present applies
     if (!opts_.tween_wanted) {
       shot_before();
       renderer_->RenderFrame(built);
@@ -1304,6 +1313,7 @@ void SceneHost::Handle(Msg& m) {
   } else if (f.ours && built_this_frame) {
     renderer_->NoteFrameDropped();   // S103 CB1: an OURS frame was built (the crowd's hook may have kept a card tile as baked) and is not handed to the renderer
   }
+  draw_->PublishStartDone(j);   // S112 ENTRYWARM: this frame is finished (its RenderFrame above ran its warm-up's builds and uploads): a held start may pass on it when its loads were idle
   if (shown == ShownKind::Black || shown == ShownKind::FaultBlack || black_spans_.Open()) {   // S111 BLACKFRAME: a frame that is not black with no run open costs these tests only
     const std::string bl = black_spans_.Note(j, shown, plan, f, why);   // the run this frame ended: its branch, cause and inputs (black_spans.h)
     if (!bl.empty()) Log(bl);

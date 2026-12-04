@@ -264,6 +264,45 @@ public class GameActivity extends SDLActivity {
         appInFront(true);
     }
 
+    // S112 MALICOMPOSE (docs/research/s112/MALICOMPOSE.md): one line, at the window's first focus, of how the game's window meets the
+    // compositor: the window's pixel format and flags, the display mode and rotation, whether the window asks the display for minimal
+    // post-processing (game content type / low-latency mode) and whether this display takes that request, and the views over SDL's surface.
+    // In logcat and in logs/startup.txt (the report zip). The renderer's half (format, colour space, transforms, composite alpha, usage) is
+    // its "[rdr] swapchain surface:" line (src/renderer/swapchain.cpp Swapchain::Build). SDL's own focus handling runs first, unchanged.
+    private boolean windowNoted;
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && !windowNoted) {
+            windowNoted = true;
+            noteWindowSetup();
+        }
+    }
+
+    private void noteWindowSetup() {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            android.view.Display display = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode mode = display.getMode();
+            StringBuilder line = new StringBuilder("window setup: format ").append(lp.format)
+                    .append(", flags 0x").append(Integer.toHexString(lp.flags))
+                    .append(", display mode ").append(mode.getModeId()).append(' ')
+                    .append(mode.getPhysicalWidth()).append('x').append(mode.getPhysicalHeight())
+                    .append(String.format(java.util.Locale.US, " %.2f Hz", mode.getRefreshRate()))
+                    .append(", rotation ").append(display.getRotation());
+            if (Build.VERSION.SDK_INT >= 30)
+                line.append(", minimal post-processing asked ").append(lp.preferMinimalPostProcessing)
+                        .append(" (display takes it: ").append(display.isMinimalPostProcessingSupported()).append(')');
+            line.append(", views over the game ").append(mLayout != null ? Math.max(0, mLayout.getChildCount() - 1) : -1)
+                    .append(", touch controls ").append(overlay != null ? "on" : "off");
+            Log.i(TAG, line.toString());
+            blackBoxNote(line.toString());
+        } catch (Exception e) {
+            Log.w(TAG, "window setup note failed", e);
+        }
+    }
+
     private static void appInFront(boolean front) {
         try {
             nativeAppInFront(front);

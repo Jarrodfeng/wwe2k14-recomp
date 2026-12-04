@@ -55,12 +55,15 @@ assets::Model Pose(int k, size_t extra) {
   return m;
 }
 
-// a skinned piece of a "yProp_" material no effect exists for: drawn in the debug colour, posed on the CPU by the bone palette each Record (the cloth block of Record). One bone, weight 1.
+// a skinned piece drawn in the debug colour, posed on the CPU by the bone palette each Record (the cloth block of Record's debug_posed arm). One bone, weight 1.
+// S112 PVRCLOTH: since S111 UNIFY5 a skinned mesh is skin-chunked only when the registry holds an FX_SKINNED vertex program for its effect (front_end.cpp HasSkinnedProgram; a made-up
+// "yProp_" name stays rigid and is never posed). "yFlashDefault_skinned" has skinned vertex variants (yFlashDefault_skinned_vertex) and NO pixel variant, so the piece is chunked AND
+// unbound (ChooseEffect finds no pair -> BindMaterial's debug colour): the same CPU-posed route the old "yProp_pvr_none" took before UNIFY5.
 assets::Model ClothModel() {
   assets::Model m;
   m.label = "pvr_cloth";
   assets::Material mat;
-  mat.shader = "yProp_pvr_none";
+  mat.shader = "yFlashDefault_skinned";
   m.materials.push_back(mat);
   assets::Mesh me = Tri(0.f, 0.f, 0, true);
   me.skinned = true;

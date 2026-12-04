@@ -1,0 +1,27 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=true --wwe2k14_s101_promotions=true --wwe2k14_scene_start_wait=1
+# (run 7443 had neither: the start wait is OFF in a scripted run unless =1, so the warm-up never ran; the player's default promotions are on)
+# intent: performance frame ms of the first seconds of an entrance (S112 ENTRYWARM step check)
+# S112 ENTRYWARM (docs\research\s112\ENTRYWARM.md): bryan_entrance.txt at normal speed with the player's boot pipelines, for the frames
+# CSV (frames_NNN.csv) around the entrance start. Read: `[scene][startwait] warm-up ... recorded` or `... skipped ... terms` BEFORE
+# `[scene][startwait] entrance start`; no frame over ~50 ms in the first 2 s after the start; no `pipeline built on demand` after the start.
+# One command: & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_chk_entrywarm.txt') -Exclusive
+on_fail quit
+log bench: start scene chk_entrywarm
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+log bench: match launched
+wait_file BG04.PAC 900
+wait_file 324.bik2 1800
+log scene=tron_324
+mark 1 tron_324
+wait_frames 30
+screenshot ew_tron_30
+wait_frames 90
+screenshot ew_tron_120
+wait_state entrance_step_0 >=15 3600 2
+log scene=step15 (Bryan's entrance step 15)
+mark 2 step15
+screenshot ew_s15
+wait_frames 120
+log bench: done
+quit

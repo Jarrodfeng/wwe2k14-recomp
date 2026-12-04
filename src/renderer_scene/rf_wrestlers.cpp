@@ -19,6 +19,8 @@
 #include "change_colour_draw.h"   // S108 THR2: the Threads editor's live colours (section 67 -> the frame)
 #include "rows_change_colour.h"
 #include "sphere_join.h"   // S111 SPHEREOCC: the body's sphere occluders (section 27 -> the frame)
+#include "load_order.h"   // S114 RUMBLEHITCH: BodyAskGatesReady
+#include "scene_start_wait.h"   // S114 RUMBLEHITCH: startwait::StartPending (a held start keeps its bodies' misses holding)
 
 #include <algorithm>
 #include <cstdio>
@@ -381,6 +383,22 @@ bool ApplyWrestlers(BuildCtx& ctx) {
   }
   std::vector<OwnerPieceRow> pending_piece_alpha;   // S103 EYF / DTP, S111 SOCKPIECE: the owner-mesh rows, waiting for their owner's Object (the piece may come before or after it in the record)
   OwnerPieceRows(t, pending_piece_alpha, st);   // S111 SOCKSHADOW: the pre-pass (rf_wrestlers.h), one function a unit can drive
+  // S114 RUMBLEHITCH: a body that is not resident holds the picture only in the scene's opening window or behind a held start (load_order.h BodyAskGatesReady); otherwise it is asked and this
+  // frame is drawn without him (and without the pieces his body draws: not holes). The portrait (LiveSceneDraw::DrawPortrait) reads bodies_loading as its own "still loading".
+  // S114 RUMBLEHITCH review: the window is this scene START's (ModelCache::StartDrawn: reopened at each start the game arms, scene_start_wait.h Arm), not the arena's: a new match in the same
+  // arena with no held start (det / replay, a scripted run, a start reached with the card down) holds until its bodies are in, as a new arena does.
+  const bool body_gates = g_plants.body_miss_gates || BodyAskGatesReady(!(g_plants.body_window_by_arena ? ctx.models.SceneDrawn() : ctx.models.StartDrawn()), startwait::StartPending());
+  // S114 RUMBLEHITCH review: is the named body that owns a piece (Object::layer = its slot + 1) still loading? Then the piece is not drawn either (never a piece alone in the air, never a hole):
+  // the owner's own Get decides whether the frame holds. A guest-row owner loads nothing of ours.
+  auto owner_body_loading = [&](unsigned layer) {
+    if (g_plants.body_miss_gates || g_plants.detached_ignores_loading_owner || layer == 0) return false;
+    const auto ow = owner_obj.find(layer - 1);
+    if (ow == owner_obj.end()) return false;
+    const Object& ob = t.objects[ow->second];
+    if (ob.asset >= t.assets.size() || t.assets[ob.asset].pac == 0) return false;
+    std::string why_o;
+    return ctx.models.GetCounted(t, ob.asset, false, &why_o) < 0 && why_o.find("not resident") != std::string::npos;
+  };
   for (const Object& o : t.objects) {
     const size_t obj_index = size_t(&o - t.objects.data());   // S103 W2
     if (!IsWrestlerObject(t, o)) continue;
@@ -395,6 +413,10 @@ bool ApplyWrestlers(BuildCtx& ctx) {
     if ((o.flags & kObjPieceHidden) && !(o.flags & kObjVisible)) { ++st.skipped_invisible, ++rep.skipped; continue; }   // S111 SOCKPIECE: the game hides this piece; its owner's mesh skips it (the pre-pass row): nothing of its own to draw, not a hole
     if (!(o.flags & kObjVisible) && !pieces_only) {  // a skeleton that matches no character slot (managers, waiting entrance models, own-skeleton pieces): the game draws nothing for it
       if ((o.flags & kObjDetachedPiece) && !((o.flags & kObjSkinned) && o.bones_count)) {   // S103 DTP fix: a detached piece with no palette of its own (link-only: the piece object is gone, or stale). The owner row was pushed in the pre-pass; it is never guest-routed
+        if (owner_body_loading(o.layer)) {   // S114 RUMBLEHITCH review: its owner's body is still loading and not drawn this frame: neither is the piece (a skip, not a hole)
+          ++st.skipped_invisible, ++rep.skipped;
+          continue;
+        }
         if (PieceSeenThisFrame(t, obj_index, walked, stamp) == PieceSeen::Drawn) {   // the game still draws it and we have no fresh palette: a HOLE (the frame falls back), never a missing pad
           ++guestmodel::Counters().skel_holes;
           ++rep.holes;
@@ -424,14 +446,15 @@ bool ApplyWrestlers(BuildCtx& ctx) {
           hole = orr.hole, guest_route = orr.guest_route;
           hole_text = "own-rows piece " + std::string(t.Str(o.id)) + (owner_guest ? ": no guest model of ours draws it (see the guest-model line)" : ": its owner slot is not a visible guest-row body");
         } else if (o.flags & kObjDetachedPiece) {   // S103 DTP: the game poses this piece from its OWN palette now (the owner's copy is off), and the owner's merged mesh was told to skip it (pre-pass): it is drawn from its own guest rows, whatever the owner kind
-          if (PieceSeenThisFrame(t, obj_index, walked, stamp) == PieceSeen::Hidden) ++st.skel_not_hole;   // the game did not draw it this frame: a skip, not a hole
+          if (owner_body_loading(o.layer)) ++st.skel_not_hole;   // S114 RUMBLEHITCH review: its owner's body is still loading and not drawn this frame: the piece is not drawn alone from its guest rows (a skip, not a hole)
+          else if (PieceSeenThisFrame(t, obj_index, walked, stamp) == PieceSeen::Hidden) ++st.skel_not_hole;   // the game did not draw it this frame: a skip, not a hole
           else hole = true, guest_route = o.pad != 0 && o.layer != 0;   // S103 DTP fix: a flag with no piece id / owner slot has no owner row (the owner would draw it too): a hole, never a guest draw
           hole_text = "detached piece " + std::string(t.Str(o.id)) + " (the game poses it from its own palette): no guest model of ours draws it";
         } else if (o.flags & kObjDrawnByOwner) {   // S103 NRBF: a linked SUBM piece the contributor proved (map complete, owner identity, fresh palette): the owner's body model draws it
           // S103 PZF2 (EB, kind-independent): "the owner's body draws it" is true only when the owner's RESIDENT model holds a mesh of this piece id (src_kind 2, src_key == id). The record carries the piece id in
           // Object::pad and the owner's slot + 1 in Object::layer; 0 in either (an older record) = unknown = a hole. This also closes ids the game builds but our loader never merges (28 / 29).
           const unsigned pid = o.pad, oslot = o.layer;
-          bool mesh_ok = false;
+          bool mesh_ok = false, owner_loading = false;
           if (oslot != 0) {
             auto ow = owner_obj.find(oslot - 1);
             if (ow != owner_obj.end()) owner_guest = owner_is_guest_body(ow->second);   // S103 SMF: the owner is visible (owner_obj holds only visible actors) and unnamed
@@ -439,10 +462,13 @@ bool ApplyWrestlers(BuildCtx& ctx) {
           if (pid != 0 && oslot != 0) {
             auto ow = owner_obj.find(oslot - 1);
             std::string why_m;
-            const int om = ow == owner_obj.end() ? -1 : ctx.models.Get(t, t.objects[ow->second].asset, &why_m);
+            const int om = ow == owner_obj.end() ? -1 : ctx.models.GetCounted(t, t.objects[ow->second].asset, body_gates, &why_m);
             mesh_ok = om >= 0 && ctx.models.front_end().ModelHasPieceMesh(om, pid);
+            owner_loading = om < 0 && ow != owner_obj.end() && why_m.find("not resident") != std::string::npos && !g_plants.body_miss_gates;   // S114 RUMBLEHITCH: the owner body is still loading
           }
-          if (!mesh_ok) {
+          if (owner_loading) {   // S114 RUMBLEHITCH: neither the owner nor the piece his body draws is drawn this frame (the owner's own Get decides whether the frame holds): a skip, not a hole
+            ++st.skel_not_hole;
+          } else if (!mesh_ok) {
             ++st.pieces_no_owner_mesh;   // the owner's model has no mesh of it: nobody draws it
             if (PieceSeenThisFrame(t, obj_index, walked, stamp) == PieceSeen::Hidden) ++st.skel_not_hole;   // S103 SMF (review A3): the game hid it this frame: a skip (not a hole, never resurrected), counted like skel_not_hole
             else {
@@ -508,10 +534,11 @@ bool ApplyWrestlers(BuildCtx& ctx) {
       continue;
     }
     std::string why;
-    const int model = unnamed ? guest : ctx.models.Get(t, o.asset, &why);
+    const int model = unnamed ? guest : ctx.models.GetCounted(t, o.asset, body_gates, &why);
     if (model < 0) {
       skip(st.skipped_not_resident, "model of " + std::string(t.Str(o.id)) + ": " + why, why.find("not resident") == std::string::npos);
       if (why.find("not resident") == std::string::npos) ++rep.holes;   // S103 S: a failed load is a hole; still loading is a miss (the cache counted it)
+      else if (!body_gates) ++st.bodies_loading;   // S114 RUMBLEHITCH: still loading after the scene drew: asked, not counted, drawn without him
       continue;
     }
 
@@ -697,6 +724,7 @@ bool ApplyWrestlers(BuildCtx& ctx) {
     for (uint32_t ap : plan.absent) f.absent_extras.push_back({uint32_t(f.objects.size()), ap});   // S103 W2B: the front end skips the meshes of this object that skin to the piece's extra nodes
     if (obj_index < t.engine_objects.size() && t.engine_objects[obj_index]) wrk::CarryBody(t, f, uint32_t(f.objects.size()), t.engine_objects[obj_index]);   // S103 WRK: the engine join + the pass mode + the live levels (wrk_join.h)   // S103 SWF: the join key of the body's liquid map
     if (!t.sphere_occ.empty() && obj_index < t.engine_objects.size() && t.engine_objects[obj_index]) sphere_join::CarryBody(t.sphere_occ, f.body_spheres, uint32_t(f.objects.size()), t.engine_objects[obj_index]);   // S111 SPHEREOCC: the newest row of the body's skeleton -> its c168-c171
+    if (!t.cloth_parts.empty() && obj_index < t.engine_objects.size() && t.engine_objects[obj_index]) CarryClothRows(t.cloth_parts, t.cloth_verts, t.engine_objects[obj_index], uint32_t(f.objects.size()), f.cloth_rows, f.cloth_verts);   // S112 TASSELS: the body's cloth parts (sections 74 / 75, by engine object) -> the frame
     if (!t.change_colours.empty() && obj_index < t.engine_objects.size() && t.engine_objects[obj_index])   // S108 THR2: the body's live colours (section 67, by engine object) -> the frame, for its draws
       cc_carried += change_colour_draw::CarryChangeColour(t.change_colours, f, uint32_t(f.objects.size()), t.engine_objects[obj_index]) ? 1u : 0u;
     {   // S111 PROPORDER (draw_place_rows.h): the character's place in the game's category-33 list (its skeleton's kSlDrawPlace row); a guest-routed piece is drawn inside its owner's node: the owner's place

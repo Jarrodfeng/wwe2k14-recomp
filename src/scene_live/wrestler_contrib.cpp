@@ -311,11 +311,13 @@ void WrestlerContributor::LatchTargets(uint64_t hook_frame, const SlotTable* slo
     std::unordered_map<uint32_t, PieceLink> links;
     if (piece_rows_frame_ != hook_frame) {   // S103 HGF (review 1): a new latch: the rows of the one before are kept beside them (Collect pairs a body palette with the rows of ITS latch); a second ask of the same hook only rebuilds the current set
       piece_rows_prev_.swap(piece_rows_);
+      cloth_rows_prev_.swap(cloth_rows_);   // S112 TASSELS: the cloth parts go with their latch, as the spring-hair rows
       piece_links_prev_.swap(piece_links_);   // S111 PERIODALL: the links of the latch before go with its rows (Collect's LinksOfRecordL)
       piece_rows_prev_frame_ = piece_rows_frame_;
       piece_seq_prev_ = piece_seq_;   // S111 PERIODALL review R3: and the seq of its descriptor checks (Collect's VerdictSeqOfRecordL)
     }
     piece_rows_.clear();   // S103 W2B: replaced whole, like the links
+    cloth_rows_.clear();   // S112 TASSELS
     piece_rows_frame_ = hook_frame;   // S103 HGF: the latch these rows are read in
     piece_seq_ = collect_seq_;   // S111 PERIODALL review R3: this latch's checks (ReadSlotSkeletons ran them before this call, with this seq)
     for (const scene_inputs::CharPiece& p : (slots->pieces_view ? *slots->pieces_view : slots->pieces)) {
@@ -327,6 +329,7 @@ void WrestlerContributor::LatchTargets(uint64_t hook_frame, const SlotTable* slo
       if (p.rows_unposed && count) rdr_scene::g_spring_census.rows_unposed.fetch_add(1, std::memory_order_relaxed);   // S103 HGF: the piece's rows were still the bind palette (identity): dropped, the piece is absent this latch
       if (p.rows_bad && count) rdr_scene::g_spring_census.refused_unreadable.fetch_add(1, std::memory_order_relaxed);   // S103 W2B: the piece is MapUnreadable (a hole): its rows could not be read
       if (PieceHasRows(p)) AppendPieceRows(p, piece_rows_[owner]);   // S103 W2B: the piece's spring-hair rows, kept with the owner (S111 PIECECARRY: the one rule, shared with NoteFreedLast)
+      for (const scene_inputs::ClothPartRead& cp : p.cloth) cloth_rows_[owner].push_back(cp);   // S112 TASSELS: the piece's cloth parts, kept with the owner
       if (count) {
         auto lg = piece_link_logged_.find(p.model);
         if (lg == piece_link_logged_.end() || lg->second != p.why) {   // once per model and proof (NoCount -> Ok when the piece is recorded later logs again)
@@ -996,6 +999,11 @@ void WrestlerContributor::Collect(const FrameInfo& f, std::vector<EmitItem>& ite
         } else if (rdr_scene::g_spring_hair_rows.load(std::memory_order_relaxed) && (!piece_rows_.empty() || !piece_rows_prev_.empty())) {
           rdr_scene::g_spring_census.rows_frame_skew.fetch_add(1, std::memory_order_relaxed);
         }
+        {   // S112 TASSELS: the cloth parts of the SAME latch as the spring-hair rows (the set picked above); a freed body's or an unpaired palette has none: its cloth meshes are holes
+          const std::unordered_map<uint32_t, std::vector<scene_inputs::ClothPartRead>>* cset = set == &piece_rows_ ? &cloth_rows_ : set == &piece_rows_prev_ ? &cloth_rows_prev_ : nullptr;
+          if (cset)
+            if (auto cr = cset->find(it->first); cr != cset->end()) items.back().cloth = cr->second;
+        }
       }
       if (auto pl = links.find(it->first); pl != links.end() && slot < 0) items.back().piece_slot = pl->second.slot, items.back().piece_owner = pl->second.owner, items.back().piece_why = pl->second.why, items.back().piece_id = pl->second.id, items.back().probe = pl->second.probe;   // S105 A5a: + the copy probe; S111 PERIODALL: the links of the palette's latch
       ++it;
@@ -1190,6 +1198,11 @@ void WrestlerContributor::EmitItems(const FrameInfo& f, SceneTables& t, Counters
     // mesh mask stays all-ones (every mesh shown): the attire's piece list is unknown, so this is "unknown", not a claim.
     t.objects.push_back(o);
     t.engine_objects.push_back(s.skel);  // the pairing key with DrawOrigin::object (the model object IS the skeleton; map section 1)
+    if (slot_ok && !s.cloth.empty())   // S112 TASSELS: sections 74 / 75, keyed by the engine object (the draw side joins them through kScEngineObjects, rf_wrestlers CarryClothRows)
+      for (const scene_inputs::ClothPartRead& cp : s.cloth) {
+        rdr_scene::AppendClothPart(t.cloth_parts, t.cloth_verts, s.skel, cp.piece_id, cp.part, cp.pv.data(), cp.pv.size() / 6);
+        rdr_scene::g_cloth_census.rows_written.fetch_add(1, std::memory_order_relaxed);
+      }
     if (s.cc_on && slot_ok) {   // S108 THR2: section 67, keyed by the engine object (the draw side joins it through kScEngineObjects, as the liquid maps)
       rdr_scene::ChangeColourRow row;
       row.object = s.skel;

@@ -14,6 +14,7 @@
 #include <rex/logging.h>
 #include "../renderer_adapter/census_flush.h"   // S102 CEN1
 #include "../renderer_scene/bone_tag_rows.h"   // S106 G4-C: SpringHairCensusText
+#include "../renderer_scene/cloth_rows.h"   // S112 TASSELS: ClothCensusText
 #include <rex/cvar.h>
 #include <rex/system/kernel_state.h>
 #include <rex/memory/utils.h>
@@ -313,6 +314,7 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
       REXLOG_INFO("[scene][live] frame {}: guest page checks calls {} page lookups {} of which cache hits {} (per-frame cache) refused {}; unreadable: track act reads {} node-count delegate reads {}", guest_frame, g_page_check_calls.load(std::memory_order_relaxed), g_page_check_pages.load(std::memory_order_relaxed), g_page_check_hits.load(std::memory_order_relaxed), g_page_check_refused.load(std::memory_order_relaxed), scene_inputs::g_track_act_unreadable.load(std::memory_order_relaxed), scene_inputs::g_delegate_unreadable.load(std::memory_order_relaxed));   // S103 PC1 / S108 GAVF: the phone's cost of the page-checked readers
       REXLOG_INFO("[scene][live] frame {}: {}", guest_frame, rdr_scene::BodyScaleTable::CensusText(rdr_scene::BodyScaleTable::Get().Census()));   // S103 W2: latch vs the stream-learned scale (census only)
       REXLOG_INFO("{}", rdr_scene::SpringHairCensusText());   // S103 W2B: [scene][wrestlers] hair rows N, bodies with extras drawn N / refused N (tags / count / unreadable)
+      REXLOG_INFO("{}", rdr_scene::ClothCensusText());   // S112 TASSELS: [scene][cloth] parts read, rows written, meshes drawn from rows, cloth_no_rows (holes)
     }
   }
   uint32_t world_ptr = 0, inv_ptr = 0;

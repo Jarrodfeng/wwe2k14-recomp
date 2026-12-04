@@ -23,8 +23,10 @@
 // linear rows at the pitch the game registered). Timing follows the file's frame rate on the host clock (like Bink's
 // own millisecond timer); the video loops. Opaque only (no alpha plane); audio is ignored (trons are silent).
 // If Media Foundation cannot open the file, the original Bink file plays instead (logged).
-// S114 TRONSPHONE: on Android the frames come from the NDK's decoder instead (src\tron_video_ndk.h NdkVideo, the same interface; both are
-// TronVideo below). Before it every MP4 / MOV / MKV tron was Windows-only: TryOpen returned 0 on the phone.
+// S114 TRONSPHONE: on Android the frames come from the NDK's decoder instead (NdkVideo below, the same interface; both are TronVideo).
+// Before it every MP4 / MOV / MKV tron was Windows-only: TryOpen returned 0 on the phone. S114 TRONBLACK: NdkVideo decodes through the
+// phone's one decode routine (src\tron_video_android.h ndk_video::Decoder, which the launcher's TRONS card plays through too): the decoder's
+// own memory read by its described layout (src\yuv_planes_core.h), not an 8-bit image reader (10-bit files stayed black).
 //
 // The tron sheet (Session 18 item 1; --wwe2k14_tron_sheet, default on inside the mods feature): when the original tron
 // is a 320x320 sheet (header of GAME:\movies\titantron\NNN.bik2), the texture keeps the sheet's layout instead of the
@@ -88,7 +90,7 @@
 #endif
 #endif
 
-#include "tron_video_ndk.h"  // S114 TRONSPHONE: NdkVideo, the tron decoder on Android (nothing elsewhere)
+#include "tron_video_android.h"  // S114 TRONSPHONE / TRONBLACK: ndk_video::Decoder, the phone's decode routine under NdkVideo (nothing elsewhere)
 #include "frame_stats.h"
 #include "game_files.h"
 #include "guest_read.h"
@@ -291,7 +293,69 @@ class MfVideo {
 };
 #endif
 
-// S114 TRONSPHONE: the platform's tron decoder behind one name (Windows: Media Foundation above; Android: the NDK's, src\tron_video_ndk.h).
+#if defined(__ANDROID__)
+// S114 TRONSPHONE / TRONBLACK: the tron decoder on Android: the phone's one decode routine (src\tron_video_android.h ndk_video::Decoder,
+// shared with the launcher's TRONS card) behind MfVideo's interface. Next gives the next frame into y / u / v and loops at the end (the tron
+// loops). After a failure it answers false at once (S114 TRONSPHONE review): BinkDoFrame asks once per movie-thread pass, and that pass
+// holds the game's movie critical section (0x839293D0, entered by movie_control_thread_loop sub_82806958; the present sub_827E0018 only
+// try-enters it and skips its copy), so a decoder that gives nothing must cost its wait once, not on every pass: every movie on that
+// thread would stop with it. One INFO line per file names the decoder and the layout it hands back, one WARN why it was given up.
+class NdkVideo {
+ public:
+  bool Open(const std::filesystem::path& path, std::string& err) {
+    name_ = path.filename().string(), broken_ = logged_ = false, skip_until_us_ = -1;
+    if (!dec_.Open(path.string(), err)) return false;
+    w = uint32_t(dec_.width), h = uint32_t(dec_.height), fps_num = dec_.fps_num, fps_den = dec_.fps_den;
+    duration_100ns = dec_.duration_us > 0 ? uint64_t(dec_.duration_us) * 10 : 0;
+    return true;
+  }
+  bool Next() {
+    if (broken_) return false;
+    const int64_t half_us = int64_t(0.5e6 * double(fps_den) / double(fps_num));
+    for (int tries = 0; tries < 2; ++tries) {
+      if (dec_.Read(f_, skip_until_us_ >= 0 ? skip_until_us_ - half_us : -1)) {  // (after a seek: the asked frame, not the key frame)
+        skip_until_us_ = -1;
+        y.swap(f_.y), u.swap(f_.u), v.swap(f_.v), w = f_.w, h = f_.h;
+        if (!logged_) {
+          logged_ = true;
+          REXLOG_INFO("[wwe2k14][tron_shim] video {}: decoder {} ({}), {}: {}", name_, dec_.codec(), dec_.mime(), dec_.asked(), dec_.layout());
+        }
+        return true;
+      }
+      if (!dec_.at_end()) break;  // an error, not the end
+      Rewind();
+    }
+    broken_ = true;
+    REXLOG_WARN("[wwe2k14][tron_shim] video {}: {} (decoder {}, {}; {}): no more frames are asked of it", name_,
+                dec_.why().empty() ? std::string("no frame after a rewind") : dec_.why(), dec_.codec(), dec_.mime(), dec_.asked());
+    return false;
+  }
+  void Rewind() { SeekUs(0); }
+  void SeekFrame(uint32_t index) {  // 0-based
+    SeekUs(int64_t(double(index) * double(fps_den) * 1e6 / double(fps_num)));
+  }
+
+  uint32_t w = 0, h = 0;  // visible size
+  uint32_t fps_num = 30000, fps_den = 1001;
+  uint64_t duration_100ns = 0;
+  std::vector<uint8_t> y, u, v;  // visible planes, tightly packed (chroma (w+1)/2 x (h+1)/2)
+
+ private:
+  // To time t (microseconds): the key frame before it, then frames before t are skipped (Next), so the next frame is the asked one.
+  void SeekUs(int64_t t) {
+    dec_.SeekUs(t);
+    skip_until_us_ = t > 0 ? t : -1;
+  }
+  ndk_video::Decoder dec_;
+  ndk_video::Frame f_;  // the decoder's target (swapped with y / u / v: no copy, the buffers are reused)
+  std::string name_;
+  int64_t skip_until_us_ = -1;
+  bool broken_ = false;  // the decoder failed (an error, nothing for 2 s, an unreadable layout): Next gives up at once
+  bool logged_ = false;  // the layout line of this file is written
+};
+#endif
+
+// S114 TRONSPHONE: the platform's tron decoder behind one name (Windows: Media Foundation above; Android: NdkVideo above).
 #if defined(_WIN32)
 using TronVideo = MfVideo;
 #define WWE2K14_TRON_VIDEO 1

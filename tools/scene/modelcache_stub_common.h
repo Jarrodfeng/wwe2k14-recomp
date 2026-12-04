@@ -19,6 +19,7 @@ const assets::Model* ModelCache::StoredNamed(const std::string& pac, const std::
   return nullptr;
 }
 void ModelCache::DropStored(const std::string& pac, const std::string& entry, uint32_t variant) { stored_.erase(pac + "|" + entry + "|" + std::to_string(variant)); }
+int ModelCache::GetCounted(const SceneTables& t, uint32_t asset_index, bool /*count_miss*/, std::string* why) { return Get(t, asset_index, why); }   // S114 RUMBLEHITCH (rf_wrestlers.cpp); the tools' caches load on a miss
 void ModelCache::RetireOther(const std::string& prefix, const std::string& keep) {
   const auto drop = [&](const std::string& key) { return key.rfind(prefix, 0) == 0 && key.find(keep) == std::string::npos; };
   for (auto it = pools_.begin(); it != pools_.end();) {

@@ -201,7 +201,8 @@
       if (p.kind == tu::Problem::kVideoMissing && ImGui::SmallButton("Add the video...")) {
         if (auto f = PickFile(hwnd_)) {
           const std::string err = tu::RefillSlot(CustomDir(), p.id, [&](int n) { return AssignTron(paths_, n, *f); });
-          CustomDone(err, "Custom tron " + std::to_string(p.id) + " has its video again");
+          const std::string on = VideosOnAfter(err, wwe2k14::tron_auto_on::Change::kRefill);
+          CustomDone(err, "Custom tron " + std::to_string(p.id) + " has its video again" + on);
         }
       }
       if (p.kind == tu::Problem::kNameMissing && ImGui::SmallButton("Give it a name...")) {
@@ -234,7 +235,8 @@
           int id = -1;
           const fs::path f = custom_pending_;
           const std::string err = tu::AddSlot(CustomDir(), custom_name_new_, [&](int n) { return AssignTron(paths_, n, f); }, &id);
-          CustomDone(err, "Added " + wwe2k14::tron_slots_core::CleanName(custom_name_new_) + (s.mods ? "" : "  (switch USE MY VIDEOS on)"));
+          const std::string on = VideosOnAfter(err, wwe2k14::tron_auto_on::Change::kAdd);
+          CustomDone(err, "Added " + wwe2k14::tron_slots_core::CleanName(custom_name_new_) + on);
           if (err.empty()) Select(id);
         } else {
           CustomDone(tu::RenameSlot(CustomDir(), custom_fix_id_, custom_name_new_), "Named: " + custom_name_new_);
@@ -286,7 +288,11 @@
       custom_name_for_ = -1;
     }
     if (ImGui::Button("Replace the video...", ImVec2(-1, 0))) {
-      if (auto f = PickFile(hwnd_)) CustomDone(AssignTron(paths_, tron, *f), "Custom tron " + std::to_string(tron) + " now plays " + PathStr(f->filename()));
+      if (auto f = PickFile(hwnd_)) {
+        const std::string err = AssignTron(paths_, tron, *f);
+        const std::string on = VideosOnAfter(err);
+        CustomDone(err, "Custom tron " + std::to_string(tron) + " now plays " + PathStr(f->filename()) + on);
+      }
     }
     ImGui::Spacing();
     if (ImGui::Button("Remove this custom tron...", ImVec2(-1, 0))) ImGui::OpenPopup("remove_custom");

@@ -656,6 +656,12 @@ bool Swapchain::Build() {
     vkCreateSemaphore(dev, &semaphore, nullptr, &finished_[i]);
   }
   Log(RDR_LOG_SWAPCHAIN_FMT, extent.width, extent.height, count, quarter_turns_, int(present_mode_));
+  // S112 MALICOMPOSE: how the compositor gets our images (a phone that shows the game black in front but whole in its app-switcher card is a
+  // composition question): format and colour space, preTransform against currentTransform, composite alpha and image usage, each with what
+  // the surface supports. Its own line: the line above keeps its shape for the case zip.
+  Log("[rdr] swapchain surface: format %d, colour space %d, preTransform 0x%x, currentTransform 0x%x (supported 0x%x), composite alpha 0x%x (supported 0x%x), usage 0x%x (supported 0x%x)",
+      int(format_), int(color_space_), unsigned(info.preTransform), unsigned(caps.currentTransform), unsigned(caps.supportedTransforms),
+      unsigned(info.compositeAlpha), unsigned(caps.supportedCompositeAlpha), unsigned(info.imageUsage), unsigned(caps.supportedUsageFlags));
   {  // S102 R25-C2 (R25-C section 0 point 2): the pacing facts of the present path on one line (the swapchain line itself is parsed by the case zip, so it keeps its shape)
     int refresh_hz = 0;
 #if defined(_WIN32)

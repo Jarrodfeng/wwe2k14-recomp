@@ -14,7 +14,7 @@ if ($Plant) { & $exe --plant $Plant; exit $LASTEXITCODE }
 $clean = $LASTEXITCODE
 if ($clean -ne 0) { exit $clean }
 # S105 SKB fix F2 / F3: each twin must exit 1 AND fail its own named check (a unit that always passes would keep the gate green)
-$twins = @{ 'fifo' = 'gates_first'; 'nobulk' = 'bulk_runs_last'; 'gate_ambient' = 'ambient_props_do_not_gate'; 'gate_midmatch' = 'midmatch_asks_do_not_gate'; 'bulk_alone' = 'bulk_held_until_roster' }
+$twins = @{ 'fifo' = 'gates_first'; 'nobulk' = 'bulk_runs_last'; 'gate_ambient' = 'ambient_props_do_not_gate'; 'gate_midmatch' = 'midmatch_asks_do_not_gate'; 'bulk_alone' = 'bulk_held_until_roster'; 'body_gate_midmatch' = 'body_midmatch_does_not_gate' }
 foreach ($name in $twins.Keys) {
   $out = (& $exe --plant $name 2>&1 | Out-String)
   $code = $LASTEXITCODE

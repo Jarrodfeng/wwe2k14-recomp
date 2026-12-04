@@ -18,7 +18,8 @@ import sys
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 PLANTS = {1: 'draw_fault_as_miss', 2: 'no_record_black', 3: 'poster_draws', 4: 'oldest_wins', 5: 'curve_lost', 6: 'hold_without_last3d', 7: 'take_after_stop', 8: 'idle_never', 9: 'repeat_ignores_holds', 10: 'no_row_cache', 11: 'tween_ignores_waiting', 12: 'tween_ignores_cut', 13: 'tween_ignores_cold', 14: 'tween_ignores_scene_change', 15: 'draw_unfed', 16: 'menu_hook_is_3d', 17: 'any_stamp_is_3d', 18: 'rate_draws_all', 19: 'rate_debt_unpaid', 20: 'rate_carry_lost', 21: 'rate_debt_unbounded', 22: 'rate_contentless_pays', 23: 'feed_counts_calls', 24: 'repeat_raw_key', 25: 'key_wiring_dropped', 26: 'hidden_drawn', 27: 'stage_word_ignored', 28: 'chars_ignored', 31: 'a4_stamp_kept', 32: 'a4_no_k_guard', 35: 'scene_on_f_hold', 37: 'no_scene_sticky', 38: 'load_follow_any_pac',
           39: 'start_no_wait', 40: 'start_old_build', 41: 'start_stall_holds', 42: 'start_script_waits', 43: 'start_match_in_entrance', 44: 'start_arm_kept', 45: 'start_story_class_only', 46: 'start_card_down_holds', 47: 'start_stale_host_shut',
-          48: 'start_card_pending_only', 49: 'start_bodies_no_restamp', 50: 'start_bodies_card_down', 51: 'start_bodies_kept', 52: 'cause_dropped'}   # 29, 30, 33, 34 retired with the S105 A3 camera gate (S110 ENTRBLACK); 39-48 S110 ENTRWAIT2; 49-51 S110 ENTRBODIES; 52 S111 BLACKFRAME
+          48: 'start_card_pending_only', 49: 'start_bodies_no_restamp', 50: 'start_bodies_card_down', 51: 'start_bodies_kept', 52: 'cause_dropped',
+           53: 'seat_leaver_kept', 54: 'seat_arrival_unasked', 55: 'seat_shared_body_retired', 56: 'start_before_warm_done', 57: 'warm_over_shown'}   # 29, 30, 33, 34 retired with the S105 A3 camera gate (S110 ENTRBLACK); 39-48 S110 ENTRWAIT2; 49-51 S110 ENTRBODIES; 52 S111 BLACKFRAME; 56-57 S112 ENTRYWARM
 
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
@@ -143,6 +144,18 @@ def lints(texts):
     ldc = strip_comments(ld_raw)
     need(re.search(r'PublishStartWait\(rec\.header\.guest_frame,\s*true,\s*true\)', ldc) is not None, 'live_scene_draw.cpp: DrawLive publishes with drew = true (the held start\'s crowd prefetch never switches the arena under a frame about to draw)')
     need(re.search(r'bool\s+LiveSceneDraw::StartCrowdIn\(bool\s+drew\)\s*\{.*?if\s*\(\s*drew\s*\|\|.*?PrefetchArena', ldc, re.S) is not None, 'live_scene_draw.cpp: StartCrowdIn returns before PrefetchArena on a drawing frame')
+    # S112 ENTRYWARM: a warm-up behind the loading card (LiveSceneDraw::WarmUp -> DrawLive) is no drawn frame (the start's body window, the props' gate and the bulk prewarm stay as they were); the
+    # host tells the held start a frame is finished only after that frame's render (the warm-up's pipelines and uploads are made there); the warm-up runs only under a Black plan.
+    need(re.search(r'if\s*\(\s*!warm_up_\s*\)\s*\{\s*live_cache_->SetSceneDrawn\(true\);\s*live_cache_->SetStartDrawn\(true\);\s*\}\s*SetBulkOk\(true\);', ldc) is not None,
+         'live_scene_draw.cpp: DrawLive marks the scene drawn (SetSceneDrawn / SetStartDrawn) only when it is not a warm-up, and opens the bulk prewarm (SetBulkOk) after every recorded frame, a warm-up too')
+    # S112 ENTRYWARM review: the warm-up's Record leaves the post chain's frame-to-frame state (the adapted luminance, the afterimage history, the retro clock) as it found it: no shown frame adapts
+    # from the hidden picture.
+    need(re.search(r'bool\s+LiveSceneDraw::WarmUp\(.*?fe_->PostTemporal\(\).*?DrawLive\(.*?fe_->SetPostTemporal\(', ldc, re.S) is not None,
+         'live_scene_draw.cpp: WarmUp saves the post chain\'s frame-to-frame state before its DrawLive and puts it back after (FrontEnd::PostTemporal / SetPostTemporal)')
+    shc = strip_comments(texts['src/renderer_host/scene_host.cpp'])
+    rf_at, done_at = shc.find('renderer_->RenderFrame(built)'), shc.find('draw_->PublishStartDone(j)')
+    need(rf_at >= 0 and done_at > rf_at, 'scene_host.cpp: Handle publishes the finished frame (PublishStartDone) after its RenderFrame')
+    need(re.search(r'draw_->WarmUpDue\(\s*plan\.source\s*==\s*Source::Black\s*,\s*j\s*\)', shc) is not None, 'scene_host.cpp: the held scene is warmed only under a Black plan (its colour image is shown nowhere then)')
     return bad
 
 
@@ -221,6 +234,18 @@ def selftest_lints(root):
     t = dict(base)   # S110 ENTRBODIES review twin: DrawLive publishes like Warm again (the crowd prefetch may release the arena its frame is about to draw)
     t['src/renderer_scene/live_scene_draw.cpp'] = base['src/renderer_scene/live_scene_draw.cpp'].replace('PublishStartWait(rec.header.guest_frame, true, true)', 'PublishStartWait(rec.header.guest_frame)')
     twins['crowd_prefetch_while_drawing'] = t
+    t = dict(base)   # S112 ENTRYWARM twin: a warm-up marks the scene drawn (the start's body window shuts behind the card)
+    t['src/renderer_scene/live_scene_draw.cpp'] = base['src/renderer_scene/live_scene_draw.cpp'].replace('if (!warm_up_) { live_cache_->SetSceneDrawn(true);', '{ live_cache_->SetSceneDrawn(true);')
+    twins['warm_up_marks_drawn'] = t
+    t = dict(base)   # S112 ENTRYWARM review twin: the bulk prewarm waits for the first SHOWN frame again (the evtobj unpack lands inside the entrance, not behind the card)
+    t['src/renderer_scene/live_scene_draw.cpp'] = base['src/renderer_scene/live_scene_draw.cpp'].replace('live_cache_->SetStartDrawn(true); }   SetBulkOk(true);', 'live_cache_->SetStartDrawn(true); SetBulkOk(true); }')
+    twins['warm_up_no_bulk'] = t
+    t = dict(base)   # S112 ENTRYWARM review twin: the warm-up steps the adapted luminance (the first shown frames adapt from the hidden picture)
+    t['src/renderer_scene/live_scene_draw.cpp'] = base['src/renderer_scene/live_scene_draw.cpp'].replace('fe_->SetPostTemporal(post_state);', '(void)post_state;')
+    twins['warm_up_steps_post'] = t
+    t = dict(base)   # S112 ENTRYWARM twin: the finished frame is never published (the held start would pass on the idle word alone, before the warm-up's render)
+    t['src/renderer_host/scene_host.cpp'] = base['src/renderer_host/scene_host.cpp'].replace('draw_->PublishStartDone(j);', ';')
+    twins['start_done_unpublished'] = t
     for name, tx in twins.items():
         if tx == base:
             print('FAIL: lint twin %s did not change the sources (the planted edit no longer applies)' % name)

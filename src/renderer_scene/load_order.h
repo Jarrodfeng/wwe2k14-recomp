@@ -20,6 +20,11 @@ enum class PropAsk { M2Weapon, EventProp, StageStructure, GmSet, Blood };
 // ONLY in the scene's opening window (`window_open`: no OURS frame of this scene has been drawn yet, or this frame already has another loading miss, i.e. the entrance start / match load): once the scene has drawn, a mid-match ask (a ladder, a table,
 // a cage lowering) is non-gating and the prop pops in, so it never holds frames (main session decision, 2026-11-20 evening).
 inline constexpr bool PropAskGatesReady(PropAsk k, bool window_open = true) { return window_open && (k == PropAsk::EventProp || k == PropAsk::StageStructure); }
+// S114 RUMBLEHITCH (rf_wrestlers.cpp): does a wrestler body that is not resident hold the picture (a counted miss: the host keeps the last 3D frame)? Only in the scene's opening window
+// (`window_open`: no OURS frame drawn since this scene's start: an arena change or a start the game armed, ModelCache::StartDrawn) or while the game's scene start is held behind its loading
+// card (`start_held`: scene_start_wait.h StartPending). Once the scene
+// has drawn, a body the game adds (a Royal Rumble entrant, a run-in) is asked and the frame is drawn without him until he is resident: a frozen arena is the worse look (main session, 2026-12-04).
+inline constexpr bool BodyAskGatesReady(bool window_open, bool start_held) { return window_open || start_held; }
 
 // S105 SKB fix F3: the phone / memory point. The evtobj.pac prewarm (160 MB) is released once the match phase is on (the scene phase word 1 = a match; 4 = an entrance [L: front_end.h phase_word]) and no event prop is wanted or held:
 // the game builds event props only in entrances (CWeaponEventSD::MakeWeapon, sub_8272D710, called by the evtobj prop task sub_83391E00); a later one reopens the pac as before this lane. One release per phase-1 stretch

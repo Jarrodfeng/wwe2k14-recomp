@@ -87,6 +87,28 @@ inline bool BuildEffectTable(launcher::GameFiles& files, const Say& say) {
   say(line);
   sampler_table::Publish(std::move(samplers));
   PublishEffectTable(std::move(table));
+  // S112 CAALOGO: the Create-an-Arena editor's table, pac\car\car.pac leaf p4/0 (/CART/CSS, read_rule.h CaaEffectTableNow). A failure leaves the parts the editor switches on their plain rows
+  // (the logo being placed is then not drawn); said once.
+  {
+    assets::pac::Pac cp;
+    std::string cerr;
+    if (!assets::pac::Open(files, "pac\\car\\car.pac", cp, cerr)) {
+      say("[read_rule] no Create-an-Arena effect table: " + cerr);
+    } else if (cp.pachs.size() <= 4 || cp.pachs[4].ents.empty()) {
+      say("[read_rule] car.pac: no top-level entry p4/0 (/CART/CSS)");
+    } else {
+      const assets::pac::Ent& ce = cp.pachs[4].ents[0];
+      const assets::Bytes cdec = assets::pac::Decode(cp.bytes.data() + ce.off, ce.size);
+      auto ctable = std::make_shared<EffectTable>();
+      if (!ParseEffectLeaf(cdec.data(), cdec.size(), hash, *ctable)) {
+        say("[read_rule] car.pac p4/0: no effect table parsed");
+      } else {
+        std::snprintf(line, sizeof line, "[read_rule] Create-an-Arena (/CART/CSS) effect table: %zu effects from pac\\car\\car.pac p4/0", ctable->size());
+        say(line);
+        PublishCaaEffectTable(std::move(ctable));
+      }
+    }
+  }
   // S105 A5c fix F1: the editor's table, pac\edit\edit.pac leaf p7/0 (tools\shaders\effect_table.py names it "p7/0": top-level PACH 7, entry 0). Its yCh rows are the logo variants (and drop bss / sweat); a CAW material
   // with a logo takes its row from here. A failure leaves the startup row in force (no logo drawn).
   assets::pac::Pac ep;

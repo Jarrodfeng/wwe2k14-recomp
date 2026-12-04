@@ -161,6 +161,31 @@ class PostPass {
   bool ghost_first() const { return ghost_first_; }   // S103 FXF
   void DisarmLum() { lum_paused_ = true; }   // S103 PST: a frame with no post walk (S+180 / S+184 not set for the game): the adapted luminance does not step; the next step is ONE guest frame, not the frames in between
   void DisarmGhost() { ghost_armed_ = false; }   // S103 FXF review 4: a frame with no post walk (S+224 = 0 for the game) ends the effect
+  // S112 ENTRYWARM review (FrontEnd::PostTemporal): the chain's frame-to-frame state: the adapted luminance's step (which 1x1 holds the newest value, its frame, its pause), the afterimage history's
+  // roles and the retro film's clock. A hidden Record (LiveSceneDraw::WarmUp behind the loading card) runs between SaveTemporal and RestoreTemporal; the images it wrote are the ones the next step
+  // writes again. Temporal{} = a pass that never stepped (the same values as the members' initialisers below): a pass the hidden Record made starts as a new one.
+  struct Temporal {
+    bool ghost_armed = false, ghost_first = false;
+    uint64_t ghost_last_frame = 0;
+    uint32_t ghost_read = 1, ghost_write = 0, ghost_k = 1;
+    uint32_t lum_latest = 0, lum_read = 1;
+    uint64_t lum_last_frame = 0, lum_steps = 0;
+    float lum_elapsed = 1.f / 15.f;
+    bool lum_paused = false, lum_armed = false;
+    cue_fx::RetroClock retro;
+  };
+  Temporal SaveTemporal() const {
+    Temporal t;
+    t.ghost_armed = ghost_armed_, t.ghost_first = ghost_first_, t.ghost_last_frame = ghost_last_frame_, t.ghost_read = ghost_read_, t.ghost_write = ghost_write_, t.ghost_k = ghost_k_;
+    t.lum_latest = lum_latest_, t.lum_read = lum_read_, t.lum_last_frame = lum_last_frame_, t.lum_steps = lum_steps_, t.lum_elapsed = lum_elapsed_, t.lum_paused = lum_paused_, t.lum_armed = lum_armed_;
+    t.retro = retro_;
+    return t;
+  }
+  void RestoreTemporal(const Temporal& t) {
+    ghost_armed_ = t.ghost_armed, ghost_first_ = t.ghost_first, ghost_last_frame_ = t.ghost_last_frame, ghost_read_ = t.ghost_read, ghost_write_ = t.ghost_write, ghost_k_ = t.ghost_k;
+    lum_latest_ = t.lum_latest, lum_read_ = t.lum_read, lum_last_frame_ = t.lum_last_frame, lum_steps_ = t.lum_steps, lum_elapsed_ = t.lum_elapsed, lum_paused_ = t.lum_paused, lum_armed_ = t.lum_armed;
+    retro_ = t.retro;
+  }
   // S103 PST: distinct adapt steps recorded since the pass was made (one per guest frame; a repeat of a guest frame is not one).
   uint64_t lum_steps() const { return lum_steps_; }
   bool combined() const { return combined_; }        // S101 lane PO: the last Record drew the combine (the check behind the planted fault no_combine)

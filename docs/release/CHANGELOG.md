@@ -1,5 +1,48 @@
 # Changelog
 
+## v0.5.1
+
+**v0.5.1: fixes from your v0.5.0 reports: Royal Rumble entrants without the hitch, entrances that start on a loaded arena, swinging cloth in entrances, Create an Arena logos, and custom titantrons on Android.**
+
+A quick update made of your reports on v0.5.0. Each entry says how I checked it. If something still looks wrong, please send it with Report a problem.
+
+### Fixed
+
+- **Royal Rumble: no more hitch when a new entrant comes out.**
+  What you saw: about a one-second freeze every time the next entrant appeared. Cause: my renderer only started loading a mid-match
+  entrant's model on the frame the entrant first appeared, and held the whole picture until it was ready. Fix: the model now loads the
+  moment the game picks the next entrant (at least 11 seconds before the walk out), a wrestler still loading no longer freezes the picture, and eliminated
+  wrestlers are released from memory so a full 30- or 40-man Rumble stays light. Run-ins load the same way. Built from the game's code,
+  not seen in game yet.
+- **Entrances start on a fully loaded arena.**
+  What you saw: the first frames of an entrance froze or hitched while the fade from black was already playing. Cause: my renderer did
+  all of its first-time work (building its graphics pipelines, preparing the arena's pictures, the wrestlers and the crowd) on the very
+  first frame after the loading screen. Fix: that work now happens behind the loading screen, and the match starts once it is done, so
+  the game's own fade plays over a ready arena. Checked on my PC in Daniel Bryan's entrance: the first-time work is done behind the
+  loading screen, and no frame in the first two seconds of the entrance takes longer than 37 ms. Not checked on a phone yet.
+- **Cloth swings in entrances.**
+  What you saw: Macho Man's fringe (and Undertaker's long coats) stuck out stiffly, as if frozen. Cause: those attires are cloth that the
+  game simulates, and my renderer drew them from the file's resting shape. Fix: in entrances they are drawn from the game's own cloth
+  simulation, so the fringe hangs and swings. In matches the game itself shows them rigid, and so do I. Built from the game's code, not
+  seen in game yet.
+- **Create an Arena: the logo you are placing shows on every part.**
+  What you saw: while placing a logo on the stage (and on the fence, corner covers, posts or desk) it was invisible. Cause: the game draws
+  the logo you are placing through a separate overlay on those parts, which my renderer did not have. Fix: the overlay is drawn the way
+  the game draws it, with the game's own shaders. Matches were never affected. Built from the game's code, not seen in game yet.
+
+### Android
+
+- **Custom titantrons play on the big screen.**
+  What you saw: a custom titantron showed black on phones. Cause: my phone video decoder (new in v0.5.0) asked for one picture layout
+  and gave up when the phone used another, which 10-bit videos (HDR phone recordings, iPhone videos) always do. Fix: one decoder, shared
+  by the game and the TRONS page's preview, reads whatever layout the phone hands back. Not seen on a phone yet.
+- **Giving a superstar a custom titantron switches USE MY VIDEOS on** (in both launchers). USE MY VIDEOS and USE MY MUSIC are one switch,
+  so this turns your custom music on too. Deleting a titantron leaves the switch as it is.
+- **Black screen on some realme / MediaTek phones:** the game no longer asks the phone for its low-latency "game mode" display, the one
+  request that only the game's window made; the screen showed the game in the app switcher but black in front. Not confirmed on such a
+  phone yet; if it is still black for you, please send the report zip (it now records the screen setup).
+- **Smoother launcher, Arena Viewer and Superstar Importer:** they no longer read files every frame or on timers (on PC too).
+
 ## v0.5.0
 
 **v0.5.0: the whole menu system by mouse and by touch, the 512 MB memory limit gone, 100 logo slots, and imported superstars with several attires (267 at once).**

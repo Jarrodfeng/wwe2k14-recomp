@@ -56,6 +56,7 @@
 #include "../renderer/shaders/spv/rdr_flash_vert.h"   // S110 CUTGREY (front_end_flashes.h)
 #include "../renderer/shaders/spv/rdr_flash_frag.h"
 #include "../scene_live/prop_colour.h"   // S108 THB: the entrance props' colours (ChangeColor of a prop draw, the census)
+#include "../scene_live/caa_overlay.h"   // S112 CAALOGO: the Create-an-Arena placement overlay (the switched slots, the picture of the logo being placed)
 
 namespace rdr_scene {
 namespace {
@@ -77,6 +78,10 @@ bool YbgTestsAlpha(const assets::Material& mat, const rdr::fx::Variant& ps, bool
   if (plant || !ps.bytes_alpha || ps.out_alpha != 2 || !(mat.diffuse_alpha_clear > 0.f)) return false;
   return mat.shader.rfind("yBG_", 0) == 0 || mat.shader.rfind("yProp_", 0) == 0;
 }
+// S112 CAALOGO2 review: the alpha of a caa bind (BindMaterial's and BindRule's alike). The overlay / caa / logo fragment outputs max(diffuse, picture) alpha (fx_bg.glsl FX_OVERLAY), which
+// tools\renderer\compile_shaders.py alpha_meta leaves at out_alpha 0 (FX_OVERLAY / FX_CAA are in its break list), so GameTestsAlpha says untested. The game tests every arena draw (B2): a card whose
+// diffuse has clear texels is tested, so it stays clear except under the logo being placed.
+bool CaaOverlayTestsAlpha(const assets::Material& mat, const rdr::fx::Variant& ps) { return mat.diffuse_alpha_clear > 0.f && ps.bytes_alpha != 0; }
 constexpr int kVariantCount = int(sizeof(rdr::fx::kVariants) / sizeof(rdr::fx::kVariants[0]));
 
 // ---- the effect tables (names -> registry index) ------------------------------------------------------------------------------
@@ -138,7 +143,7 @@ bool ReadsCube(int v) {
 
 // Options the front-end cannot feed yet (they need a shadow map, a cube map, a second texture layer, a bone palette, a logo ...): a variant
 // with one of them is not chosen. The list is the honest edge of version 1 (docs\renderer\SCENE_FRONTEND.md).
-bool Unsupported(const fxt::VariantTable& t, bool allow_skinned = false, int allow_reflect = 0 /* S103 RFL: 1 = FX_REFLECT only (the stand-in), 2 = also FX_REFLECT_ADD / _MASK / _MAP (the file cube + amount map are fed) */, bool allow_screen = false, bool allow_vlm = false, int layers = 1, bool allow_planar = false /* S103 TQ2: FX_PLANAR_UV / FX_PLANAR_YZ (the SearchLight vertex variants) */, bool allow_light = false /* S103 RML: FX_LIGHT_SHADOW / FX_SHADOW_LIGHT (the ring mat's props-map pass) */, bool allow_cc_mask = false /* S108 THB: FX_CC_MASK (an entrance prop drawn recoloured: the STS table's variants) */) {   // S101 lane 15: allow_skinned lets FX_SKINNED through; S103 L9: allow_screen = FX_SCREEN_SHADOW (the plane map at slot 12); S103 L10: allow_vlm lets FX_VERTEX_LM / FX_LM_VERTEX through (the page at vertex slot 16)
+bool Unsupported(const fxt::VariantTable& t, bool allow_skinned = false, int allow_reflect = 0 /* S103 RFL: 1 = FX_REFLECT only (the stand-in), 2 = also FX_REFLECT_ADD / _MASK / _MAP (the file cube + amount map are fed) */, bool allow_screen = false, bool allow_vlm = false, int layers = 1, bool allow_planar = false /* S103 TQ2: FX_PLANAR_UV / FX_PLANAR_YZ (the SearchLight vertex variants) */, bool allow_light = false /* S103 RML: FX_LIGHT_SHADOW / FX_SHADOW_LIGHT (the ring mat's props-map pass) */, bool allow_cc_mask = false /* S108 THB: FX_CC_MASK (an entrance prop drawn recoloured: the STS table's variants) */, bool allow_caa = false /* S112 CAALOGO: FX_OVERLAY / FX_CAA / FX_LOGO (a part the Create-an-Arena editor draws from car.pac's table: the placement picture at slot 14) */) {   // S101 lane 15: allow_skinned lets FX_SKINNED through; S103 L9: allow_screen = FX_SCREEN_SHADOW (the plane map at slot 12); S103 L10: allow_vlm lets FX_VERTEX_LM / FX_LM_VERTEX through (the page at vertex slot 16)
   static const char* const kBlocked[] = {"FX_SHADOW", "FX_SHADOW_LIGHT", "FX_SCREEN_SHADOW", "FX_LIGHT_SHADOW", "FX_REFLECT", "FX_REFLECT_ADD", "FX_REFLECT_MASK",
                                          "FX_REFLECT_MAP", "FX_CONV_SCREEN", "FX_SCREEN_CONVERT", "FX_EDGE_FADE", "FX_NOISE", "FX_OVERLAY", "FX_LOGO",
                                          "FX_PICKUP", "FX_CAA", "FX_CC_MASK", "FX_SKINNED", "FX_VELOCITY", "VELOCITY", "FX_VERTEX_LM", "FX_SPEC_FADE",
@@ -148,7 +153,7 @@ bool Unsupported(const fxt::VariantTable& t, bool allow_skinned = false, int all
   if (have_layers != layers) return true;
   for (const char* d : kBlocked)
     if (std::strncmp(d, "FX_LAYER", 8) != 0 && std::strncmp(d, "FX_UV", 5) != 0 && HasDefine(t, d) && !(allow_skinned && std::strcmp(d, "FX_SKINNED") == 0) && !(allow_reflect && std::strcmp(d, "FX_REFLECT") == 0) && !(allow_reflect >= 2 && (std::strcmp(d, "FX_REFLECT_ADD") == 0 || std::strcmp(d, "FX_REFLECT_MASK") == 0 || std::strcmp(d, "FX_REFLECT_MAP") == 0)) && !(allow_screen && std::strcmp(d, "FX_SCREEN_SHADOW") == 0) && !(allow_light && (std::strcmp(d, "FX_LIGHT_SHADOW") == 0 || std::strcmp(d, "FX_SHADOW_LIGHT") == 0)) &&
-        !(allow_cc_mask && std::strcmp(d, "FX_CC_MASK") == 0) && !(allow_vlm && (std::strcmp(d, "FX_VERTEX_LM") == 0 || std::strcmp(d, "FX_LM_VERTEX") == 0)) && !(allow_planar && (std::strcmp(d, "FX_PLANAR_UV") == 0 || std::strcmp(d, "FX_PLANAR_YZ") == 0))) return true;  // S101 lane 15 / S103 L9 / S103 L10
+        !(allow_cc_mask && std::strcmp(d, "FX_CC_MASK") == 0) && !(allow_caa && (std::strcmp(d, "FX_OVERLAY") == 0 || std::strcmp(d, "FX_CAA") == 0 || std::strcmp(d, "FX_LOGO") == 0)) && !(allow_vlm && (std::strcmp(d, "FX_VERTEX_LM") == 0 || std::strcmp(d, "FX_LM_VERTEX") == 0)) && !(allow_planar && (std::strcmp(d, "FX_PLANAR_UV") == 0 || std::strcmp(d, "FX_PLANAR_YZ") == 0))) return true;  // S101 lane 15 / S103 L9 / S103 L10
   return false;
 }
 
@@ -329,7 +334,7 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
   const bool reflections = g_reflections.load(std::memory_order_relaxed);   // S103 RFL
   const bool tech_active = w.technique >= 0 && !technique_pick::PlantOld() && (technique_pick::AppliesTo(read_rule::Lower(effect)) || technique_pick::AuditAll() || (reflections && technique_pick::ReflectFamily(read_rule::Lower(effect))) || (g_table_pick_all.load(std::memory_order_relaxed) && technique_pick::AllFamily(read_rule::Lower(effect))));   // S103 TQ2: + yBG_Default / yBG_BumpMap / yDefault
   // S108 THB: an entrance prop drawn recoloured takes the row of the EDIT/STS table (the second effect registry: the game's model+392 row while model+604 is set), the same effect names and technique indices as the startup table, every yProp row a cc_mask variant.
-  const std::shared_ptr<const read_rule::EffectTable> tech_table = tech_active ? (w.change_colour ? read_rule::StsEffectTableNow() : read_rule::EffectTableNow()) : nullptr;
+  const std::shared_ptr<const read_rule::EffectTable> tech_table = tech_active ? (w.change_colour ? read_rule::StsEffectTableNow() : w.caa_overlay ? read_rule::CaaEffectTableNow() : read_rule::EffectTableNow()) : nullptr;
   int tech_ps = -1;   // the table's variant of the effect itself (bound or not): the alpha test + blend follows it (GameTestsAlpha), also when only a stand-in can be bound
   if (tech_table) {
     uint64_t ph0 = 0;
@@ -372,7 +377,8 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
     for (int f : fragment) {
       if (want_ps >= 0 && f != want_ps) continue;   // S103 TQF: the technique table's pixel variant only
       const fxt::VariantTable& ft = *T().by_index[size_t(f)];
-      if (Unsupported(ft, false, allow_reflect, w.screen_shadow, false, w.layers, false, w.light_shadow, w.change_colour)) continue;
+      if (Unsupported(ft, false, allow_reflect, w.screen_shadow, false, w.layers, false, w.light_shadow, w.change_colour, w.caa_overlay)) continue;
+      if (w.caa_overlay && !tech_active && w.layers >= 2 && !HasDefine(ft, "FX_CAA")) continue;   // S112 CAALOGO: car.pac's yBG_UVScroll rows of two or more layers (T2..T11) are all the caa fragments
       if (w.screen_shadow != HasDefine(ft, "FX_SCREEN_SHADOW")) continue;
       if (w.light_shadow != HasDefine(ft, "FX_LIGHT_SHADOW")) continue;   // S103 RML: the ring mat's props-map pass takes the light_shadow fragment, everything else never does   // S103 L9: the plane reader takes the screen-shadow fragment, everything else never does
       const rdr::fx::Variant& fv = kVariants[f];
@@ -384,6 +390,7 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
         else if (slot == 4) slots_ok = slots_ok && w.normal;
         else if (slot == 12 && (w.screen_shadow || w.light_shadow) && fv.samplers[s].kind == 0) {}   // (S103 RML: slot 12 of the light pass = the props map)   // S103 L9: the plane shadow map
         else if (slot == 12 && w.change_colour && HasDefine(ft, "FX_CC_MASK") && fv.samplers[s].kind == 0) {}   // S108 THB: slot 12 of a cc_mask variant = the prop's mask (Material::change_mask[0]); the caller asks for the row only with the mask loaded
+        else if (slot == 14 && w.caa_overlay && fv.samplers[s].kind == 0) {}   // S112 CAALOGO: the picture of the logo being placed (the game's pixel fetch 14, sub_822B79B8)
         else if (slot == 5) slots_ok = slots_ok && (w.specmap || want_ps >= 0);   // S103 TQF: a table-picked spec-map variant on a material with no spec sampler binds a neutral (black = no highlight) image (BindMaterial); what the game binds there is [U]
         else if (slot >= 1 && slot <= 3 && w.layers > slot) {}   // S103 LAY: the UVScroll layer textures 1..3 (Material::layer)
         else if (slot == 8 && allow_reflect && fv.samplers[s].kind == 1) {}  // the reflection cube (the file's, or the black stand-in)
@@ -458,6 +465,11 @@ FxChoice ChooseEffect(const std::string& effect, const MaterialWants& w) {
       }
     }
     if (best.vs < 0) why = cand_why;
+  }
+  if (!best.Ok() && w.caa_overlay) {   // S112 CAALOGO: no bindable car.pac row / caa variant for this part: its plain pick (the logo being placed is then not drawn on it)
+    MaterialWants plain = w;
+    plain.caa_overlay = false;
+    return ChooseEffect(effect, plain);
   }
   if (!best.Ok() && tech_active && w.change_colour) {  // S111 BELTMASKNAME review: the EDIT/STS table has no bindable row for this prop (the m2 belts' yProp_Default T0): the plain draw is the material's own pick WITHOUT the recolour (the startup table's row), never the sampler stand-in below (stockbelt_unit real.cbwm.no_row_draws_plain_pick)
     MaterialWants plain = w;
@@ -551,6 +563,7 @@ struct FrontEnd::Bound {
   bool wet = false;                               // S103 SWF: bound to the wet skin variant (CharCtx::wet: the material's wet constants are fed)
   uint8_t liquid_slot = 0xFF;                     // S103 SWF: the sampler slot (14) that holds the wrestler's liquid map, set at the draw; 0xFF = none
   bool change_colour = false;                     // S108 THR2: bound to the STS (Threads editor) row with the masks at 7 / 4 / 14 / 2: the draw feeds ChangeColor (CharCtx::change_color)
+  bool caa_overlay = false;                       // S112 CAALOGO: bound to car.pac's row with the placement picture at slot 14 (cube_slot 6, set at the draw)
   uint8_t cube_slot[rdr::kMaxTextures] = {};      // 1 = this sampler slot holds the object's ambient cube (13), 2 = a screen-space map (clamped), 4 = the frame's shadow map (S103 L6), 5 = the frame's plane shadow map (S103 L9)
 };
 
@@ -595,6 +608,7 @@ struct FrontEnd::ModelData {
     bool lid_layer = false;           // S103 EYF: a wrestler's eyelid / lash layer (piece 20000-39999, a `trans` effect, a `mabuta` palette), the viewer's rule (view\renderer.cpp lid_layer)
     bool cloth = false;               // a skinned cloth piece: posed on the CPU every frame (the effect does not skin its position)
     std::vector<assets::Vertex> cpu;  // ... its bind vertices
+    std::vector<uint32_t> cpu_src;    // S112 TASSELS: parallel to `cpu` for a cloth chunk: the source mesh vertex each came from (SkinChunk::src) = the game's vertex index in the part
     bool chunk = false;               // a skin chunk of a character mesh: the second vertex stream below and `nodes` are valid
     uint32_t sv_offset = 0;           // into ModelData::svb
     std::vector<uint16_t> nodes;      // palette slot -> skeleton node
@@ -616,6 +630,7 @@ struct FrontEnd::ModelData {
   int stage_lm = -1;
   std::vector<std::pair<int, assets::Model::SlotRecord>> slot_records;   // S103 D1: the arena's slot records (sorted by slot), from the loader
   int arena_id = -1;                                                     // S103 D1: "arena N" of the label ([stage+1216] = the arena id [L], R10 class4)
+  int m2_weapon_id = -1;                                                 // S112 CAALOGO2: a MAIN m2 weapon model's id ("m2 weapon N": caaoverlay::MainWeaponOfLabel), else -1; the CAA placement switches the desk top's (7 / 104 / 107)
   std::unordered_map<uint64_t, std::unique_ptr<Bound>> rule_bound;      // S103 D1: BindRule's cache (material, skinned, vs, ps, shadow)
   std::unordered_map<uint64_t, const Bound*> rule_pick;                 // S103 D1: RuleFor's answer per (mesh, phase == 1, shadow map present): the rule runs once per mesh and look, not per draw
   // S103 B3: lm_xy / lm_gain = c184 of this model (x y = 1 / span, z = gain): the arena's own value from the game's table (arena_lm.h, set at load). lm_base_gain = the table's gain; a card-technique
@@ -680,7 +695,7 @@ FrontEnd::~FrontEnd() {
   for (size_t i = 0; i < models_.size(); ++i) ReleaseModel(int(i));
   for (ModelData* m : models_) delete m;
   post_pass_.reset();  // S101 lane 34 (its images go first)
-  for (rdr::ImageId id : {white_, grey_, color_, depth_, black_, neutral_normal_, black_cube_, post_out_})
+  for (rdr::ImageId id : {white_, grey_, color_, depth_, black_, neutral_normal_, black_cube_, post_out_, caa_image_})
     if (id != rdr::kNoImage) renderer_.DestroyImage(id);
   if (grab_prime_ != rdr::kNoImage) renderer_.DestroyImage(grab_prime_), grab_prime_ = rdr::kNoImage;   // WGS PAR1: the TEST-ONLY primed grab (teardown)
   for (auto& kv : cubes_)
@@ -1139,6 +1154,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
   }
   m->slot_records = model.slot_records;   // S103 D1
   m->arena_id = model.arena;   // S103 D1
+  m->m2_weapon_id = live::caaoverlay::MainWeaponOfLabel(model.label);   // S112 CAALOGO2
   for (const assets::Placement& p : model.placements) m->placements.push_back(p.transforms);
   m->light_sets = model.light_sets;
   m->node_count = uint32_t(model.bones.size());  // S103 B
@@ -1205,7 +1221,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
         m->skinned_model = true;   // S111 OLDCHAIN review: the pass rule's model-skinned bit (CharPassOf)
         mm.nodes = chunk->nodes;
         mm.extra_pieces = src_extra;   // S103 W2B (review F2): the SOURCE mesh's pieces, on every chunk of it: a partial hair mesh never draws
-        if (IsClothEffect(m->materials[size_t(material)].shader)) mm.cloth = true, mm.cpu = chunk->vertices;
+        if (IsClothEffect(m->materials[size_t(material)].shader)) mm.cloth = true, mm.cpu = chunk->vertices, mm.cpu_src = chunk->src;   // S112 TASSELS: + the file vertex of each (the game's cloth rows are indexed by it)
         else if (!IsCharEffect(m->materials[size_t(material)].shader)) mm.cpu = chunk->vertices;  // S101 lane 15: a skinned prop chunk with no effect yet is posed on the CPU for its debug-colour draw
         mm.sv_offset = uint32_t((svb.size() + 15) & ~size_t(15));
         svb.resize(mm.sv_offset);
@@ -1238,7 +1254,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
   m->vb_bytes = uint32_t(vb.size());   // S103 PVR
   if (!ib.empty()) m->ib = renderer_.CreateBuffer(ib.size(), ib.data());
   if (!svb.empty()) m->svb = renderer_.CreateBuffer(svb.size(), svb.data());
-  m->bound.resize((m->materials.size() + 1) * 128);   // S108 THB: x2 the entrance prop's change-colour bind;   // S103 RML: x2 the ring mat's props-map (light) variant;   // S103 SWF: x2 the liquid-map (wet) variant; S103 L6: x2 the shadow-reader variant; S103 L10: x4 the light-map mode (was a bool x2)
+  m->bound.resize((m->materials.size() + 1) * 256);   // S112 CAALOGO: x2 the Create-an-Arena placement-overlay bind;   // S108 THB: x2 the entrance prop's change-colour bind;   // S103 RML: x2 the ring mat's props-map (light) variant;   // S103 SWF: x2 the liquid-map (wet) variant; S103 L6: x2 the shadow-reader variant; S103 L10: x4 the light-map mode (was a bool x2)
   //  // x2 rigid / skinned, x2 entrance light map (S101 lane 15)  // x2: rigid / skinned
   models_.push_back(m);
   return int(models_.size()) - 1;
@@ -1377,15 +1393,16 @@ uint16_t FrontEnd::InstLayoutFor(int vs) {   // S103 lane D (CrowdOurs::InstLayo
 
 static uint64_t CharBoundKey(int material, bool skinned, int pass, bool change_colour = false) { return (uint64_t(uint32_t(material + 1)) << 8) | (change_colour ? 0x40u : 0u) | (skinned ? 0x80u : 0u) | uint64_t(pass & 0x1F); }   // S103 YCB   // S108 THR2: + the change-colour bit (0x40: pass < 32)
 
-const FrontEnd::Bound& FrontEnd::BindMaterial(ModelData& m, int material, bool skinned, LmMode lm_mode, bool shadow, bool wet, int char_pass, bool light, bool change_colour) {
+const FrontEnd::Bound& FrontEnd::BindMaterial(ModelData& m, int material, bool skinned, LmMode lm_mode, bool shadow, bool wet, int char_pass, bool light, bool change_colour, bool caa_overlay) {
   // S108 THR2: a wrestler body's change-colour bind exists only with the table pick (char_pass >= 0). S108 THB: an entrance PROP's (char_pass < 0, not a character effect) is its own bind slot (the cc bit below).
   const bool prop_cc = change_colour && char_pass < 0 && material >= 0 && !IsCharEffect(m.materials[size_t(material)].shader) && !shadow && !wet && !light;
+  const bool caa = caa_overlay && char_pass < 0 && material >= 0 && !IsCharEffect(m.materials[size_t(material)].shader) && !shadow && !wet && !light;   // S112 CAALOGO: a part the CAA editor switched (+604): its own bind slot (x2 below)
   if (char_pass < 0) change_colour = false;
   if (char_pass >= 0) {   // S103 YCB: the pass-keyed cache of the wrestler table pick (a bind made before the effect table existed is rebuilt once it does)
     const auto it = m.char_bound.find(CharBoundKey(material, skinned, char_pass, change_colour));
     if (it != m.char_bound.end() && it->second && !(it->second->no_table && read_rule::EffectTableNow())) return *it->second;
   }
-  const size_t slot = ((((((material >= 0 ? size_t(material) : m.materials.size()) * 2 + (skinned ? 1 : 0)) * 4 + size_t(lm_mode)) * 2 + (shadow ? 1 : 0)) * 2 + (wet ? 1 : 0)) * 2 + (light ? 1 : 0)) * 2 + (prop_cc ? 1 : 0);   // S108 THB: x2 the entrance prop's change-colour bind   // S103 SWF: x2 wet   // S103 L10: x4 light-map mode (was x2 entrance); S103 L6: x2 shadow  // S101 lane 15: x2 entrance light map
+  const size_t slot = (((((((material >= 0 ? size_t(material) : m.materials.size()) * 2 + (skinned ? 1 : 0)) * 4 + size_t(lm_mode)) * 2 + (shadow ? 1 : 0)) * 2 + (wet ? 1 : 0)) * 2 + (light ? 1 : 0)) * 2 + (prop_cc ? 1 : 0)) * 2 + (caa ? 1 : 0);   // S108 THB: x2 the entrance prop's change-colour bind   // S103 SWF: x2 wet   // S103 L10: x4 light-map mode (was x2 entrance); S103 L6: x2 shadow  // S101 lane 15: x2 entrance light map
   if (char_pass < 0 && m.bound[slot] && !(m.bound[slot]->no_table && read_rule::EffectTableNow())) return *m.bound[slot];   // S103 TQF: a technique-class bind made before the effect table existed is rebuilt
   auto b = std::make_unique<Bound>();
   assets::Material fallback;
@@ -1540,11 +1557,14 @@ const FrontEnd::Bound& FrontEnd::BindMaterial(ModelData& m, int material, bool s
   w.refmap = reflections && tex(mat.refmap) != rdr::kNoImage;
   if ((technique_pick::AppliesTo(read_rule::Lower(mat.shader)) || (reflections && technique_pick::ReflectFamily(read_rule::Lower(mat.shader))) || (g_table_pick_all.load(std::memory_order_relaxed) && technique_pick::AllFamily(read_rule::Lower(mat.shader)))) && mat.technique < 4096u) w.technique = int(mat.technique);   // S103 TQF: the game's pixel variant is the effect table's row for the record's technique word (ChooseEffect)  (S103 RFL: + the arena Reflect effects)
   w.change_colour = prop_cc && w.technique >= 0 && mat.change_mask[0] >= 0;   // S108 THB: the entrance prop's recoloured draw: the STS table's cc_mask row, the mask loaded (the caller counts a material without one)
+  w.caa_overlay = caa;   // S112 CAALOGO: car.pac's row (overlay / caa / logo fragment) with the picture of the logo being placed at slot 14
   w.screen_shadow = shadow && !light && IsPlaneReaderEffect(mat.shader);   // S103 L9: the ring mat's plane-shadow variant
   w.light_shadow = shadow && light && IsPlaneReaderEffect(mat.shader);   // S103 RML: ... or the props-map variant (the game's pass 2 / 3 of sub_82608CB0 when it built no plane module)
   b->choice = ChooseEffect(mat.shader, w);
   b->alpha_test = mat.alpha_test || (b->choice.Ok() && GameTestsAlpha(mat, b->choice.ps, b->choice.tech_ps, options_.plant_untested_alpha));   // S103 B2 (TQF: by the variant index; the game's table variant decides, not the stand-in)
   b->change_colour = w.change_colour && b->choice.Ok() && b->choice.cc_row && b->choice.tech_picked;   // S108 THB: bound to the STS cc_mask row (else the plain pick: the draw is stock-coloured and counted)
+  b->caa_overlay = caa && b->choice.Ok() && [&] { const rdr::fx::Variant& v = kVariants[b->choice.ps]; for (uint32_t s = 0; s < v.sampler_count; ++s) if (v.samplers[s].slot == 14) return true; return false; }();   // S112 CAALOGO: the pick reads the placement picture
+  if (b->caa_overlay && !b->alpha_test && CaaOverlayTestsAlpha(mat, kVariants[b->choice.ps])) b->alpha_test = true;   // S112 CAALOGO: the overlay fragment's alpha is max(diffuse, picture) (fx_bg.glsl FX_OVERLAY); the game tests every arena draw (B2), so a card whose diffuse is clear stays clear but the logo
   if (w.technique >= 0 && !read_rule::EffectTableNow()) b->no_table = true;   // S103 TQF: bound with no effect table: rebuilt once one exists (the cache check at the top)
   if (w.technique >= 0 && !shadow) {   // S103 TQF: counted per colour bind (a yProp_BumpMap / Default / Reflect material)
     if (technique_pick::ReflectFamily(read_rule::Lower(mat.shader))) {   // S103 RFL: the arena Reflect effects count apart from TQF's yProp counters
@@ -1586,6 +1606,7 @@ const FrontEnd::Bound& FrontEnd::BindMaterial(ModelData& m, int material, bool s
       }
       else if (slotn == 9) image = tex(mat.refmap);   // S103 RFL: the reflection-amount map (a variant that reads it was only chosen with the map present; kNoImage -> white below)
       else if (slotn == 12 && b->change_colour) image = tex(mat.change_mask[0]) != rdr::kNoImage ? tex(mat.change_mask[0]) : black_;   // S108 THB: the prop's mask (SPMT Mask1; black = no channel painted: the file diffuse)
+      else if (slotn == 14 && b->caa_overlay) image = black_, b->cube_slot[slotn] = 6;   // S112 CAALOGO: the placement picture, set at the draw (Record caa_image); clear until the picture is read
       else if (slotn == 12 && (w.screen_shadow || w.light_shadow)) image = white_, b->cube_slot[slotn] = w.light_shadow ? 4 : 5;   // S103 RML: the light pass reads the props map (the floor's: rd_map at the draw)   // S103 L9: the frame's plane shadow map, set at the draw (white = no shadow)
       if (!options_.textures && slotn != 8) image = grey_;  // the planted fault: no textures
       b->slot_image[slotn] = image == rdr::kNoImage ? white_ : image;
@@ -1816,9 +1837,9 @@ bool Resolve(const std::string& name, uint32_t vec4s, const Ctx& c, float* out, 
 // S103 D1: a stage-slot mesh bound to the pair the READ RULE chose (read_rule.h: effect alternative, technique, pass -> the pass's shaders by their microcode hash). Textures go by the
 // pair's own sampler slots, as BindMaterial does: 0 diffuse, 13 the light map (the stage page, else the mesh's own), 4 normal, 5 specular map, 6 grey, 8 the black cube, 12 the frame's
 // shadow map (FX_SHADOW) or plane map (FX_SCREEN_SHADOW), vertex 16 the page. nullptr = the pair needs something the front end cannot feed (the caller keeps the old path, counted).
-const FrontEnd::Bound* FrontEnd::BindRule(ModelData& m, int material, bool skinned, int vs, int ps, bool shadow) {
+const FrontEnd::Bound* FrontEnd::BindRule(ModelData& m, int material, bool skinned, int vs, int ps, bool shadow, bool caa) {
   if (material < 0 || vs < 0 || ps < 0 || vs >= kVariantCount || ps >= kVariantCount || !T().by_index[size_t(vs)] || !T().by_index[size_t(ps)]) return nullptr;
-  const uint64_t key = (uint64_t(uint32_t(material) + 1) << 42) | (uint64_t(skinned) << 41) | (uint64_t(shadow) << 40) | (uint64_t(uint32_t(vs)) << 20) | uint64_t(uint32_t(ps));
+  const uint64_t key = (uint64_t(caa) << 63) | (uint64_t(uint32_t(material) + 1) << 42) | (uint64_t(skinned) << 41) | (uint64_t(shadow) << 40) | (uint64_t(uint32_t(vs)) << 20) | uint64_t(uint32_t(ps));   // S112 CAALOGO2: bit 63 = the caa pair
   if (auto it = m.rule_bound.find(key); it != m.rule_bound.end()) return it->second.get();
   const fxt::VariantTable& vt = *T().by_index[size_t(vs)];
   const fxt::VariantTable& ft = *T().by_index[size_t(ps)];
@@ -1832,7 +1853,7 @@ const FrontEnd::Bound* FrontEnd::BindRule(ModelData& m, int material, bool skinn
   const bool reads_shadow = HasDefine(ft, "FX_SHADOW"), reads_plane = HasDefine(ft, "FX_SCREEN_SHADOW");
   for (uint32_t s = 0; ok && s < fv.sampler_count; ++s) {
     const int sl = fv.samplers[s].slot;
-    ok = (fv.samplers[s].kind == 0 && (sl == 0 || sl == 4 || sl == 5 || sl == 6 || sl == 13 || (sl >= 1 && sl <= 3 && layer_ok(m.materials[size_t(material)].layer[sl - 1])) || (sl == 12 && (reads_shadow || reads_plane)) || (sl == 9 && g_reflections.load(std::memory_order_relaxed) && layer_ok(m.materials[size_t(material)].refmap)))) || (sl == 8 && fv.samplers[s].kind == 1);   // S103 RFL: slot 9 = the reflection-amount map, when the material has one
+    ok = (fv.samplers[s].kind == 0 && (sl == 0 || sl == 4 || sl == 5 || sl == 6 || sl == 13 || (sl >= 1 && sl <= 3 && layer_ok(m.materials[size_t(material)].layer[sl - 1])) || (sl == 12 && (reads_shadow || reads_plane)) || (sl == 14 && caa) || (sl == 9 && g_reflections.load(std::memory_order_relaxed) && layer_ok(m.materials[size_t(material)].refmap)))) || (sl == 8 && fv.samplers[s].kind == 1);   // S103 RFL: slot 9 = the reflection-amount map, when the material has one   // S112 CAALOGO2: slot 14 = the placement picture of a caa pair
   }
   for (uint32_t k = 0; ok && k < ft.interp_count; ++k) {   // every interpolator the fragment reads is written by the vertex stage at the same location
     bool found = false;
@@ -1868,6 +1889,7 @@ const FrontEnd::Bound* FrontEnd::BindRule(ModelData& m, int material, bool skinn
   auto b = std::make_unique<Bound>();
   b->choice.vs = vs, b->choice.ps = ps, b->choice.effect = mat.shader;
   b->alpha_test = (mat.alpha_test || GameTestsAlpha(mat, ps, ps, options_.plant_untested_alpha)) && fv.bytes_alpha != 0;   // S103 B2 (TQF: by the variant index)
+  if (caa && !b->alpha_test && [&] { for (uint32_t s = 0; s < fv.sampler_count; ++s) if (fv.samplers[s].slot == 14) return true; return false; }() && CaaOverlayTestsAlpha(mat, fv)) b->alpha_test = true;   // S112 CAALOGO2 review: the caa pair reads the placement picture: tested as BindMaterial's caa bind (CaaOverlayTestsAlpha)
   b->shadow = reads_shadow;
   b->plane = reads_plane;
   b->program = ProgramFor(vs, ps, b->alpha_test);
@@ -1892,6 +1914,7 @@ const FrontEnd::Bound* FrontEnd::BindRule(ModelData& m, int material, bool skinn
     }
     else if (slotn == 9) image = tex(mat.refmap);   // S103 RFL
     else if (slotn == 12) image = white_, b->cube_slot[slotn] = reads_shadow ? 4 : 5;   // the frame's shadow / plane map, set at the draw
+    else if (slotn == 14 && caa) image = black_, b->cube_slot[slotn] = 6, b->caa_overlay = true;   // S112 CAALOGO2: the placement picture, set at the draw (Record caa_image); clear (alpha 0) until it is read
     if (!options_.textures && slotn != 8) image = grey_;
     b->slot_image[slotn] = image == rdr::kNoImage ? white_ : image;
   }
@@ -2310,6 +2333,12 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
   // S105 SZW: wwe2k14_rdr_stage_zwrite (per frame through the switch table; before its first refresh / in a tool: g_stage_zwrite, the rig's env) and its test-only plant (a depth write with no forced alpha test)
   const bool zw_on = rdr_sw::BoolSeen(rdr_sw::kStageZwrite, g_stage_zwrite.load(std::memory_order_relaxed), frame.names ? frame.names->header.guest_frame : 0);
   const bool plant_zw_no_test = g_plant_szw_no_test.load(std::memory_order_relaxed);
+  // S112 CAALOGO (scene_live\caa_overlay.h): the Create-an-Arena editor's logo placement: the stage slots the game draws from car.pac's table this frame (model word +604) and the picture of the logo
+  // being placed (the game's pixel fetch 14). A switched slot of a created arena binds that row with the picture at slot 14 (emit below); the picture is uploaded once per new one.
+  const std::shared_ptr<const live::caaoverlay::Snapshot> caa_snap = live::caaoverlay::TheStore().Current();
+  const bool caa_any = caa_snap && caa_snap->Any();   // S112 CAALOGO2: a switched stage slot, ring cover / post logo or desk top
+  if (caa_any && caa_snap->pic && caa_snap->bgra) SyncCaaOverlay(caa_snap->width, caa_snap->height, caa_snap->bgra->data(), caa_snap->key);
+  const rdr::ImageId caa_image = (caa_any && caa_snap->pic && caa_key_ == caa_snap->key) ? caa_image_ : rdr::kNoImage;
   szw_ = SzwCensus{};
   const bool plant_pc_no_test = g_plant_piece_cut_no_test.load(std::memory_order_relaxed);   // S108 HAIR planted twin (TEST ONLY)
   const bool plant_pc_no_twin = g_plant_piece_cut_no_twin.load(std::memory_order_relaxed);   // S108 HAIR review (TEST ONLY): drives the no-twin rule
@@ -2354,6 +2383,15 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
         for (const auto& ae : frame.absent_extras)
           if (ae.first == obj_no && std::find(me.extra_pieces.begin(), me.extra_pieces.end(), ae.second) != me.extra_pieces.end()) { absent = true; break; }
         if (absent) { rdr_scene::g_spring_census.mesh_skipped.fetch_add(1, std::memory_order_relaxed); continue; }
+      }
+      // S112 TASSELS (cloth_rows.h ClothChunkRule): a live frame draws a cloth chunk as the game does: from the game's cloth output (the record's row for this body, piece and part) while the
+      // piece's cloth is on; with it off (the latch's off marker) the game draws the file vertices skinned by the palette for a ych_cloth / ych_cloth_flex part (its ych_gear swap), which is
+      // our CPU pose; a ych_cloth_trans part then also gets the CPU pose (v0.5.0's picture; the game's own is [L]). Cloth on with no fitting row also gets v0.5.0's pose, counted as its own
+      // number on the [scene][cloth] line (never a hole where v0.5.0 drew something). Only Rows is drawn from the game's vertices (the pose loop below). A viewer frame keeps its CPU pose.
+      if (me.cloth && !frame.viewer_space && rdr_scene::ClothPieceKey(me.src_key)) {
+        const rdr_scene::ClothDraw cd = rdr_scene::ClothChunkRule(frame.cloth_rows, obj_no, uint32_t(me.src_key), uint32_t(me.src_record), me.cpu_src, m.materials[size_t(me.material)].shader);
+        (cd == rdr_scene::ClothDraw::Rows ? rdr_scene::g_cloth_census.drawn : cd == rdr_scene::ClothDraw::Skinned ? rdr_scene::g_cloth_census.drawn_off
+         : cd == rdr_scene::ClothDraw::OldPose ? rdr_scene::g_cloth_census.trans_old : rdr_scene::g_cloth_census.no_rows).fetch_add(1, std::memory_order_relaxed);
       }
       if (me.skinned && !me.chunk) {  // a skinned piece of a class that is not a character: its bone inputs are not wired (counted, not drawn)
         EffectCoverage& cov = coverage_[me.material >= 0 ? m.materials[size_t(me.material)].shader : "(no material)"];
@@ -2628,6 +2666,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
   }
   static const bool d1_old = std::getenv("WWE_RDR_D1_OLD") != nullptr;   // S103 D1 dev plant: the old heuristics (the twin)
   const std::shared_ptr<const read_rule::EffectTable> rule_table = d1_old ? nullptr : read_rule::EffectTableNow();
+  const std::shared_ptr<const read_rule::EffectTable> caa_rule_table = (rule_table && caa_any) ? read_rule::CaaEffectTableNow() : nullptr;   // S112 CAALOGO2: the +392 array of a switched stage slot (car.pac /CART/CSS)
   const bool phase_known = frame.phase_word >= 0;
   const bool phase1 = phase_known ? frame.phase_word == 1 : !frame.entrance;   // [L] without the record's phase row: an entrance = phase 4, else 1 (stage_look's signal), counted
   // The pass's shaders -> our variant (fx_registry kHashes; an equal hash in several effects: the one of this effect, as effect_table.py FxNames.name prefers).
@@ -2646,25 +2685,29 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     return any;
   };
   struct RuleOut { int array = 384, tech = -1, pass_rule = -1, pass_used = -1, vs = -1, ps = -1; bool shadow = false, shadow_used = false; std::string effect, why; };
-  const auto rule_choose = [&](ModelData& m, const ModelData::Mesh& me, RuleOut& r) -> bool {
+  const auto slot_rec_of = [](const ModelData& m, const ModelData::Mesh& me) {   // the read rule's input: the mesh's slot record (the default record when the model has none for its slot)
+    read_rule::SlotRec sr;
+    const auto sit = std::lower_bound(m.slot_records.begin(), m.slot_records.end(), me.slot_no, [](const std::pair<int, assets::Model::SlotRecord>& p, int s) { return p.first < s; });
+    if (sit != m.slot_records.end() && sit->first == me.slot_no) sr.b6 = sit->second.b6, sr.b7 = sit->second.b7, sr.b8 = sit->second.b8, sr.b9 = sit->second.b9, sr.b10 = sit->second.b10, sr.cycled = sit->second.cycled;   // cycled: S103 UVF (sel_cycled)
+    return sr;
+  };
+  const auto rule_choose = [&](ModelData& m, const ModelData::Mesh& me, RuleOut& r, bool caa_slot) -> bool {   // S112 CAALOGO2: caa_slot = the part's model word +604 is set (caa_overlay.h PartOf)
     if (!rule_table) return r.why = d1_old ? "WWE_RDR_D1_OLD" : "no effect table", false;
     const assets::Material& am = m.materials[size_t(me.material)];
-    read_rule::SlotRec sr;
-    {
-      const auto sit = std::lower_bound(m.slot_records.begin(), m.slot_records.end(), me.slot_no, [](const std::pair<int, assets::Model::SlotRecord>& p, int s) { return p.first < s; });
-      if (sit != m.slot_records.end() && sit->first == me.slot_no) sr.b6 = sit->second.b6, sr.b7 = sit->second.b7, sr.b8 = sit->second.b8, sr.b9 = sit->second.b9, sr.b10 = sit->second.b10, sr.cycled = sit->second.cycled;   // cycled: S103 UVF (sel_cycled)
-    }
+    const read_rule::SlotRec sr = slot_rec_of(m, me);
     const int group = read_rule::DrawGroup(sr);                         // [draw_group: R8]
     const int sel = read_rule::Selector(sr, group, phase1);             // [stage_sel / sel_group: R7, R10 class1] (the outer selector: default 0)
     const std::string key = read_rule::Lower(am.shader);                // [arr384: R1 rec[name]] the record +0x7C name, lowercased
     const auto e384 = rule_table->find(key);
     if (e384 == rule_table->end()) return r.why = "effect not in the table", false;
     const read_rule::EffectTech* eff = &e384->second;
-    r.array = 384;
-    if (sel != 0) {                                                     // [sel_388: R3 colour-pass selector] selector != 0 -> +388 = the 'LM' twin, else a copy of +384 [arr388_twin]
-      r.array = 388;
+    r.array = read_rule::ArrayOf(sel, caa_slot);                        // S112 CAALOGO2: the game's order (sub_82C04DF0 0x82C05990..0x82C059DC): the selector, then the switch word +604, else +384
+    if (r.array == 388) {                                               // [sel_388: R3 colour-pass selector] selector != 0 -> +388 = the 'LM' twin, else a copy of +384 [arr388_twin]
       const auto e388 = rule_table->find(read_rule::TwinLower(key));
       if (e388 != rule_table->end()) eff = &e388->second;
+    } else if (r.array == 392 && caa_rule_table) {                      // [sel_392] S112 CAALOGO2: the second registry's entry of the same name (car.pac: overlay / caa / logo fragments); none = the +384 entry (the model create copies +384's entry into +392 when the second registry has none of the name: sub_82BDB460 0x82BDC6B4..0x82BDC744)
+      const auto e392 = caa_rule_table->find(key);
+      if (e392 != caa_rule_table->end()) eff = &e392->second;
     }
     r.effect = eff->name;
     const read_rule::RecFlags rf = read_rule::RecFlagsOf(key);          // [rec0 .. rec20: R1] the flags of the +384 effect's name
@@ -2688,13 +2731,13 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     if (r.vs < 0 || r.ps < 0) return r.why = "pass shader has no variant of ours", false;
     return true;
   };
-  const auto RuleFor = [&](ModelData& m, const ModelData::Mesh& me) -> const Bound* {
+  const auto RuleFor = [&](ModelData& m, const ModelData::Mesh& me, bool caa_slot) -> const Bound* {
     if (floor_map && props_on) ++pms_site_[3];   // site 3: the pick key's map bit is the floor's map
-    const uint64_t pick_key = (uint64_t(&me - m.meshes.data()) << 2) | (uint64_t(phase1) << 1) | uint64_t(floor_map != nullptr);   // S103 PMS: the floor's map
+    const uint64_t pick_key = (uint64_t(&me - m.meshes.data()) << 3) | (uint64_t(caa_slot) << 2) | (uint64_t(phase1) << 1) | uint64_t(floor_map != nullptr);   // S103 PMS: the floor's map   // S112 CAALOGO2: bit 2 = the switch
     if (rule_table) if (auto pk = m.rule_pick.find(pick_key); pk != m.rule_pick.end()) { if (pk->second) ++d1_rule_; else ++d1_old_; return pk->second; }
     RuleOut r;
-    const bool ok = rule_choose(m, me, r);
-    const Bound* b = ok ? BindRule(m, me.material, me.skinned && me.chunk, r.vs, r.ps, r.shadow_used) : nullptr;
+    const bool ok = rule_choose(m, me, r, caa_slot);
+    const Bound* b = ok ? BindRule(m, me.material, me.skinned && me.chunk, r.vs, r.ps, r.shadow_used, r.array == 392) : nullptr;
     if (ok && !b) r.why = "pair needs an input not fed";
     if (FILE* f = fdump::File()) {   // dev (WWE_RDR_FEATURE_DUMP): one line per mesh and look, for tools\scene\d1_check.py
       static std::set<std::tuple<const void*, int, bool>> seen;
@@ -2733,8 +2776,16 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     // S103 D1: a stage-slot mesh of an arena model takes the pair the READ RULE chooses (RuleFor above / read_rule.h) instead of the heuristics below; WWE_RDR_D1_OLD=1 (dev) = the old path (the twin).
     // Computed first: on a hit the old light-map mode and binds are skipped (review 5). Slots 0..398 are never the movie surfaces (800-809), so no part-name test here.
     const bool is_char = me.material >= 0 && IsCharEffect(m.materials[size_t(me.material)].shader);
-    const Bound* rule_bound = (!is_char && m.arena_id >= 0 && me.slot_no >= 0 && me.slot_no <= 398 && me.material >= 0) ? RuleFor(m, me) : nullptr;
+    // S112 CAALOGO2: the part the CAA placement switched (its model word +604: caa_overlay.h PartOf). A stage slot takes the read rule's +392 arm (RuleFor caa_slot; the selector still wins, read_rule.h
+    // ArrayOf). A ring cover / post logo or the desk top, which the read rule does not take (slot 0..398 only), binds car.pac's row through BindMaterial's caa bind: the game draws them with the
+    // selector 0 (the ring's posts / turnbuckles / covers: sub_825D0340 sets it to 0 around their draws; a CWeapon's node: 0 unless [0x836F3940] == 4 and the outer selector is set, sub_8272D378).
+    const live::caaoverlay::Part caa_part = (caa_any && !is_char && me.material >= 0) ? live::caaoverlay::PartOf(*caa_snap, m.arena_id, me.slot_no, m.m2_weapon_id) : live::caaoverlay::Part::kNone;
+    const Bound* rule_bound = (!is_char && m.arena_id >= 0 && me.slot_no >= 0 && me.slot_no <= 398 && me.material >= 0) ? RuleFor(m, me, caa_part == live::caaoverlay::Part::kStageSlot) : nullptr;
     if (rule_bound && rule_bound->plane && !plane_map) rule_bound = nullptr;   // (a plane reader with no plane map this frame: the old path, as L9)
+    // S112 CAALOGO2 review: a switched stage slot whose rule pick failed falls to BindMaterial: its caa bind when the game's chooser takes +392 for it (its selector 0), since the game draws the
+    // overlay there whatever our rule can bind (the plain bind would hide the logo being placed); selector 1 = the +388 twin, no overlay, as the game.
+    const bool caa_bind = ((caa_part == live::caaoverlay::Part::kRing || caa_part == live::caaoverlay::Part::kDesk) && read_rule::ArrayOf(0, true) == 392) ||
+                          (caa_part == live::caaoverlay::Part::kStageSlot && !rule_bound && [&] { const read_rule::SlotRec sr = slot_rec_of(m, me); return read_rule::ArrayOf(read_rule::Selector(sr, read_rule::DrawGroup(sr), phase1), true) == 392; }());
     LmMode lm_mode = LmMode::Own;
     // S103 YCB (YCH.md section 4): a wrestler material takes the game's own (technique, pass) row (the pass: technique_pick.h CharPass: skinned model + part, the model's mode word, the shadow map, the spec-power record).
     // S111 OLDCHAIN: the table pick is the only pick. A successful one is char_b; every other answer (no table, no row, a blocked row) is char_hole: the draw is a counted HOLE (drawn nothing), never another variant.
@@ -2812,7 +2863,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     const bool prop_cc_want = prop_cc_entry && !char_b && !rule_bound && !(plane_bound && plane_bound->plane) && !(light_bound && light_bound->props_reader);
     if (prop_cc_want && !change_colour_draw::PropHasMask(m.materials[size_t(me.material)]) && (prop_cc_entry->flags & kCcBeltMask) == 0) live::propcolour::TheStore().NoteNoMask();   // S111 BELTMASKNAME review (F4): a belt row's materials off key 0 never take a mask and a pending one is counted by [belt_colour] (masks asked / not resident): not a THB `no mask`
     const bool prop_cc_ask = prop_cc_want && change_colour_draw::PropHasMask(m.materials[size_t(me.material)]);
-    const Bound& b = char_b ? *char_b : char_hole ? *char_hole : rule_bound ? *rule_bound : (plane_bound && plane_bound->plane) ? *plane_bound : (light_bound && light_bound->props_reader) ? *light_bound : BindMaterial(m, me.material, me.skinned && me.chunk, lm_mode, false, false, -1, false, prop_cc_ask);   // S111 OLDCHAIN: a wrestler draw is char_b or char_hole, never a pass -1 bind
+    const Bound& b = char_b ? *char_b : char_hole ? *char_hole : rule_bound ? *rule_bound : (plane_bound && plane_bound->plane) ? *plane_bound : (light_bound && light_bound->props_reader) ? *light_bound : BindMaterial(m, me.material, me.skinned && me.chunk, lm_mode, false, false, -1, false, prop_cc_ask, caa_bind);   // S111 OLDCHAIN: a wrestler draw is char_b or char_hole, never a pass -1 bind
     const bool prop_cc_draw = prop_cc_ask && b.change_colour && !b.chr;   // the bind is the STS row (a fallback pick leaves change_colour false: drawn stock, `no row` would be the finding)
     if (prop_cc_draw) live::propcolour::TheStore().NoteDrawn();
     else if (prop_cc_ask) live::propcolour::TheStore().NoteNoRow();
@@ -3185,7 +3236,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       if (live::change_colour::TakesLogoSampler(b.chr, b.change_colour, b.wet, slot)) sampler_table::CawLogoSampler(sd);   // S110 LOGOSAMP: the CAW logos (Logo7 / Logo4): clamp, trilinear (sub_822E6CC8)
       if (live::change_colour::TakesPropMaskSampler(prop_cc_draw, prop_cc_draw && (prop_cc_entry->flags & kCcEditor) != 0, slot)) sampler_table::EditorPropMaskSampler(sd);   // S110 LOGOSAMP review: the Threads editor's prop mask (12): clamp, trilinear (sub_8338EC00); a saved set's match draw is not one
       if (d2_on) d2_sd.push_back({slot, sd});
-      set.slots[slot].image = b.cube_slot[slot] == 1 ? (cube ? cube->image : b.slot_image[slot]) : (b.cube_slot[slot] == 4 && rd_map) ? rd_map->image : (b.cube_slot[slot] == 5 && plane_map) ? plane_map->image : (b.cube_slot[slot] == 2 && b.chr && rim_map) ? rim_map->image : b.slot_image[slot];  // the ambient cube is per object; S103 L6: slot 12 = the frame's shadow map
+      set.slots[slot].image = (b.cube_slot[slot] == 6 && caa_image != rdr::kNoImage) ? caa_image : b.cube_slot[slot] == 1 ? (cube ? cube->image : b.slot_image[slot]) : (b.cube_slot[slot] == 4 && rd_map) ? rd_map->image : (b.cube_slot[slot] == 5 && plane_map) ? plane_map->image : (b.cube_slot[slot] == 2 && b.chr && rim_map) ? rim_map->image : b.slot_image[slot];  // the ambient cube is per object; S103 L6: slot 12 = the frame's shadow map
       if (b.cube_slot[slot] == 4 && !b.chr && !b.props_reader && rd_map && props_on && set.slots[slot].image == rd_map->image) ++pms_site_[5], pms_slot12_ = rd_map->image;   // site 5: slot 12 of a floor draw is the props map's image
       if (liquid_image != rdr::kNoImage && slot == int(b.liquid_slot)) set.slots[slot].image = liquid_image;   // S103 SWF: the wrestler's liquid map (wrap / linear / mip linear: the sampler of the effect's own table, not a clamp)
       if (slot == 12 && b.props_reader) mat_probe_slot12_ = set.slots[slot].image;   // S103 RML (rig): what the mat's slot 12 really holds, stored with its probe (rml_check.py: the props map's image, never map B's)
@@ -3235,6 +3286,10 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       else if (cloth_done.insert(key).second || buf == rdr::kNoBuffer) {
       std::vector<assets::Vertex> posed = me.cpu;
       const float mir = (frame.viewer_space && !debug_posed) ? -1.f : 1.f;  // (the debug colour stays in the viewer's space)
+        if (me.cloth && !frame.viewer_space && !debug_posed && rdr_scene::ClothPieceKey(me.src_key) &&   // S112 TASSELS: the game's own vertices (Rows); Skinned / OldPose / NoRows: the palette pose below
+            rdr_scene::ClothChunkRule(frame.cloth_rows, objs[it.object].frame_object, uint32_t(me.src_key), uint32_t(me.src_record), me.cpu_src, m.materials[size_t(me.material)].shader) == rdr_scene::ClothDraw::Rows)
+          rdr_scene::PoseClothFromRows(rdr_scene::FindClothRow(frame.cloth_rows, objs[it.object].frame_object, uint32_t(me.src_key), uint32_t(me.src_record)), frame.cloth_verts, me.cpu_src, mir, posed);
+        else
       for (assets::Vertex& v : posed) {
         float p[3] = {0, 0, 0}, n[3] = {0, 0, 0}, wsum = 0;
         for (int k = 0; k < 4; ++k) {
@@ -3629,6 +3684,22 @@ bool FrontEnd::UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32
 
 // S111 CARBIND: the image was made by MakeTexture from a texture of this shape (img_info holds its format, size, level count and faces); upload::TextureRefusal is the same function of the same
 // inputs, so `fit` is the image's own level count. A painted texture carries game_levels 0 (car_paint.h Apply), so MakeTexture took it unrelevelled.
+// S112 CAALOGO: the picture of the logo being placed in the Create-an-Arena editor (scene_live\caa_overlay.h: the encoder's fetch-14 texture, BGRA8) into the one overlay image, once per new picture;
+// a new size makes a new image (the old one goes through the renderer's deferred destroy). Record binds it at slot 14 of the parts the game switched (cube_slot 6).
+void FrontEnd::SyncCaaOverlay(uint32_t w, uint32_t h, const uint8_t* bgra, uint64_t key) {
+  if (!bgra || !w || !h || w > 4096 || h > 4096 || key == caa_key_) return;
+  if (caa_image_ == rdr::kNoImage || caa_w_ != w || caa_h_ != h) {
+    if (caa_image_ != rdr::kNoImage) renderer_.DestroyImage(caa_image_);
+    rdr::ImageDesc d;
+    d.width = uint16_t(w), d.height = uint16_t(h), d.mips = 1, d.usage = rdr::kUsageSampled, d.format = rdr::Format::BGRA8;
+    caa_image_ = renderer_.CreateImage(d);
+    caa_w_ = w, caa_h_ = h;
+  }
+  if (caa_image_ == rdr::kNoImage) return;
+  renderer_.UpdateImage(caa_image_, 0, 0, bgra, size_t(w) * h * 4);
+  caa_key_ = key;
+}
+
 bool FrontEnd::UpdateTextureBlocks(int model, size_t texture, const assets::Texture& t) {
   if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]->live) return false;
   ModelData& m = *models_[size_t(model)];

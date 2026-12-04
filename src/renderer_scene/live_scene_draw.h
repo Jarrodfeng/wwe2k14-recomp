@@ -64,6 +64,13 @@ class LiveSceneDraw {
   void Warm(const SceneTables& rec, uint32_t w, uint32_t h);
   // S110 ENTRWAIT2 (scene_start_wait.h): are our loads done? Warm / DrawLive call it after their build; the host calls it with built = false on a handled frame that built nothing.
   void PublishStartWait(uint64_t guest_frame, bool built = true, bool drew = false);   // review: drew = DrawLive (the frame is drawn after the call: StartCrowdIn does not prefetch)
+  // S112 ENTRYWARM (scene_start_wait.h WarmUpNow / NoteHostDone): while a start is held behind the loading card, the host warms the held scene on a frame that only Warmed: WarmUpDue says whether
+  // (black = the frame's plan shows no 3D picture; a held idle Warm frame it refuses logs why, once a start), WarmUp records it into `fb` through DrawLive (the scene's own images, never shown;
+  // the scene is NOT marked drawn: the start's body window and the props' gate stay as they were; the bulk evtobj prewarm starts; the post chain's frame-to-frame state is put back) and logs its
+  // result; PublishStartDone, at the end of every handled frame after its render, tells the held start the frame is finished.
+  bool WarmUpDue(bool black, uint64_t guest_frame);
+  bool WarmUp(const SceneTables& rec, rdr::FrameBuilder& fb, uint32_t w, uint32_t h, std::string& why);
+  void PublishStartDone(uint64_t guest_frame);
   bool LastBuildHadStage() const { return stage_ || stageless_; }   // S103 HN: the last Warm / DrawLive build had a stage (false = a scene boundary: loading, flat, scene change); S111 STAGELESS2: a scene the game draws with no stage is no boundary
   bool Ready() const { return ready_; }   // the last live build found every asset resident (FRAME_CONTRACT 3 item 2)
   // S111 TITLESMOKE (flat_particles.h): a flat frame's particle groups at 2D row position `pos` of the record's rows (S111 FLATSEQ: placed by the rows' seq, rec.quads2d), drawn by the live
@@ -139,6 +146,13 @@ class LiveSceneDraw {
   stageless::StagelessGate stageless_gate_;
   rdr::ImageId fault_color_ = rdr::kNoImage; bool fault_scene_drawn_ = false;   // S103 CHS (review fix 1): the last failed Record: the scene colour image, and whether any scene op was recorded into it before it failed
   uint64_t arena_epoch_seen_ = 0;   // S103 SCX: rf::ArenaEpoch at the last build
+  uint64_t arms_seen_ = 0;          // S114 RUMBLEHITCH review: startwait::g_arms at the last DrawLive (render thread only)
+  bool warm_up_ = false;            // S112 ENTRYWARM: DrawLive runs for WarmUp (no drawn frame: the drawn marks are left alone) (render thread only)
+  bool last_build_warm_ = false;    // S112 ENTRYWARM: the last build was a Warm (no draw) (render thread only)
+  bool last_idle_ = false;          // S112 ENTRYWARM: the idle verdict of the last PublishStartWait (render thread only)
+  uint64_t warm_arm_ = 0, warm_lines_ = 0;   // S112 ENTRYWARM: the start (startwait::g_arms) the warm-up lines belong to, and the lines logged for it
+  uint64_t warm_skip_arm_ = 0;               // S112 ENTRYWARM review: the start whose skipped warm-up was logged (one line a start)
+  uint32_t warm_terms_ = 0;                  // S112 ENTRYWARM review: the not-READY terms of the last Warm (kTerm*; kTermOther = its post inputs missing) (render thread only)
   uint64_t last_drawn_gf_ = 0; bool have_drawn_gf_ = false;   // S103 M (N3): the guest frame of the last frame DrawLive recorded (the front end's slot-800 live screen is only valid right after it)
   // the loader thread (its own source: Load runs only there)
   std::thread loader_;
@@ -155,6 +169,9 @@ class LiveSceneDraw {
   uint64_t start_bodies_seen_ = 0;   // S110 ENTRBODIES: the start_bodies board version AskStartBodies took last (render thread only)
   int game_arena_ = -1;              // S110 ENTRBODIES: the arena pac the game opened last (QueueMisses), for the crowd's classes while a start is held (render thread only)
   bool AskStartBodies();             // S110 ENTRBODIES: the game's characters' bodies -> the loader (PublishStartWait); true = a body was queued now
+  std::vector<std::string> seat_bodies_;   // S114 RUMBLEHITCH: the keys of the seats' bodies the board named last (render thread only)
+  std::vector<std::string> retire_wait_;   // S114 RUMBLEHITCH: the keys of bodies whose characters left their seats, until nothing needs them (render thread only)
+  void RetireLeftBodies();           // S114 RUMBLEHITCH: retire the waiting bodies nothing needs (AskStartBodies)
   bool StartCrowdIn(bool drew);      // S110 ENTRBODIES: the arena's crowd classes asked while a start is held; true = none still loading (drew: not asked, true)
   uint32_t in_flight_ = 0;        // S110 ENTRWAIT2: guarded by mu_: non-bulk jobs the loader thread is loading now
   struct Loaded { rf::ModelCache::Missed m; int arena = -1; assets::Model model; bool ok = false; std::string error; std::string car_key; };

@@ -71,6 +71,7 @@
 #include "cpu_block.h"                  // S108 MOB: the CPU block of report.txt
 #include "../tron_zip.h"  // Session 98: IMPORT TRON PREVIEWS (ZIP), the PC launcher's EXPORT FOR PHONE
 #include "../tron_files_core.h"           // S114 TRONSPHONE: a superstar's tron video (the PC launcher's AssignTron / RevertTron rule)
+#include "../tron_auto_on_core.h"         // S112 TRONAUTOON: an assigned tron turns USE MY VIDEOS on (App::TronVideosOn)
 #include "../tron_slots_ui_core.h"        // S114 TRONSPHONE: the custom tron slots (the PC launcher's CUSTOM TRONS rule)
 #include "../tron_sheet_core.h"           // S114 TRONSPHONE: a 320x320 tron sheet's big-screen rows (the TRONS card's picture)
 #include "../launcher/trons_page_core.h"  // S114 TRONSPHONE: the TRONS page's rules (roster, search, badge, card labels, picker purpose)

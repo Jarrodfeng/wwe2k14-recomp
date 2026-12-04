@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include "slot_piece.h"      // CharPiece, PieceWhy (shared with the contributors)
+#include "cloth_read.h"   // S112 TASSELS: ReadPieceCloth (a cloth piece's posed vertices)
 
 namespace scene_inputs {
 
@@ -289,6 +290,7 @@ inline bool ReadCharacterPieces(ReadFn read, uint32_t ch, std::vector<CharPiece>
     CharPiece p;
     p.model = model, p.id = idw >> 16;   // the id is a u16 stored with sth at +16: the high half of the big-endian word
     p.owner = owner_skel;                // S111 KEPTPIECES: the character whose list this is owns the piece (sub_825A3908 draws its own component's pieces)
+    ReadPieceCloth(read, inst, p.id, p.cloth);   // S112 TASSELS: a cloth instance's posed vertices (inst +8's model: the game's Havok Cloth output, finished before the latch: cloth_rows.h)
     // PZ F3: the scene core's wanted count (0 until the stream core joined this piece's draws) or, when it has none, the game's own count read here; both known and different = the draw object is not
     // the model we counted (CountMismatch)
     const uint32_t wanted = count_of ? count_of(model) : 0u, game = GameNodeCount(read, model);

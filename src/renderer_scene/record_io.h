@@ -30,6 +30,7 @@ struct PlaneFrame; struct PlaneDraw; struct PlaneEyes; struct PartClock; struct 
 struct Quad2D; struct ArenaWorld; struct RingRows; struct RingNodeRows; struct CasterCall; struct CasterExtra; struct SphereOccRow;
 struct PostParamsRow; struct ModelRuntimeRow; struct InputStampRow; struct ParamOverrideRow; struct LightObjectRow; struct OwnedStamp;
 struct BoneTag; struct PropsLight; struct ChangeColourRow; struct BodyScaleRow; struct LiquidImageRow;   // S108 SHOT: rows_snapshot.h
+struct ClothPart; struct ClothVertex;   // S112 TASSELS: cloth_rows.h
 namespace weapons { struct WeaponCall; struct WeaponSlot; }
 inline constexpr uint32_t kQuad2DNotTaken = 0xFFFFFFFFu;   // S103 L2a: SceneTables::quad2d_holes when no live 2D contributor took the frame (moved from scene_record.h, S106 G4-C)
 
@@ -93,6 +94,8 @@ struct SceneTables {
   std::vector<PlaneDraw> plane_draws;        // kScPlaneDraws (lane 139): the plane chain's per-draw part and the blur block
   std::vector<PlaneEyes> plane_eyes;         // kScPlaneEyes (S103 E5, 49): EyePos per proxy kind + PlanePos, recomputed at the latch from the plane module's tables
   std::vector<BoneTag> bone_tags;            // kScBoneTags (S103 W2B, 66): the (piece id, node) tag of every spring-hair palette row after a wrestler's body rows (bone_tag_rows.h); empty = none recorded
+  std::vector<ClothPart> cloth_parts;        // kScClothParts (S112 TASSELS, 74): per (body, cloth piece, part) the game's posed vertices' run in cloth_verts (cloth_rows.h); empty = none recorded (a live cloth mesh is then a hole)
+  std::vector<ClothVertex> cloth_verts;      // kScClothVerts (S112 TASSELS, 75): the pool
   std::vector<ChangeColourRow> change_colours;   // kScChangeColour (S108 THR2, 67): one row per wrestler body the game draws recoloured this frame (the Threads editor; rows_change_colour.h); empty = none
   std::vector<BodyScaleRow> body_scales;        // kScBodyScales (S108 SHOT, 68): the scale the host drew each wrestler with (rows_snapshot.h); empty = none recorded (a live record then draws no wrestler: a hole)
   std::vector<LiquidImageRow> liquid_images;   // kScLiquidImages (69): each live liquid map's persistent image at the end of the frame; empty = none (the map is painted from the frame's items)

@@ -104,14 +104,14 @@ static void NoteNamedFail(std::string_view pac, std::string_view entry, uint32_t
   }
 }
 
-int ModelCache::GetNamed(const std::string& key, std::string_view pac, std::string_view entry, uint32_t variant, std::string* why) {
+int ModelCache::GetNamed(const std::string& key, std::string_view pac, std::string_view entry, uint32_t variant, std::string* why, bool count_miss) {
   auto say = [&](const std::string& s) { if (why) *why = s; };
   auto it = models_.find(key);
   if (it != models_.end()) return it->second;
   auto fl = failed_.find(key);
   if (fl != failed_.end()) { say("load failed: " + fl->second); return -1; }
   if (!load_on_miss_) {
-    ++misses_;
+    if (count_miss) ++misses_;   // S114 RUMBLEHITCH: an uncounted miss is still asked, at the gating priority (the loader takes it before the props)
     if (pending_.insert(key).second) missed_.push_back({.pac = std::string(pac), .entry = std::string(entry), .variant = variant, .key = key, .stored = false, .gates = true});  // S105 SKB3: designated (the positional init put count_miss into bulk)
     say("not resident");
     return -1;
@@ -159,7 +159,9 @@ const assets::Model* ModelCache::PropCpuModel(int fe_model, uint32_t& serial) co
   return &it->second.model;
 }
 
-int ModelCache::Get(const SceneTables& t, uint32_t asset_index, std::string* why) {
+int ModelCache::Get(const SceneTables& t, uint32_t asset_index, std::string* why) { return GetCounted(t, asset_index, true, why); }
+
+int ModelCache::GetCounted(const SceneTables& t, uint32_t asset_index, bool count_miss, std::string* why) {
   auto say = [&](const std::string& s) { if (why) *why = s; };
   if (asset_index >= t.assets.size()) { say("unknown asset index " + std::to_string(asset_index)); return -1; }
   const AssetRef& a = t.assets[asset_index];
@@ -168,7 +170,7 @@ int ModelCache::Get(const SceneTables& t, uint32_t asset_index, std::string* why
   const bool cached = record_ == &t && keys_.size() == t.assets.size();
   if (cached && resolved_[asset_index] >= 0) return resolved_[asset_index];
   const std::string local = cached ? std::string() : AssetKey(t, a);
-  const int id = GetNamed(cached ? keys_[asset_index] : local, t.Str(a.pac), t.Str(a.entry), a.variant, why);
+  const int id = GetNamed(cached ? keys_[asset_index] : local, t.Str(a.pac), t.Str(a.entry), a.variant, why, count_miss);
   if (cached && id >= 0) resolved_[asset_index] = id;
   return id;
 }
@@ -365,6 +367,7 @@ bool BuildFrame(const SceneTables& t, ModelCache& models, uint32_t families, uin
   if (!warm && !t.has_camera) { error = "the record has no camera (a live record carries none yet: the caller supplies one)"; return false; }
   // reset `out` field by field: the vectors keep their capacity from the last frame
   out.objects.clear(), out.piece_alphas.clear(), out.absent_extras.clear(), out.object_engine.clear(), out.wrinkle_levels.clear(), out.change_colours.clear() /* S108 THR2 */, out.body_spheres.clear() /* S111 SPHEREOCC */, out.draw_places.clear() /* S111 PROPORDER */, out.params.clear(), out.param_names.clear(), out.light_sets.clear(), out.model_lights.clear(), out.stage_hooks.clear();
+  out.cloth_rows.clear(), out.cloth_verts.clear();   // S112 TASSELS
   out.entrance = out.entrance_bg = false;
   if (stage_look::Entrance(t)) out.entrance = out.entrance_bg = true;
   out.phase_word = -1;   // S103 D1: the phase word of the frame (the record's kSlPhase row), -1 = none

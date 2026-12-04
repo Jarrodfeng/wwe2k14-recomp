@@ -18,6 +18,7 @@
 #include "rows_stage_look.h"
 #include "weapon_rows.h"
 #include "bone_tag_rows.h"
+#include "cloth_rows.h"   // S112 TASSELS: sections 74 / 75
 #include "props_light_rows.h"
 #include "rows_change_colour.h"   // S108 THR2: section 67
 #include "rows_snapshot.h"   // S108 SHOT: sections 68-70

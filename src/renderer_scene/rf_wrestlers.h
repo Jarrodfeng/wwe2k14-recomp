@@ -41,6 +41,7 @@ struct WrestlerStats {
   uint32_t own_skeleton_pieces = 0;       // invisible skel: objects with a palette (own-skeleton pieces: hair, caps, glasses): not drawn yet, counted (review B6)
   uint32_t skel_not_hole = 0;             // S103 NR (A): of those, the ones that are NOT holes (the game did not draw them this frame, or the ring family draws them)
   uint32_t skipped_not_resident = 0;  // the ModelCache could not give the model (live: not loaded yet; offline: the load failed)
+  uint32_t bodies_loading = 0;        // S114 RUMBLEHITCH: of those, bodies still loading whose miss does not hold the picture (load_order.h BodyAskGatesReady false): drawn without them
   uint32_t hair_pieces_absent = 0; // S103 W2B (review I): (body, piece) pairs this call whose spring-hair rows the record could not supply (meshes skipped, body drawn; ClassReport::absent_pieces)
   uint32_t no_palette = 0;        // drawn in the bind pose (no palette in the record)
   uint32_t light_by_id = 0;       // the object's light set id was found among the record's lights
@@ -85,6 +86,9 @@ struct WrestlerPlants {
   bool warm_stops_at_miss = false;   // S110 ENTRBLACK round 6 twin: a warm build stops at the first class that misses (the rule before round 5: nothing after the arena is asked); set by nr_unit, never by the game
   bool game_undrawn_is_hole = false;   // S111 PIECEHOLES twin: kObjGameUndrawn is ignored (a body the game did not draw is counted a hole again, the rule before); set by nr_unit, never by the game
   bool ignore_game_hide = false;   // S111 SOCKPIECE twin: kObjPieceHidden is ignored (the owner's merged mesh draws a piece the game hides: the sock at the entrance); never set by the game
+  bool body_miss_gates = false;    // S114 RUMBLEHITCH twin: a body still loading always holds the picture, and its pieces are holes (the rule before); set by record_frame_test, never by the game
+  bool body_window_by_arena = false;   // S114 RUMBLEHITCH review twin: the body window is the arena's (ModelCache::SceneDrawn): a new start in the same arena draws without his loading body; set by record_frame_test, never by the game
+  bool detached_ignores_loading_owner = false;   // S114 RUMBLEHITCH review twin: a detached piece of a body still loading is decided as before (a hole, or drawn alone from its guest rows); set by record_frame_test, never by the game
 };
 WrestlerPlants& Plants();
 

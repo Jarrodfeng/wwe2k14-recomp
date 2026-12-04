@@ -52,6 +52,16 @@ class ModelCache {
   ModelCache(FrontEnd& fe, AssetSource& source, bool load_on_miss);
   // The front-end model of record asset `asset_index`, or -1 (why says why: unknown asset, not resident, load failed: reason).
   int Get(const SceneTables& t, uint32_t asset_index, std::string* why = nullptr);
+  // S114 RUMBLEHITCH: Get with `count_miss` false: a not-resident answer is still queued for the loader (at the gating jobs' priority) but does not count in misses_this_frame(), so the frame is
+  // drawn without that model while it loads (rf_wrestlers.cpp: a body asked once the scene has drawn, load_order.h BodyAskGatesReady). count_miss true = Get.
+  int GetCounted(const SceneTables& t, uint32_t asset_index, bool count_miss, std::string* why = nullptr);
+  // S114 RUMBLEHITCH: does the record of the last build (BeginRecord's keys) name `key` (pac|entry|variant)? Is `key` queued or loading? (LiveSceneDraw::RetireLeftBodies)
+  bool RecordNames(const std::string& key) const {
+    for (const std::string& k : keys_)
+      if (k == key) return true;
+    return false;
+  }
+  bool Pending(const std::string& key) const { return pending_.count(key) != 0; }
   // S103 R: the asset as the loader gave it (not added to the front-end): what an applier re-poses or rebuilds (the crowd's stored-pose bodies, the arena to be
   // made to show the record). Kept until RetireOther. nullptr + why when it cannot be had. StoredNamed: by name, independent of the record (the arena is asked
   // by pac, not by slot, so its 20+ slot assets are one load).
@@ -126,6 +136,11 @@ class ModelCache {
   // S105 SKB fix F3: has this scene drawn an OURS frame yet? (false at the start and at an arena change; true after a successful live draw.) rf_props.cpp: event / stage props gate READY only while it is false (load_order.h PropAskGatesReady)
   bool SceneDrawn() const { return scene_drawn_; }
   void SetSceneDrawn(bool v) { scene_drawn_ = v; }
+  // S114 RUMBLEHITCH review: has this scene START drawn an OURS frame yet? (false at the start, at an arena change AND at each start the game arms: a match load's step 0, a card item,
+  // scene_start_wait.h Arm, so a new match in the same arena opens it again; true after a successful live draw.) rf_wrestlers.cpp: a loading body holds the picture only while it is false
+  // (load_order.h BodyAskGatesReady). SceneDrawn (the props' window) is per arena and unchanged.
+  bool StartDrawn() const { return start_drawn_; }
+  void SetStartDrawn(bool v) { start_drawn_ = v; }
   // BuildFrame's per-record scratch: the asset infos and keys of the record being built (reused across records).
   std::vector<AssetInfo>& InfoScratch() { return info_; }
   void BeginRecord(const SceneTables& t);
@@ -148,7 +163,7 @@ class ModelCache {
   FrontEnd& front_end() { return fe_; }
   AssetSource& source() { return src_; }
  private:
-  int GetNamed(const std::string& key, std::string_view pac, std::string_view entry, uint32_t variant, std::string* why);
+  int GetNamed(const std::string& key, std::string_view pac, std::string_view entry, uint32_t variant, std::string* why, bool count_miss = true);
   const assets::Model* StoredKeyed(const std::string& key, std::string_view pac, std::string_view entry, uint32_t variant, std::string* why, bool count_miss = true);
   FrontEnd& fe_;
   AssetSource& src_;
@@ -178,6 +193,7 @@ class ModelCache {
   uint64_t uploads_ = 0;
   uint32_t misses_ = 0;
   bool scene_drawn_ = false;   // S105 SKB fix F3
+  bool start_drawn_ = false;   // S114 RUMBLEHITCH review (StartDrawn)
   std::vector<Missed> missed_;                       // queued, not yet taken
   std::unordered_set<std::string> pending_;          // keys queued or being loaded (deduplicated until PutLoaded / MissFailed)
   std::vector<AssetInfo> info_;

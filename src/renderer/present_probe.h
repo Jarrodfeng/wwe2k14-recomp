@@ -1,13 +1,14 @@
 // S114 MALIDIAG (docs\research\s114\MALIDIAG.md): the boot picture check, its pure half (std only: the game, the renderer, the phone launcher and the unit
 // tools\scene\present_probe_unit.cpp all include it). Mali players saw a black screen from boot while the game ran at 60 fps and our boot frames were drawn;
 // MALIBLACK proved our boot path draws the right picture with the Mali-G57's caps forced on the PC, so the black happens later: in the present, or after it.
-// Twice per run (about frame 600, about 10 s) the renderer reads three pixels back (renderer.h ArmPresentProbe): F's centre and one pixel inside the 2D box
+// From about half a second in, and again until a reading decides (S114 MALIDIAG2: Looker below), the renderer reads three pixels back (renderer.h ArmPresentProbe): F's centre and one pixel inside the 2D box
 // (the present's source picture), and the centre of the present pass's TWIN: the same draw (pipeline, descriptor sets, viewport, load op) recorded a second
 // time into an image of our own with the swapchain's size and format (present_probe.inc RecordProbeTwin). The swapchain itself is never read and its usage is
 // never widened (review, 2026-12-03: a usage bit on every player's swapchain can change the driver's compression choice, and on Mali hide or move the very
 // black being diagnosed). One log line says which of three it is:
 //   ROWS BLACK      F is black: the picture is black before the present (the rows / pictures on this driver)
-//   PRESENT BLACK   F is lit, the present pass's output is black: our present draw gives black on this driver (or the present failed: PRESENT FAILED)
+//   PRESENT BLACK   F is lit THROUGH the display curve the present applies, the present pass's output is black: our present draw gives black on this driver
+//                   (or the present failed: PRESENT FAILED). A dark curve expects a dark output: never PRESENT BLACK (MALIDIAG2 review).
 //   AFTER OUR PASS  both lit: our present draws the picture; the black is in its write to the swapchain image, the present or after the hand-off to Android
 // The band-aid (boot_probe.h) switches to the conservative present only on PRESENT BLACK / PRESENT FAILED, and never once a check in this run read a picture.
 #pragma once
@@ -33,7 +34,7 @@ constexpr int kBlackMax = 8;   // a pixel whose R, G and B are all at or under t
 // PRESENT BLACK needs F's centre clearly lit (a channel at or over this): the present samples F bilinearly (the nearest texel weighs at least a quarter) through
 // the display curve, so a dim F centre beside black can come out at or under kBlackMax on a healthy device. A dimmer F centre is UNDECIDED (no switch).
 constexpr int kLitMin = 64;
-inline int g_plant = 0;        // TEST ONLY (present_probe_unit --plant): 0 in the game. 1 no_box, 2 pass_ignored, 3 seen_ignored, 4 threshold_zero, 5 lit_ignored, 6 surface_lost_fails
+inline int g_plant = 0;        // TEST ONLY (present_probe_unit --plant): 0 in the game. 1 no_box, 2 pass_ignored, 3 seen_ignored, 4 threshold_zero, 5 lit_ignored, 6 surface_lost_fails, 7 rows_black_final, 8 late_first, 9 curve_ignored
 
 struct Pixel {
   uint8_t r = 0, g = 0, b = 0, a = 0;
@@ -44,6 +45,13 @@ inline bool IsBlack(const Pixel& p) {
   return p.r <= max && p.g <= max && p.b <= max;
 }
 inline bool IsLit(const Pixel& p) { return g_plant == 5 || p.r >= kLitMin || p.g >= kLitMin || p.b >= kLitMin; }
+// A pixel through a display curve (256 x RGBA8, 4 bytes a level: what rdr_present*.frag applies, each channel through its own column; null = the identity).
+inline Pixel Shown(const Pixel& p, const uint8_t* curve) {
+  if (!curve || g_plant == 9) return p;
+  Pixel s = p;
+  s.r = curve[p.r * 4], s.g = curve[p.g * 4 + 1], s.b = curve[p.b * 4 + 2];
+  return s;
+}
 
 // One check's reading (renderer.h TakePresentProbe fills it).
 struct Reading {
@@ -53,6 +61,7 @@ struct Reading {
   int acquire_result = 0;        // VkResult of the last vkAcquireNextImageKHR (1 = VK_NOT_READY: no acquire call this frame: background, a surface being made)
   int present_result = 0;        // VkResult of this frame's vkQueuePresentKHR (0 when none was made)
   uint32_t image_index = 0;      // the presented image
+  const uint8_t* curve = nullptr;   // the display curve the look's present applied (BootProbe: SceneHost curve_ as it was when the look was armed); null = the identity
 };
 
 enum class Verdict : uint8_t { RowsBlack, PresentBlack, AfterOurPass, PresentFailed, NotShown, Undecided };
@@ -76,9 +85,10 @@ inline Result Classify(const Reading& r) {
   }
   if (IsError(r.present_result)) return {Verdict::PresentFailed, "F fine, vkQueuePresentKHR failed"};
   if (IsSurfaceLost(r.present_result)) return {Verdict::NotShown, "the surface was lost at the present (background): checked again later"};
-  if (!IsLit(r.f_centre)) return {Verdict::Undecided, "F's centre is too dark to compare with the present's output"};
+  if (!IsLit(Shown(r.f_centre, r.curve)))
+    return {Verdict::Undecided, "F's centre through the display curve is too dark to compare with the present's output (a dark curve expects a dark output)"};
   if (!r.pass.read) return {Verdict::Undecided, "F fine, the present pass's twin could not be drawn or read (its image, or a swapchain format other than 8-bit RGBA / BGRA)"};
-  if (g_plant != 2 && IsBlack(r.pass)) return {Verdict::PresentBlack, "F fine, the present pass's output black: our present draw gives black on this driver"};
+  if (g_plant != 2 && IsBlack(r.pass)) return {Verdict::PresentBlack, "F lit through the display curve, the present pass's output black: our present draw gives black on this driver"};
   return {Verdict::AfterOurPass, "F fine, the present pass's output fine: the black is in its write to the swapchain image, the present or after the hand-off"};
 }
 
@@ -94,28 +104,6 @@ inline const char* VerdictWord(Verdict v) {
   return "UNDECIDED";
 }
 
-// When to look. Check 0 = about frame 600 (presented frames of the host), check 1 = about 10 s after the first presented frame; never two within kGap frames
-// (so they read two different pictures), one at a time. A NOT SHOWN answer is asked again (at most kRetries times).
-struct Schedule {
-  static constexpr uint64_t kFrame = 600;
-  static constexpr double kSeconds = 10.0;
-  static constexpr uint64_t kGap = 60;
-  static constexpr int kRetries = 30;
-  bool done[2] = {false, false};
-  int retries[2] = {0, 0};
-  bool answered_any = false;
-  uint64_t last_answer = 0;
-  int Due(uint64_t frames, double seconds) const {
-    if (answered_any && frames < last_answer + kGap) return -1;
-    if (!done[0] && frames >= kFrame) return 0;
-    if (!done[1] && seconds >= kSeconds) return 1;
-    return -1;
-  }
-  void Answered(int which, uint64_t frames, bool shown) {
-    answered_any = true, last_answer = frames;
-    if (shown || ++retries[which] > kRetries) done[which] = true;
-  }
-};
 
 // The switch rule (the band-aid, boot_probe.h): switch on PRESENT BLACK or PRESENT FAILED, once, never after a check of this run read a picture
 // (AFTER OUR PASS), never when the run already started with the flag.
@@ -126,6 +114,79 @@ struct SwitchRule {
     if (switched || already_safe || picture_seen) return false;
     if (v == Verdict::PresentBlack || v == Verdict::PresentFailed) return switched = true;
     return false;
+  }
+};
+
+// When to look (S114 MALIDIAG2). v0.5.0 looked at presented frame 600 and at 10 s: a Mali player who left the black screen after 297 presented frames (about
+// 5 s) got neither a line nor the switch. Now the first look comes once kFirst presented frames are in, on a frame that puts a picture on F (2D rows or a 3D
+// picture), and another every kGap presented frames while the reading is not decisive (ROWS BLACK, UNDECIDED, NOT SHOWN: the boot picture may still be black
+// or fading in). The first decisive verdict ends the looking (PRESENT BLACK / PRESENT FAILED: the switch; AFTER OUR PASS: done); so does the first answer taken
+// kWindow seconds after the first presented frame, or the kMaxTries-th, with one final line (a ROWS BLACK that lasted the whole window says so). One look
+// decides: PRESENT BLACK compares the output with F's centre through the display curve that same present applied (Classify, Reading::curve), so a dark curve
+// (the game's own black) reads UNDECIDED, never PRESENT BLACK. After a switch one more look reads the cleared present. One reading in flight at a time
+// (BootProbe arms only when none is); a look costs the present's twin pass and a 12-byte copy on its frame only.
+struct Looker {
+  static constexpr uint64_t kFirst = 30;    // presented frames before the first look (about 0.5 s at 60)
+  static constexpr uint64_t kGap = 30;      // presented frames from an answer to the next look
+  static constexpr double kWindow = 20.0;   // seconds after the first presented frame: an answer taken later ends the looking
+  static constexpr int kMaxTries = 40;      // (20 s of looks at 60 fps)
+  enum class Phase : uint8_t { Looking, AfterSwitch, Done };
+  struct Step {
+    Result res;
+    bool log = false;          // write this look's line: the run's first, a change of verdict, the decisive one, the last
+    int tag = 0;               // kTag index: 0 the run's first line, 1 every later one (findings.txt prints the first of each)
+    bool switch_now = false;   // the band-aid: switch now (SwitchRule)
+    std::string status;        // the line's tail: where the looking stands
+  };
+  Phase phase = Phase::Looking;
+  int looks = 0, answers = 0, rows_black = 0, lines = 0;
+  bool answered_any = false;
+  uint64_t last_answer = 0;
+  Verdict last_logged = Verdict::Undecided;
+  SwitchRule rule;
+
+  // `frames`: presented frames so far (this one counted); `picture`: this frame puts a picture on F.
+  bool Due(uint64_t frames, bool picture) const {
+    if (phase == Phase::Done || !picture || frames < (g_plant == 8 ? 600 : kFirst)) return false;
+    return !answered_any || frames >= last_answer + kGap;
+  }
+  void Armed() { ++looks; }
+  static bool Decisive(Verdict v) {
+    return v == Verdict::PresentBlack || v == Verdict::PresentFailed || v == Verdict::AfterOurPass || (g_plant == 7 && v == Verdict::RowsBlack);
+  }
+  // A look's reading, taken at presented frame `frames`, `seconds` after the first presented frame.
+  Step Answer(const Reading& r, uint64_t frames, double seconds, bool already_safe) {
+    Step s;
+    s.res = Classify(r);
+    const Verdict v = s.res.verdict;
+    answered_any = true, last_answer = frames, ++answers;
+    if (v == Verdict::RowsBlack) ++rows_black;
+    char b[240];
+    if (phase == Phase::AfterSwitch) {
+      phase = Phase::Done, s.log = true;
+      std::snprintf(b, sizeof b, "look %d, the one after the switch: %s", answers,
+                    v == Verdict::AfterOurPass ? "the cleared present's output is lit"
+                    : v == Verdict::PresentBlack || v == Verdict::PresentFailed ? "the cleared present's output is black too (the verdict above)"
+                                                                               : "the cleared present's output was not compared (the verdict above)");
+    } else {
+      s.switch_now = rule.Note(v, already_safe);
+      if (Decisive(v)) {
+        phase = s.switch_now ? Phase::AfterSwitch : Phase::Done, s.log = true;
+        std::snprintf(b, sizeof b, "look %d, decided%s", answers, s.switch_now ? ": switched now, one more look reads the cleared present" : "");
+      } else if (seconds >= kWindow || answers >= kMaxTries) {
+        phase = Phase::Done, s.log = true;
+        if (rows_black == answers)
+          std::snprintf(b, sizeof b, "look %d, the last (%.1f s): ROWS BLACK in every look: F never lit (the picture is black before the present)", answers, seconds);
+        else
+          std::snprintf(b, sizeof b, "look %d, the last (%.1f s): no decisive reading (ROWS BLACK in %d of %d looks)", answers, seconds, rows_black, answers);
+      } else {
+        s.log = lines == 0 || v != last_logged;
+        std::snprintf(b, sizeof b, "look %d, not decisive: looking again in %llu frames", answers, (unsigned long long)kGap);
+      }
+    }
+    s.status = b;
+    if (s.log) s.tag = lines++ == 0 ? 0 : 1, last_logged = v;
+    return s;
   }
 };
 
@@ -143,15 +204,17 @@ inline std::string PixelText(const Pixel& p) {
   return b;
 }
 
-// The one line of a check (`which` 0 / 1). The verdict and the device come first: findings.txt keeps the first 300 characters after the tag.
-inline std::string Line(int which, uint64_t frame, double seconds, const Reading& r, const Result& res, const DeviceFacts& d) {
-  char b[900];
+// The one line of a look (`tag` 0 / 1: kTag; `status`: Looker::Step::status). The verdict and the device come first: findings.txt keeps the first 300
+// characters after the tag.
+inline std::string Line(int tag, uint64_t frame, double seconds, const Reading& r, const Result& res, const DeviceFacts& d, const std::string& status = "") {
+  char b[1200];
   std::snprintf(b, sizeof b,
-                "%s %s on %s (driver 0x%08X, vendor 0x%04X, Vulkan %u.%u.%u, dynamic state mask 0x%X, present noclear %d): frame %llu, %.1f s; F centre %s, box %s; "
-                "present pass output %s; image %u, acquire %d, present %d (%s); %s",
-                kTag[which & 1], VerdictWord(res.verdict), d.name.c_str(), d.driver, d.vendor, (d.api >> 22) & 0x7Fu, (d.api >> 12) & 0x3FFu, d.api & 0xFFFu, d.dyn_mask,
-                d.present_noclear ? 1 : 0, (unsigned long long)frame, seconds, PixelText(r.f_centre).c_str(), PixelText(r.f_box).c_str(), PixelText(r.pass).c_str(), r.image_index,
-                r.acquire_result, r.present_result, r.presented ? "accepted" : "not presented", res.why);
+                "%s %s on %s (driver 0x%08X, vendor 0x%04X, Vulkan %u.%u.%u, dynamic state mask 0x%X, present noclear %d): frame %llu, %.1f s; F centre %s (through the "
+                "display curve %s), box %s; present pass output %s; image %u, acquire %d, present %d (%s); %s%s%s",
+                kTag[tag & 1], VerdictWord(res.verdict), d.name.c_str(), d.driver, d.vendor, (d.api >> 22) & 0x7Fu, (d.api >> 12) & 0x3FFu, d.api & 0xFFFu, d.dyn_mask,
+                d.present_noclear ? 1 : 0, (unsigned long long)frame, seconds, PixelText(r.f_centre).c_str(), PixelText(Shown(r.f_centre, r.curve)).c_str(), PixelText(r.f_box).c_str(),
+                PixelText(r.pass).c_str(), r.image_index,
+                r.acquire_result, r.present_result, r.presented ? "accepted" : "not presented", res.why, status.empty() ? "" : "; ", status.c_str());
   return b;
 }
 
