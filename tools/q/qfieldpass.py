@@ -32,7 +32,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 INDEX = os.path.join(ROOT, 'out', 'harness', 'index')
 sys.path.insert(0, HERE)
 STAMP_FILE = 'codestamp.json'
-SHEET_CODE = ('qfieldsheet.py', 'qlisting.py', 'qdecomp.py', 'qdecomp_phi.py')     # what writes a unit's sheet (and its imports, below)
+SHEET_CODE = ('qfieldsheet.py', 'qlisting.py', 'qdecomp.py', 'qdecomp_phi.py', 'qswitch.py')     # what writes a unit's sheet (and its imports, below)
+NO_CLOSURE = ('qdecomp.py', 'qswitch.py')       # hashed, their imports not walked (qswitch imports qdecomp, so its closure is qdecomp's)
 LABEL_CODE = ('qfieldpass.py', 'qfieldrules.py')                                    # what turns the sheets into the store's rows
 
 
@@ -43,7 +44,7 @@ def _stamp(names):
     import qcodestamp
     files = set(names)
     for n in names:
-        if n != 'qdecomp.py':
+        if n not in NO_CLOSURE:
             files |= set(qcodeclosure.closure(n))
     return qcodestamp.stamp(*sorted(files))
 

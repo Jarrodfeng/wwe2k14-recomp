@@ -1,0 +1,28 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=131,324 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true --wwe2k14_entrance_60fps=false
+# intent: owner on
+# S112 FRONTROW diagnosis run (Jarrod 22:3x: "It's free to run a fast forwarded CM Punk entrance if it helps show the draws/issue").
+# ARM B (control): the stock 30 fps entrance (--wwe2k14_entrance_60fps=false).
+# Question: in CM Punk's entrance (id 131, slot 0 enters first, RAW), does the floor crowd's front row alternate brighter / darker frame to
+# frame on the PC at 60 (a value kept per frame-in-flight and updated in one copy would show here too, not only at the phone's 120)?
+# Every frame shot for 90 frames at three moments of his entrance; the sheets are compared frame to frame on the front-row pixels.
+on_fail quit
+log frontrow: start
+include boot_to_menu
+wait_file INGAMELUA.PAC 3600
+wait_state entrance_step_0 >=5 7200 2
+log frontrow: Punk's segment
+wait_frames 60
+screenshot_every 1 b30_a
+wait_frames 90
+screenshot_every 0
+wait_frames 300
+screenshot_every 1 b30_b
+wait_frames 90
+screenshot_every 0
+wait_frames 600
+screenshot_every 1 b30_c
+wait_frames 90
+screenshot_every 0
+log frontrow: done
+wait_frames 10
+quit

@@ -1,0 +1,55 @@
+#version 450
+// S112 CROWDSKIN: the crowd's pose pass (src\renderer_scene\crowd_pose_pass.h, the ONE compute layout of renderer_parts\compute_buffers.inc). One workgroup row per pose
+// (gl_WorkGroupID.y = the pose's job), 64 stored vertices a workgroup. A job poses `count` stored vertices from `src` into `count` posed vertices at `dst` with `nodes`
+// palette matrices, each kept as its three rows (row r = {m[r], m[4 + r], m[8 + r], m[12 + r]} of the row-vector Mat4: live_crowd.cpp WorldRows' form).
+// The rule is the GAME's (S112 CROWDSKIN2: the four crowd skin loops; the weights were made by crowd_pose_pass.h GamePairs, tools\renderer\crowd_pose_unit.cpp the reference):
+// each term whose node is inside the palette adds w x (M p) and w x (M n), whatever its weight; nothing is divided. A dropped term carries the node 65535 (crowd_pose kNoNode),
+// past every palette. A job with no palette (the posed bit clear) keeps the stored position and normal. The uv is copied.
+// Built by tools\renderer\compile_shaders.py.
+layout(local_size_x = 64) in;
+
+// w[0].x = jobs in this dispatch; w[1 + j] = job j {src first vertex, count, dst first vertex, row base | nodes << 16 | posed << 31}; the rows from row base on (3 a node, float bits).
+layout(set = 0, binding = 0) uniform Constants { uvec4 w[512]; } c;
+// A stored vertex is 16 floats: position xyz, normal xyz, uv xy, weights x4, node indices x4 (as floats).
+layout(std430, set = 0, binding = 1) readonly buffer Source { float s[]; } src;
+// A posed vertex is 8 floats (the instanced layout, front_end.h InstVertex): position xyz, normal xyz, uv xy.
+layout(std430, set = 0, binding = 2) writeonly buffer Posed { float p[]; } dst;
+
+void main() {
+  uvec4 job = c.w[1u + gl_WorkGroupID.y];
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= job.y) return;
+  uint at = (job.x + i) * 16u;
+  vec3 pos = vec3(src.s[at], src.s[at + 1u], src.s[at + 2u]);
+  vec3 nrm = vec3(src.s[at + 3u], src.s[at + 4u], src.s[at + 5u]);
+  uint posed = job.w >> 31u;
+  uint nodes = (job.w >> 16u) & 0x7FFFu;
+  uint base = job.w & 0xFFFFu;
+  vec4 hp = vec4(pos, 1.0);
+  vec3 sp = vec3(0.0);
+  vec3 sn = vec3(0.0);
+  for (uint k = 0u; k < 4u; ++k) {
+    float wt = src.s[at + 8u + k];
+    uint b = uint(src.s[at + 12u + k]);
+    if (b >= nodes) continue;
+    uint r = base + 3u * b;
+    vec4 r0 = uintBitsToFloat(c.w[r]);
+    vec4 r1 = uintBitsToFloat(c.w[r + 1u]);
+    vec4 r2 = uintBitsToFloat(c.w[r + 2u]);
+    sp += wt * vec3(dot(r0, hp), dot(r1, hp), dot(r2, hp));
+    sn += wt * vec3(dot(r0.xyz, nrm), dot(r1.xyz, nrm), dot(r2.xyz, nrm));
+  }
+  if (posed != 0u) {
+    pos = sp;
+    nrm = sn;
+  }
+  uint o = (job.z + i) * 8u;
+  dst.p[o] = pos.x;
+  dst.p[o + 1u] = pos.y;
+  dst.p[o + 2u] = pos.z;
+  dst.p[o + 3u] = nrm.x;
+  dst.p[o + 4u] = nrm.y;
+  dst.p[o + 5u] = nrm.z;
+  dst.p[o + 6u] = src.s[at + 6u];
+  dst.p[o + 7u] = src.s[at + 7u];
+}

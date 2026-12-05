@@ -60,6 +60,18 @@ bool HasLayer(const char* name) {
   return false;
 }
 
+// S112 RCOMPUTE review: an instance extension the named layer provides (VK_EXT_layer_settings is the validation layer's own).
+bool LayerHasExtension(const char* layer, const char* name) {
+  uint32_t count = 0;
+  vk::vkEnumerateInstanceExtensionProperties(layer, &count, nullptr);
+  std::vector<VkExtensionProperties> exts(count);
+  vk::vkEnumerateInstanceExtensionProperties(layer, &count, exts.data());
+  for (const auto& e : exts) {
+    if (std::strcmp(e.extensionName, name) == 0) return true;
+  }
+  return false;
+}
+
 // The floor (docs\renderer\FLOOR.md). Every item is either required here or not used anywhere.
 void CheckFloor(VkPhysicalDevice gpu, const VkPhysicalDeviceProperties& props, const VkPhysicalDeviceFeatures& features, std::vector<std::string>& missing) {
   if (props.apiVersion < VK_API_VERSION_1_1) missing.push_back("Vulkan 1.1");
@@ -145,6 +157,24 @@ bool Device::Create(const DeviceOptions& options, std::string& error) {
   // instrumented shaders) instead of synchronisation validation (the layer does not run both at once). Offline tools only (rplay --validation 3).
   VkValidationFeatureEnableEXT gpu_av[2] = {VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT, VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT};
   if (options.validation >= 3) validation_features.enabledValidationFeatureCount = 2, validation_features.pEnabledValidationFeatures = gpu_av;
+  // S112 RCOMPUTE review: synchronisation validation ignores the shaders' descriptor accesses unless the layer's syncval_shader_accesses_heuristic is set (VVL 1.4.363: a missing
+  // dispatch -> draw barrier read 0 errors without it, 3 with it; tools\renderer\compute_unit.cpp twin 1). Asked for on request only (DeviceOptions::validation_shader_accesses).
+#ifdef VK_EXT_layer_settings
+  const VkBool32 shader_accesses_on = VK_TRUE;
+  VkLayerSettingEXT shader_accesses_setting{"VK_LAYER_KHRONOS_validation", "syncval_shader_accesses_heuristic", VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1, &shader_accesses_on};
+  VkLayerSettingsCreateInfoEXT layer_settings{VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT};
+  layer_settings.settingCount = 1, layer_settings.pSettings = &shader_accesses_setting;
+  if (validate && options.validation_shader_accesses && options.validation < 3) {
+    if (LayerHasExtension("VK_LAYER_KHRONOS_validation", VK_EXT_LAYER_SETTINGS_EXTENSION_NAME)) {
+      instance_extensions.push_back(VK_EXT_LAYER_SETTINGS_EXTENSION_NAME);
+      validation_features.pNext = &layer_settings;
+    } else {
+      Log("[rdr] validation: shader accesses asked for, but the layer has no %s (synchronisation validation stays blind to them)", VK_EXT_LAYER_SETTINGS_EXTENSION_NAME);
+    }
+  }
+#else
+  if (validate && options.validation_shader_accesses) Log("[rdr] validation: shader accesses asked for, but these Vulkan headers have no VK_EXT_layer_settings");
+#endif
   VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   instance_info.pNext = validate ? &validation_features : nullptr;
   instance_info.pApplicationInfo = &app;
@@ -218,14 +248,17 @@ bool Device::Create(const DeviceOptions& options, std::string& error) {
   vk::vkGetPhysicalDeviceQueueFamilyProperties(physical_, &family_count, nullptr);
   std::vector<VkQueueFamilyProperties> families(family_count);
   vk::vkGetPhysicalDeviceQueueFamilyProperties(physical_, &family_count, families.data());
+  // S112 CROWDSKIN2: a graphics family that also dispatches when there is one (Vulkan requires a family with both wherever it exposes graphics), else the first graphics family
   bool found_queue = false;
-  for (uint32_t i = 0; i < family_count && !found_queue; ++i) {
-    if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
-      queue_family_ = i;
-      found_queue = true;
-      caps_.compute = (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;   // S102 L1b: the frame's queue can dispatch (every graphics family does in practice)
+  for (int pass = 0; pass < 2 && !found_queue; ++pass)
+    for (uint32_t i = 0; i < family_count && !found_queue; ++i) {
+      const VkQueueFlags flags = families[i].queueFlags;
+      if ((flags & VK_QUEUE_GRAPHICS_BIT) && (pass == 1 || (flags & VK_QUEUE_COMPUTE_BIT))) {
+        queue_family_ = i;
+        found_queue = true;
+        caps_.compute = (flags & VK_QUEUE_COMPUTE_BIT) != 0;   // S102 L1b: the frame's queue can dispatch (the light cubes, the movie convert, the crowd's pose)
+      }
     }
-  }
   if (!found_queue) {
     error = "This graphics hardware has no graphics queue.";
     return false;

@@ -363,9 +363,10 @@ REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stage_zwrite, true, "wwe2k14",
                     "S105 SZW (a LOOK: the picture follows the game; docs/research/harness/SZW_contract.md): the arena's see-through stage slots (`s` / `a` in entry 50001) write depth unless they carry `z`, every stage draw is alpha-tested "
                     "(GEQUAL 1/255; a draw whose pixel variant has no alpha twin writes no depth), a `z`-only slot draws blended with no depth write, and the `s` / `a` groups draw in the game's slot order (light-set runs) instead of far to near. "
                     "false = the draw before (no depth write, far to near). Read every frame by the scene front end");
-REXCVAR_DEFINE_BOOL(wwe2k14_rdr_crowd_run_markers, false, "wwe2k14",
+REXCVAR_DEFINE_BOOL(wwe2k14_rdr_crowd_run_markers, true, "wwe2k14",
                     "S102 T19: the crowd contributor (with --wwe2k14_rdr_crowd_ours, or any sink that makes the live record) writes one marker object per run of same-type stands members (their worlds and indices, no id string or Object each), "
-                    "and our renderer expands the markers into the same member list on the render thread. false = one Object and one id string per member. Read every frame");
+                    "and our renderer expands the markers into the same member list on the render thread. S112 CROWDCULL-GPU: on by default: the stands and far cards go as the game's own flag / group words (record version 3) "
+                    "and our renderer places them with a GPU pass (crowd_cull_pass.h). false = one Object and one id string per member. Read every frame");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_geo_hash_once, false, "wwe2k14",
                     "S102 T15: a small vertex stream's full hash is made once per draw (the memo check) and handed to the content key, instead of up to three times. false = hashed again at each use. Read every frame, at the present");
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_upd_lean, 0, "wwe2k14",

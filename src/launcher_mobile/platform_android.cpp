@@ -97,7 +97,9 @@ void Init(int, char**) {
 
 fs::path FilesDir() { return g_files; }
 
-// S113 ANDSTORE: LauncherActivity.jUserFolder (state, root, saves, offered: UserFolder.java decides) and jChangeUserFolder.
+// S113 ANDSTORE / S112 APPFOLDER: LauncherActivity.jUserFolder (state, root, saves, the 0.5.x folder, resume, the folder START FRESH left on
+// record: UserFolder.java decides) and
+// jChangeUserFolder.
 UserFolder GetUserFolder() {
   UserFolder u;
   u.root = g_files, u.saves = g_files / ".local" / "share" / "wwe2k14";  // (no answer: the app's own folder, as before)
@@ -107,16 +109,16 @@ UserFolder GetUserFolder() {
   if (!m) return u;
   jobjectArray a = static_cast<jobjectArray>(j.env->CallObjectMethod(j.activity, m));
   if (!a) return u;
-  std::string v[4];
-  if (j.env->GetArrayLength(a) == 4)
-    for (jsize i = 0; i < 4; ++i) {
+  std::string v[6];
+  if (j.env->GetArrayLength(a) == 6)  // (S112 FOLDERPOP review: + the folder START FRESH left on record)
+    for (jsize i = 0; i < 6; ++i) {
       jstring s = static_cast<jstring>(j.env->GetObjectArrayElement(a, i));
       v[i] = j.Utf8(s);
       if (s) j.env->DeleteLocalRef(s);
     }
   j.env->DeleteLocalRef(a);
   if (!v[0].empty() && !v[1].empty() && !v[2].empty())
-    u.state = v[0], u.root = fs::u8path(v[1]), u.saves = fs::u8path(v[2]), u.offered = v[3];
+    u.state = v[0], u.root = fs::u8path(v[1]), u.saves = fs::u8path(v[2]), u.old = v[3], u.resume = v[4] == "1", u.declined = v[5];
   return u;
 }
 void ChangeUserFolder(const std::string& how) { Java().CallStr("jChangeUserFolder", how); }

@@ -2,21 +2,21 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_BumpMap_base_vert[1195];
+extern const uint32_t kFx_yBG_BumpMap_base_vert[1208];
 
-extern const uint32_t kFx_yBG_BumpMap_shadow_vert[1298];
+extern const uint32_t kFx_yBG_BumpMap_shadow_vert[1311];
 
-extern const uint32_t kFx_yBG_BumpMap_spec_fade_vert[1267];
+extern const uint32_t kFx_yBG_BumpMap_spec_fade_vert[1280];
 
-extern const uint32_t kFx_yBG_BumpMap_vertex_lm_vert[1327];
+extern const uint32_t kFx_yBG_BumpMap_vertex_lm_vert[1340];
 
-extern const uint32_t kFx_yBG_BumpMap_shadow_spec_fade_vert[1370];
+extern const uint32_t kFx_yBG_BumpMap_shadow_spec_fade_vert[1383];
 
-extern const uint32_t kFx_yBG_BumpMap_shadow_vertex_lm_vert[1430];
+extern const uint32_t kFx_yBG_BumpMap_shadow_vertex_lm_vert[1443];
 
-extern const uint32_t kFx_yBG_BumpMap_spec_fade_vertex_lm_vert[1395];
+extern const uint32_t kFx_yBG_BumpMap_spec_fade_vertex_lm_vert[1408];
 
-extern const uint32_t kFx_yBG_BumpMap_shadow_spec_fade_vertex_lm_vert[1498];
+extern const uint32_t kFx_yBG_BumpMap_shadow_spec_fade_vertex_lm_vert[1511];
 
 extern const uint32_t kFx_yBG_BumpMap_base_frag[1140];
 

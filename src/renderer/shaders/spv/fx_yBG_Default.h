@@ -2,77 +2,77 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_Default_base_vert[1092];
+extern const uint32_t kFx_yBG_Default_base_vert[1115];
 
-extern const uint32_t kFx_yBG_Default_shadow_vert[1257];
+extern const uint32_t kFx_yBG_Default_shadow_vert[1280];
 
-extern const uint32_t kFx_yBG_Default_specular_vert[1154];
+extern const uint32_t kFx_yBG_Default_specular_vert[1167];
 
-extern const uint32_t kFx_yBG_Default_noise_vert[1152];
+extern const uint32_t kFx_yBG_Default_noise_vert[1175];
 
-extern const uint32_t kFx_yBG_Default_vertex_lm_vert[1242];
+extern const uint32_t kFx_yBG_Default_vertex_lm_vert[1265];
 
-extern const uint32_t kFx_yBG_Default_conv_screen_vert[1186];
+extern const uint32_t kFx_yBG_Default_conv_screen_vert[1209];
 
-extern const uint32_t kFx_yBG_Default_edge_fade_vert[1272];
+extern const uint32_t kFx_yBG_Default_edge_fade_vert[1285];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_vert[1319];
+extern const uint32_t kFx_yBG_Default_shadow_specular_vert[1332];
 
-extern const uint32_t kFx_yBG_Default_shadow_noise_vert[1317];
+extern const uint32_t kFx_yBG_Default_shadow_noise_vert[1340];
 
-extern const uint32_t kFx_yBG_Default_shadow_vertex_lm_vert[1403];
+extern const uint32_t kFx_yBG_Default_shadow_vertex_lm_vert[1426];
 
-extern const uint32_t kFx_yBG_Default_shadow_conv_screen_vert[1351];
+extern const uint32_t kFx_yBG_Default_shadow_conv_screen_vert[1374];
 
-extern const uint32_t kFx_yBG_Default_shadow_edge_fade_vert[1437];
+extern const uint32_t kFx_yBG_Default_shadow_edge_fade_vert[1450];
 
-extern const uint32_t kFx_yBG_Default_specular_spec_fade_vert[1226];
+extern const uint32_t kFx_yBG_Default_specular_spec_fade_vert[1239];
 
-extern const uint32_t kFx_yBG_Default_specular_vertex_lm_vert[1298];
+extern const uint32_t kFx_yBG_Default_specular_vertex_lm_vert[1311];
 
-extern const uint32_t kFx_yBG_Default_specular_conv_screen_vert[1248];
+extern const uint32_t kFx_yBG_Default_specular_conv_screen_vert[1261];
 
-extern const uint32_t kFx_yBG_Default_noise_vertex_lm_vert[1289];
+extern const uint32_t kFx_yBG_Default_noise_vertex_lm_vert[1312];
 
-extern const uint32_t kFx_yBG_Default_noise_conv_screen_vert[1246];
+extern const uint32_t kFx_yBG_Default_noise_conv_screen_vert[1269];
 
-extern const uint32_t kFx_yBG_Default_vertex_lm_conv_screen_vert[1336];
+extern const uint32_t kFx_yBG_Default_vertex_lm_conv_screen_vert[1359];
 
-extern const uint32_t kFx_yBG_Default_conv_screen_edge_fade_vert[1366];
+extern const uint32_t kFx_yBG_Default_conv_screen_edge_fade_vert[1379];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_vert[1387];
+extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_vert[1400];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_vertex_lm_vert[1459];
+extern const uint32_t kFx_yBG_Default_shadow_specular_vertex_lm_vert[1472];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_conv_screen_vert[1413];
+extern const uint32_t kFx_yBG_Default_shadow_specular_conv_screen_vert[1426];
 
-extern const uint32_t kFx_yBG_Default_shadow_noise_vertex_lm_vert[1450];
+extern const uint32_t kFx_yBG_Default_shadow_noise_vertex_lm_vert[1473];
 
-extern const uint32_t kFx_yBG_Default_shadow_noise_conv_screen_vert[1411];
+extern const uint32_t kFx_yBG_Default_shadow_noise_conv_screen_vert[1434];
 
-extern const uint32_t kFx_yBG_Default_shadow_vertex_lm_conv_screen_vert[1497];
+extern const uint32_t kFx_yBG_Default_shadow_vertex_lm_conv_screen_vert[1520];
 
-extern const uint32_t kFx_yBG_Default_shadow_conv_screen_edge_fade_vert[1531];
+extern const uint32_t kFx_yBG_Default_shadow_conv_screen_edge_fade_vert[1544];
 
-extern const uint32_t kFx_yBG_Default_specular_spec_fade_vertex_lm_vert[1366];
+extern const uint32_t kFx_yBG_Default_specular_spec_fade_vertex_lm_vert[1379];
 
-extern const uint32_t kFx_yBG_Default_specular_spec_fade_conv_screen_vert[1320];
+extern const uint32_t kFx_yBG_Default_specular_spec_fade_conv_screen_vert[1333];
 
-extern const uint32_t kFx_yBG_Default_specular_vertex_lm_conv_screen_vert[1392];
+extern const uint32_t kFx_yBG_Default_specular_vertex_lm_conv_screen_vert[1405];
 
-extern const uint32_t kFx_yBG_Default_noise_vertex_lm_conv_screen_vert[1383];
+extern const uint32_t kFx_yBG_Default_noise_vertex_lm_conv_screen_vert[1406];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_vertex_lm_vert[1527];
+extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_vertex_lm_vert[1540];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_conv_screen_vert[1481];
+extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_conv_screen_vert[1494];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_vertex_lm_conv_screen_vert[1553];
+extern const uint32_t kFx_yBG_Default_shadow_specular_vertex_lm_conv_screen_vert[1566];
 
-extern const uint32_t kFx_yBG_Default_shadow_noise_vertex_lm_conv_screen_vert[1544];
+extern const uint32_t kFx_yBG_Default_shadow_noise_vertex_lm_conv_screen_vert[1567];
 
-extern const uint32_t kFx_yBG_Default_specular_spec_fade_vertex_lm_conv_screen_vert[1460];
+extern const uint32_t kFx_yBG_Default_specular_spec_fade_vertex_lm_conv_screen_vert[1473];
 
-extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_vertex_lm_conv_screen_vert[1621];
+extern const uint32_t kFx_yBG_Default_shadow_specular_spec_fade_vertex_lm_conv_screen_vert[1634];
 
 extern const uint32_t kFx_yBG_Default_base_frag[278];
 

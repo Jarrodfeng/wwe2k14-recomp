@@ -37,11 +37,20 @@
 namespace assets {
 namespace stage_pools {
 
-// half: the rect's half size in world units (pools 375, the follow spot 187.5: run 6818's post-VS rects); disk: the follow-spot sprite.
-struct Pool { float x = 0, z = 0, half = 375.f, rgb[3] = {0, 0, 0}; bool disk = false; };
-constexpr float kFollowHalf = 187.5f;
+// The game's sprite size rule (sub_825BACE0, the entrance page's track sprites; S103 TEN_ADV 3c): world half size = the sprite's texels x [0x83622180] / 512, the word
+// 3000.0 in the image (S112 R100PLACE: no writer found). The pool sprite `lightmap00` is 64 texels in every arena that ships it (45 of the 57 bg pacs, one SHA-1:
+// asset_load.h kBorrowTextures): half 375 there. Arenas 28, 29, 38, 39 ship none and borrow arena 0's (the same 64 texels) where a material uses it; the game's default
+// sprite on those four is the null key and draws nothing (S112 R100POOLS: sub_825BA470 looks the name up in the stage's own list), so the page cache never takes a
+// borrowed copy (Texture::borrowed). 66-68 and 76-80 ship none. The follow-spot disk is 32 texels (the captured texture's size; its file is [U], TEN_ADV 3e): 187.5 (run
+// 6818's post-VS rects measured both).
+constexpr float kSpriteC = 3000.f;
+constexpr float kPoolHalf = 64.f * kSpriteC / 512.f, kFollowHalf = 32.f * kSpriteC / 512.f;
+// half: the rect's half size in world units; disk: the follow-spot sprite.
+struct Pool { float x = 0, z = 0, half = kPoolHalf, rgb[3] = {0, 0, 0}; bool disk = false; };
 
-// The follow-spot sprite at (su, sv) in 0..1 of its rect: premultiplied rgb (the captured 32x32 texture's profile, numbers only).
+// The follow-spot sprite at (su, sv) in 0..1 of its rect: premultiplied rgb (the captured 32x32 texture's profile, numbers only). MEASURED STAND-IN, not our design
+// (S112 R100PLACE): the game draws a texture here (the key-list index 5 sprite of a gm bank, which file is [U]: TEN_ADV 3e); 0.91 / 0.75 / 0.63 and kFollowRgb are
+// that texture's profile read off run 6818, the same in every arena (one sprite key).
 inline float FollowDisk(float su, float sv) {
   const float r = std::sqrt((su - 0.5f) * (su - 0.5f) + (sv - 0.5f) * (sv - 0.5f)) * 2.f;  // 0 centre .. 1 rect edge
   const float t = std::clamp((0.91f - r) / (0.91f - 0.75f), 0.f, 1.f);
@@ -118,38 +127,51 @@ inline bool Decode(const Texture& t, std::vector<float>& out) {
 // The page for these pools (RGBA8, the base size). Empty pools = the base as it is. `match`: the match page (fade_lightmap01) as the
 // base instead of the entrance's (when the arena has one).
 inline void Compose(const std::vector<Pool>& pools, std::vector<uint8_t>& out, bool match = false);  // (the global cache)
+// S112 LMPAGE (docs\research\s112\LMPAGE.md): the page texels a pool touches, one rule for ComposeFrom and the kept entrance page (stage_page_delta.h). Inclusive, clamped to the page.
+struct TexBox { int x0 = 0, y0 = 0, x1 = -1, y1 = -1; };
+// Pool p's box on the page and its rect in page texels (uv = u0, u1, v0, v1 when given); false = the pool draws nothing (no pool sprite in this arena, an empty rect, off the page).
+inline bool PoolBox(const Cache& c, const Pool& p, TexBox& b, float* uv = nullptr) {
+  if (!p.disk && c.sw <= 0) return false;
+  // page texel of world (x, z): u = (x * lm.x * 0.5 + 0.5) * w (the same mapping the light-mapped surfaces sample with)
+  const float u0 = ((p.x - p.half) * c.lm_xy[0] * 0.5f + 0.5f) * c.w, u1 = ((p.x + p.half) * c.lm_xy[0] * 0.5f + 0.5f) * c.w;
+  const float v0 = ((p.z - p.half) * c.lm_xy[1] * 0.5f + 0.5f) * c.h, v1 = ((p.z + p.half) * c.lm_xy[1] * 0.5f + 0.5f) * c.h;
+  if (!(u1 > u0) || !(v1 > v0)) return false;
+  b = TexBox{std::max(0, int(std::floor(u0))), std::max(0, int(std::floor(v0))), std::min(c.w - 1, int(std::ceil(u1))), std::min(c.h - 1, int(std::ceil(v1)))};
+  if (uv) uv[0] = u0, uv[1] = u1, uv[2] = v0, uv[3] = v1;
+  return b.x0 <= b.x1 && b.y0 <= b.y1;
+}
+// Adds pool p to the page `out` (RGBA8, the cache's size), only inside `clip` when given (nullptr = its whole box): ADDED and clamped per pool, so the pools' order matters.
+inline void AddPool(const Cache& c, const Pool& p, std::vector<uint8_t>& out, const TexBox* clip = nullptr) {
+  TexBox b;
+  float uv[4];
+  if (!PoolBox(c, p, b, uv)) return;
+  if (clip) b.x0 = std::max(b.x0, clip->x0), b.y0 = std::max(b.y0, clip->y0), b.x1 = std::min(b.x1, clip->x1), b.y1 = std::min(b.y1, clip->y1);
+  const float u0 = uv[0], u1 = uv[1], v0 = uv[2], v1 = uv[3];
+  for (int y = b.y0; y <= b.y1; ++y)
+    for (int x = b.x0; x <= b.x1; ++x) {
+      const float su = (x + 0.5f - u0) / (u1 - u0), sv = (y + 0.5f - v0) / (v1 - v0);
+      if (su < 0 || su >= 1 || sv < 0 || sv >= 1) continue;
+      uint8_t* o = &out[(size_t(y) * c.w + x) * 4];
+      if (p.disk) {
+        const float a = FollowDisk(su, sv);
+        for (int k = 0; k < 3; ++k) o[k] = uint8_t(std::min(255.f, o[k] + p.rgb[k] * kFollowRgb[k] * a * 255.f + 0.5f));
+        continue;
+      }
+      const float fu = std::clamp(su * c.sw - 0.5f, 0.f, float(c.sw - 1)), fv = std::clamp(sv * c.sh - 0.5f, 0.f, float(c.sh - 1));
+      const int ix = int(fu), iy = int(fv), jx = std::min(ix + 1, c.sw - 1), jy = std::min(iy + 1, c.sh - 1);
+      const float ax = fu - ix, ay = fv - iy;
+      for (int k = 0; k < 3; ++k) {
+        auto s = [&](int xx, int yy) { return c.sprite[(size_t(yy) * c.sw + xx) * 4 + k]; };
+        const float v = (s(ix, iy) * (1 - ax) + s(jx, iy) * ax) * (1 - ay) + (s(ix, jy) * (1 - ax) + s(jx, jy) * ax) * ay;
+        o[k] = uint8_t(std::min(255.f, o[k] + p.rgb[k] * v * 255.f + 0.5f));
+      }
+    }
+}
 // S103 L2: the same page from a CALLER-OWNED cache (the scene renderer keeps one per arena: the global one is the loader thread's)
 inline void ComposeFrom(const Cache& c, const std::vector<Pool>& pools, std::vector<uint8_t>& out, bool match = false) {
   out = match && c.match.size() == c.base.size() ? c.match : c.base;
   if (!c.ok) return;
-  for (const Pool& p : pools) {
-    if (!p.disk && c.sw <= 0) continue;
-    // page texel of world (x, z): u = (x * lm.x * 0.5 + 0.5) * w (the same mapping the light-mapped surfaces sample with)
-    const float u0 = ((p.x - p.half) * c.lm_xy[0] * 0.5f + 0.5f) * c.w, u1 = ((p.x + p.half) * c.lm_xy[0] * 0.5f + 0.5f) * c.w;
-    const float v0 = ((p.z - p.half) * c.lm_xy[1] * 0.5f + 0.5f) * c.h, v1 = ((p.z + p.half) * c.lm_xy[1] * 0.5f + 0.5f) * c.h;
-    if (!(u1 > u0) || !(v1 > v0)) continue;
-    const int x0 = std::max(0, int(std::floor(u0))), x1 = std::min(c.w - 1, int(std::ceil(u1))), y0 = std::max(0, int(std::floor(v0))),
-              y1 = std::min(c.h - 1, int(std::ceil(v1)));
-    for (int y = y0; y <= y1; ++y)
-      for (int x = x0; x <= x1; ++x) {
-        const float su = (x + 0.5f - u0) / (u1 - u0), sv = (y + 0.5f - v0) / (v1 - v0);
-        if (su < 0 || su >= 1 || sv < 0 || sv >= 1) continue;
-        uint8_t* o = &out[(size_t(y) * c.w + x) * 4];
-        if (p.disk) {
-          const float a = FollowDisk(su, sv);
-          for (int k = 0; k < 3; ++k) o[k] = uint8_t(std::min(255.f, o[k] + p.rgb[k] * kFollowRgb[k] * a * 255.f + 0.5f));
-          continue;
-        }
-        const float fu = std::clamp(su * c.sw - 0.5f, 0.f, float(c.sw - 1)), fv = std::clamp(sv * c.sh - 0.5f, 0.f, float(c.sh - 1));
-        const int ix = int(fu), iy = int(fv), jx = std::min(ix + 1, c.sw - 1), jy = std::min(iy + 1, c.sh - 1);
-        const float ax = fu - ix, ay = fv - iy;
-        for (int k = 0; k < 3; ++k) {
-          auto s = [&](int xx, int yy) { return c.sprite[(size_t(yy) * c.sw + xx) * 4 + k]; };
-          const float v = (s(ix, iy) * (1 - ax) + s(jx, iy) * ax) * (1 - ay) + (s(ix, jy) * (1 - ax) + s(jx, jy) * ax) * ay;
-          o[k] = uint8_t(std::min(255.f, o[k] + p.rgb[k] * v * 255.f + 0.5f));
-        }
-      }
-  }
+  for (const Pool& p : pools) AddPool(c, p, out);
 }
 
 inline void Compose(const std::vector<Pool>& pools, std::vector<uint8_t>& out, bool match) { ComposeFrom(TheCache(), pools, out, match); }

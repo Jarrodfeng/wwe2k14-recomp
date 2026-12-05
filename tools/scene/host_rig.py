@@ -163,6 +163,14 @@ def tween_ticks(text):
     return out
 
 
+CAM_TICK = re.compile(r'^tween tick (\d+) camera: floats (\d+) moving (\d+)')   # S112 CAMBLOCK-A
+
+
+def tween_camera(text):
+    """{tick: (floats, moving)} of the view camera block's ranges in the halfway check (host_rig.cpp: BlendRange::block kBlendCamera)."""
+    return {int(m.group(1)): (int(m.group(2)), int(m.group(3))) for m in map(CAM_TICK.match, text.splitlines()) if m}
+
+
 def tween_census(text):
     m = re.findall(r'tween (\d+) \(draws (\d+), waiting (\d+), cut (\d+), cold (\d+)\)', text)
     return tuple(int(x) for x in m[-1]) if m else None
@@ -176,7 +184,10 @@ def tween_section(exe, name, cap, game, out, size, tol):
     common = ['--scene', scene, '--game', game, '--frames', '%d,%d' % (a, b), '--size', size]
     bad = 0
     os.makedirs(od + '_off', exist_ok=True)
-    rc, text = run([exe, '--mode', 'host'] + common + ['--out', od + '_off'])
+    # S112 CROWDBAND review: the reference draws the list twice, as the tween run does (pass 1 warms, pass 2 is measured; a record's second picture overwrites its first). The stage
+    # screens' grab (FrontEnd::Record, live_screen_) is a history image: a cold reference shows a different grab on its first record than the measured tick, which follows b.
+    off = ['--scene', scene, '--game', game, '--frames', '%d,%d,%d,%d' % (a, b, a, b), '--size', size]
+    rc, text = run([exe, '--mode', 'host'] + off + ['--out', od + '_off'])
     if rc != 0:
         print('FAIL [%s] tween: the no-tween host run failed\n%s' % (name, text[-1200:]))
         return 1
@@ -187,6 +198,7 @@ def tween_section(exe, name, cap, game, out, size, tol):
         print('FAIL [%s] tween: the tween host run failed\n%s' % (name, text[-1200:]))
         return 1
     ticks = tween_ticks(text)
+    cams = tween_camera(text)
     census = tween_census(text)
     print('[%s] tween census (tweens, draws mixed, waiting, cut, cold): %s' % (name, census))
     if census is None or census[0] < 2 or census[3] != 0:
@@ -205,6 +217,10 @@ def tween_section(exe, name, cap, game, out, size, tol):
             probs.append('only %d of %d keyed draws found in the previous tick' % (t['pairs'], t['keyed']))
         if t['moving'] < 100:
             probs.append('no constant really moves (%d floats): the check would be blind' % t['moving'])
+        cam = cams.get(n, (0, 0))
+        if cam[0] == 0:   # S112 CAMBLOCK-A: the stage's camera rows live in the view camera block; they must still be mixed (the 120 fps stage follows the wrestlers)
+            probs.append('no camera-block range was blended')
+        print('[%s] tween tick %d camera block: %d floats blended (%d moving)' % (name, n, cam[0], cam[1]))
         if t['bad_floats'] or t['bad_outside']:
             probs.append('halfway constants are not the per-draw average of the two ticks (%d floats off, %d bytes outside the ranges changed, max err %g)' % (t['bad_floats'], t['bad_outside'], t['max_err']))
         if not (t['d_pc'] > 0.5 and t['d_ph'] > 0.01 and t['d_hc'] > 0.01 and t['d_ph'] < t['d_pc'] and t['d_hc'] < t['d_pc']):
@@ -286,9 +302,11 @@ def tween_section(exe, name, cap, game, out, size, tol):
             if t and (t['bad_floats'] > 0 or t['d_ph'] < 0.5 * max(t['d_pc'], 1e-9)):
                 caught, why = True, 'halfway constants off by %d floats, d_prev_half %.3f' % (t['bad_floats'], t['d_ph'])
         elif plant == 'swap':
-            r = compare(os.path.join(pd, 'host_%d.png' % b), os.path.join(od + '_off', 'host_%d.png' % b))
+            # S112 CAMBLOCK-A review: the picture the tick presented last at its OWN post (first_<b>.png), against the plain tween run's. host_<b>.png is the
+            # rig's grab re-post of the same record, whose halfway frame mixes the record with itself, so a swap left it unchanged (the twin was blind there).
+            r = compare(os.path.join(pd, 'first_%d.png' % b), os.path.join(od, 'first_%d.png' % b))
             if r['max'] > tol:
-                caught, why = True, 'final picture differs from the no-tween run (max diff %d)' % r['max']
+                caught, why = True, 'the tick presented its halfway picture last (max diff %d from the plain tween run)' % r['max']
         else:   # no_forget
             t = tk.get(b)
             if t and t['half'] == 1:

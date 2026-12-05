@@ -38,6 +38,7 @@ class CaseSceneSink : public rdr_scene::live::Sink {
                               r.caster_mats.size() * sizeof(rdr_scene::Mat4) + r.caster_states.size() * sizeof(rdr_scene::LightState) + r.caster_extras.size() * sizeof(rdr_scene::CasterExtra) + r.sphere_occ.size() * sizeof(rdr_scene::SphereOccRow) +
                               // S102 T19 F3: the crowd run markers (tools\lint\t19_lint.py: this names every SceneTables vector)
                               r.crowd_runs.size() * sizeof(rdr_scene::CrowdRun) + r.crowd_members.size() * sizeof(rdr_scene::CrowdMember) +
+                              /* S112 CROWDCULL-REC */ r.crowd_words.size() * sizeof(rdr_scene::CrowdClassWords) + r.crowd_word_pool.size() * 4 + (r.crowd_set ? r.crowd_set->size() * sizeof(rdr_scene::CrowdSetRow) : 0) +
                               r.model_lights.size() * sizeof(rdr_scene::ModelLightRow) + r.stage_fx.size() * sizeof(rdr_scene::StageFxRow) + r.stage_look.size() * sizeof(rdr_scene::StageLookRow) +  // S103 C, S103 L
                               r.crowd_props.size() * sizeof(rdr_scene::CrowdPropRow) + r.crowd_singles.size() * sizeof(rdr_scene::CrowdSingleRow) + r.crowd_pictures.size() * sizeof(rdr_scene::CrowdPictureRow) +  // S103 D4, S103 D6
                               // S103: lane S owned_passes, lane F particles (t19_lint.py names every SceneTables vector and the particle tables)
@@ -52,7 +53,7 @@ class CaseSceneSink : public rdr_scene::live::Sink {
                               r.cloth_parts.size() * sizeof(rdr_scene::ClothPart) + r.cloth_verts.size() * sizeof(rdr_scene::ClothVertex);   // S112 TASSELS (74 / 75)
     // S102 T19 F1: the file is the plain list (version 1, what every reader of a case folder reads): a marker record is expanded here, on the ring's thread, never on the game's
     case_hook::OnScene(f.guest_frame, estimate, [t] {
-      if (t->crowd_runs.empty()) return rdr_scene::SerializeRecord(*t);
+      if (!rdr_scene::HasCrowdMarkers(*t)) return rdr_scene::SerializeRecord(*t);   // (S112 CROWDCULL-REC: the crowd words are markers too)
       const rdr_scene::SceneTables plain = rdr_scene::ExpandCrowdRuns(*t);
       return rdr_scene::SerializeRecord(plain);
     });

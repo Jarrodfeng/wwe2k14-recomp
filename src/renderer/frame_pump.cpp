@@ -97,10 +97,11 @@ const Frame& FramePump::Interpolated(const Slot& previous, const Slot& latest, f
     for (uint32_t r = 0; r < draw.blend_count; ++r) {
       const BlendRange& range = b.blend_ranges[draw.blend_first + r];
       const BlendRange& range_before = a.blend_ranges[before.blend_first + r];
-      if (range.bytes != range_before.bytes) continue;
-      const auto* from = reinterpret_cast<const float*>(a.constants.data + before.vs_constants + range_before.offset);
-      const auto* to = reinterpret_cast<const float*>(b.constants.data + draw.vs_constants + range.offset);
-      auto* out = reinterpret_cast<float*>(blended_constants_.data() + draw.vs_constants + range.offset);
+      if (range.bytes != range_before.bytes || range.block != range_before.block) continue;
+      const uint32_t base_before = BlendBase(before, range_before), base = BlendBase(draw, range);   // S112 CAMBLOCK-A: the vertex block or the view's camera block
+      const auto* from = reinterpret_cast<const float*>(a.constants.data + base_before + range_before.offset);
+      const auto* to = reinterpret_cast<const float*>(b.constants.data + base + range.offset);
+      auto* out = reinterpret_cast<float*>(blended_constants_.data() + base + range.offset);
       for (uint32_t c = 0; c < range.bytes / 4; ++c) out[c] = from[c] + (to[c] - from[c]) * alpha;
     }
   }

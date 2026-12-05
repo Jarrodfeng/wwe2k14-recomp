@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../mods_lookup.h"
+#include "../../recycle_bin_win32.h"  // S112 SUPERDELETE review: RecycleBinMove (also the launcher's)
 #include "ui_mods.h"
 
 namespace {
@@ -183,21 +184,6 @@ std::string PickImage() {
   return Utf8(buf);
 }
 
-bool Recycle(const std::filesystem::path& file, std::string& err) {
-  std::wstring from = file.wstring();
-  from.push_back(L'\0');  // SHFileOperation wants a double-null list
-  SHFILEOPSTRUCTW op = {};
-  op.wFunc = FO_DELETE;
-  op.pFrom = from.c_str();
-  op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
-  const int rc = SHFileOperationW(&op);
-  if (rc != 0 || op.fAnyOperationsAborted) {
-    err = "Recycle Bin error " + std::to_string(rc);
-    return false;
-  }
-  return true;
-}
-
 void OpenFolder(const std::filesystem::path& dir) {
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
@@ -217,7 +203,7 @@ void RegisterModsPlatform() {
   p.pick_character = PickCharacter;
   p.pick_characters = PickCharacters;  // Session 98 (Superstar Importer)
   p.pick_image = PickImage;
-  p.recycle = Recycle;
+  p.recycle = wwe2k14::RecycleBinMove;  // (S112 SUPERDELETE review: the one Recycle Bin move, shared with the launcher)
   p.open_folder = OpenFolder;
   if (const char* la = std::getenv("LOCALAPPDATA")) p.cache_dir = std::filesystem::path(la) / "wwe2k14-asset-viewer" / "mod_frames";
 }

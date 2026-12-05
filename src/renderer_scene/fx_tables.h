@@ -137,207 +137,207 @@ inline constexpr Interp kP49[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tan
 inline constexpr Field kF49[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghCol", 32, 4}, {"DifLghVec", 96, 4}, {"vMin", 160, 1}, {"SkyDir", 176, 1}, {"SkyCol", 192, 1}, {"GroundCol", 208, 1}, {"MatAmbCol", 224, 1}, {"MatDifCol", 240, 1}, {"SpecularCol", 256, 1}, {"SpecularLev", 272, 1}, {"iSpecularPow", 288, 1}};
 inline constexpr Interp kP50[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI50[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF50[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}};
+inline constexpr Field kF50[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP51[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Field kF51[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghCol", 32, 4}, {"DifLghVec", 96, 4}, {"vMin", 160, 1}, {"SkyDir", 176, 1}, {"SkyCol", 192, 1}, {"GroundCol", 208, 1}, {"MatAmbCol", 224, 1}, {"MatDifCol", 240, 1}, {"SpecularCol", 256, 1}, {"SpecularLev", 272, 1}, {"iSpecularPow", 288, 1}, {"ShadowPrm", 304, 3}, {"ViewLight", 352, 3}};
 inline constexpr Interp kP52[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Field kF52[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghCol", 32, 4}, {"DifLghVec", 96, 4}, {"vMin", 160, 1}, {"SkyDir", 176, 1}, {"SkyCol", 192, 1}, {"GroundCol", 208, 1}, {"MatAmbCol", 224, 1}, {"MatDifCol", 240, 1}, {"SpecularCol", 256, 1}, {"SpecularLev", 272, 1}, {"iSpecularPow", 288, 1}, {"ShadowPrm", 304, 3}, {"ViewLight", 352, 3}};
 inline constexpr Interp kP53[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI53[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF53[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"SpeLodParam", 192, 1}, {"TexProjLight", 208, 4}, {"ViewLight", 272, 3}};
+inline constexpr Field kF53[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"SpeLodParam", 112, 1}, {"TexProjLight", 128, 4}, {"ViewLight", 192, 3}};
 inline constexpr Interp kP54[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI54[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF54[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"SpeLodParam", 192, 1}, {"TexProjLight", 208, 4}, {"ViewLight", 272, 3}};
+inline constexpr Field kF54[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"SpeLodParam", 112, 1}, {"TexProjLight", 128, 4}, {"ViewLight", 192, 3}};
 inline constexpr Interp kP55[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Field kF55[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghCol", 32, 4}, {"DifLghVec", 96, 4}, {"vMin", 160, 1}, {"SkyDir", 176, 1}, {"SkyCol", 192, 1}, {"GroundCol", 208, 1}, {"MatAmbCol", 224, 1}, {"MatDifCol", 240, 1}, {"SpecularCol", 256, 1}, {"SpecularLev", 272, 1}, {"iSpecularPow", 288, 1}, {"ShadowPrm", 304, 3}, {"ViewLight", 352, 3}};
 inline constexpr Interp kP56[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI56[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF56[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"TexProjLight", 192, 4}, {"ViewLight", 256, 3}};
+inline constexpr Field kF56[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"TexProjLight", 112, 4}, {"ViewLight", 176, 3}};
 inline constexpr Interp kP57[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI57[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF57[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"TexProjLight", 192, 4}, {"ViewLight", 256, 3}};
+inline constexpr Field kF57[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"TexProjLight", 112, 4}, {"ViewLight", 176, 3}};
 inline constexpr Interp kP58[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Field kF58[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghCol", 32, 4}, {"DifLghVec", 96, 4}, {"vMin", 160, 1}, {"SkyDir", 176, 1}, {"SkyCol", 192, 1}, {"GroundCol", 208, 1}, {"MatAmbCol", 224, 1}, {"MatDifCol", 240, 1}, {"SpecularCol", 256, 1}, {"SpecularLev", 272, 1}, {"iSpecularPow", 288, 1}};
 inline constexpr Interp kP59[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI59[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF59[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"SpeLodParam", 192, 1}};
+inline constexpr Field kF59[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"SpeLodParam", 112, 1}};
 inline constexpr Interp kP60[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI60[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF60[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"SpeLodParam", 192, 1}};
+inline constexpr Field kF60[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"SpeLodParam", 112, 1}};
 inline constexpr Interp kP61[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Field kF61[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghCol", 32, 4}, {"DifLghVec", 96, 4}, {"vMin", 160, 1}, {"SkyDir", 176, 1}, {"SkyCol", 192, 1}, {"GroundCol", 208, 1}, {"MatAmbCol", 224, 1}, {"MatDifCol", 240, 1}, {"SpecularCol", 256, 1}, {"SpecularLev", 272, 1}, {"iSpecularPow", 288, 1}};
 inline constexpr Interp kP62[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Lm"}, {8, "Color"}};
 inline constexpr Input kI62[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF62[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}};
+inline constexpr Field kF62[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP63[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {7, "Color"}};
 inline constexpr Field kF63[] = {{"MipmapBias", 0, 1}, {"DifLghCol", 16, 4}, {"DifLghVec", 80, 4}, {"vMin", 144, 1}, {"SkyDir", 160, 1}, {"SkyCol", 176, 1}, {"GroundCol", 192, 1}, {"MatAmbCol", 208, 1}, {"MatDifCol", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"iSpecularPow", 272, 1}};
 inline constexpr Interp kP64[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI64[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF64[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}};
+inline constexpr Field kF64[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}};
 inline constexpr Interp kP65[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {7, "Color"}};
 inline constexpr Field kF65[] = {{"MipmapBias", 0, 1}, {"DifLghCol", 16, 4}, {"DifLghVec", 80, 4}, {"vMin", 144, 1}, {"SkyDir", 160, 1}, {"SkyCol", 176, 1}, {"GroundCol", 192, 1}, {"MatAmbCol", 208, 1}, {"MatDifCol", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"iSpecularPow", 272, 1}, {"ShadowPrm", 288, 3}, {"ViewLight", 336, 3}};
 inline constexpr Interp kP66[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {7, "Color"}};
 inline constexpr Field kF66[] = {{"MipmapBias", 0, 1}, {"DifLghCol", 16, 4}, {"DifLghVec", 80, 4}, {"vMin", 144, 1}, {"SkyDir", 160, 1}, {"SkyCol", 176, 1}, {"GroundCol", 192, 1}, {"MatAmbCol", 208, 1}, {"MatDifCol", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"iSpecularPow", 272, 1}, {"ShadowPrm", 288, 3}, {"ViewLight", 336, 3}};
 inline constexpr Interp kP67[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI67[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF67[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"SpeLodParam", 176, 1}, {"TexProjLight", 192, 4}, {"ViewLight", 256, 3}};
+inline constexpr Field kF67[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"SpeLodParam", 96, 1}, {"TexProjLight", 112, 4}, {"ViewLight", 176, 3}};
 inline constexpr Interp kP68[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI68[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF68[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"SpeLodParam", 192, 1}, {"TexProjLight", 208, 4}, {"ViewLight", 272, 3}};
+inline constexpr Field kF68[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"SpeLodParam", 112, 1}, {"TexProjLight", 128, 4}, {"ViewLight", 192, 3}};
 inline constexpr Interp kP69[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {7, "Color"}};
 inline constexpr Field kF69[] = {{"MipmapBias", 0, 1}, {"DifLghCol", 16, 4}, {"DifLghVec", 80, 4}, {"vMin", 144, 1}, {"SkyDir", 160, 1}, {"SkyCol", 176, 1}, {"GroundCol", 192, 1}, {"MatAmbCol", 208, 1}, {"MatDifCol", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"iSpecularPow", 272, 1}, {"ShadowPrm", 288, 3}, {"ViewLight", 336, 3}};
 inline constexpr Interp kP70[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI70[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF70[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"TexProjLight", 176, 4}, {"ViewLight", 240, 3}};
+inline constexpr Field kF70[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"TexProjLight", 96, 4}, {"ViewLight", 160, 3}};
 inline constexpr Interp kP71[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI71[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF71[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"TexProjLight", 192, 4}, {"ViewLight", 256, 3}};
+inline constexpr Field kF71[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"TexProjLight", 112, 4}, {"ViewLight", 176, 3}};
 inline constexpr Interp kP72[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {7, "Color"}};
 inline constexpr Field kF72[] = {{"MipmapBias", 0, 1}, {"DifLghCol", 16, 4}, {"DifLghVec", 80, 4}, {"vMin", 144, 1}, {"SkyDir", 160, 1}, {"SkyCol", 176, 1}, {"GroundCol", 192, 1}, {"MatAmbCol", 208, 1}, {"MatDifCol", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"iSpecularPow", 272, 1}};
 inline constexpr Interp kP73[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI73[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF73[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"SpeLodParam", 176, 1}};
+inline constexpr Field kF73[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"SpeLodParam", 96, 1}};
 inline constexpr Interp kP74[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI74[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF74[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}, {"SpeLodParam", 192, 1}};
+inline constexpr Field kF74[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}, {"SpeLodParam", 112, 1}};
 inline constexpr Interp kP75[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {7, "Color"}};
 inline constexpr Field kF75[] = {{"MipmapBias", 0, 1}, {"DifLghCol", 16, 4}, {"DifLghVec", 80, 4}, {"vMin", 144, 1}, {"SkyDir", 160, 1}, {"SkyCol", 176, 1}, {"GroundCol", 192, 1}, {"MatAmbCol", 208, 1}, {"MatDifCol", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"iSpecularPow", 272, 1}};
 inline constexpr Interp kP76[] = {{0, "Uv"}, {1, "Eye"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Shadow"}, {6, "Unused"}, {7, "Color"}};
 inline constexpr Input kI76[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF76[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"EyePos", 160, 1}, {"LightMapParam", 176, 1}};
+inline constexpr Field kF76[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP77[] = {{0, "Uv"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Field kF77[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP78[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI78[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF78[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF78[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP79[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI79[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF79[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF79[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP80[] = {{0, "Uv"}, {1, "Noise"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Field kF80[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"Noise", 32, 1}};
 inline constexpr Interp kP81[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Input kI81[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF81[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Noise", 368, 1}};
+inline constexpr Field kF81[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Noise", 304, 1}};
 inline constexpr Interp kP82[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Input kI82[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF82[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Noise", 368, 1}};
+inline constexpr Field kF82[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Noise", 304, 1}};
 inline constexpr Interp kP83[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI83[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF83[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF83[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP84[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Field kF84[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"ShadowPrm", 32, 3}};
 inline constexpr Interp kP85[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Field kF85[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"ShadowPrm", 32, 3}, {"Noise", 80, 1}};
 inline constexpr Interp kP86[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Input kI86[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF86[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}, {"Noise", 512, 1}};
+inline constexpr Field kF86[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}, {"Noise", 448, 1}};
 inline constexpr Interp kP87[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Input kI87[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF87[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}, {"Noise", 512, 1}};
+inline constexpr Field kF87[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}, {"Noise", 448, 1}};
 inline constexpr Interp kP88[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF88[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP89[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF89[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP90[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI90[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF90[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF90[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP91[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI91[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF91[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF91[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP92[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF92[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP93[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI93[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF93[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF93[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP94[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI94[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF94[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF94[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP95[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI95[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF95[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}};
+inline constexpr Field kF95[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP96[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI96[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF96[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}};
+inline constexpr Field kF96[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP97[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF97[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP98[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF98[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP99[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI99[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF99[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}};
+inline constexpr Field kF99[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}};
 inline constexpr Interp kP100[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI100[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF100[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}};
+inline constexpr Field kF100[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}};
 inline constexpr Interp kP101[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF101[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP102[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI102[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF102[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF102[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP103[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI103[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF103[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF103[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP104[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI104[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF104[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF104[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP105[] = {{0, "Uv"}, {3, "Color"}};
 inline constexpr Field kF105[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP106[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI106[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF106[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF106[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP107[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI107[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF107[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}};
+inline constexpr Field kF107[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}};
 inline constexpr Interp kP108[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI108[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF108[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}};
+inline constexpr Field kF108[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}};
 inline constexpr Interp kP109[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI109[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF109[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF109[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP110[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI110[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF110[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Noise", 384, 1}};
+inline constexpr Field kF110[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Noise", 320, 1}};
 inline constexpr Interp kP111[] = {{0, "Uv"}, {1, "Noise"}, {4, "Color"}};
 inline constexpr Field kF111[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"Noise", 32, 1}};
 inline constexpr Interp kP112[] = {{0, "Uv"}, {1, "Noise"}, {4, "Color"}};
 inline constexpr Field kF112[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"Noise", 32, 1}};
 inline constexpr Interp kP113[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI113[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF113[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Noise", 368, 1}};
+inline constexpr Field kF113[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Noise", 304, 1}};
 inline constexpr Interp kP114[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI114[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF114[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Noise", 384, 1}};
+inline constexpr Field kF114[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Noise", 320, 1}};
 inline constexpr Interp kP115[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI115[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF115[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Noise", 368, 1}};
+inline constexpr Field kF115[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Noise", 304, 1}};
 inline constexpr Interp kP116[] = {{0, "Uv"}, {3, "Color"}};
 inline constexpr Field kF116[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP117[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI117[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF117[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF117[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP118[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI118[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF118[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF118[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP119[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI119[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF119[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF119[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP120[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Field kF120[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"ShadowPrm", 32, 3}};
 inline constexpr Interp kP121[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI121[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF121[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}, {"Noise", 528, 1}};
+inline constexpr Field kF121[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}, {"Noise", 464, 1}};
 inline constexpr Interp kP122[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Field kF122[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"ShadowPrm", 32, 3}, {"Noise", 80, 1}};
 inline constexpr Interp kP123[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Field kF123[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"ShadowPrm", 32, 3}, {"Noise", 80, 1}};
 inline constexpr Interp kP124[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI124[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF124[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}, {"Noise", 512, 1}};
+inline constexpr Field kF124[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}, {"Noise", 448, 1}};
 inline constexpr Interp kP125[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI125[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF125[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}, {"Noise", 528, 1}};
+inline constexpr Field kF125[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}, {"Noise", 464, 1}};
 inline constexpr Interp kP126[] = {{0, "Uv"}, {1, "Noise"}, {2, "Shadow"}, {3, "Bias"}, {4, "Color"}};
 inline constexpr Input kI126[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF126[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}, {"Noise", 512, 1}};
+inline constexpr Field kF126[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}, {"Noise", 448, 1}};
 inline constexpr Interp kP127[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Field kF127[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"ShadowPrm", 32, 3}};
 inline constexpr Interp kP128[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
@@ -346,103 +346,103 @@ inline constexpr Interp kP129[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Sh
 inline constexpr Field kF129[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP130[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI130[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF130[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF130[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP131[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Field kF131[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP132[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Field kF132[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP133[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI133[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF133[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"SpeLodParam", 400, 1}, {"ShadowPrm", 416, 2}, {"TexProjLight", 448, 4}, {"ViewLight", 512, 3}};
+inline constexpr Field kF133[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SpeLodParam", 320, 1}, {"ShadowPrm", 336, 2}, {"TexProjLight", 368, 4}, {"ViewLight", 432, 3}};
 inline constexpr Interp kP134[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI134[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF134[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF134[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP135[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI135[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF135[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"SpeLodParam", 400, 1}, {"ShadowPrm", 416, 2}, {"TexProjLight", 448, 4}, {"ViewLight", 512, 3}};
+inline constexpr Field kF135[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SpeLodParam", 320, 1}, {"ShadowPrm", 336, 2}, {"TexProjLight", 368, 4}, {"ViewLight", 432, 3}};
 inline constexpr Interp kP136[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI136[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF136[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF136[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP137[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Field kF137[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP138[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Field kF138[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}};
 inline constexpr Interp kP139[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI139[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF139[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF139[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP140[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI140[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF140[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"ShadowPrm", 400, 2}, {"TexProjLight", 432, 4}, {"ViewLight", 496, 3}};
+inline constexpr Field kF140[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP141[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI141[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF141[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF141[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP142[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI142[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF142[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}};
+inline constexpr Field kF142[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP143[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI143[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF143[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF143[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"ShadowPrm", 320, 2}, {"TexProjLight", 352, 4}, {"ViewLight", 416, 3}};
 inline constexpr Interp kP144[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI144[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF144[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ShadowPrm", 368, 2}, {"TexProjLight", 400, 4}, {"ViewLight", 464, 3}};
+inline constexpr Field kF144[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP145[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF145[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP146[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF146[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP147[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI147[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF147[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}};
+inline constexpr Field kF147[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}};
 inline constexpr Interp kP148[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF148[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP149[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF149[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP150[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI150[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF150[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"SpeLodParam", 400, 1}};
+inline constexpr Field kF150[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SpeLodParam", 320, 1}};
 inline constexpr Interp kP151[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI151[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF151[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}};
+inline constexpr Field kF151[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}};
 inline constexpr Interp kP152[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI152[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF152[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}, {"SpeLodParam", 400, 1}};
+inline constexpr Field kF152[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SpeLodParam", 320, 1}};
 inline constexpr Interp kP153[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI153[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF153[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"SpeLodParam", 384, 1}};
+inline constexpr Field kF153[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SpeLodParam", 304, 1}};
 inline constexpr Interp kP154[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF154[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP155[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF155[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}};
 inline constexpr Interp kP156[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI156[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF156[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF156[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP157[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI157[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF157[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"EyePos", 384, 1}};
+inline constexpr Field kF157[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}};
 inline constexpr Interp kP158[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI158[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF158[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF158[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP159[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI159[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF159[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}};
+inline constexpr Field kF159[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}};
 inline constexpr Interp kP160[] = {{0, "Uv"}, {1, "Shadow"}, {2, "Bias"}, {3, "Color"}};
 inline constexpr Input kI160[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF160[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF160[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP161[] = {{0, "Uv"}, {1, "Lm"}, {2, "Color"}};
 inline constexpr Field kF161[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP162[] = {{0, "Uv"}, {1, "Lm"}, {2, "Color"}};
 inline constexpr Input kI162[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF162[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF162[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP163[] = {{0, "Uv"}, {1, "Lm"}, {2, "Color"}};
 inline constexpr Input kI163[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF163[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF163[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP164[] = {{0, "Uv"}, {1, "Color"}};
 inline constexpr Field kF164[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP165[] = {{0, "Uv"}, {1, "Color"}};
 inline constexpr Input kI165[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF165[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF165[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP166[] = {{0, "Uv"}, {1, "Color"}};
 inline constexpr Input kI166[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF166[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF166[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP167[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF167[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP168[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
@@ -453,7 +453,7 @@ inline constexpr Interp kP170[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm
 inline constexpr Field kF170[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP171[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI171[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF171[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF171[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP172[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF172[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP173[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
@@ -478,10 +478,10 @@ inline constexpr Interp kP182[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Sh
 inline constexpr Field kF182[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}, {"ReflectAlpha", 144, 1}};
 inline constexpr Interp kP183[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI183[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF183[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF183[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP184[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI184[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF184[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF184[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP185[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Field kF185[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP186[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm"}, {6, "Color"}};
@@ -490,7 +490,7 @@ inline constexpr Interp kP187[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Lm
 inline constexpr Field kF187[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP188[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Lm"}, {6, "Color"}};
 inline constexpr Input kI188[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF188[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF188[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP189[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF189[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP190[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
@@ -501,7 +501,7 @@ inline constexpr Interp kP192[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Co
 inline constexpr Field kF192[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP193[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI193[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF193[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF193[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP194[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF194[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP195[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
@@ -526,10 +526,10 @@ inline constexpr Interp kP204[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Sh
 inline constexpr Field kF204[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ShadowPrm", 96, 3}, {"ReflectAlpha", 144, 1}};
 inline constexpr Interp kP205[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI205[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF205[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF205[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP206[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI206[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF206[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}, {"ShadowPrm", 384, 2}, {"TexProjLight", 416, 4}, {"ViewLight", 480, 3}};
+inline constexpr Field kF206[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ShadowPrm", 304, 2}, {"TexProjLight", 336, 4}, {"ViewLight", 400, 3}};
 inline constexpr Interp kP207[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
 inline constexpr Field kF207[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP208[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Color"}};
@@ -538,137 +538,137 @@ inline constexpr Interp kP209[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {5, "Co
 inline constexpr Field kF209[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"iSpecularPow", 80, 1}, {"ReflectAlpha", 96, 1}};
 inline constexpr Interp kP210[] = {{0, "Uv"}, {1, "Normal"}, {2, "Eye"}, {3, "Shadow"}, {4, "Bias"}, {5, "Color"}};
 inline constexpr Input kI210[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF210[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"EyePos", 368, 1}};
+inline constexpr Field kF210[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP211[] = {{0, "Uv0"}, {1, "Lm"}, {2, "Color"}};
 inline constexpr Field kF211[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP212[] = {{0, "Uv0"}, {1, "Lm"}, {2, "Color"}};
 inline constexpr Input kI212[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF212[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF212[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP213[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Field kF213[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP214[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Input kI214[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF214[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF214[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP215[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Input kI215[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF215[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF215[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP216[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Input kI216[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF216[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF216[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP217[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Field kF217[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP218[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI218[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF218[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF218[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP219[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Field kF219[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP220[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Input kI220[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF220[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF220[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP221[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Input kI221[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF221[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF221[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP222[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Input kI222[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF222[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF222[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP223[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Lm"}, {3, "Color"}};
 inline constexpr Input kI223[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF223[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF223[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP224[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Lm"}, {4, "Color"}};
 inline constexpr Input kI224[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF224[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF224[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP225[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Lm"}, {5, "Color"}};
 inline constexpr Input kI225[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF225[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF225[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP226[] = {{0, "Uv0"}, {1, "Lm"}, {2, "Color"}};
 inline constexpr Input kI226[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF226[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF226[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP227[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI227[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF227[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF227[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP228[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Field kF228[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP229[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Field kF229[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP230[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI230[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF230[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"SL_Scale", 384, 1}, {"Time", 400, 1}, {"UVScroll0", 416, 1}};
+inline constexpr Field kF230[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SL_Scale", 320, 1}, {"Time", 336, 1}, {"UVScroll0", 352, 1}};
 inline constexpr Interp kP231[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI231[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF231[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"SL_Scale", 384, 1}, {"Time", 400, 1}, {"UVScroll0", 416, 1}};
+inline constexpr Field kF231[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SL_Scale", 320, 1}, {"Time", 336, 1}, {"UVScroll0", 352, 1}};
 inline constexpr Interp kP232[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI232[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF232[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF232[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP233[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Field kF233[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP234[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI234[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF234[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF234[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP235[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI235[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF235[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF235[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP236[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI236[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF236[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF236[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP237[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Field kF237[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP238[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Input kI238[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF238[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}, {"UVScroll1", 416, 1}};
+inline constexpr Field kF238[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}, {"UVScroll1", 352, 1}};
 inline constexpr Interp kP239[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Field kF239[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP240[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Input kI240[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF240[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF240[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP241[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Field kF241[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP242[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Input kI242[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF242[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}, {"UVScroll1", 416, 1}};
+inline constexpr Field kF242[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}, {"UVScroll1", 352, 1}};
 inline constexpr Interp kP243[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Field kF243[] = {{"LightMapParam", 0, 1}, {"MipmapBias", 16, 1}};
 inline constexpr Interp kP244[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Input kI244[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF244[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF244[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP245[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI245[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF245[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF245[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP246[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI246[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF246[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF246[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP247[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI247[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF247[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"SL_Scale", 384, 1}, {"Time", 400, 1}, {"UVScroll0", 416, 1}};
+inline constexpr Field kF247[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SL_Scale", 320, 1}, {"Time", 336, 1}, {"UVScroll0", 352, 1}};
 inline constexpr Interp kP248[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI248[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF248[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"SL_Scale", 384, 1}, {"Time", 400, 1}, {"UVScroll0", 416, 1}};
+inline constexpr Field kF248[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"SL_Scale", 320, 1}, {"Time", 336, 1}, {"UVScroll0", 352, 1}};
 inline constexpr Interp kP249[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI249[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF249[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF249[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP250[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI250[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF250[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF250[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP251[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI251[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}};
-inline constexpr Field kF251[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"SL_Scale", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}};
+inline constexpr Field kF251[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"SL_Scale", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}};
 inline constexpr Interp kP252[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI252[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF252[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF252[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP253[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Input kI253[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF253[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}, {"UVScroll1", 416, 1}};
+inline constexpr Field kF253[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}, {"UVScroll1", 352, 1}};
 inline constexpr Interp kP254[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Input kI254[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF254[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF254[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP255[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Input kI255[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF255[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"ConvScreen", 368, 1}, {"Time", 384, 1}, {"UVScroll0", 400, 1}, {"UVScroll1", 416, 1}};
+inline constexpr Field kF255[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"ConvScreen", 304, 1}, {"Time", 320, 1}, {"UVScroll0", 336, 1}, {"UVScroll1", 352, 1}};
 inline constexpr Interp kP256[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Input kI256[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF256[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF256[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP257[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI257[] = {{0, 4, "inPosition"}, {1, 3, "inNormal"}, {2, 4, "inColor"}, {3, 2, "inUv"}};
-inline constexpr Field kF257[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"MatAmbCol", 112, 1}, {"MatDifCol", 128, 1}, {"MdlAlpha", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"vMin", 288, 1}, {"SkyDir", 304, 1}, {"SkyCol", 320, 1}, {"GroundCol", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}};
+inline constexpr Field kF257[] = {{"WorldMatrixArray", 0, 3}, {"MatAmbCol", 48, 1}, {"MatDifCol", 64, 1}, {"MdlAlpha", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"vMin", 224, 1}, {"SkyDir", 240, 1}, {"SkyCol", 256, 1}, {"GroundCol", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}};
 inline constexpr Interp kP258[] = {{0, "vTexCoord"}};
 inline constexpr Input kI258[] = {{0, 4, "inPosition"}, {1, 2, "inTexCoord"}};
 inline constexpr Interp kP259[] = {{0, "TexCoord"}};
@@ -2502,16 +2502,16 @@ inline constexpr Interp kP1037[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {
 inline constexpr Field kF1037[] = {{"SkyDir", 0, 1}, {"SkyCol", 16, 1}, {"GroundCol", 32, 1}, {"DifLghCol", 48, 4}, {"DifLghVec", 112, 4}, {"fvMin", 176, 1}, {"MatAmbCol", 192, 1}, {"MatDifCol", 208, 1}, {"MipmapBias", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"SpecularPow", 272, 1}, {"ReflectAlpha", 288, 1}, {"LightMapParam", 304, 1}};
 inline constexpr Interp kP1038[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1038[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1038[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"LightMapParam", 368, 1}};
+inline constexpr Field kF1038[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP1039[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1039[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1039[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"LightMapParam", 1360, 1}};
+inline constexpr Field kF1039[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}};
 inline constexpr Interp kP1040[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1040[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1040[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"SpeLodParam", 1360, 1}, {"LightMapParam", 1376, 1}};
+inline constexpr Field kF1040[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"SpeLodParam", 1280, 1}, {"LightMapParam", 1296, 1}};
 inline constexpr Interp kP1041[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1041[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1041[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"SpeLodParam", 368, 1}, {"LightMapParam", 384, 1}};
+inline constexpr Field kF1041[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"SpeLodParam", 288, 1}, {"LightMapParam", 304, 1}};
 inline constexpr Interp kP1042[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Field kF1042[] = {{"SkyDir", 0, 1}, {"SkyCol", 16, 1}, {"GroundCol", 32, 1}, {"DifLghCol", 48, 4}, {"DifLghVec", 112, 4}, {"fvMin", 176, 1}, {"MatAmbCol", 192, 1}, {"MatDifCol", 208, 1}, {"MipmapBias", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"SpecularPow", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP1043[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "LightMapUv"}, {6, "Color"}};
@@ -2530,7 +2530,7 @@ inline constexpr Interp kP1049[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {
 inline constexpr Field kF1049[] = {{"SkyDir", 0, 1}, {"SkyCol", 16, 1}, {"GroundCol", 32, 1}, {"DifLghCol", 48, 4}, {"DifLghVec", 112, 4}, {"fvMin", 176, 1}, {"MatAmbCol", 192, 1}, {"MatDifCol", 208, 1}, {"MipmapBias", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"SpecularPow", 272, 1}, {"ReflectAlpha", 288, 1}};
 inline constexpr Interp kP1050[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1050[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1050[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}};
+inline constexpr Field kF1050[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}};
 inline constexpr Interp kP1051[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Field kF1051[] = {{"SkyDir", 0, 1}, {"SkyCol", 16, 1}, {"GroundCol", 32, 1}, {"DifLghCol", 48, 4}, {"DifLghVec", 112, 4}, {"fvMin", 176, 1}, {"MatAmbCol", 192, 1}, {"MatDifCol", 208, 1}, {"MipmapBias", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"SpecularPow", 272, 1}, {"ChangeColor", 288, 4}};
 inline constexpr Interp kP1052[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
@@ -2545,25 +2545,25 @@ inline constexpr Interp kP1056[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {
 inline constexpr Field kF1056[] = {{"SkyDir", 0, 1}, {"SkyCol", 16, 1}, {"GroundCol", 32, 1}, {"DifLghCol", 48, 4}, {"DifLghVec", 112, 4}, {"fvMin", 176, 1}, {"MatAmbCol", 192, 1}, {"MatDifCol", 208, 1}, {"MipmapBias", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"SpecularPow", 272, 1}, {"ReflectAlpha", 288, 1}};
 inline constexpr Interp kP1057[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1057[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1057[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"ConvScreen", 368, 1}};
+inline constexpr Field kF1057[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"ConvScreen", 288, 1}};
 inline constexpr Interp kP1058[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1058[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1058[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"ConvScreen", 1360, 1}};
+inline constexpr Field kF1058[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"ConvScreen", 1280, 1}};
 inline constexpr Interp kP1059[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1059[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1059[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"SpeLodParam", 1360, 1}, {"ConvScreen", 1376, 1}};
+inline constexpr Field kF1059[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"SpeLodParam", 1280, 1}, {"ConvScreen", 1296, 1}};
 inline constexpr Interp kP1060[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1060[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1060[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"SpeLodParam", 1360, 1}};
+inline constexpr Field kF1060[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"SpeLodParam", 1280, 1}};
 inline constexpr Interp kP1061[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1061[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1061[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}};
+inline constexpr Field kF1061[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}};
 inline constexpr Interp kP1062[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1062[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1062[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"SpeLodParam", 368, 1}, {"ConvScreen", 384, 1}};
+inline constexpr Field kF1062[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"SpeLodParam", 288, 1}, {"ConvScreen", 304, 1}};
 inline constexpr Interp kP1063[] = {{0, "Uv0"}, {1, "View"}, {2, "Normal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Input kI1063[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1063[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"SpeLodParam", 368, 1}};
+inline constexpr Field kF1063[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"SpeLodParam", 288, 1}};
 inline constexpr Interp kP1064[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
 inline constexpr Field kF1064[] = {{"SkyDir", 0, 1}, {"SkyCol", 16, 1}, {"GroundCol", 32, 1}, {"DifLghCol", 48, 4}, {"DifLghVec", 112, 4}, {"fvMin", 176, 1}, {"MatAmbCol", 192, 1}, {"MatDifCol", 208, 1}, {"MipmapBias", 224, 1}, {"SpecularCol", 240, 1}, {"SpecularLev", 256, 1}, {"SpecularPow", 272, 1}, {"ChangeColor", 288, 4}};
 inline constexpr Interp kP1065[] = {{0, "Uv0"}, {1, "View"}, {2, "NegNormal"}, {3, "Tangent"}, {4, "Bitangent"}, {5, "Color"}};
@@ -2580,35 +2580,35 @@ inline constexpr Interp kP1070[] = {{0, "Uv0"}, {1, "LightMapUv"}, {2, "Color"}}
 inline constexpr Field kF1070[] = {{"MipmapBias", 0, 1}, {"LightMapParam", 16, 1}};
 inline constexpr Interp kP1071[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "LightMapUv"}, {3, "Color"}};
 inline constexpr Input kI1071[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1071[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"NoiseParam", 368, 1}};
+inline constexpr Field kF1071[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"NoiseParam", 304, 1}};
 inline constexpr Interp kP1072[] = {{0, "Uv0"}, {1, "LightMapUv"}, {2, "Color"}};
 inline constexpr Input kI1072[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1072[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}};
+inline constexpr Field kF1072[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP1073[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "LightMapUv"}, {3, "Color"}};
 inline constexpr Field kF1073[] = {{"MipmapBias", 0, 1}, {"LightMapParam", 16, 1}, {"Noise", 32, 1}};
 inline constexpr Interp kP1074[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "LightMapUv"}, {3, "Color"}};
 inline constexpr Input kI1074[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1074[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"NoiseParam", 1360, 1}};
+inline constexpr Field kF1074[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"NoiseParam", 1296, 1}};
 inline constexpr Interp kP1075[] = {{0, "Uv0"}, {1, "LightMapUv"}, {2, "Color"}};
 inline constexpr Input kI1075[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1075[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}};
+inline constexpr Field kF1075[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}};
 inline constexpr Interp kP1076[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Input kI1076[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1076[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"LightMapParam", 1360, 1}};
+inline constexpr Field kF1076[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}};
 inline constexpr Interp kP1077[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Field kF1077[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}, {"LightMapParam", 80, 1}};
 inline constexpr Interp kP1078[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Field kF1078[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}, {"LightMapParam", 80, 1}};
 inline constexpr Interp kP1079[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Input kI1079[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1079[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"LightMapParam", 368, 1}};
+inline constexpr Field kF1079[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP1080[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Field kF1080[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}, {"LightMapParam", 80, 1}};
 inline constexpr Interp kP1081[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Field kF1081[] = {{"MipmapBias", 0, 1}};
 inline constexpr Interp kP1082[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI1082[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1082[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}};
+inline constexpr Field kF1082[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}};
 inline constexpr Interp kP1083[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Field kF1083[] = {{"MipmapBias", 0, 1}};
 inline constexpr Interp kP1084[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "Color"}};
@@ -2617,31 +2617,31 @@ inline constexpr Interp kP1085[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "Color"}};
 inline constexpr Field kF1085[] = {{"MipmapBias", 0, 1}, {"Noise", 16, 1}};
 inline constexpr Interp kP1086[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "Color"}};
 inline constexpr Input kI1086[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1086[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"NoiseParam", 352, 1}};
+inline constexpr Field kF1086[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"NoiseParam", 288, 1}};
 inline constexpr Interp kP1087[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "Color"}};
 inline constexpr Input kI1087[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1087[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"ConvScreen", 352, 1}, {"NoiseParam", 368, 1}};
+inline constexpr Field kF1087[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"ConvScreen", 288, 1}, {"NoiseParam", 304, 1}};
 inline constexpr Interp kP1088[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI1088[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1088[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"ConvScreen", 352, 1}};
+inline constexpr Field kF1088[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"ConvScreen", 288, 1}};
 inline constexpr Interp kP1089[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "Color"}};
 inline constexpr Input kI1089[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1089[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"NoiseParam", 1344, 1}};
+inline constexpr Field kF1089[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"NoiseParam", 1280, 1}};
 inline constexpr Interp kP1090[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "Color"}};
 inline constexpr Input kI1090[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1090[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"ConvScreen", 1344, 1}, {"NoiseParam", 1360, 1}};
+inline constexpr Field kF1090[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"ConvScreen", 1280, 1}, {"NoiseParam", 1296, 1}};
 inline constexpr Interp kP1091[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI1091[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1091[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"ConvScreen", 1344, 1}};
+inline constexpr Field kF1091[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"ConvScreen", 1280, 1}};
 inline constexpr Interp kP1092[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1092[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1092[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"ConvScreen", 1360, 1}};
+inline constexpr Field kF1092[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"ConvScreen", 1280, 1}};
 inline constexpr Interp kP1093[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1093[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1093[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}};
+inline constexpr Field kF1093[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}};
 inline constexpr Interp kP1094[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI1094[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1094[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}};
+inline constexpr Field kF1094[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}};
 inline constexpr Interp kP1095[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Field kF1095[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}};
 inline constexpr Interp kP1096[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
@@ -2652,53 +2652,53 @@ inline constexpr Interp kP1098[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, 
 inline constexpr Field kF1098[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}};
 inline constexpr Interp kP1099[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1099[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1099[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"ConvScreen", 368, 1}};
+inline constexpr Field kF1099[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"ConvScreen", 288, 1}};
 inline constexpr Interp kP1100[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Field kF1100[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}};
 inline constexpr Interp kP1101[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Field kF1101[] = {{"MipmapBias", 0, 1}, {"DifLghVec", 16, 1}, {"SpecularCol", 32, 1}, {"SpecularLev", 48, 1}, {"SpecularPow", 64, 1}};
 inline constexpr Interp kP1102[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1102[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1102[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}};
+inline constexpr Field kF1102[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}};
 inline constexpr Interp kP1103[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Field kF1103[] = {{"Noise", 0, 1}, {"LightMapParam", 16, 1}};
 inline constexpr Interp kP1104[] = {{0, "Uv0"}, {1, "NoiseUv"}, {3, "LightProj"}, {4, "LightFade"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Field kF1104[] = {{"Noise", 0, 1}, {"LightMapParam", 16, 1}, {"ShadowPrm", 32, 3}};
 inline constexpr Interp kP1105[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1105[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1105[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"NoiseParam", 368, 1}, {"CameraViewProj", 384, 4}, {"PlaneInv", 448, 4}};
+inline constexpr Field kF1105[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"NoiseParam", 304, 1}, {"CameraViewProj", 320, 4}, {"PlaneInv", 384, 4}};
 inline constexpr Interp kP1106[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Field kF1106[] = {{"Noise", 0, 1}, {"LightMapParam", 16, 1}};
 inline constexpr Interp kP1107[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {3, "LightProj"}, {4, "LightFade"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1107[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1107[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"NoiseParam", 368, 1}, {"CameraViewProj", 384, 4}, {"PlaneInv", 448, 4}, {"ShadowPrm", 512, 2}, {"TexProjLight", 544, 4}, {"ViewLight", 608, 3}};
+inline constexpr Field kF1107[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"NoiseParam", 304, 1}, {"CameraViewProj", 320, 4}, {"PlaneInv", 384, 4}, {"ShadowPrm", 448, 2}, {"TexProjLight", 480, 4}, {"ViewLight", 544, 3}};
 inline constexpr Interp kP1108[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {3, "LightProj"}, {4, "LightFade"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1108[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1108[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"NoiseParam", 1360, 1}, {"CameraViewProj", 1376, 4}, {"PlaneInv", 1440, 4}, {"ShadowPrm", 1504, 2}, {"TexProjLight", 1536, 4}, {"ViewLight", 1600, 3}};
+inline constexpr Field kF1108[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"NoiseParam", 1296, 1}, {"CameraViewProj", 1312, 4}, {"PlaneInv", 1376, 4}, {"ShadowPrm", 1440, 2}, {"TexProjLight", 1472, 4}, {"ViewLight", 1536, 3}};
 inline constexpr Interp kP1109[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "LightMapUv"}, {6, "Color"}};
 inline constexpr Input kI1109[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1109[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"NoiseParam", 1360, 1}, {"CameraViewProj", 1376, 4}, {"PlaneInv", 1440, 4}};
+inline constexpr Field kF1109[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"NoiseParam", 1296, 1}, {"CameraViewProj", 1312, 4}, {"PlaneInv", 1376, 4}};
 inline constexpr Interp kP1110[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "Color"}};
 inline constexpr Field kF1110[] = {{"Noise", 0, 1}};
 inline constexpr Interp kP1111[] = {{0, "Uv0"}, {1, "NoiseUv"}, {3, "LightProj"}, {4, "LightFade"}, {5, "Color"}};
 inline constexpr Field kF1111[] = {{"Noise", 0, 1}, {"ShadowPrm", 16, 3}};
 inline constexpr Interp kP1112[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "Color"}};
 inline constexpr Input kI1112[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1112[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"NoiseParam", 352, 1}, {"CameraViewProj", 368, 4}, {"PlaneInv", 432, 4}};
+inline constexpr Field kF1112[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"NoiseParam", 288, 1}, {"CameraViewProj", 304, 4}, {"PlaneInv", 368, 4}};
 inline constexpr Interp kP1113[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "Color"}};
 inline constexpr Field kF1113[] = {{"Noise", 0, 1}};
 inline constexpr Interp kP1114[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {3, "LightProj"}, {4, "LightFade"}, {5, "Color"}};
 inline constexpr Input kI1114[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1114[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"NoiseParam", 352, 1}, {"CameraViewProj", 368, 4}, {"PlaneInv", 432, 4}, {"ShadowPrm", 496, 2}, {"TexProjLight", 528, 4}, {"ViewLight", 592, 3}};
+inline constexpr Field kF1114[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"NoiseParam", 288, 1}, {"CameraViewProj", 304, 4}, {"PlaneInv", 368, 4}, {"ShadowPrm", 432, 2}, {"TexProjLight", 464, 4}, {"ViewLight", 528, 3}};
 inline constexpr Interp kP1115[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {3, "LightProj"}, {4, "LightFade"}, {5, "Color"}};
 inline constexpr Input kI1115[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1115[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"NoiseParam", 1344, 1}, {"CameraViewProj", 1360, 4}, {"PlaneInv", 1424, 4}, {"ShadowPrm", 1488, 2}, {"TexProjLight", 1520, 4}, {"ViewLight", 1584, 3}};
+inline constexpr Field kF1115[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"NoiseParam", 1280, 1}, {"CameraViewProj", 1296, 4}, {"PlaneInv", 1360, 4}, {"ShadowPrm", 1424, 2}, {"TexProjLight", 1456, 4}, {"ViewLight", 1520, 3}};
 inline constexpr Interp kP1116[] = {{0, "Uv0"}, {1, "NoiseUv"}, {2, "ScreenProj"}, {5, "Color"}};
 inline constexpr Input kI1116[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1116[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"NoiseParam", 1344, 1}, {"CameraViewProj", 1360, 4}, {"PlaneInv", 1424, 4}};
+inline constexpr Field kF1116[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"NoiseParam", 1280, 1}, {"CameraViewProj", 1296, 4}, {"PlaneInv", 1360, 4}};
 inline constexpr Interp kP1117[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Input kI1117[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1117[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"LightMapParam", 1360, 1}};
+inline constexpr Field kF1117[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}};
 inline constexpr Interp kP1118[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Field kF1118[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"SpecularPow", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP1119[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
@@ -2713,7 +2713,7 @@ inline constexpr Interp kP1123[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, 
 inline constexpr Field kF1123[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"SpecularPow", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP1124[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Input kI1124[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1124[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"LightMapParam", 368, 1}};
+inline constexpr Field kF1124[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}};
 inline constexpr Interp kP1125[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Field kF1125[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"SpecularPow", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP1126[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "LightMapUv"}, {4, "Color"}};
@@ -2722,10 +2722,10 @@ inline constexpr Interp kP1127[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, 
 inline constexpr Field kF1127[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"SpecularPow", 80, 1}, {"LightMapParam", 96, 1}};
 inline constexpr Interp kP1128[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1128[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1128[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}, {"ConvScreen", 1360, 1}};
+inline constexpr Field kF1128[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"ConvScreen", 1280, 1}};
 inline constexpr Interp kP1129[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1129[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1129[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"EyePos", 1344, 1}};
+inline constexpr Field kF1129[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}};
 inline constexpr Interp kP1130[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Field kF1130[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"ChangeColor", 32, 4}, {"DifLghVec", 96, 1}, {"SpecularCol", 112, 1}, {"SpecularLev", 128, 1}, {"SpecularPow", 144, 1}};
 inline constexpr Interp kP1131[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
@@ -2752,7 +2752,7 @@ inline constexpr Interp kP1141[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, 
 inline constexpr Field kF1141[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"SpecularPow", 80, 1}};
 inline constexpr Interp kP1142[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1142[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1142[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}, {"ConvScreen", 368, 1}};
+inline constexpr Field kF1142[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"ConvScreen", 288, 1}};
 inline constexpr Interp kP1143[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Field kF1143[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"ChangeColor", 32, 4}, {"DifLghVec", 96, 1}, {"SpecularCol", 112, 1}, {"SpecularLev", 128, 1}, {"SpecularPow", 144, 1}};
 inline constexpr Interp kP1144[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
@@ -2767,33 +2767,33 @@ inline constexpr Interp kP1148[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, 
 inline constexpr Field kF1148[] = {{"MipmapBias", 0, 1}, {"ReflectAlpha", 16, 1}, {"DifLghVec", 32, 1}, {"SpecularCol", 48, 1}, {"SpecularLev", 64, 1}, {"SpecularPow", 80, 1}};
 inline constexpr Interp kP1149[] = {{0, "Uv0"}, {1, "Normal"}, {2, "View"}, {3, "Color"}};
 inline constexpr Input kI1149[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1149[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"EyePos", 352, 1}};
+inline constexpr Field kF1149[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}};
 inline constexpr Interp kP1150[] = {{0, "Uv0"}, {1, "LightMapUv"}, {2, "Color"}};
 inline constexpr Field kF1150[] = {{"LightMapParam", 0, 1}};
 inline constexpr Interp kP1151[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "LightMapUv"}, {3, "Color"}};
 inline constexpr Input kI1151[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1151[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF1151[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP1152[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Input kI1152[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1152[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF1152[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP1153[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "LightMapUv"}, {5, "Color"}};
 inline constexpr Input kI1153[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1153[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF1153[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP1154[] = {{0, "Uv0"}, {1, "LightMapUv"}, {2, "Color"}};
 inline constexpr Input kI1154[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1154[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"LightMapParam", 352, 1}, {"Time", 368, 1}, {"UVScroll0", 384, 1}, {"UVScroll1", 400, 1}};
+inline constexpr Field kF1154[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"LightMapParam", 288, 1}, {"Time", 304, 1}, {"UVScroll0", 320, 1}, {"UVScroll1", 336, 1}};
 inline constexpr Interp kP1155[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "LightMapUv"}, {3, "Color"}};
 inline constexpr Input kI1155[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1155[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"Time", 1360, 1}, {"UVScroll0", 1376, 1}, {"UVScroll1", 1392, 1}};
+inline constexpr Field kF1155[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"Time", 1296, 1}, {"UVScroll0", 1312, 1}, {"UVScroll1", 1328, 1}};
 inline constexpr Interp kP1156[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "LightMapUv"}, {4, "Color"}};
 inline constexpr Input kI1156[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1156[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"Time", 1360, 1}, {"UVScroll0", 1376, 1}, {"UVScroll1", 1392, 1}};
+inline constexpr Field kF1156[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"Time", 1296, 1}, {"UVScroll0", 1312, 1}, {"UVScroll1", 1328, 1}};
 inline constexpr Interp kP1157[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "LightMapUv"}, {5, "Color"}};
 inline constexpr Input kI1157[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1157[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"Time", 1360, 1}, {"UVScroll0", 1376, 1}, {"UVScroll1", 1392, 1}};
+inline constexpr Field kF1157[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"Time", 1296, 1}, {"UVScroll0", 1312, 1}, {"UVScroll1", 1328, 1}};
 inline constexpr Interp kP1158[] = {{0, "Uv0"}, {1, "LightMapUv"}, {2, "Color"}};
 inline constexpr Input kI1158[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1158[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"LightMapParam", 1344, 1}, {"Time", 1360, 1}, {"UVScroll0", 1376, 1}, {"UVScroll1", 1392, 1}};
+inline constexpr Field kF1158[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"LightMapParam", 1280, 1}, {"Time", 1296, 1}, {"UVScroll0", 1312, 1}, {"UVScroll1", 1328, 1}};
 inline constexpr Interp kP1159[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "LightMapUv"}, {3, "Color"}};
 inline constexpr Field kF1159[] = {{"LightMapParam", 0, 1}};
 inline constexpr Interp kP1160[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "LightMapUv"}, {4, "Color"}};
@@ -2803,31 +2803,31 @@ inline constexpr Field kF1161[] = {{"LightMapParam", 0, 1}};
 inline constexpr Interp kP1162[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Interp kP1163[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI1163[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1163[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"Time", 352, 1}, {"UVScroll0", 368, 1}, {"UVScroll1", 384, 1}};
+inline constexpr Field kF1163[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"Time", 288, 1}, {"UVScroll0", 304, 1}, {"UVScroll1", 320, 1}};
 inline constexpr Interp kP1164[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI1164[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1164[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"Time", 1344, 1}, {"UVScroll0", 1360, 1}, {"UVScroll1", 1376, 1}};
+inline constexpr Field kF1164[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"Time", 1280, 1}, {"UVScroll0", 1296, 1}, {"UVScroll1", 1312, 1}};
 inline constexpr Interp kP1165[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Input kI1165[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1165[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"Time", 1344, 1}, {"UVScroll0", 1360, 1}, {"UVScroll1", 1376, 1}};
+inline constexpr Field kF1165[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"Time", 1280, 1}, {"UVScroll0", 1296, 1}, {"UVScroll1", 1312, 1}};
 inline constexpr Interp kP1166[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Input kI1166[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1166[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"Time", 1344, 1}, {"UVScroll0", 1360, 1}, {"UVScroll1", 1376, 1}};
+inline constexpr Field kF1166[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"Time", 1280, 1}, {"UVScroll0", 1296, 1}, {"UVScroll1", 1312, 1}};
 inline constexpr Interp kP1167[] = {{0, "Uv0"}, {1, "Color"}};
 inline constexpr Input kI1167[] = {{0, 4, "inPosition"}, {1, 4, "inWeights"}, {2, 4, "inBoneIds"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1167[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 63}, {"Bools", 1072, 2}, {"SkyDir", 1104, 1}, {"SkyCol", 1120, 1}, {"GroundCol", 1136, 1}, {"DifLghCol", 1152, 4}, {"DifLghVec", 1216, 4}, {"fvMin", 1280, 1}, {"MatAmbCol", 1296, 1}, {"MatDifCol", 1312, 1}, {"MdlAlpha", 1328, 1}, {"Time", 1344, 1}, {"UVScroll0", 1360, 1}, {"UVScroll1", 1376, 1}};
+inline constexpr Field kF1167[] = {{"WorldMatrixArray", 0, 63}, {"Bools", 1008, 2}, {"SkyDir", 1040, 1}, {"SkyCol", 1056, 1}, {"GroundCol", 1072, 1}, {"DifLghCol", 1088, 4}, {"DifLghVec", 1152, 4}, {"fvMin", 1216, 1}, {"MatAmbCol", 1232, 1}, {"MatDifCol", 1248, 1}, {"MdlAlpha", 1264, 1}, {"Time", 1280, 1}, {"UVScroll0", 1296, 1}, {"UVScroll1", 1312, 1}};
 inline constexpr Interp kP1168[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Interp kP1169[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Color"}};
 inline constexpr Input kI1169[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1169[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"Time", 352, 1}, {"UVScroll0", 368, 1}, {"UVScroll1", 384, 1}};
+inline constexpr Field kF1169[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"Time", 288, 1}, {"UVScroll0", 304, 1}, {"UVScroll1", 320, 1}};
 inline constexpr Interp kP1170[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Interp kP1171[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Color"}};
 inline constexpr Input kI1171[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1171[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"Time", 352, 1}, {"UVScroll0", 368, 1}, {"UVScroll1", 384, 1}};
+inline constexpr Field kF1171[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"Time", 288, 1}, {"UVScroll0", 304, 1}, {"UVScroll1", 320, 1}};
 inline constexpr Interp kP1172[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Interp kP1173[] = {{0, "Uv0"}, {1, "Uv1"}, {2, "Uv2"}, {3, "Uv3"}, {4, "Color"}};
 inline constexpr Input kI1173[] = {{0, 4, "inPosition"}, {3, 3, "inNormal"}, {4, 4, "inColor"}, {5, 2, "inUv"}};
-inline constexpr Field kF1173[] = {{"ViewProj", 0, 4}, {"WorldMatrixArray", 64, 3}, {"SkyDir", 112, 1}, {"SkyCol", 128, 1}, {"GroundCol", 144, 1}, {"DifLghCol", 160, 4}, {"DifLghVec", 224, 4}, {"fvMin", 288, 1}, {"MatAmbCol", 304, 1}, {"MatDifCol", 320, 1}, {"MdlAlpha", 336, 1}, {"Time", 352, 1}, {"UVScroll0", 368, 1}, {"UVScroll1", 384, 1}};
+inline constexpr Field kF1173[] = {{"WorldMatrixArray", 0, 3}, {"SkyDir", 48, 1}, {"SkyCol", 64, 1}, {"GroundCol", 80, 1}, {"DifLghCol", 96, 4}, {"DifLghVec", 160, 4}, {"fvMin", 224, 1}, {"MatAmbCol", 240, 1}, {"MatDifCol", 256, 1}, {"MdlAlpha", 272, 1}, {"Time", 288, 1}, {"UVScroll0", 304, 1}, {"UVScroll1", 320, 1}};
 inline constexpr Interp kP1174[] = {{0, "vTexCoord"}};
 inline constexpr Input kI1174[] = {{0, 4, "inPosition"}, {1, 2, "inTexCoord"}};
 inline constexpr Interp kP1175[] = {{0, "TexCoord"}};
@@ -3014,128 +3014,128 @@ inline constexpr VariantTable kTables[] = {
   {"yAudience_normal_map_specular_fragment", nullptr, 0, kF47, 11, kP47, 6, "FX_NORMAL_MAP FX_SPECULAR"},
   {"yAudience_normal_map_specular_lm_pixel_fragment", nullptr, 0, kF48, 12, kP48, 6, "FX_NORMAL_MAP FX_SPECULAR FX_LM_PIXEL"},
   {"yBG_BumpMapLM_base_fragment", nullptr, 0, kF49, 13, kP49, 7, ""},
-  {"yBG_BumpMapLM_base_vertex", kI50, 4, kF50, 7, kP50, 9, ""},
+  {"yBG_BumpMapLM_base_vertex", kI50, 4, kF50, 5, kP50, 9, ""},
   {"yBG_BumpMapLM_shadow_fragment", nullptr, 0, kF51, 15, kP51, 8, "FX_SHADOW"},
   {"yBG_BumpMapLM_shadow_spec_bump_alpha_fragment", nullptr, 0, kF52, 15, kP52, 8, "FX_SHADOW FX_SPEC_BUMP_ALPHA"},
-  {"yBG_BumpMapLM_shadow_spec_fade_vertex", kI53, 4, kF53, 10, kP53, 9, "FX_SHADOW FX_SPEC_FADE"},
-  {"yBG_BumpMapLM_shadow_spec_fade_vertex_lm_vertex", kI54, 4, kF54, 10, kP54, 9, "FX_SHADOW FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_BumpMapLM_shadow_spec_fade_vertex", kI53, 4, kF53, 8, kP53, 9, "FX_SHADOW FX_SPEC_FADE"},
+  {"yBG_BumpMapLM_shadow_spec_fade_vertex_lm_vertex", kI54, 4, kF54, 8, kP54, 9, "FX_SHADOW FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_BumpMapLM_shadow_spec_map_alpha_out_fragment", nullptr, 0, kF55, 15, kP55, 8, "FX_SHADOW FX_SPEC_MAP FX_ALPHA_OUT"},
-  {"yBG_BumpMapLM_shadow_vertex", kI56, 4, kF56, 9, kP56, 9, "FX_SHADOW"},
-  {"yBG_BumpMapLM_shadow_vertex_lm_vertex", kI57, 4, kF57, 9, kP57, 9, "FX_SHADOW FX_VERTEX_LM"},
+  {"yBG_BumpMapLM_shadow_vertex", kI56, 4, kF56, 7, kP56, 9, "FX_SHADOW"},
+  {"yBG_BumpMapLM_shadow_vertex_lm_vertex", kI57, 4, kF57, 7, kP57, 9, "FX_SHADOW FX_VERTEX_LM"},
   {"yBG_BumpMapLM_spec_bump_alpha_fragment", nullptr, 0, kF58, 13, kP58, 7, "FX_SPEC_BUMP_ALPHA"},
-  {"yBG_BumpMapLM_spec_fade_vertex", kI59, 4, kF59, 8, kP59, 9, "FX_SPEC_FADE"},
-  {"yBG_BumpMapLM_spec_fade_vertex_lm_vertex", kI60, 4, kF60, 8, kP60, 9, "FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_BumpMapLM_spec_fade_vertex", kI59, 4, kF59, 6, kP59, 9, "FX_SPEC_FADE"},
+  {"yBG_BumpMapLM_spec_fade_vertex_lm_vertex", kI60, 4, kF60, 6, kP60, 9, "FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_BumpMapLM_spec_map_alpha_out_fragment", nullptr, 0, kF61, 13, kP61, 7, "FX_SPEC_MAP FX_ALPHA_OUT"},
-  {"yBG_BumpMapLM_vertex_lm_vertex", kI62, 4, kF62, 7, kP62, 9, "FX_VERTEX_LM"},
+  {"yBG_BumpMapLM_vertex_lm_vertex", kI62, 4, kF62, 5, kP62, 9, "FX_VERTEX_LM"},
   {"yBG_BumpMap_base_fragment", nullptr, 0, kF63, 12, kP63, 6, ""},
-  {"yBG_BumpMap_base_vertex", kI64, 4, kF64, 6, kP64, 8, ""},
+  {"yBG_BumpMap_base_vertex", kI64, 4, kF64, 4, kP64, 8, ""},
   {"yBG_BumpMap_shadow_fragment", nullptr, 0, kF65, 14, kP65, 7, "FX_SHADOW"},
   {"yBG_BumpMap_shadow_spec_bump_alpha_fragment", nullptr, 0, kF66, 14, kP66, 7, "FX_SHADOW FX_SPEC_BUMP_ALPHA"},
-  {"yBG_BumpMap_shadow_spec_fade_vertex", kI67, 4, kF67, 9, kP67, 8, "FX_SHADOW FX_SPEC_FADE"},
-  {"yBG_BumpMap_shadow_spec_fade_vertex_lm_vertex", kI68, 4, kF68, 10, kP68, 8, "FX_SHADOW FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_BumpMap_shadow_spec_fade_vertex", kI67, 4, kF67, 7, kP67, 8, "FX_SHADOW FX_SPEC_FADE"},
+  {"yBG_BumpMap_shadow_spec_fade_vertex_lm_vertex", kI68, 4, kF68, 8, kP68, 8, "FX_SHADOW FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_BumpMap_shadow_spec_map_alpha_out_fragment", nullptr, 0, kF69, 14, kP69, 7, "FX_SHADOW FX_SPEC_MAP FX_ALPHA_OUT"},
-  {"yBG_BumpMap_shadow_vertex", kI70, 4, kF70, 8, kP70, 8, "FX_SHADOW"},
-  {"yBG_BumpMap_shadow_vertex_lm_vertex", kI71, 4, kF71, 9, kP71, 8, "FX_SHADOW FX_VERTEX_LM"},
+  {"yBG_BumpMap_shadow_vertex", kI70, 4, kF70, 6, kP70, 8, "FX_SHADOW"},
+  {"yBG_BumpMap_shadow_vertex_lm_vertex", kI71, 4, kF71, 7, kP71, 8, "FX_SHADOW FX_VERTEX_LM"},
   {"yBG_BumpMap_spec_bump_alpha_fragment", nullptr, 0, kF72, 12, kP72, 6, "FX_SPEC_BUMP_ALPHA"},
-  {"yBG_BumpMap_spec_fade_vertex", kI73, 4, kF73, 7, kP73, 8, "FX_SPEC_FADE"},
-  {"yBG_BumpMap_spec_fade_vertex_lm_vertex", kI74, 4, kF74, 8, kP74, 8, "FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_BumpMap_spec_fade_vertex", kI73, 4, kF73, 5, kP73, 8, "FX_SPEC_FADE"},
+  {"yBG_BumpMap_spec_fade_vertex_lm_vertex", kI74, 4, kF74, 6, kP74, 8, "FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_BumpMap_spec_map_alpha_out_fragment", nullptr, 0, kF75, 12, kP75, 6, "FX_SPEC_MAP FX_ALPHA_OUT"},
-  {"yBG_BumpMap_vertex_lm_vertex", kI76, 4, kF76, 7, kP76, 8, "FX_VERTEX_LM"},
+  {"yBG_BumpMap_vertex_lm_vertex", kI76, 4, kF76, 5, kP76, 8, "FX_VERTEX_LM"},
   {"yBG_DefaultLM_base_fragment", nullptr, 0, kF77, 2, kP77, 3, ""},
-  {"yBG_DefaultLM_base_vertex", kI78, 4, kF78, 12, kP78, 5, ""},
-  {"yBG_DefaultLM_edge_fade_vertex", kI79, 4, kF79, 13, kP79, 5, "FX_EDGE_FADE"},
+  {"yBG_DefaultLM_base_vertex", kI78, 4, kF78, 11, kP78, 5, ""},
+  {"yBG_DefaultLM_edge_fade_vertex", kI79, 4, kF79, 11, kP79, 5, "FX_EDGE_FADE"},
   {"yBG_DefaultLM_noise_fragment", nullptr, 0, kF80, 3, kP80, 4, "FX_NOISE"},
-  {"yBG_DefaultLM_noise_vertex", kI81, 4, kF81, 13, kP81, 6, "FX_NOISE"},
-  {"yBG_DefaultLM_noise_vertex_lm_vertex", kI82, 4, kF82, 13, kP82, 6, "FX_NOISE FX_VERTEX_LM"},
-  {"yBG_DefaultLM_shadow_edge_fade_vertex", kI83, 4, kF83, 16, kP83, 5, "FX_SHADOW FX_EDGE_FADE"},
+  {"yBG_DefaultLM_noise_vertex", kI81, 4, kF81, 12, kP81, 6, "FX_NOISE"},
+  {"yBG_DefaultLM_noise_vertex_lm_vertex", kI82, 4, kF82, 12, kP82, 6, "FX_NOISE FX_VERTEX_LM"},
+  {"yBG_DefaultLM_shadow_edge_fade_vertex", kI83, 4, kF83, 14, kP83, 5, "FX_SHADOW FX_EDGE_FADE"},
   {"yBG_DefaultLM_shadow_fragment", nullptr, 0, kF84, 3, kP84, 5, "FX_SHADOW"},
   {"yBG_DefaultLM_shadow_noise_fragment", nullptr, 0, kF85, 4, kP85, 6, "FX_SHADOW FX_NOISE"},
-  {"yBG_DefaultLM_shadow_noise_vertex", kI86, 4, kF86, 16, kP86, 6, "FX_SHADOW FX_NOISE"},
-  {"yBG_DefaultLM_shadow_noise_vertex_lm_vertex", kI87, 4, kF87, 16, kP87, 6, "FX_SHADOW FX_NOISE FX_VERTEX_LM"},
+  {"yBG_DefaultLM_shadow_noise_vertex", kI86, 4, kF86, 15, kP86, 6, "FX_SHADOW FX_NOISE"},
+  {"yBG_DefaultLM_shadow_noise_vertex_lm_vertex", kI87, 4, kF87, 15, kP87, 6, "FX_SHADOW FX_NOISE FX_VERTEX_LM"},
   {"yBG_DefaultLM_shadow_specular_alpha_spec_fragment", nullptr, 0, kF88, 7, kP88, 7, "FX_SHADOW FX_SPECULAR FX_ALPHA_SPEC"},
   {"yBG_DefaultLM_shadow_specular_fragment", nullptr, 0, kF89, 7, kP89, 7, "FX_SHADOW FX_SPECULAR"},
-  {"yBG_DefaultLM_shadow_specular_spec_fade_vertex", kI90, 4, kF90, 17, kP90, 7, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE"},
-  {"yBG_DefaultLM_shadow_specular_spec_fade_vertex_lm_vertex", kI91, 4, kF91, 17, kP91, 7, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_DefaultLM_shadow_specular_spec_fade_vertex", kI90, 4, kF90, 15, kP90, 7, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE"},
+  {"yBG_DefaultLM_shadow_specular_spec_fade_vertex_lm_vertex", kI91, 4, kF91, 15, kP91, 7, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_DefaultLM_shadow_specular_spec_map_fragment", nullptr, 0, kF92, 7, kP92, 7, "FX_SHADOW FX_SPECULAR FX_SPEC_MAP"},
-  {"yBG_DefaultLM_shadow_specular_vertex", kI93, 4, kF93, 16, kP93, 7, "FX_SHADOW FX_SPECULAR"},
-  {"yBG_DefaultLM_shadow_specular_vertex_lm_vertex", kI94, 4, kF94, 16, kP94, 7, "FX_SHADOW FX_SPECULAR FX_VERTEX_LM"},
-  {"yBG_DefaultLM_shadow_vertex", kI95, 4, kF95, 15, kP95, 5, "FX_SHADOW"},
-  {"yBG_DefaultLM_shadow_vertex_lm_vertex", kI96, 4, kF96, 15, kP96, 5, "FX_SHADOW FX_VERTEX_LM"},
+  {"yBG_DefaultLM_shadow_specular_vertex", kI93, 4, kF93, 14, kP93, 7, "FX_SHADOW FX_SPECULAR"},
+  {"yBG_DefaultLM_shadow_specular_vertex_lm_vertex", kI94, 4, kF94, 14, kP94, 7, "FX_SHADOW FX_SPECULAR FX_VERTEX_LM"},
+  {"yBG_DefaultLM_shadow_vertex", kI95, 4, kF95, 14, kP95, 5, "FX_SHADOW"},
+  {"yBG_DefaultLM_shadow_vertex_lm_vertex", kI96, 4, kF96, 14, kP96, 5, "FX_SHADOW FX_VERTEX_LM"},
   {"yBG_DefaultLM_specular_alpha_spec_fragment", nullptr, 0, kF97, 6, kP97, 5, "FX_SPECULAR FX_ALPHA_SPEC"},
   {"yBG_DefaultLM_specular_fragment", nullptr, 0, kF98, 6, kP98, 5, "FX_SPECULAR"},
-  {"yBG_DefaultLM_specular_spec_fade_vertex", kI99, 4, kF99, 14, kP99, 7, "FX_SPECULAR FX_SPEC_FADE"},
-  {"yBG_DefaultLM_specular_spec_fade_vertex_lm_vertex", kI100, 4, kF100, 14, kP100, 7, "FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_DefaultLM_specular_spec_fade_vertex", kI99, 4, kF99, 12, kP99, 7, "FX_SPECULAR FX_SPEC_FADE"},
+  {"yBG_DefaultLM_specular_spec_fade_vertex_lm_vertex", kI100, 4, kF100, 12, kP100, 7, "FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_DefaultLM_specular_spec_map_fragment", nullptr, 0, kF101, 6, kP101, 5, "FX_SPECULAR FX_SPEC_MAP"},
-  {"yBG_DefaultLM_specular_vertex", kI102, 4, kF102, 13, kP102, 7, "FX_SPECULAR"},
-  {"yBG_DefaultLM_specular_vertex_lm_vertex", kI103, 4, kF103, 13, kP103, 7, "FX_SPECULAR FX_VERTEX_LM"},
-  {"yBG_DefaultLM_vertex_lm_vertex", kI104, 4, kF104, 12, kP104, 5, "FX_VERTEX_LM"},
+  {"yBG_DefaultLM_specular_vertex", kI102, 4, kF102, 11, kP102, 7, "FX_SPECULAR"},
+  {"yBG_DefaultLM_specular_vertex_lm_vertex", kI103, 4, kF103, 11, kP103, 7, "FX_SPECULAR FX_VERTEX_LM"},
+  {"yBG_DefaultLM_vertex_lm_vertex", kI104, 4, kF104, 11, kP104, 5, "FX_VERTEX_LM"},
   {"yBG_Default_base_fragment", nullptr, 0, kF105, 2, kP105, 2, ""},
-  {"yBG_Default_base_vertex", kI106, 4, kF106, 12, kP106, 4, ""},
-  {"yBG_Default_conv_screen_edge_fade_vertex", kI107, 4, kF107, 14, kP107, 4, "FX_CONV_SCREEN FX_EDGE_FADE"},
-  {"yBG_Default_conv_screen_vertex", kI108, 4, kF108, 13, kP108, 4, "FX_CONV_SCREEN"},
-  {"yBG_Default_edge_fade_vertex", kI109, 4, kF109, 13, kP109, 4, "FX_EDGE_FADE"},
-  {"yBG_Default_noise_conv_screen_vertex", kI110, 4, kF110, 14, kP110, 5, "FX_NOISE FX_CONV_SCREEN"},
+  {"yBG_Default_base_vertex", kI106, 4, kF106, 11, kP106, 4, ""},
+  {"yBG_Default_conv_screen_edge_fade_vertex", kI107, 4, kF107, 12, kP107, 4, "FX_CONV_SCREEN FX_EDGE_FADE"},
+  {"yBG_Default_conv_screen_vertex", kI108, 4, kF108, 12, kP108, 4, "FX_CONV_SCREEN"},
+  {"yBG_Default_edge_fade_vertex", kI109, 4, kF109, 11, kP109, 4, "FX_EDGE_FADE"},
+  {"yBG_Default_noise_conv_screen_vertex", kI110, 4, kF110, 13, kP110, 5, "FX_NOISE FX_CONV_SCREEN"},
   {"yBG_Default_noise_fragment", nullptr, 0, kF111, 3, kP111, 3, "FX_NOISE"},
   {"yBG_Default_noise_overlay_fragment", nullptr, 0, kF112, 3, kP112, 3, "FX_NOISE FX_OVERLAY"},
-  {"yBG_Default_noise_vertex", kI113, 4, kF113, 13, kP113, 5, "FX_NOISE"},
-  {"yBG_Default_noise_vertex_lm_conv_screen_vertex", kI114, 4, kF114, 14, kP114, 5, "FX_NOISE FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_noise_vertex_lm_vertex", kI115, 4, kF115, 13, kP115, 5, "FX_NOISE FX_VERTEX_LM"},
+  {"yBG_Default_noise_vertex", kI113, 4, kF113, 12, kP113, 5, "FX_NOISE"},
+  {"yBG_Default_noise_vertex_lm_conv_screen_vertex", kI114, 4, kF114, 13, kP114, 5, "FX_NOISE FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_noise_vertex_lm_vertex", kI115, 4, kF115, 12, kP115, 5, "FX_NOISE FX_VERTEX_LM"},
   {"yBG_Default_overlay_fragment", nullptr, 0, kF116, 2, kP116, 2, "FX_OVERLAY"},
-  {"yBG_Default_shadow_conv_screen_edge_fade_vertex", kI117, 4, kF117, 17, kP117, 4, "FX_SHADOW FX_CONV_SCREEN FX_EDGE_FADE"},
-  {"yBG_Default_shadow_conv_screen_vertex", kI118, 4, kF118, 16, kP118, 4, "FX_SHADOW FX_CONV_SCREEN"},
-  {"yBG_Default_shadow_edge_fade_vertex", kI119, 4, kF119, 16, kP119, 4, "FX_SHADOW FX_EDGE_FADE"},
+  {"yBG_Default_shadow_conv_screen_edge_fade_vertex", kI117, 4, kF117, 15, kP117, 4, "FX_SHADOW FX_CONV_SCREEN FX_EDGE_FADE"},
+  {"yBG_Default_shadow_conv_screen_vertex", kI118, 4, kF118, 15, kP118, 4, "FX_SHADOW FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_edge_fade_vertex", kI119, 4, kF119, 14, kP119, 4, "FX_SHADOW FX_EDGE_FADE"},
   {"yBG_Default_shadow_fragment", nullptr, 0, kF120, 3, kP120, 4, "FX_SHADOW"},
-  {"yBG_Default_shadow_noise_conv_screen_vertex", kI121, 4, kF121, 17, kP121, 5, "FX_SHADOW FX_NOISE FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_noise_conv_screen_vertex", kI121, 4, kF121, 16, kP121, 5, "FX_SHADOW FX_NOISE FX_CONV_SCREEN"},
   {"yBG_Default_shadow_noise_fragment", nullptr, 0, kF122, 4, kP122, 5, "FX_SHADOW FX_NOISE"},
   {"yBG_Default_shadow_noise_overlay_fragment", nullptr, 0, kF123, 4, kP123, 5, "FX_SHADOW FX_NOISE FX_OVERLAY"},
-  {"yBG_Default_shadow_noise_vertex", kI124, 4, kF124, 16, kP124, 5, "FX_SHADOW FX_NOISE"},
-  {"yBG_Default_shadow_noise_vertex_lm_conv_screen_vertex", kI125, 4, kF125, 17, kP125, 5, "FX_SHADOW FX_NOISE FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_shadow_noise_vertex_lm_vertex", kI126, 4, kF126, 16, kP126, 5, "FX_SHADOW FX_NOISE FX_VERTEX_LM"},
+  {"yBG_Default_shadow_noise_vertex", kI124, 4, kF124, 15, kP124, 5, "FX_SHADOW FX_NOISE"},
+  {"yBG_Default_shadow_noise_vertex_lm_conv_screen_vertex", kI125, 4, kF125, 16, kP125, 5, "FX_SHADOW FX_NOISE FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_noise_vertex_lm_vertex", kI126, 4, kF126, 15, kP126, 5, "FX_SHADOW FX_NOISE FX_VERTEX_LM"},
   {"yBG_Default_shadow_overlay_fragment", nullptr, 0, kF127, 3, kP127, 4, "FX_SHADOW FX_OVERLAY"},
   {"yBG_Default_shadow_specular_alpha_spec_fragment", nullptr, 0, kF128, 7, kP128, 6, "FX_SHADOW FX_SPECULAR FX_ALPHA_SPEC"},
   {"yBG_Default_shadow_specular_alpha_spec_overlay_fragment", nullptr, 0, kF129, 7, kP129, 6, "FX_SHADOW FX_SPECULAR FX_ALPHA_SPEC FX_OVERLAY"},
-  {"yBG_Default_shadow_specular_conv_screen_vertex", kI130, 4, kF130, 17, kP130, 6, "FX_SHADOW FX_SPECULAR FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_specular_conv_screen_vertex", kI130, 4, kF130, 15, kP130, 6, "FX_SHADOW FX_SPECULAR FX_CONV_SCREEN"},
   {"yBG_Default_shadow_specular_fragment", nullptr, 0, kF131, 7, kP131, 6, "FX_SHADOW FX_SPECULAR"},
   {"yBG_Default_shadow_specular_overlay_fragment", nullptr, 0, kF132, 7, kP132, 6, "FX_SHADOW FX_SPECULAR FX_OVERLAY"},
-  {"yBG_Default_shadow_specular_spec_fade_conv_screen_vertex", kI133, 4, kF133, 18, kP133, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_CONV_SCREEN"},
-  {"yBG_Default_shadow_specular_spec_fade_vertex", kI134, 4, kF134, 17, kP134, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE"},
-  {"yBG_Default_shadow_specular_spec_fade_vertex_lm_conv_screen_vertex", kI135, 4, kF135, 18, kP135, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_shadow_specular_spec_fade_vertex_lm_vertex", kI136, 4, kF136, 17, kP136, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_Default_shadow_specular_spec_fade_conv_screen_vertex", kI133, 4, kF133, 16, kP133, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_specular_spec_fade_vertex", kI134, 4, kF134, 15, kP134, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE"},
+  {"yBG_Default_shadow_specular_spec_fade_vertex_lm_conv_screen_vertex", kI135, 4, kF135, 16, kP135, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_specular_spec_fade_vertex_lm_vertex", kI136, 4, kF136, 15, kP136, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_Default_shadow_specular_spec_map_fragment", nullptr, 0, kF137, 7, kP137, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_MAP"},
   {"yBG_Default_shadow_specular_spec_map_overlay_fragment", nullptr, 0, kF138, 7, kP138, 6, "FX_SHADOW FX_SPECULAR FX_SPEC_MAP FX_OVERLAY"},
-  {"yBG_Default_shadow_specular_vertex", kI139, 4, kF139, 16, kP139, 6, "FX_SHADOW FX_SPECULAR"},
-  {"yBG_Default_shadow_specular_vertex_lm_conv_screen_vertex", kI140, 4, kF140, 17, kP140, 6, "FX_SHADOW FX_SPECULAR FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_shadow_specular_vertex_lm_vertex", kI141, 4, kF141, 16, kP141, 6, "FX_SHADOW FX_SPECULAR FX_VERTEX_LM"},
-  {"yBG_Default_shadow_vertex", kI142, 4, kF142, 15, kP142, 4, "FX_SHADOW"},
-  {"yBG_Default_shadow_vertex_lm_conv_screen_vertex", kI143, 4, kF143, 16, kP143, 4, "FX_SHADOW FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_shadow_vertex_lm_vertex", kI144, 4, kF144, 15, kP144, 4, "FX_SHADOW FX_VERTEX_LM"},
+  {"yBG_Default_shadow_specular_vertex", kI139, 4, kF139, 14, kP139, 6, "FX_SHADOW FX_SPECULAR"},
+  {"yBG_Default_shadow_specular_vertex_lm_conv_screen_vertex", kI140, 4, kF140, 15, kP140, 6, "FX_SHADOW FX_SPECULAR FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_specular_vertex_lm_vertex", kI141, 4, kF141, 14, kP141, 6, "FX_SHADOW FX_SPECULAR FX_VERTEX_LM"},
+  {"yBG_Default_shadow_vertex", kI142, 4, kF142, 14, kP142, 4, "FX_SHADOW"},
+  {"yBG_Default_shadow_vertex_lm_conv_screen_vertex", kI143, 4, kF143, 15, kP143, 4, "FX_SHADOW FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_shadow_vertex_lm_vertex", kI144, 4, kF144, 14, kP144, 4, "FX_SHADOW FX_VERTEX_LM"},
   {"yBG_Default_specular_alpha_spec_fragment", nullptr, 0, kF145, 6, kP145, 4, "FX_SPECULAR FX_ALPHA_SPEC"},
   {"yBG_Default_specular_alpha_spec_overlay_fragment", nullptr, 0, kF146, 6, kP146, 4, "FX_SPECULAR FX_ALPHA_SPEC FX_OVERLAY"},
-  {"yBG_Default_specular_conv_screen_vertex", kI147, 4, kF147, 14, kP147, 6, "FX_SPECULAR FX_CONV_SCREEN"},
+  {"yBG_Default_specular_conv_screen_vertex", kI147, 4, kF147, 12, kP147, 6, "FX_SPECULAR FX_CONV_SCREEN"},
   {"yBG_Default_specular_fragment", nullptr, 0, kF148, 6, kP148, 4, "FX_SPECULAR"},
   {"yBG_Default_specular_overlay_fragment", nullptr, 0, kF149, 6, kP149, 4, "FX_SPECULAR FX_OVERLAY"},
-  {"yBG_Default_specular_spec_fade_conv_screen_vertex", kI150, 4, kF150, 15, kP150, 6, "FX_SPECULAR FX_SPEC_FADE FX_CONV_SCREEN"},
-  {"yBG_Default_specular_spec_fade_vertex", kI151, 4, kF151, 14, kP151, 6, "FX_SPECULAR FX_SPEC_FADE"},
-  {"yBG_Default_specular_spec_fade_vertex_lm_conv_screen_vertex", kI152, 4, kF152, 15, kP152, 6, "FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_specular_spec_fade_vertex_lm_vertex", kI153, 4, kF153, 14, kP153, 6, "FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
+  {"yBG_Default_specular_spec_fade_conv_screen_vertex", kI150, 4, kF150, 13, kP150, 6, "FX_SPECULAR FX_SPEC_FADE FX_CONV_SCREEN"},
+  {"yBG_Default_specular_spec_fade_vertex", kI151, 4, kF151, 12, kP151, 6, "FX_SPECULAR FX_SPEC_FADE"},
+  {"yBG_Default_specular_spec_fade_vertex_lm_conv_screen_vertex", kI152, 4, kF152, 13, kP152, 6, "FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_specular_spec_fade_vertex_lm_vertex", kI153, 4, kF153, 12, kP153, 6, "FX_SPECULAR FX_SPEC_FADE FX_VERTEX_LM"},
   {"yBG_Default_specular_spec_map_fragment", nullptr, 0, kF154, 6, kP154, 4, "FX_SPECULAR FX_SPEC_MAP"},
   {"yBG_Default_specular_spec_map_overlay_fragment", nullptr, 0, kF155, 6, kP155, 4, "FX_SPECULAR FX_SPEC_MAP FX_OVERLAY"},
-  {"yBG_Default_specular_vertex", kI156, 4, kF156, 13, kP156, 6, "FX_SPECULAR"},
-  {"yBG_Default_specular_vertex_lm_conv_screen_vertex", kI157, 4, kF157, 14, kP157, 6, "FX_SPECULAR FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_specular_vertex_lm_vertex", kI158, 4, kF158, 13, kP158, 6, "FX_SPECULAR FX_VERTEX_LM"},
-  {"yBG_Default_vertex_lm_conv_screen_vertex", kI159, 4, kF159, 13, kP159, 4, "FX_VERTEX_LM FX_CONV_SCREEN"},
-  {"yBG_Default_vertex_lm_vertex", kI160, 4, kF160, 12, kP160, 4, "FX_VERTEX_LM"},
+  {"yBG_Default_specular_vertex", kI156, 4, kF156, 11, kP156, 6, "FX_SPECULAR"},
+  {"yBG_Default_specular_vertex_lm_conv_screen_vertex", kI157, 4, kF157, 12, kP157, 6, "FX_SPECULAR FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_specular_vertex_lm_vertex", kI158, 4, kF158, 11, kP158, 6, "FX_SPECULAR FX_VERTEX_LM"},
+  {"yBG_Default_vertex_lm_conv_screen_vertex", kI159, 4, kF159, 12, kP159, 4, "FX_VERTEX_LM FX_CONV_SCREEN"},
+  {"yBG_Default_vertex_lm_vertex", kI160, 4, kF160, 11, kP160, 4, "FX_VERTEX_LM"},
   {"yBG_PSLM_pickup_no_bias_lean_fragment", nullptr, 0, kF161, 2, kP161, 3, "FX_PICKUP FX_NO_BIAS FX_LEAN"},
-  {"yBG_PSLM_static_lean_vertex", kI162, 4, kF162, 12, kP162, 3, "FX_STATIC FX_LEAN"},
-  {"yBG_PSLM_vertex_lm_static_lean_vertex", kI163, 4, kF163, 12, kP163, 3, "FX_VERTEX_LM FX_STATIC FX_LEAN"},
+  {"yBG_PSLM_static_lean_vertex", kI162, 4, kF162, 11, kP162, 3, "FX_STATIC FX_LEAN"},
+  {"yBG_PSLM_vertex_lm_static_lean_vertex", kI163, 4, kF163, 11, kP163, 3, "FX_VERTEX_LM FX_STATIC FX_LEAN"},
   {"yBG_PS_no_lm_pickup_no_bias_fragment", nullptr, 0, kF164, 2, kP164, 2, "FX_NO_LM FX_PICKUP FX_NO_BIAS"},
-  {"yBG_PS_no_lm_static_vertex", kI165, 4, kF165, 12, kP165, 2, "FX_NO_LM FX_STATIC"},
-  {"yBG_PS_vertex_lm_no_lm_static_vertex", kI166, 4, kF166, 12, kP166, 2, "FX_VERTEX_LM FX_NO_LM FX_STATIC"},
+  {"yBG_PS_no_lm_static_vertex", kI165, 4, kF165, 11, kP165, 2, "FX_NO_LM FX_STATIC"},
+  {"yBG_PS_vertex_lm_no_lm_static_vertex", kI166, 4, kF166, 11, kP166, 2, "FX_VERTEX_LM FX_NO_LM FX_STATIC"},
   {"yBG_ReflectLM_alpha_spec_fragment", nullptr, 0, kF167, 7, kP167, 5, "FX_ALPHA_SPEC"},
   {"yBG_ReflectLM_alpha_spec_reflect_add_fragment", nullptr, 0, kF168, 7, kP168, 5, "FX_ALPHA_SPEC FX_REFLECT_ADD"},
   {"yBG_ReflectLM_alpha_spec_reflect_mask_fragment", nullptr, 0, kF169, 7, kP169, 5, "FX_ALPHA_SPEC FX_REFLECT_MASK"},
   {"yBG_ReflectLM_base_fragment", nullptr, 0, kF170, 7, kP170, 5, ""},
-  {"yBG_ReflectLM_base_vertex", kI171, 4, kF171, 13, kP171, 7, ""},
+  {"yBG_ReflectLM_base_vertex", kI171, 4, kF171, 11, kP171, 7, ""},
   {"yBG_ReflectLM_reflect_add_fragment", nullptr, 0, kF172, 7, kP172, 5, "FX_REFLECT_ADD"},
   {"yBG_ReflectLM_reflect_mask_fragment", nullptr, 0, kF173, 7, kP173, 5, "FX_REFLECT_MASK"},
   {"yBG_ReflectLM_shadow_alpha_spec_fragment", nullptr, 0, kF174, 8, kP174, 7, "FX_SHADOW FX_ALPHA_SPEC"},
@@ -3147,17 +3147,17 @@ inline constexpr VariantTable kTables[] = {
   {"yBG_ReflectLM_shadow_spec_map_fragment", nullptr, 0, kF180, 8, kP180, 7, "FX_SHADOW FX_SPEC_MAP"},
   {"yBG_ReflectLM_shadow_spec_map_reflect_add_fragment", nullptr, 0, kF181, 8, kP181, 7, "FX_SHADOW FX_SPEC_MAP FX_REFLECT_ADD"},
   {"yBG_ReflectLM_shadow_spec_map_reflect_mask_fragment", nullptr, 0, kF182, 8, kP182, 7, "FX_SHADOW FX_SPEC_MAP FX_REFLECT_MASK"},
-  {"yBG_ReflectLM_shadow_vertex", kI183, 4, kF183, 16, kP183, 7, "FX_SHADOW"},
-  {"yBG_ReflectLM_shadow_vertex_lm_vertex", kI184, 4, kF184, 16, kP184, 7, "FX_SHADOW FX_VERTEX_LM"},
+  {"yBG_ReflectLM_shadow_vertex", kI183, 4, kF183, 14, kP183, 7, "FX_SHADOW"},
+  {"yBG_ReflectLM_shadow_vertex_lm_vertex", kI184, 4, kF184, 14, kP184, 7, "FX_SHADOW FX_VERTEX_LM"},
   {"yBG_ReflectLM_spec_map_fragment", nullptr, 0, kF185, 7, kP185, 5, "FX_SPEC_MAP"},
   {"yBG_ReflectLM_spec_map_reflect_add_fragment", nullptr, 0, kF186, 7, kP186, 5, "FX_SPEC_MAP FX_REFLECT_ADD"},
   {"yBG_ReflectLM_spec_map_reflect_mask_fragment", nullptr, 0, kF187, 7, kP187, 5, "FX_SPEC_MAP FX_REFLECT_MASK"},
-  {"yBG_ReflectLM_vertex_lm_vertex", kI188, 4, kF188, 13, kP188, 7, "FX_VERTEX_LM"},
+  {"yBG_ReflectLM_vertex_lm_vertex", kI188, 4, kF188, 11, kP188, 7, "FX_VERTEX_LM"},
   {"yBG_Reflect_alpha_spec_fragment", nullptr, 0, kF189, 7, kP189, 4, "FX_ALPHA_SPEC"},
   {"yBG_Reflect_alpha_spec_reflect_add_fragment", nullptr, 0, kF190, 7, kP190, 4, "FX_ALPHA_SPEC FX_REFLECT_ADD"},
   {"yBG_Reflect_alpha_spec_reflect_mask_fragment", nullptr, 0, kF191, 7, kP191, 4, "FX_ALPHA_SPEC FX_REFLECT_MASK"},
   {"yBG_Reflect_base_fragment", nullptr, 0, kF192, 7, kP192, 4, ""},
-  {"yBG_Reflect_base_vertex", kI193, 4, kF193, 13, kP193, 6, ""},
+  {"yBG_Reflect_base_vertex", kI193, 4, kF193, 11, kP193, 6, ""},
   {"yBG_Reflect_reflect_add_fragment", nullptr, 0, kF194, 7, kP194, 4, "FX_REFLECT_ADD"},
   {"yBG_Reflect_reflect_mask_fragment", nullptr, 0, kF195, 7, kP195, 4, "FX_REFLECT_MASK"},
   {"yBG_Reflect_shadow_alpha_spec_fragment", nullptr, 0, kF196, 8, kP196, 6, "FX_SHADOW FX_ALPHA_SPEC"},
@@ -3169,59 +3169,59 @@ inline constexpr VariantTable kTables[] = {
   {"yBG_Reflect_shadow_spec_map_fragment", nullptr, 0, kF202, 8, kP202, 6, "FX_SHADOW FX_SPEC_MAP"},
   {"yBG_Reflect_shadow_spec_map_reflect_add_fragment", nullptr, 0, kF203, 8, kP203, 6, "FX_SHADOW FX_SPEC_MAP FX_REFLECT_ADD"},
   {"yBG_Reflect_shadow_spec_map_reflect_mask_fragment", nullptr, 0, kF204, 8, kP204, 6, "FX_SHADOW FX_SPEC_MAP FX_REFLECT_MASK"},
-  {"yBG_Reflect_shadow_vertex", kI205, 4, kF205, 16, kP205, 6, "FX_SHADOW"},
-  {"yBG_Reflect_shadow_vertex_lm_vertex", kI206, 4, kF206, 16, kP206, 6, "FX_SHADOW FX_VERTEX_LM"},
+  {"yBG_Reflect_shadow_vertex", kI205, 4, kF205, 14, kP205, 6, "FX_SHADOW"},
+  {"yBG_Reflect_shadow_vertex_lm_vertex", kI206, 4, kF206, 14, kP206, 6, "FX_SHADOW FX_VERTEX_LM"},
   {"yBG_Reflect_spec_map_fragment", nullptr, 0, kF207, 7, kP207, 4, "FX_SPEC_MAP"},
   {"yBG_Reflect_spec_map_reflect_add_fragment", nullptr, 0, kF208, 7, kP208, 4, "FX_SPEC_MAP FX_REFLECT_ADD"},
   {"yBG_Reflect_spec_map_reflect_mask_fragment", nullptr, 0, kF209, 7, kP209, 4, "FX_SPEC_MAP FX_REFLECT_MASK"},
-  {"yBG_Reflect_vertex_lm_vertex", kI210, 4, kF210, 13, kP210, 6, "FX_VERTEX_LM"},
+  {"yBG_Reflect_vertex_lm_vertex", kI210, 4, kF210, 11, kP210, 6, "FX_VERTEX_LM"},
   {"yBG_UVScrollLM_base_fragment", nullptr, 0, kF211, 2, kP211, 3, ""},
-  {"yBG_UVScrollLM_base_vertex", kI212, 4, kF212, 14, kP212, 3, ""},
+  {"yBG_UVScrollLM_base_vertex", kI212, 4, kF212, 13, kP212, 3, ""},
   {"yBG_UVScrollLM_layer2_fragment", nullptr, 0, kF213, 2, kP213, 4, "FX_LAYER2"},
-  {"yBG_UVScrollLM_layer2_planar_uv_planar_yz_vertex", kI214, 3, kF214, 15, kP214, 4, "FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
-  {"yBG_UVScrollLM_layer2_planar_uv_vertex", kI215, 3, kF215, 15, kP215, 4, "FX_LAYER2 FX_PLANAR_UV"},
-  {"yBG_UVScrollLM_layer2_vertex", kI216, 4, kF216, 14, kP216, 4, "FX_LAYER2"},
+  {"yBG_UVScrollLM_layer2_planar_uv_planar_yz_vertex", kI214, 3, kF214, 14, kP214, 4, "FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
+  {"yBG_UVScrollLM_layer2_planar_uv_vertex", kI215, 3, kF215, 14, kP215, 4, "FX_LAYER2 FX_PLANAR_UV"},
+  {"yBG_UVScrollLM_layer2_vertex", kI216, 4, kF216, 13, kP216, 4, "FX_LAYER2"},
   {"yBG_UVScrollLM_layer3_fragment", nullptr, 0, kF217, 2, kP217, 5, "FX_LAYER3"},
-  {"yBG_UVScrollLM_layer3_vertex", kI218, 4, kF218, 15, kP218, 5, "FX_LAYER3"},
+  {"yBG_UVScrollLM_layer3_vertex", kI218, 4, kF218, 14, kP218, 5, "FX_LAYER3"},
   {"yBG_UVScrollLM_layer4_fragment", nullptr, 0, kF219, 2, kP219, 6, "FX_LAYER4"},
-  {"yBG_UVScrollLM_layer4_vertex", kI220, 4, kF220, 15, kP220, 6, "FX_LAYER4"},
-  {"yBG_UVScrollLM_vertex_lm_layer2_planar_uv_planar_yz_vertex", kI221, 3, kF221, 15, kP221, 4, "FX_VERTEX_LM FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
-  {"yBG_UVScrollLM_vertex_lm_layer2_planar_uv_vertex", kI222, 3, kF222, 15, kP222, 4, "FX_VERTEX_LM FX_LAYER2 FX_PLANAR_UV"},
-  {"yBG_UVScrollLM_vertex_lm_layer2_vertex", kI223, 4, kF223, 14, kP223, 4, "FX_VERTEX_LM FX_LAYER2"},
-  {"yBG_UVScrollLM_vertex_lm_layer3_vertex", kI224, 4, kF224, 15, kP224, 5, "FX_VERTEX_LM FX_LAYER3"},
-  {"yBG_UVScrollLM_vertex_lm_layer4_vertex", kI225, 4, kF225, 15, kP225, 6, "FX_VERTEX_LM FX_LAYER4"},
-  {"yBG_UVScrollLM_vertex_lm_vertex", kI226, 4, kF226, 14, kP226, 3, "FX_VERTEX_LM"},
-  {"yBG_UVScroll_no_lm_conv_screen_vertex", kI227, 4, kF227, 15, kP227, 2, "FX_NO_LM FX_CONV_SCREEN"},
+  {"yBG_UVScrollLM_layer4_vertex", kI220, 4, kF220, 14, kP220, 6, "FX_LAYER4"},
+  {"yBG_UVScrollLM_vertex_lm_layer2_planar_uv_planar_yz_vertex", kI221, 3, kF221, 14, kP221, 4, "FX_VERTEX_LM FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
+  {"yBG_UVScrollLM_vertex_lm_layer2_planar_uv_vertex", kI222, 3, kF222, 14, kP222, 4, "FX_VERTEX_LM FX_LAYER2 FX_PLANAR_UV"},
+  {"yBG_UVScrollLM_vertex_lm_layer2_vertex", kI223, 4, kF223, 13, kP223, 4, "FX_VERTEX_LM FX_LAYER2"},
+  {"yBG_UVScrollLM_vertex_lm_layer3_vertex", kI224, 4, kF224, 14, kP224, 5, "FX_VERTEX_LM FX_LAYER3"},
+  {"yBG_UVScrollLM_vertex_lm_layer4_vertex", kI225, 4, kF225, 14, kP225, 6, "FX_VERTEX_LM FX_LAYER4"},
+  {"yBG_UVScrollLM_vertex_lm_vertex", kI226, 4, kF226, 13, kP226, 3, "FX_VERTEX_LM"},
+  {"yBG_UVScroll_no_lm_conv_screen_vertex", kI227, 4, kF227, 14, kP227, 2, "FX_NO_LM FX_CONV_SCREEN"},
   {"yBG_UVScroll_no_lm_fragment", nullptr, 0, kF228, 2, kP228, 2, "FX_NO_LM"},
   {"yBG_UVScroll_no_lm_layer2_caa_fragment", nullptr, 0, kF229, 2, kP229, 3, "FX_NO_LM FX_LAYER2 FX_CAA"},
-  {"yBG_UVScroll_no_lm_layer2_conv_screen_planar_uv_planar_yz_vertex", kI230, 3, kF230, 16, kP230, 3, "FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV FX_PLANAR_YZ"},
-  {"yBG_UVScroll_no_lm_layer2_conv_screen_planar_uv_vertex", kI231, 3, kF231, 16, kP231, 3, "FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV"},
-  {"yBG_UVScroll_no_lm_layer2_conv_screen_vertex", kI232, 4, kF232, 15, kP232, 3, "FX_NO_LM FX_LAYER2 FX_CONV_SCREEN"},
+  {"yBG_UVScroll_no_lm_layer2_conv_screen_planar_uv_planar_yz_vertex", kI230, 3, kF230, 15, kP230, 3, "FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV FX_PLANAR_YZ"},
+  {"yBG_UVScroll_no_lm_layer2_conv_screen_planar_uv_vertex", kI231, 3, kF231, 15, kP231, 3, "FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV"},
+  {"yBG_UVScroll_no_lm_layer2_conv_screen_vertex", kI232, 4, kF232, 14, kP232, 3, "FX_NO_LM FX_LAYER2 FX_CONV_SCREEN"},
   {"yBG_UVScroll_no_lm_layer2_fragment", nullptr, 0, kF233, 2, kP233, 3, "FX_NO_LM FX_LAYER2"},
-  {"yBG_UVScroll_no_lm_layer2_planar_uv_planar_yz_vertex", kI234, 3, kF234, 15, kP234, 3, "FX_NO_LM FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
-  {"yBG_UVScroll_no_lm_layer2_planar_uv_vertex", kI235, 3, kF235, 15, kP235, 3, "FX_NO_LM FX_LAYER2 FX_PLANAR_UV"},
-  {"yBG_UVScroll_no_lm_layer2_vertex", kI236, 4, kF236, 14, kP236, 3, "FX_NO_LM FX_LAYER2"},
+  {"yBG_UVScroll_no_lm_layer2_planar_uv_planar_yz_vertex", kI234, 3, kF234, 14, kP234, 3, "FX_NO_LM FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
+  {"yBG_UVScroll_no_lm_layer2_planar_uv_vertex", kI235, 3, kF235, 14, kP235, 3, "FX_NO_LM FX_LAYER2 FX_PLANAR_UV"},
+  {"yBG_UVScroll_no_lm_layer2_vertex", kI236, 4, kF236, 13, kP236, 3, "FX_NO_LM FX_LAYER2"},
   {"yBG_UVScroll_no_lm_layer3_caa_fragment", nullptr, 0, kF237, 2, kP237, 4, "FX_NO_LM FX_LAYER3 FX_CAA"},
-  {"yBG_UVScroll_no_lm_layer3_conv_screen_vertex", kI238, 4, kF238, 16, kP238, 4, "FX_NO_LM FX_LAYER3 FX_CONV_SCREEN"},
+  {"yBG_UVScroll_no_lm_layer3_conv_screen_vertex", kI238, 4, kF238, 15, kP238, 4, "FX_NO_LM FX_LAYER3 FX_CONV_SCREEN"},
   {"yBG_UVScroll_no_lm_layer3_fragment", nullptr, 0, kF239, 2, kP239, 4, "FX_NO_LM FX_LAYER3"},
-  {"yBG_UVScroll_no_lm_layer3_vertex", kI240, 4, kF240, 15, kP240, 4, "FX_NO_LM FX_LAYER3"},
+  {"yBG_UVScroll_no_lm_layer3_vertex", kI240, 4, kF240, 14, kP240, 4, "FX_NO_LM FX_LAYER3"},
   {"yBG_UVScroll_no_lm_layer4_caa_fragment", nullptr, 0, kF241, 2, kP241, 5, "FX_NO_LM FX_LAYER4 FX_CAA"},
-  {"yBG_UVScroll_no_lm_layer4_conv_screen_vertex", kI242, 4, kF242, 16, kP242, 5, "FX_NO_LM FX_LAYER4 FX_CONV_SCREEN"},
+  {"yBG_UVScroll_no_lm_layer4_conv_screen_vertex", kI242, 4, kF242, 15, kP242, 5, "FX_NO_LM FX_LAYER4 FX_CONV_SCREEN"},
   {"yBG_UVScroll_no_lm_layer4_fragment", nullptr, 0, kF243, 2, kP243, 5, "FX_NO_LM FX_LAYER4"},
-  {"yBG_UVScroll_no_lm_layer4_vertex", kI244, 4, kF244, 15, kP244, 5, "FX_NO_LM FX_LAYER4"},
-  {"yBG_UVScroll_no_lm_vertex", kI245, 4, kF245, 14, kP245, 2, "FX_NO_LM"},
-  {"yBG_UVScroll_vertex_lm_no_lm_conv_screen_vertex", kI246, 4, kF246, 15, kP246, 2, "FX_VERTEX_LM FX_NO_LM FX_CONV_SCREEN"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer2_conv_screen_planar_uv_planar_yz_vertex", kI247, 3, kF247, 16, kP247, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV FX_PLANAR_YZ"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer2_conv_screen_planar_uv_vertex", kI248, 3, kF248, 16, kP248, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer2_conv_screen_vertex", kI249, 4, kF249, 15, kP249, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_CONV_SCREEN"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer2_planar_uv_planar_yz_vertex", kI250, 3, kF250, 15, kP250, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer2_planar_uv_vertex", kI251, 3, kF251, 15, kP251, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_PLANAR_UV"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer2_vertex", kI252, 4, kF252, 14, kP252, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer3_conv_screen_vertex", kI253, 4, kF253, 16, kP253, 4, "FX_VERTEX_LM FX_NO_LM FX_LAYER3 FX_CONV_SCREEN"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer3_vertex", kI254, 4, kF254, 15, kP254, 4, "FX_VERTEX_LM FX_NO_LM FX_LAYER3"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer4_conv_screen_vertex", kI255, 4, kF255, 16, kP255, 5, "FX_VERTEX_LM FX_NO_LM FX_LAYER4 FX_CONV_SCREEN"},
-  {"yBG_UVScroll_vertex_lm_no_lm_layer4_vertex", kI256, 4, kF256, 15, kP256, 5, "FX_VERTEX_LM FX_NO_LM FX_LAYER4"},
-  {"yBG_UVScroll_vertex_lm_no_lm_vertex", kI257, 4, kF257, 14, kP257, 2, "FX_VERTEX_LM FX_NO_LM"},
+  {"yBG_UVScroll_no_lm_layer4_vertex", kI244, 4, kF244, 14, kP244, 5, "FX_NO_LM FX_LAYER4"},
+  {"yBG_UVScroll_no_lm_vertex", kI245, 4, kF245, 13, kP245, 2, "FX_NO_LM"},
+  {"yBG_UVScroll_vertex_lm_no_lm_conv_screen_vertex", kI246, 4, kF246, 14, kP246, 2, "FX_VERTEX_LM FX_NO_LM FX_CONV_SCREEN"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer2_conv_screen_planar_uv_planar_yz_vertex", kI247, 3, kF247, 15, kP247, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV FX_PLANAR_YZ"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer2_conv_screen_planar_uv_vertex", kI248, 3, kF248, 15, kP248, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_CONV_SCREEN FX_PLANAR_UV"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer2_conv_screen_vertex", kI249, 4, kF249, 14, kP249, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_CONV_SCREEN"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer2_planar_uv_planar_yz_vertex", kI250, 3, kF250, 14, kP250, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_PLANAR_UV FX_PLANAR_YZ"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer2_planar_uv_vertex", kI251, 3, kF251, 14, kP251, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2 FX_PLANAR_UV"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer2_vertex", kI252, 4, kF252, 13, kP252, 3, "FX_VERTEX_LM FX_NO_LM FX_LAYER2"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer3_conv_screen_vertex", kI253, 4, kF253, 15, kP253, 4, "FX_VERTEX_LM FX_NO_LM FX_LAYER3 FX_CONV_SCREEN"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer3_vertex", kI254, 4, kF254, 14, kP254, 4, "FX_VERTEX_LM FX_NO_LM FX_LAYER3"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer4_conv_screen_vertex", kI255, 4, kF255, 15, kP255, 5, "FX_VERTEX_LM FX_NO_LM FX_LAYER4 FX_CONV_SCREEN"},
+  {"yBG_UVScroll_vertex_lm_no_lm_layer4_vertex", kI256, 4, kF256, 14, kP256, 5, "FX_VERTEX_LM FX_NO_LM FX_LAYER4"},
+  {"yBG_UVScroll_vertex_lm_no_lm_vertex", kI257, 4, kF257, 13, kP257, 2, "FX_VERTEX_LM FX_NO_LM"},
   {"yBlur_base_vertex", kI258, 2, nullptr, 0, kP258, 1, ""},
   {"yBlur_flag_any_fragment", nullptr, 0, kF259, 1, kP259, 1, "FX_FLAG_ANY"},
   {"yBlur_highpass_fragment", nullptr, 0, kF260, 1, kP260, 1, "FX_HIGHPASS"},
@@ -4002,10 +4002,10 @@ inline constexpr VariantTable kTables[] = {
   {"yProp_BumpMapLM_alpha_gloss_lightmap_reflect_reflect_map_fragment", nullptr, 0, kF1035, 14, kP1035, 7, "FX_ALPHA_GLOSS FX_LIGHTMAP FX_REFLECT FX_REFLECT_MAP"},
   {"yProp_BumpMapLM_lightmap_normal_gloss_fragment", nullptr, 0, kF1036, 13, kP1036, 7, "FX_LIGHTMAP FX_NORMAL_GLOSS"},
   {"yProp_BumpMapLM_lightmap_normal_gloss_reflect_reflect_map_fragment", nullptr, 0, kF1037, 14, kP1037, 7, "FX_LIGHTMAP FX_NORMAL_GLOSS FX_REFLECT FX_REFLECT_MAP"},
-  {"yProp_BumpMapLM_lightmap_vertex", kI1038, 4, kF1038, 13, kP1038, 7, "FX_LIGHTMAP"},
-  {"yProp_BumpMapLM_skinned_lightmap_vertex", kI1039, 6, kF1039, 14, kP1039, 7, "FX_SKINNED FX_LIGHTMAP"},
-  {"yProp_BumpMapLM_skinned_spec_fade_lightmap_vertex", kI1040, 6, kF1040, 15, kP1040, 7, "FX_SKINNED FX_SPEC_FADE FX_LIGHTMAP"},
-  {"yProp_BumpMapLM_spec_fade_lightmap_vertex", kI1041, 4, kF1041, 14, kP1041, 7, "FX_SPEC_FADE FX_LIGHTMAP"},
+  {"yProp_BumpMapLM_lightmap_vertex", kI1038, 4, kF1038, 11, kP1038, 7, "FX_LIGHTMAP"},
+  {"yProp_BumpMapLM_skinned_lightmap_vertex", kI1039, 6, kF1039, 12, kP1039, 7, "FX_SKINNED FX_LIGHTMAP"},
+  {"yProp_BumpMapLM_skinned_spec_fade_lightmap_vertex", kI1040, 6, kF1040, 13, kP1040, 7, "FX_SKINNED FX_SPEC_FADE FX_LIGHTMAP"},
+  {"yProp_BumpMapLM_spec_fade_lightmap_vertex", kI1041, 4, kF1041, 12, kP1041, 7, "FX_SPEC_FADE FX_LIGHTMAP"},
   {"yProp_BumpMapLM_spec_map_lightmap_fragment", nullptr, 0, kF1042, 13, kP1042, 7, "FX_SPEC_MAP FX_LIGHTMAP"},
   {"yProp_BumpMapLM_spec_map_lightmap_reflect_reflect_map_fragment", nullptr, 0, kF1043, 14, kP1043, 7, "FX_SPEC_MAP FX_LIGHTMAP FX_REFLECT FX_REFLECT_MAP"},
   {"yProp_BumpMap_alpha_gloss_cc_mask_fragment", nullptr, 0, kF1044, 13, kP1044, 6, "FX_ALPHA_GLOSS FX_CC_MASK"},
@@ -4014,20 +4014,20 @@ inline constexpr VariantTable kTables[] = {
   {"yProp_BumpMap_alpha_gloss_logo_reflect_reflect_map_fragment", nullptr, 0, kF1047, 13, kP1047, 6, "FX_ALPHA_GLOSS FX_LOGO FX_REFLECT FX_REFLECT_MAP"},
   {"yProp_BumpMap_alpha_gloss_reflect_cc_mask_reflect_map_fragment", nullptr, 0, kF1048, 14, kP1048, 6, "FX_ALPHA_GLOSS FX_REFLECT FX_CC_MASK FX_REFLECT_MAP"},
   {"yProp_BumpMap_alpha_gloss_reflect_reflect_map_fragment", nullptr, 0, kF1049, 13, kP1049, 6, "FX_ALPHA_GLOSS FX_REFLECT FX_REFLECT_MAP"},
-  {"yProp_BumpMap_base_vertex", kI1050, 4, kF1050, 12, kP1050, 6, ""},
+  {"yProp_BumpMap_base_vertex", kI1050, 4, kF1050, 10, kP1050, 6, ""},
   {"yProp_BumpMap_cc_mask_normal_gloss_fragment", nullptr, 0, kF1051, 13, kP1051, 6, "FX_CC_MASK FX_NORMAL_GLOSS"},
   {"yProp_BumpMap_logo_normal_gloss_fragment", nullptr, 0, kF1052, 12, kP1052, 6, "FX_LOGO FX_NORMAL_GLOSS"},
   {"yProp_BumpMap_logo_reflect_reflect_map_normal_gloss_fragment", nullptr, 0, kF1053, 13, kP1053, 6, "FX_NORMAL_GLOSS FX_LOGO FX_REFLECT FX_REFLECT_MAP"},
   {"yProp_BumpMap_normal_gloss_fragment", nullptr, 0, kF1054, 12, kP1054, 6, "FX_NORMAL_GLOSS"},
   {"yProp_BumpMap_reflect_cc_mask_reflect_map_normal_gloss_fragment", nullptr, 0, kF1055, 14, kP1055, 6, "FX_REFLECT FX_CC_MASK FX_REFLECT_MAP FX_NORMAL_GLOSS"},
   {"yProp_BumpMap_reflect_reflect_map_normal_gloss_fragment", nullptr, 0, kF1056, 13, kP1056, 6, "FX_REFLECT FX_REFLECT_MAP FX_NORMAL_GLOSS"},
-  {"yProp_BumpMap_screen_convert_vertex", kI1057, 4, kF1057, 13, kP1057, 6, "FX_SCREEN_CONVERT"},
-  {"yProp_BumpMap_skinned_screen_convert_vertex", kI1058, 6, kF1058, 14, kP1058, 6, "FX_SKINNED FX_SCREEN_CONVERT"},
-  {"yProp_BumpMap_skinned_spec_fade_screen_convert_vertex", kI1059, 6, kF1059, 15, kP1059, 6, "FX_SKINNED FX_SPEC_FADE FX_SCREEN_CONVERT"},
-  {"yProp_BumpMap_skinned_spec_fade_vertex", kI1060, 6, kF1060, 14, kP1060, 6, "FX_SKINNED FX_SPEC_FADE"},
-  {"yProp_BumpMap_skinned_vertex", kI1061, 6, kF1061, 13, kP1061, 6, "FX_SKINNED"},
-  {"yProp_BumpMap_spec_fade_screen_convert_vertex", kI1062, 4, kF1062, 14, kP1062, 6, "FX_SPEC_FADE FX_SCREEN_CONVERT"},
-  {"yProp_BumpMap_spec_fade_vertex", kI1063, 4, kF1063, 13, kP1063, 6, "FX_SPEC_FADE"},
+  {"yProp_BumpMap_screen_convert_vertex", kI1057, 4, kF1057, 11, kP1057, 6, "FX_SCREEN_CONVERT"},
+  {"yProp_BumpMap_skinned_screen_convert_vertex", kI1058, 6, kF1058, 12, kP1058, 6, "FX_SKINNED FX_SCREEN_CONVERT"},
+  {"yProp_BumpMap_skinned_spec_fade_screen_convert_vertex", kI1059, 6, kF1059, 13, kP1059, 6, "FX_SKINNED FX_SPEC_FADE FX_SCREEN_CONVERT"},
+  {"yProp_BumpMap_skinned_spec_fade_vertex", kI1060, 6, kF1060, 12, kP1060, 6, "FX_SKINNED FX_SPEC_FADE"},
+  {"yProp_BumpMap_skinned_vertex", kI1061, 6, kF1061, 11, kP1061, 6, "FX_SKINNED"},
+  {"yProp_BumpMap_spec_fade_screen_convert_vertex", kI1062, 4, kF1062, 12, kP1062, 6, "FX_SPEC_FADE FX_SCREEN_CONVERT"},
+  {"yProp_BumpMap_spec_fade_vertex", kI1063, 4, kF1063, 11, kP1063, 6, "FX_SPEC_FADE"},
   {"yProp_BumpMap_spec_map_cc_mask_fragment", nullptr, 0, kF1064, 13, kP1064, 6, "FX_SPEC_MAP FX_CC_MASK"},
   {"yProp_BumpMap_spec_map_fragment", nullptr, 0, kF1065, 12, kP1065, 6, "FX_SPEC_MAP"},
   {"yProp_BumpMap_spec_map_logo_fragment", nullptr, 0, kF1066, 12, kP1066, 6, "FX_SPEC_MAP FX_LOGO"},
@@ -4035,65 +4035,65 @@ inline constexpr VariantTable kTables[] = {
   {"yProp_BumpMap_spec_map_reflect_cc_mask_reflect_map_fragment", nullptr, 0, kF1068, 14, kP1068, 6, "FX_SPEC_MAP FX_REFLECT FX_CC_MASK FX_REFLECT_MAP"},
   {"yProp_BumpMap_spec_map_reflect_reflect_map_fragment", nullptr, 0, kF1069, 13, kP1069, 6, "FX_SPEC_MAP FX_REFLECT FX_REFLECT_MAP"},
   {"yProp_DefaultLM_lightmap_fragment", nullptr, 0, kF1070, 2, kP1070, 3, "FX_LIGHTMAP"},
-  {"yProp_DefaultLM_lightmap_noise_vertex", kI1071, 4, kF1071, 13, kP1071, 4, "FX_LIGHTMAP FX_NOISE"},
-  {"yProp_DefaultLM_lightmap_vertex", kI1072, 4, kF1072, 12, kP1072, 3, "FX_LIGHTMAP"},
+  {"yProp_DefaultLM_lightmap_noise_vertex", kI1071, 4, kF1071, 12, kP1071, 4, "FX_LIGHTMAP FX_NOISE"},
+  {"yProp_DefaultLM_lightmap_vertex", kI1072, 4, kF1072, 11, kP1072, 3, "FX_LIGHTMAP"},
   {"yProp_DefaultLM_noise_lightmap_fragment", nullptr, 0, kF1073, 3, kP1073, 4, "FX_NOISE FX_LIGHTMAP"},
-  {"yProp_DefaultLM_skinned_lightmap_noise_vertex", kI1074, 6, kF1074, 14, kP1074, 4, "FX_SKINNED FX_LIGHTMAP FX_NOISE"},
-  {"yProp_DefaultLM_skinned_lightmap_vertex", kI1075, 6, kF1075, 13, kP1075, 3, "FX_SKINNED FX_LIGHTMAP"},
-  {"yProp_DefaultLM_skinned_spec_lightmap_vertex", kI1076, 6, kF1076, 14, kP1076, 5, "FX_SKINNED FX_SPEC FX_LIGHTMAP"},
+  {"yProp_DefaultLM_skinned_lightmap_noise_vertex", kI1074, 6, kF1074, 13, kP1074, 4, "FX_SKINNED FX_LIGHTMAP FX_NOISE"},
+  {"yProp_DefaultLM_skinned_lightmap_vertex", kI1075, 6, kF1075, 12, kP1075, 3, "FX_SKINNED FX_LIGHTMAP"},
+  {"yProp_DefaultLM_skinned_spec_lightmap_vertex", kI1076, 6, kF1076, 12, kP1076, 5, "FX_SKINNED FX_SPEC FX_LIGHTMAP"},
   {"yProp_DefaultLM_spec_alpha_gloss_lightmap_fragment", nullptr, 0, kF1077, 6, kP1077, 5, "FX_SPEC FX_ALPHA_GLOSS FX_LIGHTMAP"},
   {"yProp_DefaultLM_spec_lightmap_fragment", nullptr, 0, kF1078, 6, kP1078, 5, "FX_SPEC FX_LIGHTMAP"},
-  {"yProp_DefaultLM_spec_lightmap_vertex", kI1079, 4, kF1079, 13, kP1079, 5, "FX_SPEC FX_LIGHTMAP"},
+  {"yProp_DefaultLM_spec_lightmap_vertex", kI1079, 4, kF1079, 11, kP1079, 5, "FX_SPEC FX_LIGHTMAP"},
   {"yProp_DefaultLM_spec_spec_map_lightmap_fragment", nullptr, 0, kF1080, 6, kP1080, 5, "FX_SPEC FX_SPEC_MAP FX_LIGHTMAP"},
   {"yProp_Default_base_fragment", nullptr, 0, kF1081, 1, kP1081, 2, ""},
-  {"yProp_Default_base_vertex", kI1082, 4, kF1082, 11, kP1082, 2, ""},
+  {"yProp_Default_base_vertex", kI1082, 4, kF1082, 10, kP1082, 2, ""},
   {"yProp_Default_logo_fragment", nullptr, 0, kF1083, 1, kP1083, 2, "FX_LOGO"},
   {"yProp_Default_logo_noise_fragment", nullptr, 0, kF1084, 2, kP1084, 3, "FX_LOGO FX_NOISE"},
   {"yProp_Default_noise_fragment", nullptr, 0, kF1085, 2, kP1085, 3, "FX_NOISE"},
-  {"yProp_Default_noise_vertex", kI1086, 4, kF1086, 12, kP1086, 3, "FX_NOISE"},
-  {"yProp_Default_screen_convert_noise_vertex", kI1087, 4, kF1087, 13, kP1087, 3, "FX_SCREEN_CONVERT FX_NOISE"},
-  {"yProp_Default_screen_convert_vertex", kI1088, 4, kF1088, 12, kP1088, 2, "FX_SCREEN_CONVERT"},
-  {"yProp_Default_skinned_noise_vertex", kI1089, 6, kF1089, 13, kP1089, 3, "FX_SKINNED FX_NOISE"},
-  {"yProp_Default_skinned_screen_convert_noise_vertex", kI1090, 6, kF1090, 14, kP1090, 3, "FX_SKINNED FX_SCREEN_CONVERT FX_NOISE"},
-  {"yProp_Default_skinned_screen_convert_vertex", kI1091, 6, kF1091, 13, kP1091, 2, "FX_SKINNED FX_SCREEN_CONVERT"},
-  {"yProp_Default_skinned_spec_screen_convert_vertex", kI1092, 6, kF1092, 14, kP1092, 4, "FX_SKINNED FX_SPEC FX_SCREEN_CONVERT"},
-  {"yProp_Default_skinned_spec_vertex", kI1093, 6, kF1093, 13, kP1093, 4, "FX_SKINNED FX_SPEC"},
-  {"yProp_Default_skinned_vertex", kI1094, 6, kF1094, 12, kP1094, 2, "FX_SKINNED"},
+  {"yProp_Default_noise_vertex", kI1086, 4, kF1086, 11, kP1086, 3, "FX_NOISE"},
+  {"yProp_Default_screen_convert_noise_vertex", kI1087, 4, kF1087, 12, kP1087, 3, "FX_SCREEN_CONVERT FX_NOISE"},
+  {"yProp_Default_screen_convert_vertex", kI1088, 4, kF1088, 11, kP1088, 2, "FX_SCREEN_CONVERT"},
+  {"yProp_Default_skinned_noise_vertex", kI1089, 6, kF1089, 12, kP1089, 3, "FX_SKINNED FX_NOISE"},
+  {"yProp_Default_skinned_screen_convert_noise_vertex", kI1090, 6, kF1090, 13, kP1090, 3, "FX_SKINNED FX_SCREEN_CONVERT FX_NOISE"},
+  {"yProp_Default_skinned_screen_convert_vertex", kI1091, 6, kF1091, 12, kP1091, 2, "FX_SKINNED FX_SCREEN_CONVERT"},
+  {"yProp_Default_skinned_spec_screen_convert_vertex", kI1092, 6, kF1092, 12, kP1092, 4, "FX_SKINNED FX_SPEC FX_SCREEN_CONVERT"},
+  {"yProp_Default_skinned_spec_vertex", kI1093, 6, kF1093, 11, kP1093, 4, "FX_SKINNED FX_SPEC"},
+  {"yProp_Default_skinned_vertex", kI1094, 6, kF1094, 11, kP1094, 2, "FX_SKINNED"},
   {"yProp_Default_spec_alpha_gloss_fragment", nullptr, 0, kF1095, 5, kP1095, 4, "FX_SPEC FX_ALPHA_GLOSS"},
   {"yProp_Default_spec_alpha_gloss_logo_fragment", nullptr, 0, kF1096, 5, kP1096, 4, "FX_SPEC FX_ALPHA_GLOSS FX_LOGO"},
   {"yProp_Default_spec_fragment", nullptr, 0, kF1097, 5, kP1097, 4, "FX_SPEC"},
   {"yProp_Default_spec_logo_fragment", nullptr, 0, kF1098, 5, kP1098, 4, "FX_SPEC FX_LOGO"},
-  {"yProp_Default_spec_screen_convert_vertex", kI1099, 4, kF1099, 13, kP1099, 4, "FX_SPEC FX_SCREEN_CONVERT"},
+  {"yProp_Default_spec_screen_convert_vertex", kI1099, 4, kF1099, 11, kP1099, 4, "FX_SPEC FX_SCREEN_CONVERT"},
   {"yProp_Default_spec_spec_map_fragment", nullptr, 0, kF1100, 5, kP1100, 4, "FX_SPEC FX_SPEC_MAP"},
   {"yProp_Default_spec_spec_map_logo_fragment", nullptr, 0, kF1101, 5, kP1101, 4, "FX_SPEC FX_SPEC_MAP FX_LOGO"},
-  {"yProp_Default_spec_vertex", kI1102, 4, kF1102, 12, kP1102, 4, "FX_SPEC"},
+  {"yProp_Default_spec_vertex", kI1102, 4, kF1102, 10, kP1102, 4, "FX_SPEC"},
   {"yProp_PSMLM_base_fragment", nullptr, 0, kF1103, 2, kP1103, 5, ""},
   {"yProp_PSMLM_light_shadow_fragment", nullptr, 0, kF1104, 3, kP1104, 6, "FX_LIGHT_SHADOW"},
-  {"yProp_PSMLM_plain_vertex", kI1105, 4, kF1105, 15, kP1105, 5, ""},
+  {"yProp_PSMLM_plain_vertex", kI1105, 4, kF1105, 14, kP1105, 5, ""},
   {"yProp_PSMLM_screen_shadow_fragment", nullptr, 0, kF1106, 2, kP1106, 5, "FX_SCREEN_SHADOW"},
-  {"yProp_PSMLM_shadow_light_vertex", kI1107, 4, kF1107, 18, kP1107, 7, "FX_SHADOW_LIGHT"},
-  {"yProp_PSMLM_skinned_shadow_light_vertex", kI1108, 6, kF1108, 19, kP1108, 7, "FX_SKINNED FX_SHADOW_LIGHT"},
-  {"yProp_PSMLM_skinned_vertex", kI1109, 6, kF1109, 16, kP1109, 5, "FX_SKINNED"},
+  {"yProp_PSMLM_shadow_light_vertex", kI1107, 4, kF1107, 17, kP1107, 7, "FX_SHADOW_LIGHT"},
+  {"yProp_PSMLM_skinned_shadow_light_vertex", kI1108, 6, kF1108, 18, kP1108, 7, "FX_SKINNED FX_SHADOW_LIGHT"},
+  {"yProp_PSMLM_skinned_vertex", kI1109, 6, kF1109, 15, kP1109, 5, "FX_SKINNED"},
   {"yProp_PSM_base_fragment", nullptr, 0, kF1110, 1, kP1110, 4, ""},
   {"yProp_PSM_light_shadow_fragment", nullptr, 0, kF1111, 2, kP1111, 5, "FX_LIGHT_SHADOW"},
-  {"yProp_PSM_plain_vertex", kI1112, 4, kF1112, 14, kP1112, 4, ""},
+  {"yProp_PSM_plain_vertex", kI1112, 4, kF1112, 13, kP1112, 4, ""},
   {"yProp_PSM_screen_shadow_fragment", nullptr, 0, kF1113, 1, kP1113, 4, "FX_SCREEN_SHADOW"},
-  {"yProp_PSM_shadow_light_vertex", kI1114, 4, kF1114, 17, kP1114, 6, "FX_SHADOW_LIGHT"},
-  {"yProp_PSM_skinned_shadow_light_vertex", kI1115, 6, kF1115, 18, kP1115, 6, "FX_SKINNED FX_SHADOW_LIGHT"},
-  {"yProp_PSM_skinned_vertex", kI1116, 6, kF1116, 15, kP1116, 4, "FX_SKINNED"},
-  {"yProp_ReflectLM_skinned_spec_lightmap_vertex", kI1117, 6, kF1117, 14, kP1117, 5, "FX_SKINNED FX_SPEC FX_LIGHTMAP"},
+  {"yProp_PSM_shadow_light_vertex", kI1114, 4, kF1114, 16, kP1114, 6, "FX_SHADOW_LIGHT"},
+  {"yProp_PSM_skinned_shadow_light_vertex", kI1115, 6, kF1115, 17, kP1115, 6, "FX_SKINNED FX_SHADOW_LIGHT"},
+  {"yProp_PSM_skinned_vertex", kI1116, 6, kF1116, 14, kP1116, 4, "FX_SKINNED"},
+  {"yProp_ReflectLM_skinned_spec_lightmap_vertex", kI1117, 6, kF1117, 12, kP1117, 5, "FX_SKINNED FX_SPEC FX_LIGHTMAP"},
   {"yProp_ReflectLM_spec_alpha_gloss_lightmap_reflect_fragment", nullptr, 0, kF1118, 7, kP1118, 5, "FX_SPEC FX_ALPHA_GLOSS FX_LIGHTMAP FX_REFLECT"},
   {"yProp_ReflectLM_spec_alpha_gloss_lightmap_reflect_reflect_add_fragment", nullptr, 0, kF1119, 7, kP1119, 5, "FX_SPEC FX_ALPHA_GLOSS FX_LIGHTMAP FX_REFLECT FX_REFLECT_ADD"},
   {"yProp_ReflectLM_spec_alpha_gloss_lightmap_reflect_reflect_map_fragment", nullptr, 0, kF1120, 7, kP1120, 5, "FX_SPEC FX_ALPHA_GLOSS FX_LIGHTMAP FX_REFLECT FX_REFLECT_MAP"},
   {"yProp_ReflectLM_spec_lightmap_reflect_fragment", nullptr, 0, kF1121, 7, kP1121, 5, "FX_SPEC FX_LIGHTMAP FX_REFLECT"},
   {"yProp_ReflectLM_spec_lightmap_reflect_reflect_add_fragment", nullptr, 0, kF1122, 7, kP1122, 5, "FX_SPEC FX_LIGHTMAP FX_REFLECT FX_REFLECT_ADD"},
   {"yProp_ReflectLM_spec_lightmap_reflect_reflect_map_fragment", nullptr, 0, kF1123, 7, kP1123, 5, "FX_SPEC FX_LIGHTMAP FX_REFLECT FX_REFLECT_MAP"},
-  {"yProp_ReflectLM_spec_lightmap_vertex", kI1124, 4, kF1124, 13, kP1124, 5, "FX_SPEC FX_LIGHTMAP"},
+  {"yProp_ReflectLM_spec_lightmap_vertex", kI1124, 4, kF1124, 11, kP1124, 5, "FX_SPEC FX_LIGHTMAP"},
   {"yProp_ReflectLM_spec_spec_map_lightmap_reflect_fragment", nullptr, 0, kF1125, 7, kP1125, 5, "FX_SPEC FX_SPEC_MAP FX_LIGHTMAP FX_REFLECT"},
   {"yProp_ReflectLM_spec_spec_map_lightmap_reflect_reflect_add_fragment", nullptr, 0, kF1126, 7, kP1126, 5, "FX_SPEC FX_SPEC_MAP FX_LIGHTMAP FX_REFLECT FX_REFLECT_ADD"},
   {"yProp_ReflectLM_spec_spec_map_lightmap_reflect_reflect_map_fragment", nullptr, 0, kF1127, 7, kP1127, 5, "FX_SPEC FX_SPEC_MAP FX_LIGHTMAP FX_REFLECT FX_REFLECT_MAP"},
-  {"yProp_Reflect_skinned_spec_screen_convert_vertex", kI1128, 6, kF1128, 14, kP1128, 4, "FX_SKINNED FX_SPEC FX_SCREEN_CONVERT"},
-  {"yProp_Reflect_skinned_spec_vertex", kI1129, 6, kF1129, 13, kP1129, 4, "FX_SKINNED FX_SPEC"},
+  {"yProp_Reflect_skinned_spec_screen_convert_vertex", kI1128, 6, kF1128, 12, kP1128, 4, "FX_SKINNED FX_SPEC FX_SCREEN_CONVERT"},
+  {"yProp_Reflect_skinned_spec_vertex", kI1129, 6, kF1129, 11, kP1129, 4, "FX_SKINNED FX_SPEC"},
   {"yProp_Reflect_spec_alpha_gloss_reflect_cc_mask_fragment", nullptr, 0, kF1130, 7, kP1130, 4, "FX_SPEC FX_ALPHA_GLOSS FX_REFLECT FX_CC_MASK"},
   {"yProp_Reflect_spec_alpha_gloss_reflect_cc_mask_reflect_add_fragment", nullptr, 0, kF1131, 7, kP1131, 4, "FX_SPEC FX_ALPHA_GLOSS FX_REFLECT FX_CC_MASK FX_REFLECT_ADD"},
   {"yProp_Reflect_spec_alpha_gloss_reflect_fragment", nullptr, 0, kF1132, 6, kP1132, 4, "FX_SPEC FX_ALPHA_GLOSS FX_REFLECT"},
@@ -4106,38 +4106,38 @@ inline constexpr VariantTable kTables[] = {
   {"yProp_Reflect_spec_reflect_reflect_add_fragment", nullptr, 0, kF1139, 6, kP1139, 4, "FX_SPEC FX_REFLECT FX_REFLECT_ADD"},
   {"yProp_Reflect_spec_reflect_reflect_map_cc_mask_fragment", nullptr, 0, kF1140, 7, kP1140, 4, "FX_SPEC FX_REFLECT FX_REFLECT_MAP FX_CC_MASK"},
   {"yProp_Reflect_spec_reflect_reflect_map_fragment", nullptr, 0, kF1141, 6, kP1141, 4, "FX_SPEC FX_REFLECT FX_REFLECT_MAP"},
-  {"yProp_Reflect_spec_screen_convert_vertex", kI1142, 4, kF1142, 13, kP1142, 4, "FX_SPEC FX_SCREEN_CONVERT"},
+  {"yProp_Reflect_spec_screen_convert_vertex", kI1142, 4, kF1142, 11, kP1142, 4, "FX_SPEC FX_SCREEN_CONVERT"},
   {"yProp_Reflect_spec_spec_map_reflect_cc_mask_fragment", nullptr, 0, kF1143, 7, kP1143, 4, "FX_SPEC FX_SPEC_MAP FX_REFLECT FX_CC_MASK"},
   {"yProp_Reflect_spec_spec_map_reflect_cc_mask_reflect_add_fragment", nullptr, 0, kF1144, 7, kP1144, 4, "FX_SPEC FX_SPEC_MAP FX_REFLECT FX_CC_MASK FX_REFLECT_ADD"},
   {"yProp_Reflect_spec_spec_map_reflect_fragment", nullptr, 0, kF1145, 6, kP1145, 4, "FX_SPEC FX_SPEC_MAP FX_REFLECT"},
   {"yProp_Reflect_spec_spec_map_reflect_reflect_add_fragment", nullptr, 0, kF1146, 6, kP1146, 4, "FX_SPEC FX_SPEC_MAP FX_REFLECT FX_REFLECT_ADD"},
   {"yProp_Reflect_spec_spec_map_reflect_reflect_map_cc_mask_fragment", nullptr, 0, kF1147, 7, kP1147, 4, "FX_SPEC FX_SPEC_MAP FX_REFLECT FX_REFLECT_MAP FX_CC_MASK"},
   {"yProp_Reflect_spec_spec_map_reflect_reflect_map_fragment", nullptr, 0, kF1148, 6, kP1148, 4, "FX_SPEC FX_SPEC_MAP FX_REFLECT FX_REFLECT_MAP"},
-  {"yProp_Reflect_spec_vertex", kI1149, 4, kF1149, 12, kP1149, 4, "FX_SPEC"},
+  {"yProp_Reflect_spec_vertex", kI1149, 4, kF1149, 10, kP1149, 4, "FX_SPEC"},
   {"yProp_UVScrolLM_lightmap_fragment", nullptr, 0, kF1150, 1, kP1150, 3, "FX_LIGHTMAP"},
-  {"yProp_UVScrolLM_lightmap_uv2_vertex", kI1151, 4, kF1151, 15, kP1151, 4, "FX_LIGHTMAP FX_UV2"},
-  {"yProp_UVScrolLM_lightmap_uv3_vertex", kI1152, 4, kF1152, 15, kP1152, 5, "FX_LIGHTMAP FX_UV3"},
-  {"yProp_UVScrolLM_lightmap_uv4_vertex", kI1153, 4, kF1153, 15, kP1153, 6, "FX_LIGHTMAP FX_UV4"},
-  {"yProp_UVScrolLM_lightmap_vertex", kI1154, 4, kF1154, 15, kP1154, 3, "FX_LIGHTMAP"},
-  {"yProp_UVScrolLM_skinned_lightmap_uv2_vertex", kI1155, 6, kF1155, 16, kP1155, 4, "FX_SKINNED FX_LIGHTMAP FX_UV2"},
-  {"yProp_UVScrolLM_skinned_lightmap_uv3_vertex", kI1156, 6, kF1156, 16, kP1156, 5, "FX_SKINNED FX_LIGHTMAP FX_UV3"},
-  {"yProp_UVScrolLM_skinned_lightmap_uv4_vertex", kI1157, 6, kF1157, 16, kP1157, 6, "FX_SKINNED FX_LIGHTMAP FX_UV4"},
-  {"yProp_UVScrolLM_skinned_lightmap_vertex", kI1158, 6, kF1158, 16, kP1158, 3, "FX_SKINNED FX_LIGHTMAP"},
+  {"yProp_UVScrolLM_lightmap_uv2_vertex", kI1151, 4, kF1151, 14, kP1151, 4, "FX_LIGHTMAP FX_UV2"},
+  {"yProp_UVScrolLM_lightmap_uv3_vertex", kI1152, 4, kF1152, 14, kP1152, 5, "FX_LIGHTMAP FX_UV3"},
+  {"yProp_UVScrolLM_lightmap_uv4_vertex", kI1153, 4, kF1153, 14, kP1153, 6, "FX_LIGHTMAP FX_UV4"},
+  {"yProp_UVScrolLM_lightmap_vertex", kI1154, 4, kF1154, 14, kP1154, 3, "FX_LIGHTMAP"},
+  {"yProp_UVScrolLM_skinned_lightmap_uv2_vertex", kI1155, 6, kF1155, 15, kP1155, 4, "FX_SKINNED FX_LIGHTMAP FX_UV2"},
+  {"yProp_UVScrolLM_skinned_lightmap_uv3_vertex", kI1156, 6, kF1156, 15, kP1156, 5, "FX_SKINNED FX_LIGHTMAP FX_UV3"},
+  {"yProp_UVScrolLM_skinned_lightmap_uv4_vertex", kI1157, 6, kF1157, 15, kP1157, 6, "FX_SKINNED FX_LIGHTMAP FX_UV4"},
+  {"yProp_UVScrolLM_skinned_lightmap_vertex", kI1158, 6, kF1158, 15, kP1158, 3, "FX_SKINNED FX_LIGHTMAP"},
   {"yProp_UVScrolLM_uv2_lightmap_fragment", nullptr, 0, kF1159, 1, kP1159, 4, "FX_UV2 FX_LIGHTMAP"},
   {"yProp_UVScrolLM_uv3_lightmap_fragment", nullptr, 0, kF1160, 1, kP1160, 5, "FX_UV3 FX_LIGHTMAP"},
   {"yProp_UVScrolLM_uv4_lightmap_fragment", nullptr, 0, kF1161, 1, kP1161, 6, "FX_UV4 FX_LIGHTMAP"},
   {"yProp_UVScroll_base_fragment", nullptr, 0, nullptr, 0, kP1162, 2, ""},
-  {"yProp_UVScroll_base_vertex", kI1163, 4, kF1163, 14, kP1163, 2, ""},
-  {"yProp_UVScroll_skinned_uv2_vertex", kI1164, 6, kF1164, 15, kP1164, 3, "FX_SKINNED FX_UV2"},
-  {"yProp_UVScroll_skinned_uv3_vertex", kI1165, 6, kF1165, 15, kP1165, 4, "FX_SKINNED FX_UV3"},
-  {"yProp_UVScroll_skinned_uv4_vertex", kI1166, 6, kF1166, 15, kP1166, 5, "FX_SKINNED FX_UV4"},
-  {"yProp_UVScroll_skinned_vertex", kI1167, 6, kF1167, 15, kP1167, 2, "FX_SKINNED"},
+  {"yProp_UVScroll_base_vertex", kI1163, 4, kF1163, 13, kP1163, 2, ""},
+  {"yProp_UVScroll_skinned_uv2_vertex", kI1164, 6, kF1164, 14, kP1164, 3, "FX_SKINNED FX_UV2"},
+  {"yProp_UVScroll_skinned_uv3_vertex", kI1165, 6, kF1165, 14, kP1165, 4, "FX_SKINNED FX_UV3"},
+  {"yProp_UVScroll_skinned_uv4_vertex", kI1166, 6, kF1166, 14, kP1166, 5, "FX_SKINNED FX_UV4"},
+  {"yProp_UVScroll_skinned_vertex", kI1167, 6, kF1167, 14, kP1167, 2, "FX_SKINNED"},
   {"yProp_UVScroll_uv2_fragment", nullptr, 0, nullptr, 0, kP1168, 3, "FX_UV2"},
-  {"yProp_UVScroll_uv2_vertex", kI1169, 4, kF1169, 14, kP1169, 3, "FX_UV2"},
+  {"yProp_UVScroll_uv2_vertex", kI1169, 4, kF1169, 13, kP1169, 3, "FX_UV2"},
   {"yProp_UVScroll_uv3_fragment", nullptr, 0, nullptr, 0, kP1170, 4, "FX_UV3"},
-  {"yProp_UVScroll_uv3_vertex", kI1171, 4, kF1171, 14, kP1171, 4, "FX_UV3"},
+  {"yProp_UVScroll_uv3_vertex", kI1171, 4, kF1171, 13, kP1171, 4, "FX_UV3"},
   {"yProp_UVScroll_uv4_fragment", nullptr, 0, nullptr, 0, kP1172, 5, "FX_UV4"},
-  {"yProp_UVScroll_uv4_vertex", kI1173, 4, kF1173, 14, kP1173, 5, "FX_UV4"},
+  {"yProp_UVScroll_uv4_vertex", kI1173, 4, kF1173, 13, kP1173, 5, "FX_UV4"},
   {"yRadialBlur_base_vertex", kI1174, 2, nullptr, 0, kP1174, 1, ""},
   {"yRadialBlur_fixed_taps_fragment", nullptr, 0, kF1175, 2, kP1175, 1, "FX_FIXED_TAPS"},
   {"yRadialBlur_radial_max_fan_fragment", nullptr, 0, kF1176, 10, kP1176, 1, "FX_RADIAL_MAX FX_FAN"},

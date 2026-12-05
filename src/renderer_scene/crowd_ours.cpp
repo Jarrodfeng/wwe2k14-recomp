@@ -23,6 +23,7 @@ static census_flush::Site g_cf_stamp_member, g_cf_stamp_card;  // S102 CEN1
 #include "crowd_fast.h"  // lane 270
 #include "fx_tables.h"
 #include "../assets/model_create_scale.h"  // S111 MATLIVE review: kCrowdCreateScale (the crowd's model-create scale)
+#include "game_levels.h"  // S112 R100MIPS: RelevelAll (the crowd list's level count, sub_8250C1D0)
 
 namespace rdr_scene {
 namespace {
@@ -246,6 +247,7 @@ void CrowdOurs::StartLoad(int arena) {
       for (uint32_t c = 0; c < kClassCount; ++c) {
         std::string err;
         loaded.ok[c] = assets::crowd_body::LoadBodyLodGameSpace(arena, int(c / kTypes), int(c % kTypes), loaded.models[c], err);
+        if (loaded.ok[c]) game_levels::RelevelAll(loaded.models[c].textures);   // S112 R100MIPS: aud_NNa at the crowd builder's 3 (arena_levels::kCrowdLevels), not the file's 9
         if (!loaded.ok[c] && loaded.error.empty()) loaded.error = "LOD " + std::to_string(c / kTypes) + " type " + std::to_string(c % kTypes) + ": " + err;
       }
       assets::crowd_body::Release(arena);

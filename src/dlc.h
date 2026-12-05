@@ -294,6 +294,7 @@ inline void Install(rex::filesystem::VirtualFileSystem* file_system, const fs::p
   g_on = !g_offered.empty();
   if (superstars::g_active) seats::MountLibrary(file_system);  // S110 SEAT-B: sslib: = <mods>\superstars\library (the residents' pacs; the nodes' paths start with it)
   if (superstars::g_active) seats::MountSeatEv(file_system);   // S110 SEAT3: sseat: = <user data>\superstars\seatev (the guests' EV files; src\seat_bind.h)
+  if (superstars::g_active) seats::StartEvPrep();  // S112 SEATSTAMP: the residents' EV files on our own thread from here, not on the game's in its first row pass (src\seats.h)
   {  // S103 DLW: the live scene loader reads the same packs the game was offered (extracted folders; a package is counted and left out)
     std::vector<wwe2k14::dlc_overlays::Item> ov;
     size_t pkgs = 0;

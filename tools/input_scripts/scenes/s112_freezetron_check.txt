@@ -1,0 +1,47 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=324,343 --wwe2k14_launch_skip_entrances=true --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true
+# intent: owner on
+# S112 FREEZETRON: the ONE check of the fixed build (main f985eb4c6). Player report: on the victory freeze frame the stage WALL screens show a
+# recursive loop of the game's picture. Fix: walls show their movie while the game's titan record is playing / seeking / pausing / paused.
+# Arena 1 (RAW, a set-500 arena, where STAGEBLACK exposed it). Entrances skipped. Finish mechanism from s110_imp_victory: slot 0 full momentum +
+# stock, slot 1 passive, the CPU pins; G+472 = 0x8376ACCC != 0 is the finish. Shots through the victory to the freeze frame and past it.
+# Read on the sheet: the wall screens in the freeze frame show the arena's movie frame (fixed) or the frame inside itself (the bug, or the game's
+# own grab if the titan record was already released).
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_freezetron_check.txt') -WaitSeconds 1800
+on_fail quit
+log freezetron: start
+include boot_to_menu
+wait_file INGAMELUA.PAC 1800
+wait_state match_clock >0 30000
+wait_event render roster_ready 2400 optional
+wait_frames 60
+screenshot ft0_match
+momentum 0 100
+stock 0 1
+passive 1 on
+wait_frames 120
+wait_state 0x8376ACCC !=0 72000 2
+log freezetron: finish
+log_state 0x8376E3EC
+log_state seq
+screenshot ft1_finish
+wait_frames 600
+log_state seq
+screenshot ft2_victory_600
+wait_frames 600
+log_state seq
+screenshot ft3_victory_1200
+wait_frames 600
+log_state seq
+screenshot ft4_victory_1800
+wait_frames 600
+log_state seq
+screenshot ft5_victory_2400
+wait_frames 600
+log_state seq
+screenshot ft6_victory_3000
+wait_state seq !=9 12000 2 optional
+log_state seq
+screenshot ft7_after_victory
+log freezetron: done
+wait_frames 10
+quit

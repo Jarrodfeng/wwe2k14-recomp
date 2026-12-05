@@ -942,6 +942,7 @@ static std::set<int> UsedNames(Builder& b) {
 #include "frame_pack.h"
 #include "library_migrate.h"
 #include "host_alias.h"  // S110 LIBSIZE-2: the bind cases' host finder (test support)
+#include "star_delete.h"  // S112 SUPERDELETE: REMOVE / DELETE of one superstar (the launchers' and the importer window's one rule)
 
 namespace sc = wwe2k14::seat_card;
 

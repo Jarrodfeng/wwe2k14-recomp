@@ -263,6 +263,8 @@
         const rdr::fx::ConstantRange& range = vertex.constants[r];
         if (range.blend) ranges[count++] = {range.offset, uint32_t(range.count) * 16};
       }
+      for (uint32_t r = 0; r < vertex.camera_count && count < 16; ++r)   // S112 CAMBLOCK-A: the camera rows, in the draw's view camera block (BindDraw set op.cam_constants)
+        if (vertex.camera_ranges[r].blend) ranges[count++] = {vertex.camera_ranges[r].offset, uint32_t(vertex.camera_ranges[r].count) * 16, rdr::kBlendCamera};
     }
     thin_blend_base_ = 0;  // lane 122: the key before its occurrence, for the thin template (0 = this draw has no blend ranges)
     if (!count) return;

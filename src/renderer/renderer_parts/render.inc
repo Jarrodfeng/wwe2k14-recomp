@@ -319,6 +319,12 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     if (close_run(cls) && census) ++slot.ts_steps_closed;   // counted only when the stamp was really written
   };
   auto class_of = [&](ImageId image) -> uint8_t { return image != kNoImage && image < images.high_water() ? std::atomic_ref<uint8_t>(images[image].gpu_class).load(std::memory_order_relaxed) : uint8_t(kGpuOther); };  // S102 R21-B (hazard 3)
+  auto compute_image = [&](uint32_t index) -> ImageId {   // S112 RCOMPUTE2: the first image a compute step writes (its class and census name; S102 L1b: the light cubes' first cube), else none
+    const ComputeOp& c = frame.computes[index];
+    for (uint32_t k = 0; k < c.image_count; ++k)
+      if (c.images[k].write) return c.images[k].image;
+    return kNoImage;
+  };
   const bool copy_batch_on = rdr::g_copy_batch.load(std::memory_order_relaxed);  // S102 G12: read every frame
   for (size_t step_i = 0; step_i < steps.size(); ++step_i) {
     const Step& step = steps[step_i];
@@ -326,6 +332,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
       if (mode == RenderMode::PersistentOnly && !step.persistent) continue;
       if (mode == RenderMode::DisplayOnly && step.persistent) continue;
       if (mode == RenderMode::NoPasses) continue;  // S102 lane KO (ko_draw_none): no pass, no copy; the present below still runs
+      if (frame.halfway && step.kind == StepKind::Copy && step.index == frame.tick_copy) continue;   // S112 CROWDBAND: the tick's history copy runs in the tick's own picture only
     }
     // The class of this step (a pass: its first colour target, else its depth target; a copy: its destination; the present: output) and whether it records at all.
     uint8_t step_class = kGpuOther;
@@ -335,8 +342,8 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
       step_class = class_of(plan.targets ? (plan.targets->color_count ? plan.targets->color[0].image : plan.targets->depth.image) : kNoImage);
     } else if (step.kind == StepKind::Copy) {
       step_class = class_of(frame.copies[step.index].dest.image);
-    } else if (step.kind == StepKind::Dispatch) {   // S102 L1b: the first cube's class (the binder names the light cubes pre-light)
-      step_class = class_of(frame.dispatches[step.index].cube[0]);
+    } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE: the first image it writes names the class (S102 L1b: the light cubes' first cube; the binder names them pre-light), else other
+      step_class = class_of(compute_image(step.index));
     } else {
       step_class = kGpuOutput;
       records = (windowed || offscreen_out) && !presenting && mode != RenderMode::PersistentOnly;
@@ -353,10 +360,10 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
       } else if (step.kind == StepKind::Copy) {
         step_image = frame.copies[step.index].dest.image;
         step_src = class_of(frame.copies[step.index].source.image);
-      } else if (step.kind == StepKind::Dispatch) {
-        step_image = frame.dispatches[step.index].cube[0];   // S102 L1b
+      } else if (step.kind == StepKind::Compute) {
+        step_image = compute_image(step.index);   // S112 RCOMPUTE2 (S102 L1b: the light cubes' first cube)
       }
-      const uint8_t step_kind = step.kind == StepKind::Pass ? 0 : step.kind == StepKind::Copy ? 1 : step.kind == StepKind::Dispatch ? 5 : 2;   // (5 = a dispatch, S102 L1b)
+      const uint8_t step_kind = step.kind == StepKind::Pass ? 0 : step.kind == StepKind::Copy ? 1 : step.kind == StepKind::Compute ? 5 : 2;   // (5 = a compute step: S102 L1b's dispatch, S112 RCOMPUTE)
       if (run_open && (step_class != run_class || census)) close_step(run_class);  // S102 G6: the census closes a run after every step
       run_class = step_class, run_open = true, run_image = step_image, run_kind = step_kind, run_src = step_src;
       run_pass = step.kind == StepKind::Pass ? step.index : 0xFFFFFFFFu;  // S102 G11
@@ -371,15 +378,15 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     }
     crumb_prev_copy = step.kind == StepKind::Copy, crumb_prev_class = step_class;
     if (cs) {
-      cs->kind = step.kind == StepKind::Pass ? crumbs::kPass : step.kind == StepKind::Copy ? crumbs::kCopy : step.kind == StepKind::Dispatch ? crumbs::kDispatch : crumbs::kPresent;
+      cs->kind = step.kind == StepKind::Pass ? crumbs::kPass : step.kind == StepKind::Copy ? crumbs::kCopy : step.kind == StepKind::Compute ? crumbs::kDispatch : crumbs::kPresent;
       cs->cls = step_class, cs->step = uint32_t(step_i), cs->index = step.index, cs->marker = step_marker;
       if (step.kind == StepKind::Pass) {
         const PassPlan& cp = passes[step.index];
         cs->image = cp.targets ? (cp.targets->color_count ? cp.targets->color[0].image : cp.targets->depth.image) : 0;
       } else if (step.kind == StepKind::Copy) {
         cs->image = frame.copies[step.index].dest.image;
-      } else if (step.kind == StepKind::Dispatch) {
-        cs->image = frame.dispatches[step.index].cube[0];
+      } else if (step.kind == StepKind::Compute) {
+        cs->image = compute_image(step.index);   // S112 RCOMPUTE2
       }
     }
     if (selftest_here && !selftest_stalled && int64_t(step_i) >= selftest_step && selftest_event && step_marker != crumbs::kNoMarker) {  // rplay --crumbs-selftest: the GPU stops here until the host sets the event
@@ -415,9 +422,9 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
         std::fprintf(ra, ",\"dst\":");
         img(ac.dest.image);
         std::fprintf(ra, ",\"asp\":%d,\"rect\":[%d,%d,%u,%u]}\n", std::find(depth_only_copies.begin(), depth_only_copies.end(), &ac) != depth_only_copies.end() ? 1 : 3, int(ac.dest_rect.x), int(ac.dest_rect.y), unsigned(ac.dest_rect.width), unsigned(ac.dest_rect.height));   // S102 R24-C: asp 1 = depth only, 3 = depth + stencil (colour copies say 3 too)
-      } else if (step.kind == StepKind::Dispatch) {
-        std::fprintf(ra, "\"k\":\"dispatch\",\"i\":%u,\"t\":[", step.index);
-        img(frame.dispatches[step.index].cube[0]);
+      } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE2: the first image it writes ([0,0,0,0] = none; tools\renderer\role_audit.py reads it as the dispatch's)
+        std::fprintf(ra, "\"k\":\"compute\",\"i\":%u,\"t\":[", step.index);
+        img(compute_image(step.index));
         std::fprintf(ra, "]}\n");
       } else {
         std::fprintf(ra, "\"k\":\"present\",\"i\":%u,\"src\":", step.index);
@@ -453,6 +460,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
           const Step& cs = steps[j];
           views[cand].is_copy = cs.kind == StepKind::Copy;
           views[cand].records = !((mode == RenderMode::PersistentOnly && !cs.persistent) || (mode == RenderMode::DisplayOnly && cs.persistent));
+          if (frame.halfway && cs.kind == StepKind::Copy && cs.index == frame.tick_copy) views[cand].records = false;   // S112 CROWDBAND: skipped below, so it ends the batch
           if (views[cand].is_copy) {
             const CopyOp& cc = frame.copies[cs.index];
             geoms[cand] = GeometryOf(cc), keys[cand] = key_of(cc, geoms[cand]), ops[cand] = &cc;
@@ -470,8 +478,8 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
         if (!readback_taking.empty()) RecordReadbacksAfterCopy(slot.cmd, copy);
       }
       step_i += taken - 1;
-    } else if (step.kind == StepKind::Dispatch) {   // S102 L1b
-      RecordLightCubes(slot.cmd, frame.dispatches[step.index], slot_index, ring_base);
+    } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE (compute_buffers.inc; S112 RCOMPUTE2: the light cubes too)
+      RecordCompute(slot.cmd, frame.computes[step.index], slot_index, ring_base);
     } else {
       if (frame_barrier_mode >= 2 && crumbs::g_frame_barrier_plant.load(std::memory_order_relaxed) != 1) RecordFrameBarrier(slot.cmd, "present"), frame_barrier_end_done = true;  // S102 D1 round 6 (mode 2)
       presenting = RecordPresent(slot.cmd, frame.presents[step.index], slot, ring_base, image_index);
@@ -596,12 +604,13 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
         if (mode == RenderMode::PersistentOnly && !st.persistent) continue;
         if (mode == RenderMode::DisplayOnly && st.persistent) continue;
         if (mode == RenderMode::NoPasses) continue;
+        if (frame.halfway && st.kind == StepKind::Copy && st.index == frame.tick_copy) continue;   // S112 CROWDBAND (as the step loop)
       } else if (!((windowed || offscreen_out) && mode != RenderMode::PersistentOnly)) {
         continue;
       }
       ++recorded;
       const crumbs::Step* c = crumb && k < crumb->n ? &crumb->steps[k] : nullptr;
-      const uint8_t want_kind = st.kind == StepKind::Pass ? crumbs::kPass : st.kind == StepKind::Copy ? crumbs::kCopy : st.kind == StepKind::Dispatch ? crumbs::kDispatch : crumbs::kPresent;
+      const uint8_t want_kind = st.kind == StepKind::Pass ? crumbs::kPass : st.kind == StepKind::Copy ? crumbs::kCopy : st.kind == StepKind::Compute ? crumbs::kDispatch : crumbs::kPresent;
       if (!c || c->step != si || c->index != st.index || !(c->kind == want_kind || (want_kind == crumbs::kCopy && c->kind == crumbs::kCopyBatch))) { ++mismatched; continue; }
       if (c->kind == crumbs::kCopyBatch) si += c->draws - 1;
       ++k;
@@ -713,6 +722,9 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     }
     f.uploads = out_uploads, f.scaled_uploads = out_scaled, f.upload_bytes = out_up_bytes, f.upload_barriers = out_up_barriers, f.pipelines_built = out_pipe_n;
     f.upload_batched_frames = out_batched ? 1 : 0;
+    rdr::g_pipelines_built_total.fetch_add(out_pipe_n, std::memory_order_relaxed);   // S112 ENDFREEZE review: the slow-frame line's "made by our renderer" (overlay.h)
+    rdr::g_image_uploads_total.fetch_add(out_up_images, std::memory_order_relaxed);
+    rdr::g_image_upload_bytes_total.fetch_add(out_up_bytes, std::memory_order_relaxed);
     AddOutside(f);
   }
   if (options.counts) {  // S102 M1: the game's switch (--wwe2k14_rdr_counts) logs the mean counts a frame every 600 frames
@@ -740,8 +752,9 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
         rt.compile / f, rt.record / f, rt.set_ns / f, rt.fb_ns / f, rt.submit / f, rt.present / f, rt.passes / 600.0, rt.steps / 600.0,
         rt.upload_bytes / 600.0 / 1024.0, rt.retired_items / 600.0, rt.destroy_items / 600.0, rt.new_framebuffers / 600.0, framebuffers.size(),
         rt.texture_sets / 600.0);
-    Log("[rdr][render] bc decoded %llu images, %.1f MB so far (%llu levels)%s", (unsigned long long)bc_images.load(), double(bc_decoded_bytes.load()) / 1048576.0,
-        (unsigned long long)bc_decoded_levels.load(), bc_images.load() ? "" : " (none: the device samples BC, or bc_decode is off)");  // S102 U1
+    Log("[rdr][render] bc decoded %llu images, %.1f MB so far (%llu levels; %llu images, %.1f MB of it as ASTC 4x4)%s", (unsigned long long)bc_images.load(), double(bc_decoded_bytes.load()) / 1048576.0,
+        (unsigned long long)bc_decoded_levels.load(), (unsigned long long)bc_astc_images.load(), double(bc_astc_bytes.load()) / 1048576.0,
+        bc_images.load() ? "" : " (none: the device samples BC, or bc_decode is off)");  // S102 U1, S112 BCASTC
     if (rt.pipestore) Log("[rdr][render] pipeline store: %.3f ms a frame in the listed-pipeline slices and saves", rt.pipestore / f);
     rt = RenderTimes{};
   }

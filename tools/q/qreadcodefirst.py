@@ -11,7 +11,8 @@ Layout of a code-first sheet:
   line 1       the question (QUESTION): what the biggest functions DO, the branch / loop / write that matters, cited by offset / constant in because:
   # unit ..    the build's own first line, the `page:` line (page membership), the `gpu:` line (the D3D calls of the unit)
   deep read    the decomp block of the N biggest functions (qreaddeep.deep_block: header, fields read / written, calls, constants, 40 body lines); under each
-               cut line the `q branches` outline of the cut tail (qreadoutline.py, S112 LISTINGTOPUP)
+               cut line the `q branches` outline of the cut tail (qreadoutline.py, S112 LISTINGTOPUP); S112 SHEETFIX (qsheetmap.py): before each `body:`
+               the writes by condition, after the last function the index of EVERY function in clusters and the objects block (who stores each global)
   facts ..     what the decomp does not show: per function the header line (address, size, names), strings, anchors, vtable slots, callers / callees by name,
                indirect / observed lines; the `shape:` and `fld` lines of a function that HAS a decomp block are dropped (the block holds them, so its own
                tokens are the distinctive ones)
@@ -85,7 +86,13 @@ def compose(uid, sheet_text, deep_text, blocked, only=None, question=None):
                 continue
             out.append(ln)
     out += tail
-    return '\n'.join(out) + '\n'
+    import qcallgloss
+    import qsubthis
+    text = qsubthis.annotate('\n'.join(out) + '\n')      # S112 SUBTHIS: a sub-object's slot function says where its this points
+    import qretgloss
+    text = qretgloss.annotate(text)      # S112 RETGLOSS: what a constant-return callee returns and when, once per decompiled function
+    import qindexfold
+    return qindexfold.fold(qcallgloss.gloss(text))      # S112 ALLOCGLOSS: the allocator pair glossed; INDEXFOLD: shifted indexed addresses folded
 
 
 def build(ctx, uid, n):
@@ -96,6 +103,8 @@ def build(ctx, uid, n):
     import qreadoutline
     deep = qreadoutline.add_outlines(qreaddeep.deep_block(ctx, uid, n))     # S112 LISTINGTOPUP: the branch outline of each cut tail under its cut line
     blocked = {a for _s, a in qreaddeep.top_funcs(ctx, uid, n)}
+    import qsheetmap
+    deep = qsheetmap.extend(ctx, uid, deep, blocked)       # S112 SHEETFIX: writes by condition, the index of every function in clusters, the objects block
     out = compose(uid, text, deep, blocked)
     fl = dict(fl, bytes=len(out.encode('utf-8')))
     return out, fl

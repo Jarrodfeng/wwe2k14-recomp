@@ -81,7 +81,6 @@ struct LiveOptions {
   bool present_fill = false;              // settings parity S5: the present stretches to the window (the reader squeezes the scene)
   bool present_sgsr = false;              // settings parity S10a: the phone's SGSR UPSCALING (--present_effect=sgsr) in our present
   bool present_noclear = false;           // S102 G1 lever 2: the present clears only the bars (low_levers.h; renderer.h present_noclear)
-  bool prelight_compute = false;          // S102 L1b review F2: the start-time value of wwe2k14_rdr_prelight_compute (renderer.h light_cube_compute: the compute pipelines are made at startup only then)
   bool prelight_layered = false;          // S102 C1 review F2: the start-time value of wwe2k14_rdr_prelight_layered (renderer.h multiview: the device enables multiview only then)
   bool robust_buffers = false;            // S102 D1: StartOnly (renderer.h robust_buffers): the device enables robustBufferAccess
   bool exclusive_fullscreen = false;      // S102 G2b: StartOnly (renderer.h exclusive_fullscreen); Windows only, read at StartLive

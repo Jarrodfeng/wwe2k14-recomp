@@ -57,10 +57,11 @@ public class LauncherActivity extends SDLActivity {
     // songs) and a text typed in a dialog (EV_TEXT: a = the text, b = the tag the native side gave; ok = false: cancelled).
     static final int EV_SONGS_ADDED = 11, EV_TEXT = 12;
     private static final int REQ_SONGS = 7107;
-    // S113 ANDSTORE: where the player's own files live (UserFolder.java). EV_USER_FOLDER ends a change (ok = it changed, a = what happened,
-    // "" = cancelled); REQ_FOLDER = the folder picker, REQ_STORAGE = Android 9 / 10's storage permission question.
+    // S113 ANDSTORE / S112 APPFOLDER: the player's own files (UserFolder.java: the app's own folder) and the one-time copy of a 0.5.x shared
+    // folder (FolderMigration.java). EV_USER_FOLDER ends a copy or a skip (ok = done, a = what happened, "" = cancelled); REQ_FOLDER = the
+    // folder picker whose grant reads the old folder.
     static final int EV_USER_FOLDER = 13;
-    private static final int REQ_FOLDER = 7108, REQ_STORAGE = 7109;
+    private static final int REQ_FOLDER = 7108;
     // S113 ANDLOGO: pictures picked for MODS > LOGOS, copied into the launcher's staging folder (EV_LOGOS_PICKED: a = what happened; ok = at
     // least one). = mobile_platform.h Event::kLogosPicked (tools\tests\logo_phone_test.cpp checks the number).
     static final int EV_LOGOS_PICKED = 14;
@@ -71,14 +72,10 @@ public class LauncherActivity extends SDLActivity {
     private static final int REQ_VIDEO = 7111;
     private static final String[] VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".bik2"};  // the files the game plays as a tron (src\tron_slots_core.h kTronExts)
     private String pendingLogoDir;  // the staging folder of the picture picker that is open
-    private String pendingFolder;  // the shared folder waiting for All files access
-    private boolean askedAccess;   // the system's All files access screen (or Android 9 / 10's question) is open for pendingFolder
-    // (review) the activity has paused since the access screen was asked for: only the onResume after that is the way back from it. The
-    // folder picker's answer (onActivityResult) is delivered just before an onResume of its own, which must not read "not allowed".
-    private boolean leftForAccess;
-    private long moveSaidAt;       // when the last progress line of a move was sent (the move's thread only)
+    private long moveSaidAt;       // when the last progress line of the copy was sent (the copy's thread only)
     // S113 ANDSTORE review: copies into the player's folder still running (ADD DLC, songs, IMPORT SAVE: each on its own thread, into a
-    // folder the native side named before). A move waits for them (startMove); the native side keeps those buttons off while a move runs.
+    // folder the native side named before). The copy of a 0.5.x folder waits for them (startMigration); the native side keeps those buttons
+    // off while it is due.
     // A guard: the structural form is one writer lane for the player's folder that resolves the folder when it runs.
     private static final java.util.concurrent.atomic.AtomicInteger copiesRunning = new java.util.concurrent.atomic.AtomicInteger();
     private static final String[] SONG_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".wma", ".aac", ".ogg", ".opus", ".oga", ".mp4"};  // = audio_import::kExts
@@ -117,9 +114,6 @@ public class LauncherActivity extends SDLActivity {
             pendingDir = savedInstanceState.getString("pendingDir");
             String st = savedInstanceState.getString("pendingStem");
             if (st != null) pendingStem = st;
-            pendingFolder = savedInstanceState.getString("pendingFolder");  // S113 ANDSTORE
-            askedAccess = savedInstanceState.getBoolean("askedAccess");
-            leftForAccess = askedAccess;  // (a rebuilt activity was away)
         }
         super.onCreate(savedInstanceState);
         HighRefresh.ask(this, "launcher");  // S112 SCROLLFEEL: the screen's fastest mode for the launcher window (OPPO holds 60 otherwise)
@@ -129,9 +123,8 @@ public class LauncherActivity extends SDLActivity {
             backCallback = () -> event(EV_BACK, true, null, null);
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
-        // S113 ANDSTORE: a move of the player's files that an app kill interrupted is finished now (the launcher shows "moving" meanwhile).
-        String unfinished = UserFolder.moving(this);
-        if (unfinished != null) startMove(unfinished.equals(UserFolder.APP) ? null : new File(unfinished), true);
+        // S112 APPFOLDER: a copy of the 0.5.x folder that committed just before an app kill left its staging folder and journal: gone now.
+        if (UserFolder.oldShared(this) == null) FolderMigration.tidy(UserFolder.appDir(this));
     }
 
     // Session 95 (LADDER): the folder a picker is for (DLC, saves, drivers) is kept when Android recreates this activity while the
@@ -141,8 +134,6 @@ public class LauncherActivity extends SDLActivity {
         super.onSaveInstanceState(out);
         if (pendingDir != null) out.putString("pendingDir", pendingDir);
         out.putString("pendingStem", pendingStem);
-        if (pendingFolder != null) out.putString("pendingFolder", pendingFolder);  // S113 ANDSTORE
-        out.putBoolean("askedAccess", askedAccess);
     }
 
     @Override
@@ -662,124 +653,161 @@ public class LauncherActivity extends SDLActivity {
         });
     }
 
-    // ------------------------------------------------------------------ S113 ANDSTORE: the player's files folder (UserFolder.java decides)
+    // ------------------------------------------------------------------ S113 ANDSTORE / S112 APPFOLDER: the player's files (UserFolder.java)
 
-    /** state, the folder of mods / dlc / game, the save folder, the shared folder offered first (mobile_platform.h GetUserFolder). */
+    /**
+     * state ("app", or "migrate": a 0.5.x shared folder not copied in yet), the folder of mods / dlc / game, the save folder, the 0.5.x
+     * folder's path ("" = none), "1" when a copy was started and can continue with the grant it has, the 0.5.x folder START FRESH left
+     * on record ("" = none; S112 FOLDERPOP review: SAVES' COPY MY OLD FILES) (mobile_platform.h GetUserFolder).
+     */
     public String[] jUserFolder() {
+        String old = UserFolder.oldShared(this);
+        String declined = old == null ? UserFolder.declined(this) : null;
+        List<String> j = FolderMigration.journal(UserFolder.appDir(this));
+        boolean resume = (old != null || declined != null) && j.size() >= 2
+                && (j.contains(FolderMigration.COPIED) || DocTree.granted(this, Uri.parse(j.get(0))));
         return new String[] {UserFolder.state(this), UserFolder.root(this).getAbsolutePath(), UserFolder.saves(this).getAbsolutePath(),
-                UserFolder.defaultDir().getAbsolutePath()};
+                old != null ? old : "", resume ? "1" : "", declined != null ? declined : ""};
     }
 
-    /** how: "download" (Download/WWE 2K14), "pick" (the system's folder picker), "app" (back into the app's own folder). Ends with EV_USER_FOLDER. */
+    /**
+     * S112 APPFOLDER (state "migrate" only). how: "pick" (Android's folder picker opened at the 0.5.x folder: the copy starts from its
+     * answer), "continue" (the copy an app kill or a failure stopped, with the grant it has; the picker when that grant is gone), "skip"
+     * (start without the old files: they stay where they are, and on record). S112 FOLDERPOP review, state "app" with a folder START FRESH
+     * left on record: "later" (SAVES' COPY MY OLD FILES: as "continue", the picker opened at that folder). Ends with EV_USER_FOLDER.
+     */
     public void jChangeUserFolder(String how) {
         runOnUiThread(() -> {
-            if ("app".equals(how)) {
-                startMove(null, false);
+            final String shared = UserFolder.oldShared(this);
+            final String old = shared != null ? shared : "later".equals(how) ? UserFolder.declined(this) : null;
+            if (old == null || ("skip".equals(how) && shared == null)) {
+                event(EV_USER_FOLDER, false, "", null);
                 return;
             }
-            if ("download".equals(how)) {
-                withAccess(UserFolder.defaultDir());
+            final File app = UserFolder.appDir(this);
+            if ("skip".equals(how)) {
+                new Thread(() -> {  // (a stopped copy's staging can be large: deleted off the UI thread)
+                    List<String> j = FolderMigration.journal(app);
+                    FolderMigration.Result r = FolderMigration.skip(app);
+                    Log.i(TAG, "launcher: old files folder skipped: " + r.message);
+                    folderDone(j.size() >= 2 ? Uri.parse(j.get(0)) : null, j.size() >= 2 ? j.get(1) : null, r);
+                }, "wwe2k14-old-files").start();
                 return;
+            }
+            if ("continue".equals(how) || "later".equals(how)) {
+                List<String> j = FolderMigration.journal(app);
+                // (review) a copy checked whole ("copied") only has its install left: it reads nothing, so it needs no grant
+                if (j.size() >= 2 && (j.contains(FolderMigration.COPIED) || DocTree.granted(this, Uri.parse(j.get(0))))) {
+                    startMigration(Uri.parse(j.get(0)), j.get(1), false);
+                    return;
+                }
             }
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
-                    android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
-                            "primary:" + android.os.Environment.DIRECTORY_DOWNLOADS));
+                    DocTree.initialUri(old));
             try {
                 startActivityForResult(i, REQ_FOLDER);
             } catch (Exception e) {
                 Log.w(TAG, "launcher: no folder picker", e);
-                event(EV_USER_FOLDER, false, "This phone has no folder picker: use the Download folder instead.", null);
+                event(EV_USER_FOLDER, false, "This phone has no folder picker, so the old files can't be copied in: START FRESH keeps them "
+                        + "where they are.", null);
             }
         });
     }
 
-    // A shared folder needs All files access (Android 11+: the system's own screen; 9 / 10: the storage permission question). The answer
-    // comes back through onResume / onRequestPermissionsResult (afterAccess).
-    private void withAccess(File dir) {
-        if (UserFolder.allowed(this)) {
-            startMove(dir, false);
-            return;
-        }
-        pendingFolder = dir.getAbsolutePath();
-        askedAccess = true;
-        leftForAccess = false;
-        if (Build.VERSION.SDK_INT >= 30) {
-            event(EV_MESSAGE, true, "Allow All files access for WWE 2K14, then come back", null);
-            try {
-                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                } catch (Exception e2) {
-                    Log.w(TAG, "launcher: no All files access screen", e2);
-                    askedAccess = false;
-                    pendingFolder = null;
-                    event(EV_USER_FOLDER, false, "This phone has no All files access screen: your files stay where they are.", null);
-                }
-            }
-        } else {
-            requestPermissions(new String[] {android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    android.Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_STORAGE);
-        }
-    }
-
-    private void afterAccess() {
-        if (!askedAccess) return;
-        askedAccess = false;
-        leftForAccess = false;
-        String dir = pendingFolder;
-        pendingFolder = null;
-        if (dir == null) return;
-        if (UserFolder.allowed(this)) startMove(new File(dir), false);
-        else event(EV_USER_FOLDER, false, "All files access was not allowed: your files stay where they are.", null);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        if (askedAccess) leftForAccess = true;  // (review) the access screen took the front
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (Build.VERSION.SDK_INT >= 30 && leftForAccess) afterAccess();  // back from the All files access screen
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (requestCode != REQ_STORAGE) {
-            super.onRequestPermissionsResult(requestCode, permissions, grantResults);  // SDL's own requests
-            return;
-        }
-        afterAccess();
-    }
-
-    // The move on its own thread (a copy can take minutes): a progress line every 2 s, then EV_USER_FOLDER. resume = finishing one an app
-    // kill interrupted.
-    private void startMove(File target, boolean resume) {
-        // (review) Nothing else may write the player's folder while it moves: a copy still running would land half in the old place, the
-        // game or the Superstar Importer (its own processes) would write into the old folder. (A resume runs at process start: none run.)
-        String busy = resume ? null
-                : copiesRunning.get() > 0 ? "Files are still being copied in (DLC, songs or a save): move your files when that is done."
-                : processAlive(":game") ? "The game is still running: close it, then move your files."
-                : processAlive(":viewer") ? "The Arena Viewer / Superstar Importer is still open: close it, then move your files." : null;
+    // The copy on its own thread (it can take minutes): the picked folder resolved to the files folder of ours in it (picked = true), the
+    // journal begun, a progress line every 2 s, then EV_USER_FOLDER. Nothing else may write the player's folder meanwhile.
+    private void startMigration(Uri tree, String id, boolean picked) {
+        String busy = copiesRunning.get() > 0 ? "Files are still being copied in (DLC, songs or a save): copy your old files when that is done."
+                : processAlive(":game") ? "The game is still running: close it, then copy your old files."
+                : processAlive(":viewer") ? "The Arena Viewer / Superstar Importer is still open: close it, then copy your old files." : null;
         if (busy != null) {
             event(EV_USER_FOLDER, false, busy, null);
             return;
         }
-        event(EV_MESSAGE, true, resume ? "Finishing the move of your files..." : "Moving your files...", null);
+        event(EV_MESSAGE, true, "Copying your files from the old folder...", null);
+        final File app = UserFolder.appDir(this);
         new Thread(() -> {
-            UserFolder.Result r = UserFolder.move(this, target, resume, (done, total) -> {
-                long now = System.currentTimeMillis();
-                if (now - moveSaidAt < 2000) return;
-                moveSaidAt = now;
-                event(EV_MESSAGE, true, "Moving your files: " + (done >> 20) + " of " + (total >> 20) + " MB", null);
-            });
-            Log.i(TAG, "launcher: user folder " + (r.ok ? "changed" : "unchanged") + ": " + r.message);
-            event(EV_USER_FOLDER, r.ok, r.message, null);
-        }, "wwe2k14-user-folder").start();
+            FolderMigration.Result r;
+            String rootId = null;
+            try {
+                rootId = picked ? filesRootIn(tree, id) : id;
+                if (rootId == null)
+                    r = new FolderMigration.Result(false, "That is not your WWE 2K14 folder: choose the WWE 2K14 folder in Download (or the one "
+                            + "you chose in the last version).");
+                else if (!FolderMigration.begin(app, tree.toString(), rootId))
+                    r = new FolderMigration.Result(false, "The app's own folder is not writable: nothing was copied.");
+                else
+                    r = FolderMigration.run(app, treeSource(new DocTree(this, tree, rootId)), (done, total) -> {
+                        long now = System.currentTimeMillis();
+                        if (now - moveSaidAt < 2000) return;
+                        moveSaidAt = now;
+                        event(EV_MESSAGE, true, "Copying your files: " + (done >> 20) + " of " + (total >> 20) + " MB", null);
+                    });
+            } catch (Throwable t) {  // (never an uncaught exception on the copy's thread)
+                Log.w(TAG, "launcher: old files copy failed", t);
+                r = new FolderMigration.Result(false, "The copy stopped (" + t + "). Nothing was changed.");
+            }
+            Log.i(TAG, "launcher: old files " + (r.ok ? "copied" : "not copied") + ": " + r.message);
+            folderDone(tree, rootId, r);
+        }, "wwe2k14-old-files").start();
+    }
+
+    // The end of a copy or a skip (EV_USER_FOLDER). (review) A disc image the copy left in the old folder (FolderMigration.leaveImages:
+    // Result.gameRel) is read from there through this grant, as a picked game file is (b = its document address, a tab, its name: the
+    // native side's kUserFolder takes it as the game file when none is chosen); so that grant is kept. Otherwise a done copy hands it back.
+    private void folderDone(Uri tree, String rootId, FolderMigration.Result r) {
+        String game = null;
+        if (r.ok && r.gameRel != null && tree != null && rootId != null) {
+            Uri u = new DocTree(this, tree, rootId).uri(r.gameRel);
+            if (u != null) game = u + "\t" + r.gameRel.substring(r.gameRel.lastIndexOf('/') + 1);
+        }
+        if (r.ok && game == null && tree != null) releaseGrant(tree);
+        event(EV_USER_FOLDER, r.ok, r.message, game);
+    }
+
+    // The files folder of ours in the picked folder: the picked one when it holds 0.5.x's marker or is the 0.5.x folder itself, else its
+    // WWE 2K14 folder when that holds the marker (the player picked Download). null = neither.
+    private String filesRootIn(Uri tree, String pickedId) {
+        if (pickedId == null) return null;
+        DocTree t = new DocTree(this, tree, pickedId);
+        if (t.stat(UserFolder.MARKER)[0] == DocTree.FILE) return pickedId;
+        if (t.stat(DocIds.ROOT_NAME + "/" + UserFolder.MARKER)[0] == DocTree.FILE) return DocIds.childId(pickedId, DocIds.ROOT_NAME);
+        String old = UserFolder.oldShared(this);
+        if (old == null) old = UserFolder.declined(this);  // (S112 FOLDERPOP review: COPY MY OLD FILES after START FRESH)
+        return old != null && pickedId.equals(DocIds.idForPath(old)) ? pickedId : null;
+    }
+
+    // FolderMigration's view of the picked folder: DocTree's listing rows and descriptors.
+    private static FolderMigration.Source treeSource(DocTree t) {
+        return new FolderMigration.Source() {
+            @Override
+            public List<FolderMigration.Entry> list(String rel) {
+                String[] rows = t.list(rel);
+                if (rows == null) return null;
+                List<FolderMigration.Entry> out = new ArrayList<>();
+                for (String row : rows) {
+                    FolderMigration.Entry e = FolderMigration.parseRow(row);
+                    if (e != null) out.add(e);
+                }
+                return out;
+            }
+
+            @Override
+            public InputStream open(String rel) throws java.io.IOException {
+                int fd = t.open(rel, "r");
+                if (fd < 0) throw new java.io.IOException("cannot open " + rel);
+                return new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.adoptFd(fd));
+            }
+        };
+    }
+
+    // A done copy (or a skip) needs the old folder no more: its grant is handed back (the phone's list of folders the app may read).
+    private void releaseGrant(Uri tree) {
+        try {
+            getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception e) {
+            Log.w(TAG, "launcher: could not hand back the grant on " + tree, e);
+        }
     }
 
     /** GET the address (GitHub's latest release) on a thread; the body and the HTTP status go back as EV_UPDATE. */
@@ -1148,17 +1176,24 @@ public class LauncherActivity extends SDLActivity {
                 event(EV_TRONZIP_PICKED, true, uri.toString(), displayName(uri));
                 return;
             }
-            case REQ_FOLDER: {  // S113 ANDSTORE: the folder picker's answer
+            case REQ_FOLDER: {  // S112 APPFOLDER: the folder picker's answer (the 0.5.x folder to copy in)
                 if (!ok || data.getData() == null) {
-                    event(EV_USER_FOLDER, false, "", null);
+                    event(EV_USER_FOLDER, false, "", null);  // (cancelled: the launcher shows the same screen again)
                     return;
                 }
-                File dir = UserFolder.fromTree(this, data.getData());
-                if (dir == null) {
-                    event(EV_USER_FOLDER, false, "That place has no folder the game can use: choose one on the phone's storage or its SD card.", null);
+                Uri tree = data.getData();
+                if (!DocTree.persist(this, tree)) {
+                    event(EV_USER_FOLDER, false, "That place can't be used: choose the WWE 2K14 folder on the phone's own storage (Download) or "
+                            + "its SD card.", null);
                     return;
                 }
-                withAccess(UserFolder.rootFor(dir));  // (S113 review, decision 6) a WWE 2K14 folder of ours inside the picked one
+                String picked;
+                try {
+                    picked = android.provider.DocumentsContract.getTreeDocumentId(tree);
+                } catch (Exception e) {
+                    picked = null;
+                }
+                startMigration(tree, picked, true);
                 return;
             }
             default:

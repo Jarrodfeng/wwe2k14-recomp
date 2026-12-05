@@ -1,0 +1,52 @@
+#version 450
+// S112 MOVIEYUV (docs\research\s112\MOVIEYUV.md): a movie frame's decoded planes -> RGBA8 words, once per new frame (src\renderer\renderer_parts\yuv_convert.inc). Our own code.
+// The arithmetic is the CPU reference's (src\renderer_scene\yuv_rgba.h YuvaToRgba, with the game's movie matrix rf::c::kMovieMatrix handed in as constants) operation by
+// operation: each plane byte times 1/255, each product, the sums in the reference's order, the clamp to 0..1 and c * 255 + 0.5 truncated. Vulkan rounds every float add,
+// subtract, multiply and int -> float conversion correctly, and `precise` forbids fusing, so each byte equals the reference's. Chroma: the texel (x / 2, y / 2), the
+// reference's nearest texel (the planes are half size both ways). One invocation = one texel.
+// S112 RCOMPUTE2: a program of the renderer's one compute layout (api.h ComputeOp, recorded by RecordCompute): binding 1 = this frame's region of the slot's input buffer (its
+// 96-byte constants block, then the planes), binding 2 = this frame's region of the slot's output buffer (one word a texel from word 0). The ring's binding 0 is not read.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 1, std430) readonly buffer Planes {
+  uint in_y, in_cb, in_cr, in_a;    // word offsets of the planes in `src` (in_a all ones: no alpha plane, the texel is opaque)
+  uint w, h, pitch_y, pitch_c;      // the picture's size; bytes per Y / A row and per chroma row
+  uint out_at, pad0, pad1, pad2;    // word offset of the picture in `dst` (one word a texel: R | G << 8 | B << 16 | A << 24, the RGBA8 bytes in order; 0: the step binds the picture's own region)
+  vec4 m0;                          // 1/255, the Y factor, Cr's red factor, Cb's green factor (positive: it is subtracted)
+  vec4 m1;                          // Cr's green factor (positive: it is subtracted), Cb's blue factor, the red offset, the green offset
+  vec4 m2;                          // the blue offset
+  uint src[];                       // the planes, from byte 96
+} k;
+layout(set = 0, binding = 2, std430) writeonly buffer Picture { uint dst[]; };
+
+uint ByteAt(uint word0, uint i) {
+  return (k.src[word0 + (i >> 2u)] >> ((i & 3u) * 8u)) & 0xFFu;
+}
+
+uint ToByte(float v) {   // yuv_rgba.h YuvClamp
+  precise float c = clamp(v, 0.0, 1.0);
+  precise float s = c * 255.0 + 0.5;
+  return uint(s);
+}
+
+void main() {
+  const uvec2 p = gl_GlobalInvocationID.xy;
+  if (p.x >= k.w || p.y >= k.h) return;
+  const uint yi = p.y * k.pitch_y + p.x;
+  const uint ci = (p.y >> 1u) * k.pitch_c + (p.x >> 1u);
+  const uint yb = ByteAt(k.in_y, yi);
+  const uint cb = ByteAt(k.in_cb, ci);
+  const uint cr = ByteAt(k.in_cr, ci);
+  const uint ab = k.in_a == 0xFFFFFFFFu ? 255u : ByteAt(k.in_a, yi);
+  // the reference's table entries (YuvTables): factor * (byte * (1/255))
+  precise float ya = k.m0.y * (float(yb) * k.m0.x);
+  precise float rc = k.m0.z * (float(cr) * k.m0.x);
+  precise float gb = k.m0.w * (float(cb) * k.m0.x);
+  precise float gr = k.m1.x * (float(cr) * k.m0.x);
+  precise float bc = k.m1.y * (float(cb) * k.m0.x);
+  // the reference's sums, in its order
+  precise float r = (ya + rc) + k.m1.z;
+  precise float g = ((ya - gb) - gr) + k.m1.w;
+  precise float b = (ya + bc) + k.m2.x;
+  dst[k.out_at + p.y * k.w + p.x] = ToByte(r) | (ToByte(g) << 8u) | (ToByte(b) << 16u) | (ab << 24u);
+}

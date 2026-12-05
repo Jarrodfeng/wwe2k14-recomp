@@ -78,8 +78,8 @@ def main():
         return [l.strip() for l in rep.splitlines() if l.strip().startswith('crowd:') or re.match(r'also \d+ crowd:', l.strip()) or l.strip().startswith('also') and 'crowd:' in l]
 
     def full_of(line):
-        m = re.search(r'record (\d+) .*?members drawn (\d+) .*?skipped (\d+); cards drawn (\d+) skipped (\d+);.*?refused (\d+); misses (\d+); hard failures (\d+).*?CPU pose (\d+) verts (\d+) us', line)
-        return dict(zip(('record', 'members', 'm_skip', 'cards', 'c_skip', 'refused', 'misses', 'hard', 'verts', 'pose_us'), (int(x) for x in m.groups()))) if m else None
+        m = re.search(r'record (\d+) .*?members drawn (\d+) .*?skipped (\d+); cards drawn (\d+) skipped (\d+);.*?refused (\d+); misses (\d+); hard failures (\d+).*?GPU pose (\d+) verts in (\d+) dispatches', line)
+        return dict(zip(('record', 'members', 'm_skip', 'cards', 'c_skip', 'refused', 'misses', 'hard', 'verts', 'dispatches'), (int(x) for x in m.groups()))) if m else None
 
     def counts_of(line):
         m = re.search(r'members drawn (\d+).*?cards drawn (\d+).*?misses (\d+)', line)
@@ -98,9 +98,9 @@ def main():
         verr = [int(x) for x in re.findall(r'validation_errors (\d+)', rep)]
         fu = full_of(cl[0]) if cl else None
         ok = bool(fu) and fu['members'] > 0 and fu['misses'] == 0 and bool(verr) and max(verr) == 0
-        # S103 D2 (review 6): nothing refused or skipped, and everything the record lists is drawn; the CPU pose is printed and barred
-        ok = ok and fu['refused'] == 0 and fu['m_skip'] == 0 and fu['c_skip'] == 0 and fu['hard'] == 0 and fu['members'] + fu['cards'] == fu['record'] and fu['pose_us'] < 5000
-        print('%s  frame %d alone: %s' % ('PASS' if ok else 'FAIL', n, (cl[0].strip() + ' [bars: refused 0, skipped 0, drawn == record, pose < 5000 us]') if cl else 'no crowd line'))
+        # S103 D2 (review 6): nothing refused or skipped, and everything the record lists is drawn; S112 CROWDSKIN: the pose is the GPU pass's (a frame with posed vertices made 1 .. 32 dispatches: crowd_pose_pass.h kMaxDispatches)
+        ok = ok and fu['refused'] == 0 and fu['m_skip'] == 0 and fu['c_skip'] == 0 and fu['hard'] == 0 and fu['members'] + fu['cards'] == fu['record'] and (fu['verts'] == 0 or 1 <= fu['dispatches'] <= 32)
+        print('%s  frame %d alone: %s' % ('PASS' if ok else 'FAIL', n, (cl[0].strip() + ' [bars: refused 0, skipped 0, drawn == record, GPU pose 1..32 dispatches]') if cl else 'no crowd line'))
         if not ok:
             fails.append('alone %d' % n)
     clear = alone[frames[0]][0, 0]

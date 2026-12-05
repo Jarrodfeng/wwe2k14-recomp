@@ -1164,52 +1164,21 @@ inline Why ReadSnapshot(const M& mem, LatchSnapshot& out) {
     uint32_t counts[mgr::kTypes], gate[mgr::kTypes];
     mem.words(counts_ptr, mgr::kTypes, counts);
     mem.words(e + kCardGateOff, mgr::kTypes, gate);
-    static thread_local uint32_t fl[mgr::kMaxPerType], gr[mgr::kMaxPerType], sc[mgr::kMaxPerType], rc[mgr::kMaxPerType * 4];
-    const CachedSinCos sincos;
+    // S112 CROWDCULL-REC (crowd_words.h): the drawn half's flag and group words as they are (one words() call per array) and the member set (mgr::MemberConstants per member, rebuilt only
+    // when its source words change: EnsureSet); NO per-member list. The rule that picks the drawn stands (type, group, member) and cards (type, member, gated types) from them is rows_crowd_words.h
+    // crowd_words::ForEachDrawn; crowd_words.h PrependMembers lists them as MemberObs where a path still wants one entry per member.
+    static_assert(kCardSkipMask == kWordsCardMask, "the card loop's mask (0x82513010) is the words rule's");
+    if (!words::ReadClassWords(mem, e, counts, gate, out.words)) return Why::TooMany;
+#ifdef RDR_CROWD_SNAP_PLANTS
+    out.words.plant = g_latch_plant;   // planted 2 (the cards take the block draw's mask) / 4 (the card gate ignored) live in the rule now
+#endif
     fl_latch.Open();   // S110 CROWDFLIPS: census only (crowd_flip_count.h); nothing below reads it
-    // pass 1: the stands (type i, group g, member k), pass 2: the cards (type i, member k): the walk's order
-    for (int pass_no = 0; pass_no < 2; ++pass_no) {
-      for (uint32_t i = 0; i < mgr::kTypes; ++i) {
-        const int32_t n = int32_t(counts[i]);
-        if (n <= 0) continue;
-        if (n > int32_t(mgr::kMaxPerType)) return Why::TooMany;
-        bool gate_ok = true;
-        if (pass_no == 1) {
-          gate_ok = gate[i] != 0;
-#ifdef RDR_CROWD_SNAP_PLANTS
-          if (g_latch_plant == 4) gate_ok = true;   // planted: the card gate is ignored
-#endif
-        }
-        if (!gate_ok) continue;
-        mem.words(e + mgr::kFlagsOff + mgr::kFlagTypeStride * i, uint32_t(n), fl);
-        if (pass_no == 0) mem.words(e + mgr::kGroupOff + mgr::kFlagTypeStride * i, uint32_t(n), gr);
-        if (pass_no == 0)
-          for (uint32_t k = 0; k < uint32_t(n); ++k)   // S110 CROWDFLIPS: the DRAWN class per member: culled / group 0-2 / card
-            fl_latch.Set(i, k, (fl[k] & 0x80000000u) ? uint8_t(0) : (fl[k] & 0x40000000u) ? wwe2k14::crowd_flips::kCardClass : uint8_t(1 + (gr[k] > 2 ? 2 : gr[k])));
-        mem.words(scales + mgr::kFlagTypeStride * i, uint32_t(n), sc);
-        mem.words(recs + mgr::kTypeStride * i, uint32_t(n) * 4, rc);
-        auto emit = [&](uint32_t k, uint32_t group, bool card) {
-          MemberObs o;
-          o.block = i, o.lod = card ? kCardLayer : group, o.index = k, o.card = card;
-          float scale;
-          std::memcpy(&scale, &sc[k], 4);
-          mgr::MemberConstants(&rc[k * 4], scale, sincos, o.c);
-          out.members.push_back(o);
-        };
-        if (pass_no == 0) {
-          for (uint32_t g = 0; g < mgr::kGroups; ++g)
-            for (uint32_t k = 0; k < uint32_t(n); ++k)
-              if (!(fl[k] & 0xC0000000u) && gr[k] == g) emit(k, g, false);
-        } else {
-          uint32_t mask = kCardSkipMask;
-#ifdef RDR_CROWD_SNAP_PLANTS
-          if (g_latch_plant == 2) mask = 0xC0000000u;   // planted: the block draw's mask
-#endif
-          for (uint32_t k = 0; k < uint32_t(n); ++k)
-            if (!(fl[k] & mask)) emit(k, 0, true);
-        }
+    for (uint32_t i = 0; i < mgr::kTypes; ++i)
+      for (uint32_t k = 0; k < out.words.counts[i]; ++k) {   // S110 CROWDFLIPS: the DRAWN class per member: culled / group 0-2 / card
+        const uint32_t f = out.words.fl[out.words.first[i] + k], g = out.words.gr[out.words.first[i] + k];
+        fl_latch.Set(i, k, (f & 0x80000000u) ? uint8_t(0) : (f & 0x40000000u) ? wwe2k14::crowd_flips::kCardClass : uint8_t(1 + (g > 2 ? 2 : g)));
       }
-    }
+    out.set = words::EnsureSet(mem, recs, counts_ptr, scales, out.words, CachedSinCos{}, out.set_cache);   // (null only on a refused read: declined below)
   }
   if (mem.fail) return out.fail_stage = kStageLists, out.fail_addr = FailAddr(mem, 0), Why::Unreadable;   // S103 D8: the stands / cards are HARD
   fl_latch.Finish();   // S110 CROWDFLIPS: the lists were read whole (no-op when they were not read)
@@ -1234,5 +1203,8 @@ inline Why ReadSnapshot(const M& mem, LatchSnapshot& out) {
   if (mem.fail) return out.fail_stage = kStageTail, out.fail_addr = FailAddr(mem, 0), Why::Unreadable;
   return Why::None;
 }
+
+// S112 CROWDCULL-REC: the snapshot's stands and cards listed as the pre-S112 latch listed them, in front of the reader's own members (the floor seats): the tools' view of a read.
+inline void ListWordMembers(LatchSnapshot& s) { words::PrependMembers(s.words, s.set.get(), s.members, kCardLayer); }
 
 }  // namespace rdr_scene::live::crowd::latch

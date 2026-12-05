@@ -57,18 +57,22 @@ struct TouchChoice {
 void Init(int argc, char** argv);
 // The app's own folder (Android/data/<package>/files on the phone).
 fs::path FilesDir();
-// S113 ANDSTORE (Jarrod 2026-12-02): where the player's own files are. UserFolder.java decides it (the one place); the game gets the same
-// folders from GameActivity. state: "unasked" (never chosen: the app's own folder), "app", "shared" (a folder the player can reach:
-// Download/WWE 2K14 or one they picked), "moving" (a move has not finished), "lost" (the shared folder or All files access is gone).
-// root holds mods/, dlc/ and game/; saves is the game's save folder (its --user_data_root); offered = the shared folder offered first.
+// S113 ANDSTORE / S112 APPFOLDER: where the player's own files are. UserFolder.java decides it (the one place): always the app's own folder
+// (the Files app's "WWE 2K14" entry shows them: FilesProvider.java); the game gets the same folders from GameActivity. state: "app", or
+// "migrate" (a 0.5.x shared folder waits to be copied in: FolderMigration.java). root holds mods/, dlc/ and game/; saves is the game's save
+// folder (its --user_data_root); old = the 0.5.x folder's path ("" = none); resume = a copy was started and can continue as it is;
+// declined (S112 FOLDERPOP review) = the 0.5.x folder START FRESH left on record in state "app" ("" = none: SAVES' COPY MY OLD FILES).
 struct UserFolder {
   std::string state = "app";
   fs::path root, saves;
-  std::string offered;
+  std::string old;
+  bool resume = false;
+  std::string declined;
 };
 UserFolder GetUserFolder();
-// how: "download" (the offered folder), "pick" (the system's folder picker), "app" (back into the app's own folder). Asks for All files
-// access when a shared folder needs it, moves the files, answers kUserFolder.
+// how (state "migrate" only): "pick" (Android's folder picker, opened at the old folder; the copy starts from its answer), "continue" (the
+// copy that stopped, with the grant it has), "skip" (start without the old files; they stay on record); state "app" with a declined folder:
+// "later" (SAVES' COPY MY OLD FILES: as "continue", else the picker at that folder). Answers kUserFolder.
 void ChangeUserFolder(const std::string& how);
 // A name for the platform's log lines ("android" / "desktop").
 const char* Name();

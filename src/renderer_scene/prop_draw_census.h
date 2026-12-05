@@ -158,6 +158,14 @@ inline void NoteModel(int asset, const std::string& pool, int32_t prop, uint32_t
   s.any.store(true, std::memory_order_release);
 }
 
+// S112 RELEASEFULL: the front-end released `asset` (FrontEnd::ReleaseModel) and may reuse the id for another model: its entry goes. Nothing noted yet = one atomic load.
+inline void ForgetAsset(int asset) {
+  detail::State& s = detail::S();
+  if (!s.any.load(std::memory_order_acquire)) return;
+  std::lock_guard<std::mutex> lk(s.mu);
+  s.models.erase(asset);
+}
+
 // The model's live key pictures (the set the bound copy binds from), for every material whose key texture name TEXDUMP wants (--wwe2k14_tex_dump=nameplate), once per holder and picture:
 // NAME_evt<prop>_key.png. `stored` = the file model (its materials name the key slots). Off (no --wwe2k14_tex_dump) = one atomic load.
 template <class SetT>

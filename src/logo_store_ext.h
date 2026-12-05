@@ -6,7 +6,7 @@
 // When on, a superstar within the console's limits has no side, and the block stays the console's byte for byte.
 //
 // Lane 1, the store (r3 = the 189,564-byte block in every one):
-//   sub_822D5030 free (FreeIndex: never -1 short of 65,535 entries), sub_822D5090 find (FindBySum), sub_822D4C68 put (a side entry is
+//   sub_822D5030 free (FreeEntry: a block entry, else a new tag), sub_822D5090 find (FindBySum), sub_822D4C68 put (a side entry is
 //   copied out of guest memory into a side picture), sub_822D4F08 sum, sub_822D4D78 any, sub_822D4DC8 / sub_822D4E68 (the header walks,
 //   the side after the game's), sub_822D60F0 (frees unworn entries: the game's over the block, then the side's),
 //   sub_822D5FA0 (clear: the side goes), sub_822D8460 (copy: the side follows the block; a block from a file finds its sidecar),
@@ -42,6 +42,8 @@
 
 #include "logo_store_ext_core.h"
 #include "logo_store_ext_rules.h"
+#include "logo_store_tags_core.h"  // S112 LOGOSTOREKEY: new side entries take global tags, one index for every superstar
+#include "feed_seen.h"  // WWE_FEED_LOC_PARAM / WWE_FEED_NOTE: the coverage build sees the reads of Ld16 / Ld32 below (empty outside coverage)
 
 // The game's functions this file hooks (the originals run whenever the feature is off or the case is the block's own).
 REX_EXTERN(__imp__sub_822D5030);  // the first free entry of r4's resolution, -1 = full
@@ -89,12 +91,29 @@ inline GuestPool& Pool() {
   static GuestPool* p = new GuestPool;
   return *p;
 }
+// The one index of tags (S112 LOGOSTOREKEY: every superstar's side pictures since then), kept for the session like the pool.
+inline TagIndex& Tags() {
+  static TagIndex* t = new TagIndex;
+  return *t;
+}
+// A side entry's picture: the bound side's, else for a tag the index's (a tag names one picture for every superstar).
+inline PicRef SidePic(const Side* s, Res r, uint32_t k) {
+  if (s) {
+    const auto it = s->pics.find({uint8_t(r), k});
+    if (it != s->pics.end()) return it->second;
+  }
+  return IsTag(k) ? Tags().Get(r, k) : nullptr;
+}
 
-inline uint16_t Ld16(uint8_t* base, uint32_t a) {
+inline uint16_t Ld16(uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 2);
   const uint8_t* p = rex::memory::GuestPtr(base, a);
   return uint16_t(p[0] << 8 | p[1]);
 }
-inline uint32_t Ld32(uint8_t* base, uint32_t a) { return Be32(rex::memory::GuestPtr(base, a)); }
+inline uint32_t Ld32(uint8_t* base, uint32_t a WWE_FEED_LOC_PARAM) {
+  WWE_FEED_NOTE(a, 4);
+  return Be32(rex::memory::GuestPtr(base, a));
+}
 inline const uint8_t* Host(uint8_t* base, uint32_t block) { return rex::memory::GuestPtr(base, block); }
 inline Res ResOf(uint32_t r4) { return r4 ? kLow : kHigh; }  // the store functions' r4: != 0 low (sub_822D5030 +0x10)
 
@@ -121,18 +140,28 @@ inline uint32_t CallVirtual(PPCContext& ctx, uint8_t* base, uint32_t object, uin
   return r;
 }
 
-// The side bound at `block` (b = its bytes); with by_content, a block with none looks for its sidecar and binds it.
+// The side of `block` (b = its bytes) found from outside the registry, and bound: its sidecar (named by the block's content hash: a
+// v0.5.2 side's positional entries live only there), else the live binding; then the tag index (S112 LOGOSTOREKEY): every tag takes the
+// index's picture and every tag the block's layers wear joins, so a block whose sidecar is gone, or was written by a twin, shows its own.
 inline bool BindFromSidecar(const uint8_t* b, uint32_t block, Side& out) {
   if (g_root.empty()) return false;
-  const uint64_t hash = ContentHash(b);
+  const uint64_t hash = ContentHash(b), print = BankPrint(b);
   std::string why;
-  if (!LoadSidecar(g_root, hash, out, why)) {
+  const bool file = LoadSidecar(g_root, hash, out, why);
+  if (!file) {
     if (why != "no sidecar") REXLOG_ERROR("[logo store] the sidecar {} was not used: {}", HashHex(hash), why);
-    return false;
+    if (!Reg().Lookup(block, print, out)) out = Side{};
+  } else if (!why.empty()) {
+    REXLOG_WARN("[logo store] the sidecar {}: {}", HashHex(hash), why);  // pictures missing from the pool draw the blank
   }
-  if (!why.empty()) REXLOG_WARN("[logo store] the sidecar {}: {}", HashHex(hash), why);  // pictures missing from the pool draw the blank
-  Reg().Store(block, out, BankPrint(b));
-  REXLOG_INFO("[logo store] block {:08X}: {} logos past the console's from sidecar {}", block, out.pics.size(), HashHex(hash));
+  std::string note;
+  const bool tags = Tags().Adopt(b, out, note);
+  if (!note.empty()) REXLOG_WARN("[logo store] the logo tag index: {}", note);
+  if (const std::string load = Tags().TakeLoadNote(); !load.empty()) REXLOG_WARN("[logo store] {}", load);
+  if (!file && !tags) return !out.Empty();
+  Reg().Store(block, out, print);
+  REXLOG_INFO("[logo store] block {:08X}: {} logos past the console's from {}", block, out.pics.size(),
+              file ? "sidecar " + HashHex(hash) : std::string("the tag index"));
   return !out.Empty();
 }
 inline bool Resolve(const uint8_t* b, uint32_t block, Side& s, bool by_content) {
@@ -200,6 +229,7 @@ inline uint8_t PickerLayerType(PPCContext& ctx, uint8_t* base, uint32_t picker) 
 
 inline void Install(const std::filesystem::path& user_data_root) {
   g_root = user_data_root;
+  Tags().SetRoot(user_data_root);  // the one tag index's file (superstars\logos\<kTagIndexKey>.lgx): without it no tag would outlive the session
   REXLOG_INFO("[logo store] Create a Superstar logos past 2 high / 10 low: {}", Enabled() ? "on" : "off (the console's limits)");
 }
 
@@ -207,7 +237,7 @@ inline void Install(const std::filesystem::path& user_data_root) {
 
 // ---- lane 1: the store ----
 
-// SKIP-ORIGINAL: when on, the first free entry of the block or the side (FreeIndex); off runs the original
+// SKIP-ORIGINAL: when on, the first free block entry (the game's rule), else a new global tag (FreeEntry); off runs the original
 REX_HOOK_RAW(sub_822D5030) {
   using namespace wwe2k14::logo_store_ext;
   if (!Enabled()) return __imp__sub_822D5030(ctx, base);
@@ -215,7 +245,7 @@ REX_HOOK_RAW(sub_822D5030) {
   const uint8_t* b = Host(base, block);
   Side s;
   const bool has = Resolve(b, block, s, false);
-  ctx.r3.s64 = FreeIndex(b, has ? &s : nullptr, ResOf(ctx.r4.u32));
+  ctx.r3.s64 = Tags().Free(b, has ? &s : nullptr, ResOf(ctx.r4.u32));
 }
 // SKIP-ORIGINAL: when on, the entry with sum r5 in the block or the side (FindBySum); off runs the original
 REX_HOOK_RAW(sub_822D5090) {
@@ -245,6 +275,11 @@ REX_HOOK_RAW(sub_822D4C68) {
   }
   PicRef p = MakePic(r, ctx.r8.u32, rex::memory::GuestPtr(base, ctx.r9.u32), rex::memory::GuestPtr(base, ctx.r6.u32),
                      rex::memory::GuestPtr(base, ctx.r7.u32));
+  if (IsTag(uint32_t(k))) {  // a new tag joins the one index (its file written at this put); the block keeps the picture it put
+    std::string note;
+    p = Tags().Put(r, uint32_t(k), std::move(p), note);
+    if (!note.empty()) REXLOG_ERROR("[logo store] logo tag {}: {}", k, note);
+  }
   GuestOf(base, *p);
   PutSide(s, Owner(b, &s), r, uint32_t(k), std::move(p));
   Reg().Store(block, s, BankPrint(b));
@@ -359,10 +394,7 @@ REX_HOOK_RAW(sub_822FDCB8) {
   if (!has) has = BindFromSidecar(b, store, s);
   if (has && Where(Owner(b, &s), r, k) == At::Block) return __imp__sub_822FDCB8(ctx, base);
   uint32_t guest = 0;
-  if (has) {
-    const auto it = s.pics.find({uint8_t(r), k});
-    if (it != s.pics.end()) guest = GuestOf(base, *it->second);
-  }
+  if (const PicRef p = SidePic(has ? &s : nullptr, r, k)) guest = GuestOf(base, *p);
   if (!guest) guest = Blank(base, r);
   if (!guest) return __imp__sub_822FDCB8(ctx, base);
   t_pic = PicRedirect{true, guest + kPaletteBytes, guest};

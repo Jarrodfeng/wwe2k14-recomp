@@ -424,6 +424,7 @@ inline uint8_t* NoGpuByte(uint8_t* base, uint32_t device) {
 }  // namespace wwe2k14::half2
 REX_HOOK_RAW(sub_82CB37C0) {
   using namespace wwe2k14::half2;
+  const uint64_t hook_t0 = wwe2k14::frame_split::NowNs();  // S112 ENDFREEZE: our work at the present, wall, into frame_split.h t_waits.hooks (not the original below: its fence waits are timed on their own)
   // S103 P6: the frame boundary runs on every present: through the reader (which calls renderer_game\frame_tick.h at its own points) or, with the
   // reader off, frame_tick's stream-free present (the record's EndFrame, one Tick for the render thread). Exactly one of the two per present.
 #if WWE2K14_STREAM()  // S103 P9 (A1, A2)
@@ -437,6 +438,7 @@ REX_HOOK_RAW(sub_82CB37C0) {
   if (wwe2k14::readbacks_start::On()) wwe2k14::thumb_off::OnPresent(ctx, base);   // S111 RBSWITCH: the start value
 #endif
   rex::graphics::CommandProcessor* cp = Cp();
+  wwe2k14::frame_split::t_waits.hooks += wwe2k14::frame_split::NowNs() - hook_t0;  // S112 ENDFREEZE (after the #endif line pair frame_tick_unit.py's plants read)
   if (!cp || !cp->half2_logging()) {
     const uint32_t device = ctx.r3.u32;
     __imp__sub_82CB37C0(ctx, base);

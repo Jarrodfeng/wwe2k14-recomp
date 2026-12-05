@@ -20,6 +20,9 @@ CPP_LIT = re.compile(r'''['"]([^'"\s]*\.cpp)['"]''')
 CALL_RX = re.compile(r'(?<![\w:.>])(?:\w+::)*([A-Za-z_]\w{7,})\s*\(')
 DEF_RX = re.compile(r'^[A-Za-z_][\w:<>, \t\*&~]*?\b(?:(\w+)::)?(~?[A-Za-z_]\w{7,})\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?\{', re.M)
 INC_RX = re.compile(r'#\s*include\s*"([^"]+)"')
+# what is no code when deciding what a unit CALLS: comments, string literals (raw R"d(...)d" too) and char literals, one left-to-right pass so a `//` inside a
+# string is no comment (S112 TIPLINTS2: cloth_rows_unit.cpp reads live_map_shadow.cpp as text and counts "CasterClothRow(" in it: a string, not a call)
+NOT_CODE_RX = re.compile(r'//[^\n]*|/\*.*?\*/|\bu?8?[LUu]?R"([^(\s"]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 KEYWORDS = {'sizeof', 'static_cast', 'reinterpret_cast', 'const_cast', 'dynamic_cast', 'defined', 'alignof', 'decltype', 'static_assert', 'noexcept', 'unlikely', 'likely'}
 BASELINE = {
     # (list label, called name): reason
@@ -127,7 +130,7 @@ class Index:
         return out
 
     def calls(self, rel):
-        t = re.sub(r'//[^\n]*|/\*.*?\*/', '', self.text(rel), flags=re.S)
+        t = NOT_CODE_RX.sub(' ', self.text(rel))
         return {m.group(1) for m in CALL_RX.finditer(t)} - KEYWORDS
 
 
@@ -211,6 +214,15 @@ def selftest(root):
     hit = [x for x in e if 'BuildRopeInput' in x and 'build_u_unit.ps1' in x]
     print(f"  {'ok  ' if hit else 'FAIL'} synthetic B2F (unit list lacks the defining .cpp): {hit[:1]}")
     ok &= bool(hit)
+    # a name inside a string literal (a unit that reads a source file as text and counts "Name(") or a comment is no call; a real call beside it still is
+    w('src/x/a.cpp', 'void RunUnit() {\n  Count(src, "BuildRopeInput(");  // BuildRopeInput(\n  Count(src, R"(BuildRopeInput()");\n}\n')
+    e = [x for x in lint(d) if 'BuildRopeInput' in x and 'build_u_unit.ps1' in x]
+    print(f"  {'ok  ' if not e else 'FAIL'} twin: BuildRopeInput( only inside a string / comment is no call: {e[:1]}")
+    ok &= not e
+    w('src/x/a.cpp', 'void RunUnit() {\n  Count(src, "BuildRopeInput(");\n  BuildRopeInput(1);\n}\n')
+    e = [x for x in lint(d) if 'BuildRopeInput' in x and 'build_u_unit.ps1' in x]
+    print(f"  {'ok  ' if e else 'FAIL'} twin: a real BuildRopeInput(1) beside the string is still a call: {e[:1]}")
+    ok &= bool(e)
     w('tools/scene/build_u_unit.ps1', "& clang++ -O1 (Join-Path $repo 'src\\x\\a.cpp') (Join-Path $repo 'src\\x\\b.cpp') -o (Join-Path $outDir 'u.exe')\n")
     e = [x for x in lint(d) if 'build_u_unit.ps1' in x and 'build list lacks' in x]
     print(f"  {'ok  ' if not e else 'FAIL'} twin: the list with b.cpp is clean: {e[:1]}")

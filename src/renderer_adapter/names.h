@@ -59,7 +59,7 @@ struct DrawOrigin {
   uint32_t object = 0;       // guest address of the engine object (model object); 0 = none
   uint32_t part = 0;         // part index within the object. Op 68 inside a post scope (lane PN): the generic queue site (0x82C1F48C / 514 / 674) the recorder was called from
   uint32_t technique = 0;    // string: the technique (T_Lambert, T_ZPass, T_Sprite, ...); 0 = not known
-  uint32_t asset = 0;        // string: "pac:entry[:mesh]" the object was loaded from (host_write file ranges); 0 = not resolved
+  uint32_t asset = 0;        // string: "pac:entry[:mesh]" the object was loaded from; NO producer fills it (names_draw.h TakeDrawOriginInto never sets it): always 0. Kept for the capture layout
   uint32_t widget = 0;       // string, 2D classes: "screen seq=S menu=M[; element 0xE node 0xN text T]" (NAMES.md "2D draws"); 0 = none
 };
 

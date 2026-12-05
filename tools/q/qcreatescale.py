@@ -34,7 +34,7 @@ SLOT = 56
 RECORD_SIZE = 76             # the create copies this many bytes of the record to model +528 (sub_82BDB460 +0x54)
 STORE = os.path.join(REPO_OURS, 'out', 'harness', 'index', 'creates.s1.json')   # S112 SHAPE-CREATE: `q createscale --build` -> q fact kind `create`
 STORE_VERSION = 2            # 2 (S112 review): the store's head carries its key (store_key); a reader says when it is stale, never rebuilds it
-CODE_FILES = ('qcreatescale.py', 'qslice.py', 'qdecomp.py', 'qdecomp_phi.py')   # the rows are read off qslice's facts (qslice.CODE_FILES) by this file
+CODE_FILES = ('qcreatescale.py', 'qslice.py', 'qdecomp.py', 'qdecomp_phi.py', 'qswitch.py')   # the rows are read off qslice's facts (qslice.CODE_FILES) by this file
 OURS_READ = set()            # every ours file _read was asked for (rel to the root): the store keys on their bytes, so a changed loader makes it stale
 WRAPPERS = {0x82648090: 'sub_82648090', 0x82C18668: 'sub_82C18668'}   # calls that carry the record on to the create (q slice settled)
 KEYFN = 0x82C351E8           # pach_table_find_index_by_key16(r3 = pach, r4 = key)

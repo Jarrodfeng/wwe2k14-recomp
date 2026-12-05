@@ -32,8 +32,11 @@
 #include "../renderer/problem.h"
 #include "../renderer/shaders/spv/fx_registry.h"
 #include "fx_tables.h"
+#include "yuv_rgba.h"   // S112 MOVIEYUV: rf::c::YuvPlanes and kMovieMatrix (the screens' movie frames go to the GPU as planes)
+#include "field_id.h"   // S112 FIELDID: FieldKey (Resolve / ResolveChar by the field's id), KeysOfFields
 #include "../renderer_adapter/rdr_switches.h"   // S103 UP: wwe2k14_rdr_page_per_caller (no game or SDK includes)
 #include "own_blend.h"   // S103 P7: the blend tag of an own draw (the host's tween)
+#include "cam_block.h"   // S112 CAMBLOCK-A: the per-view camera block of the yBG_ / yProp_ draws
 #include "record_io.h"   // S103 P7 (review F1): SceneTables::Str for the own blend key
 #include "rows_inputs.h"   // S106 G4-2
 #include "feature_dump.h"   // S103 T2: WWE_RDR_FEATURE_DUMP (dev)
@@ -110,6 +113,27 @@ struct Tables {
 const Tables& T() {
   static const Tables tables;
   return tables;
+}
+
+// S112 FIELDID (replaces HOSTCPU's FieldNameStrings): each registry variant's constant fields as ids (what Resolve / ResolveChar choose a branch by) and as
+// std::strings (what a miss is reported by), built once for every variant on first use (a function-local static: thread-safe, read-only after). FrontEnd::Record's
+// kept blocks and DrawInstanced take these every frame instead of comparing the fields' text.
+struct VariantFieldKeys {
+  std::vector<FieldKey> keys;
+  std::vector<std::string> names;
+};
+const VariantFieldKeys& FieldKeysOf(int variant) {
+  static const std::vector<VariantFieldKeys> all = [] {
+    std::vector<VariantFieldKeys> r(static_cast<size_t>(kVariantCount));
+    for (int i = 0; i < kVariantCount; ++i)
+      if (const fxt::VariantTable* t = T().by_index[size_t(i)]) {
+        r[size_t(i)].keys = KeysOfFields(t->fields, t->field_count);
+        r[size_t(i)].names.reserve(t->field_count);
+        for (uint32_t k = 0; k < t->field_count; ++k) r[size_t(i)].names.emplace_back(t->fields[k].name ? t->fields[k].name : "");
+      }
+    return r;
+  }();
+  return all[size_t(variant)];
 }
 
 // S103 TQF (supersedes the loader's texel rule for the yProp_BumpMap / Default / Reflect class: jboy.h TqfClass): the game tests (GEQUAL 1/255) + blends EVERY yProp model draw (PAS [C stream]); whether that SHOWS depends on the
@@ -652,6 +676,8 @@ struct FrontEnd::ModelData {
   std::vector<std::unique_ptr<Bound>> bound;  // per material (x2: rigid / skinned, S101 lane 13)
   std::vector<uint8_t> char_class;   // S103 YCB (review P2-5): per material, bit 0 = computed, 1 = E+12, 2 = E+4, 3 = hair, 4 = E+20 (S111 TECHPASS) (technique_pick.h CharClassOf)
   std::unordered_map<uint64_t, std::unique_ptr<Bound>> char_bound;   // S103 YCB: the wrestler table pick's cache, by (material, skinned, pass) (BindMaterial's char_pass); cleared with `bound`
+  std::vector<EffectCoverage*> cov_of;   // S112 SMALLREPEATS (8b): per material, its coverage_ entry (FrontEnd::CoverageOf); valid while cov_gen == FrontEnd::coverage_gen_
+  uint64_t cov_gen = 0;   // 0 = cov_of never filled: FrontEnd::coverage_gen_ starts at 1, so a new ModelData (AddModelImpl, a reused slot included: S112 RELEASEFULL) fills cov_of on its first CoverageOf
   bool live = true;
   bool images_shared = false;  // S103 R: the images belong to another model (AddModelSharing): ReleaseModel leaves them
   int page_tex = -1;           // S103 UP: the texture slot that is the group's shared page image (AdoptPage); -1 = the model's page, if any, is its own
@@ -981,6 +1007,14 @@ void FrontEnd::ReleaseModel(int id) {
   for (auto& kv : m.cloth_bufs)
     if (kv.second != rdr::kNoBuffer) renderer_.DestroyBuffer(kv.second);
   m.cloth_bufs.clear();
+  prop_census::ForgetAsset(id);   // S112 RELEASEFULL: the event-prop census's entry for this id (the id is reused below)
+  if (g_plant_release_keeps_cpu) return;   // PLANT (unit only, model_slot_unit --plant keep_cpu): the old release, GPU only: the CPU side stays and the slot is never reused
+  // S112 RELEASEFULL (docs\research\s112\RELEASEFULL.md): the CPU side goes too (meshes, materials, placements, light sets, the posed copy, the bind caches, the label): the slot keeps an empty
+  // dead ModelData (live = false: every reader refuses it) and its id is reused by a later AddModel, oldest released first. Every holder of the id drops it at or before this release (ModelCache
+  // at retire, rf::c's sets + ModelCache::ForgetKeys, LiveCrowd, the draw lists above, the maps' caster caches through ModelCache::SetOnRelease).
+  m = ModelData();
+  m.live = false;
+  free_ids_.push_back(id);
 }
 
 // ---- textures -----------------------------------------------------------------------------------------------------------------
@@ -1034,39 +1068,49 @@ rdr::ImageId FrontEnd::MakeTexture(const assets::Texture& t, std::string& warnin
 
 // ---- models -------------------------------------------------------------------------------------------------------------------
 
+// S112 RELEASEFULL: registered and not released (a released slot holds an empty dead ModelData until a later AddModel reuses it)
+bool FrontEnd::ModelLive(int model) const { return model >= 0 && size_t(model) < models_.size() && models_[size_t(model)]->live; }
+
+size_t FrontEnd::ModelHeldEntries(int model) const {   // S112 RELEASEFULL (unit): the CPU entries the slot holds, live or not (0 once released)
+  if (model < 0 || size_t(model) >= models_.size()) return 0;
+  const ModelData& m = *models_[size_t(model)];
+  return m.meshes.size() + m.materials.size() + m.placements.size() + m.light_sets.size() + m.img_info.size() + m.slot_records.size() + m.extra_tags.size() + m.posed_cpu.size() + m.bound.size() +
+         m.rule_bound.size() + m.char_bound.size() + m.label.size();
+}
+
 uint32_t FrontEnd::ModelNodeCount(int model) const {
-  return model >= 0 && size_t(model) < models_.size() && models_[size_t(model)] ? models_[size_t(model)]->node_count : 0u;  // S103 B
+  return ModelLive(model) ? models_[size_t(model)]->node_count : 0u;  // S103 B (S112 RELEASEFULL: a released model answers 0)
 }
 
 uint32_t FrontEnd::ModelMainNodeCount(int model) const {   // S103 W2B: the body's own node count; the full count when the model has no piece nodes
   const uint32_t n = ModelNodeCount(model);
-  return model >= 0 && size_t(model) < models_.size() && models_[size_t(model)] && models_[size_t(model)]->main_node_count ? models_[size_t(model)]->main_node_count : n;
+  return ModelLive(model) && models_[size_t(model)]->main_node_count ? models_[size_t(model)]->main_node_count : n;
 }
 
 const std::vector<std::pair<uint32_t, uint32_t>>& FrontEnd::ModelExtraTags(int model) const {   // S103 W2B: (piece id, piece node) of the bones after the body's
   static const std::vector<std::pair<uint32_t, uint32_t>> kNone;
-  return model >= 0 && size_t(model) < models_.size() && models_[size_t(model)] ? models_[size_t(model)]->extra_tags : kNone;
+  return ModelLive(model) ? models_[size_t(model)]->extra_tags : kNone;
 }
 
 const std::vector<uint32_t>& FrontEnd::ModelExtraPieceNodes(int model) const {   // S103 W2B (review G)
   static const std::vector<uint32_t> kNone;
-  return model >= 0 && size_t(model) < models_.size() && models_[size_t(model)] ? models_[size_t(model)]->extra_piece_nodes : kNone;
+  return ModelLive(model) ? models_[size_t(model)]->extra_piece_nodes : kNone;
 }
 
 const FrontEnd::ModelExtraInfo* FrontEnd::ModelExtraInfoOf(int model, size_t e) const {   // S103 W2B
-  if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]) return nullptr;
+  if (!ModelLive(model)) return nullptr;
   const auto& v = models_[size_t(model)]->extra_info;
   return e < v.size() ? &v[e] : nullptr;
 }
 
 bool FrontEnd::ModelBounds(int model, float bmin[3], float bmax[3]) const {   // S103 CAWB (census only)
-  if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]) return false;
+  if (!ModelLive(model)) return false;
   for (int k = 0; k < 3; ++k) bmin[k] = models_[size_t(model)]->bmin[k], bmax[k] = models_[size_t(model)]->bmax[k];
   return true;
 }
 
 bool FrontEnd::ModelHasPieceMesh(int model, uint32_t piece_id) const {   // S103 PZF2 (EB): a drawable mesh of a wrestler's piece entry (src_kind 2, src_key == the id)
-  if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]) return false;
+  if (!ModelLive(model)) return false;
   for (const ModelData::Mesh& m : models_[size_t(model)]->meshes)
     if (m.src_kind == 2 && m.src_key >= 0 && uint32_t(m.src_key) == piece_id) return true;
   return false;
@@ -1080,16 +1124,16 @@ int FrontEnd::AddModel(const assets::Model& model, std::vector<std::string>& war
 int FrontEnd::AddModelSharing(const assets::Model& model, int image_owner, std::vector<std::string>& warnings) { return AddModelImpl(model, warnings, image_owner, nullptr); }
 
 void FrontEnd::SetUnlit(int model, bool unlit) {  // S103 L4
-  if (model >= 0 && size_t(model) < models_.size()) models_[size_t(model)]->unlit = unlit;
+  if (ModelLive(model)) models_[size_t(model)]->unlit = unlit;   // (S112 RELEASEFULL: never into a released slot)
 }
 
 // S103 GSTP: the GPU group of a model's draws, named by its OWNER (rf_c_core Register by Part, the posed ring / weapon pools); AddModelImpl's label rule (model_group.h) is the fallback.
 void FrontEnd::SetModelGroup(int model, uint8_t group) {
-  if (model >= 0 && size_t(model) < models_.size() && group < rdr::kGrpCount) models_[size_t(model)]->group = group;
+  if (ModelLive(model) && group < rdr::kGrpCount) models_[size_t(model)]->group = group;
 }
 
 void FrontEnd::SetHookOwned(int model, bool owned) {  // S103 D
-  if (model >= 0 && size_t(model) < models_.size()) models_[size_t(model)]->hook_owned = owned;
+  if (ModelLive(model)) models_[size_t(model)]->hook_owned = owned;
 }
 
 std::string FrontEnd::ImageKey(const assets::Texture& t) {
@@ -1267,6 +1311,13 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
   if (!svb.empty()) m->svb = renderer_.CreateBuffer(svb.size(), svb.data());
   m->bound.resize((m->materials.size() + 1) * 256);   // S112 CAALOGO: x2 the Create-an-Arena placement-overlay bind;   // S108 THB: x2 the entrance prop's change-colour bind;   // S103 RML: x2 the ring mat's props-map (light) variant;   // S103 SWF: x2 the liquid-map (wet) variant; S103 L6: x2 the shadow-reader variant; S103 L10: x4 the light-map mode (was a bool x2)
   //  // x2 rigid / skinned, x2 entrance light map (S101 lane 15)  // x2: rigid / skinned
+  if (!free_ids_.empty()) {   // S112 RELEASEFULL: a released slot first, the oldest (models_ stops growing; the dead ModelData it held is empty)
+    const int id = free_ids_.front();
+    free_ids_.pop_front();
+    delete models_[size_t(id)];
+    models_[size_t(id)] = m;
+    return id;
+  }
   models_.push_back(m);
   return int(models_.size()) - 1;
 }
@@ -1721,7 +1772,8 @@ void FeedPropColour(Ctx& c, const float* constants, uint32_t flags) {
 }
 
 // Fills `out` (vec4s * 4 floats, zeroed by the caller). False = the name is not one the front-end knows (reported once).
-bool Resolve(const std::string& name, uint32_t vec4s, const Ctx& c, float* out, bool vs_stage = false /* S103 RML: the VERTEX stage's block (the stage decides, never the vec4 count) */) {
+// S112 FIELDID: `name` is the field's id; every `name == "X"` below compares ids (X's id is fixed at compile time, field_id.h FieldLit), so each field takes the branch its text took.
+bool Resolve(FieldKey name, uint32_t vec4s, const Ctx& c, float* out, bool vs_stage = false /* S103 RML: the VERTEX stage's block (the stage decides, never the vec4 count) */) {
   const auto rows = [&](const float* m, uint32_t n) {  // clip.x = dot(row0, p4): row k = column k of the row-vector matrix
     for (uint32_t k = 0; k < n && k < vec4s; ++k)
       for (int i = 0; i < 4; ++i) out[4 * k + uint32_t(i)] = m[i * 4 + int(k)];
@@ -1842,6 +1894,8 @@ bool Resolve(const std::string& name, uint32_t vec4s, const Ctx& c, float* out, 
     return true;  // zero: the option that reads them is not chosen, or the value is the neutral one
   return false;
 }
+// S112 FIELDID: the by-name door (BindRule's dry run, the dev dumps, fdump, the no-lists tools path): the name's id, then the same resolver.
+bool Resolve(const std::string& name, uint32_t vec4s, const Ctx& c, float* out, bool vs_stage = false) { return Resolve(FieldKey::Of(name), vec4s, c, out, vs_stage); }
 
 }  // namespace
 
@@ -2253,6 +2307,20 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       }
   }
   const float* eye = frame.camera.eye;
+  // S112 CAMBLOCK-A: the frame camera's block, pushed once per kind (0 = Resolve's rows, 1 = ResolveChar's mirror-signed rows) at the first draw whose
+  // vertex variant reads it (Variant::camera); every such draw of this Record carries its offset (DrawOp::cam_constants).
+  uint32_t cam_at[2] = {0, 0};
+  bool cam_pushed[2] = {false, false};
+  const auto cam_block_at = [&](bool char_draw, float mirror) -> uint32_t {
+    const int k = char_draw ? 1 : 0;
+    if (!cam_pushed[k]) {
+      float cb[cam_block::kFloats];
+      cam_block::Fill(vp, eye, char_draw, mirror, cb);
+      cam_at[k] = fb.PushConstants(cb, sizeof cb);
+      cam_pushed[k] = true;
+    }
+    return cam_at[k];
+  };
 
   // S103 lane G (SCENE_PACING.md 3b): the kept draw lists. BeginFrame / EndFrame bracket every return of this function; the stamps below are what a draw
   // compares with its last frame's (null lists = every field resolved from scratch, as before).
@@ -2941,7 +3009,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     if (b.debug && (!options_.debug_unbound || debug_vs_ < 0)) { d2(nullptr, nullptr, nullptr, nullptr, nullptr); ++coverage_[me.material >= 0 ? m.materials[size_t(me.material)].shader : "(no material)"].meshes_unbound; return; }
     if (b.props_reader) ++props_mat_bound_;   // S103 RML
     else if (!b.plane && !is_char && me.material >= 0 && IsPlaneReaderEffect(m.materials[size_t(me.material)].shader)) ++plane_wanted_plain_;   // S103 MSF: a ring-mat draw that wanted the plane-shadow variant and got a plain one (no map this frame, or the rule pair is not a plane reader)
-    EffectCoverage& cov = coverage_[me.material >= 0 ? m.materials[size_t(me.material)].shader : "(no material)"];
+    EffectCoverage& cov = me.material >= 0 ? CoverageOf(m, me.material) : coverage_["(no material)"];   // S112 SMALLREPEATS (8b)
     (b.debug ? cov.meshes_unbound : cov.meshes_bound) += 1;
     assets::Material fallback;
     const assets::Material& mat = me.material >= 0 ? m.materials[size_t(me.material)] : fallback;
@@ -3141,13 +3209,15 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
       if (kb) {  // S103 lane G: the kept block: built whole on a fresh draw, else only the fields whose stamps changed are resolved again
         if (kept_fresh) {
           kb->Begin(bytes);
-          if (t)
+          if (t) {
+            const VariantFieldKeys& fk = FieldKeysOf(variant);   // S112 FIELDID: the fields' ids, fixed once per variant
             for (uint32_t k = 0; k < t->field_count; ++k)
-              if (t->fields[k].offset + t->fields[k].vec4s * 16u <= bytes) kb->Add(t->fields[k].name, t->fields[k].offset, t->fields[k].vec4s);
+              if (t->fields[k].offset + t->fields[k].vec4s * 16u <= bytes) kb->Add(t->fields[k].name, t->fields[k].offset, t->fields[k].vec4s, fk.keys[k]);
+          }
         }
         draw_lists_->Refresh(*kb, kept_changed, [&](const KeptField& kf, float* out) {
-          const std::string fname = kf.name;
-          if (!(b.chr ? ResolveChar(fname, kf.vec4s, cc, out) : Resolve(fname, kf.vec4s, ctx, out, vs_side))) missing_fields_.insert(fname);
+          // S112 FIELDID: the resolvers take the field's id (KeptField::key), not its text: an integer compare per branch, not a string compare (thousands of resolves a frame in a match)
+          if (!(b.chr ? ResolveChar(kf.key, kf.vec4s, cc, out) : Resolve(kf.key, kf.vec4s, ctx, out, vs_side))) missing_fields_.insert(kf.sname);
         });
         stash(variant, vs_side, kb->bytes.data(), uint32_t(kb->bytes.size()));
         return fb.PushConstants(kb->bytes.data(), uint32_t(kb->bytes.size()));
@@ -3277,6 +3347,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     op.dynamic = fb.Dynamic(at_on ? alpha_dyn(pcls) : dynamic);
     op.textures = fb.Textures(set);
     op.vs_constants = pack(vs, vv, kept ? &kept->vs : nullptr, true);  // S103 G
+    if (vv.camera) op.cam_constants = cam_block_at(b.chr, cc.mirror);   // S112 CAMBLOCK-A
     const uint32_t vs_pushed = pushed_bytes;
     op.fs_constants = pack(ps, fv, kept ? &kept->fs : nullptr, false);
     op.vertex[0] = {PosedVertexBuffer(m), me.vb_offset};   // S103 PF2: `vb`, or the mapped copy that holds the latest pose
@@ -3412,6 +3483,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     cp.source_rect = {int32_t(bx.x), int32_t(bx.y), bx.w, bx.h};
     cp.dest_rect = {0, 0, bx.w, bx.h};
     fb.Copy(cp);
+    fb.MarkTickCopy();   // S112 CROWDBAND: the grab is the tick's history: a halfway picture (the 120 tween) does not grab again
     live_valid_ = true;
   }   // S103 SCX: a frame with no screen object keeps the last grab, as the game's texture does (SCG.md 3); only a scene / arena / size change clears it
 
@@ -3444,7 +3516,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
 // bound by name like any object's (BindMaterial), its yAudience vertex variant swapped for the instanced twin, the constants filled by name (Resolve) for an identity world.
 uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, rdr::FrameBuilder& fb, InstancedStats& st) {
   const auto refuse = [&](const std::string& why) { ++st.meshes_refused; if (st.first_refusal.empty()) st.first_refusal = why; };
-  if (d.model < 0 || size_t(d.model) >= models_.size() || !models_[size_t(d.model)]->live || !d.posed || !d.worlds || d.count == 0) return 0;
+  if (d.model < 0 || size_t(d.model) >= models_.size() || !models_[size_t(d.model)]->live || (!d.posed && d.gpu_posed == rdr::kNoBuffer) || (!d.worlds && d.gpu_args == rdr::kNoBuffer) || d.count == 0) return 0;   // (S112 CROWDCULL-GPU: or the cull pass's rows)
   ModelData& m = Mod(d.model);
   ApplyLmRow(m);   // S103 B3: the crowd takes the frame's row too (SetLmRow ran at this frame's Record)
   const float* vp = d.view_proj ? d.view_proj : sctx.view_proj;
@@ -3473,7 +3545,9 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
   uint32_t draws = 0;
   for (const ModelData::Mesh& me : m.meshes) {
     if (me.chunk || me.skinned || me.placement >= 0) { refuse("mesh is skinned / placed: not an instanced crowd piece"); continue; }
-    if (size_t(me.src) >= d.posed->size() || (*d.posed)[size_t(me.src)].size() != me.vertex_count) { refuse("posed vertices missing or of another count for mesh " + std::to_string(me.src)); continue; }
+    const bool gpu = d.gpu_posed != rdr::kNoBuffer;   // S112 CROWDSKIN: the crowd's GPU pose pass wrote this mesh's vertices (InstancedDraw::gpu_posed)
+    if (gpu ? (!d.gpu_mesh_first || !d.gpu_mesh_count || size_t(me.src) >= d.gpu_mesh_count->size() || size_t(me.src) >= d.gpu_mesh_first->size() || (*d.gpu_mesh_count)[size_t(me.src)] != me.vertex_count)
+            : (size_t(me.src) >= d.posed->size() || (*d.posed)[size_t(me.src)].size() != me.vertex_count)) { refuse("posed vertices missing or of another count for mesh " + std::to_string(me.src)); continue; }
     const assets::Material fallback;
     const assets::Material& mat = me.material >= 0 ? m.materials[size_t(me.material)] : fallback;
     const Bound& b = BindMaterial(m, me.material, false, LmMode::Own);
@@ -3509,12 +3583,14 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
       const uint32_t bytes = std::min<uint32_t>(std::max<uint32_t>(v.block_bytes, 16), 8192);
       pushed_bytes = bytes;
       block.assign(bytes, 0);
-      if (t)
+      if (t) {
+        const VariantFieldKeys& fk = FieldKeysOf(variant);   // S112 FIELDID: the fields' ids + names once per variant; was a string compare chain per field per mesh per draw per frame (HOSTCPU: the strings)
         for (uint32_t k = 0; k < t->field_count; ++k) {
           const fxt::Field& f = t->fields[k];
           if (f.offset + f.vec4s * 16u > bytes) continue;
-          if (!Resolve(f.name, f.vec4s, ctx, reinterpret_cast<float*>(block.data() + f.offset))) missing_fields_.insert(f.name);
+          if (!Resolve(fk.keys[k], f.vec4s, ctx, reinterpret_cast<float*>(block.data() + f.offset))) missing_fields_.insert(fk.names[k]);
         }
+      }
       mix(block.data(), bytes);   // S103 CB1
       if (dry) return uint32_t(0);
       return fb.PushConstants(block.data(), bytes);
@@ -3570,19 +3646,20 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
       set.slots[slot].vertex = 1;
     }
     if (dry) {   // S103 CB1: the inputs of this mesh's draw, hashed; nothing pushed or recorded
-      const std::vector<InstVertex>& hv = (*d.posed)[size_t(me.src)];
       const rdr::DynamicState hd = tested ? AlphaDynamic(dynamic, pcls, options_.plant_old_alpha_ref) : dynamic;
       mix(&state, sizeof state), mix(&hd, sizeof hd);
       for (const rdr::TextureSlot& ts : set.slots) mix(&ts.image, sizeof ts.image), mix(&ts.kind, sizeof ts.kind), mix(&ts.vertex, sizeof ts.vertex);
       const int hm = d.model;
       mix(&hm, sizeof hm), mix(&me.src, sizeof me.src);
       pack(b.choice.vs, kVariants[b.choice.vs]), pack(ps, fv);
-      mix(hv.data(), hv.size() * sizeof(InstVertex)), mix(d.worlds, size_t(d.count) * 48u);
+      if (gpu) mix(&d.gpu_key, sizeof d.gpu_key);   // S112 CROWDSKIN: the pose's inputs (class, palette range, palette rows) stand for the vertices the GPU poses from them
+      else mix((*d.posed)[size_t(me.src)].data(), (*d.posed)[size_t(me.src)].size() * sizeof(InstVertex));
+      if (d.worlds) mix(d.worlds, size_t(d.count) * 48u);
+      else mix(&d.gpu_rows, sizeof d.gpu_rows), mix(&d.gpu_args_offset, sizeof d.gpu_args_offset);   // S112 CROWDCULL-GPU
       ++draws;
       continue;
     }
-    if (!have_instances) instance_offset = fb.PushGeometry(d.worlds, d.count * 48u, 16), have_instances = true;
-    const std::vector<InstVertex>& verts = (*d.posed)[size_t(me.src)];
+    if (!have_instances && d.gpu_args == rdr::kNoBuffer) instance_offset = fb.PushGeometry(d.worlds, d.count * 48u, 16), have_instances = true;   // (S112 CROWDCULL-GPU: the cull pass's rows are bound in place)
     rdr::DrawOp op{};
     op.state = fb.State(state);
     op.dynamic = fb.Dynamic(tested ? AlphaDynamic(dynamic, pcls, options_.plant_old_alpha_ref) : dynamic);
@@ -3590,12 +3667,14 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
     op.vs_constants = pack(b.choice.vs, kVariants[b.choice.vs]);
     const uint32_t vs_pushed = pushed_bytes;
     op.fs_constants = pack(ps, fv);
-    op.vertex[0] = {rdr::kFrameGeometry, fb.PushGeometry(verts.data(), uint32_t(verts.size() * sizeof(InstVertex)), 16)};
-    op.vertex[1] = {rdr::kFrameGeometry, instance_offset};
+    if (gpu) op.vertex[0] = {d.gpu_posed, (d.gpu_first + (*d.gpu_mesh_first)[size_t(me.src)]) * uint32_t(sizeof(InstVertex))};   // S112 CROWDSKIN: the pose pass's buffer, no copy (the renderer's barrier orders the dispatch before this read)
+    else op.vertex[0] = {rdr::kFrameGeometry, fb.PushGeometry((*d.posed)[size_t(me.src)].data(), uint32_t((*d.posed)[size_t(me.src)].size() * sizeof(InstVertex)), 16)};
+    op.vertex[1] = d.gpu_args != rdr::kNoBuffer ? d.gpu_rows : rdr::BufferRange{rdr::kFrameGeometry, instance_offset};   // S112 CROWDCULL-GPU: the cull pass's bucket rows, no copy
     op.index = {m.ib, me.ib_offset};
     op.index_32bit = 1;
     op.count = me.index_count;
     op.instances = d.count;
+    if (d.gpu_args != rdr::kNoBuffer) op.indirect = {d.gpu_args, d.gpu_args_offset + uint32_t(&me - m.meshes.data()) * 20u};   // S112 CROWDCULL-GPU: this mesh's record (index count, the bucket's member count: the GPU's)
     const bool tag_this = fb.BlendTagsOn() && (!d.no_blend || g_own_blend_plant.load(std::memory_order_relaxed) == 2);
     if (fb.BlendTagsOn() && d.no_blend) { g_own_blend_census.bake_seen.fetch_add(1, std::memory_order_relaxed); if (tag_this) g_own_blend_census.bake_tagged.fetch_add(1, std::memory_order_relaxed); }
     if (tag_this) {
@@ -3612,7 +3691,7 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
       fdump::StateLine(fdf, state, tested, tested ? AlphaDynamic(dynamic, pcls, options_.plant_old_alpha_ref) : dynamic, int(pcls), mat.diffuse_alpha_clear, int(fv.out_alpha));   // S103 B2 (dev)
     }
     fb.Draw(op, d.group);   // S103 GSTP: the caller's group (InstancedDraw::group)
-    EffectCoverage& cov = coverage_[mat.shader];
+    EffectCoverage& cov = me.material >= 0 ? CoverageOf(m, me.material) : coverage_[mat.shader];   // S112 SMALLREPEATS (8b)
     cov.effect = mat.shader;
     ++cov.meshes_bound;
     ++draws;
@@ -3640,6 +3719,13 @@ std::string FrontEnd::InstancedRefusal(int model) {
   return std::string();
 }
 
+// S112 CROWDCULL-GPU: each mesh's index count in m.meshes' order (DrawInstanced's walk: the crowd cull pass writes one indirect record per mesh in this order, crowd_cull_pass.h).
+void FrontEnd::InstancedIndexCounts(int model, std::vector<uint32_t>& out) {
+  out.clear();
+  if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]->live) return;
+  for (const ModelData::Mesh& me : Mod(model).meshes) out.push_back(me.index_count);
+}
+
 // S101 lane 15: a live texture (the entrance's tron video frames, the stage light-map page) takes a new picture. The caller gives RGBA8 of the
 // texture's own size; the GPU is idle between frames (RenderToPixels waits).
 uint64_t FrontEnd::TextureImage(int model, size_t texture) const {
@@ -3660,10 +3746,21 @@ bool FrontEnd::UpdateTexture(int model, size_t texture, uint32_t w, uint32_t h, 
   return UpdateTextureDirect(model, texture, w, h, rgba, tag);
 }
 
-bool FrontEnd::UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32_t h, const uint8_t* rgba, TexTag tag) {
+// S112 MOVIEYUV: a movie frame's planes into a screen image: the renderer stages them as they are and converts them on the GPU (rdr::Renderer::UpdateImageYuv, rdr_yuv_rgba.comp) with the
+// game's movie matrix (rf::c::kMovieMatrix). Returns the bytes staged (0 = refused: the image keeps what it holds).
+static size_t SendPlanes(rdr::Renderer& r, rdr::ImageId image, const rf::c::YuvPlanes& p) {
+  rdr::YuvImageSource s;
+  s.w = p.w, s.h = p.h;
+  s.y = p.y, s.y_pitch = p.y_pitch, s.cb = p.cb, s.cb_pitch = p.cb_pitch, s.cr = p.cr, s.cr_pitch = p.cr_pitch, s.a = p.a, s.a_pitch = p.a_pitch;
+  std::memcpy(s.matrix, rf::c::kMovieMatrix, sizeof s.matrix);
+  return r.UpdateImageYuv(image, s);
+}
+
+bool FrontEnd::UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32_t h, const uint8_t* rgba, TexTag tag, const rf::c::YuvPlanes* planes) {
   if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]->live) return false;
   ModelData& m = *models_[size_t(model)];
-  if (texture >= m.images.size() || m.images[texture] == rdr::kNoImage || !rgba || !w || !h) return false;
+  if (texture >= m.images.size() || m.images[texture] == rdr::kNoImage || (!rgba && !planes) || !w || !h) return false;
+  if (planes && (planes->w != w || planes->h != h)) return false;
   const ModelData::ImgInfo& ii = m.img_info[texture];
   if (!ii.rgba8 || ii.mips != 1 || ii.w != w || ii.h != h) return false;  // only a 1-mip RGBA8 image of exactly this size (a live texture) is replaced
   if (texture < m.scr_of.size() && m.scr_of[texture] >= 0) {   // S103 UPL: a pooled screen image: written only when no other screen shows it (else this screen gets its own), and what it holds is no longer a known picture
@@ -3671,9 +3768,12 @@ bool FrontEnd::UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32
     if (e < 0) return false;
     m.scr_pool[size_t(e)].known = false, m.scr_pool[size_t(e)].id = 0;
   }
-  renderer_.UpdateImage(m.images[texture], 0, 0, rgba, size_t(w) * h * 4);
+  size_t bytes = size_t(w) * h * 4;
+  if (planes) bytes = SendPlanes(renderer_, m.images[texture], *planes);   // S112 MOVIEYUV: the planes as they are; the GPU converts them
+  else renderer_.UpdateImage(m.images[texture], 0, 0, rgba, bytes);
+  if (!bytes) return false;
   ++texture_updates_;
-  tex_bytes_[size_t(tag)] += uint64_t(w) * h * 4, ++tex_count_[size_t(tag)];   // S103 UP
+  tex_bytes_[size_t(tag)] += uint64_t(bytes), ++tex_count_[size_t(tag)];   // S103 UP
   return true;
 }
 
@@ -3758,7 +3858,7 @@ bool FrontEnd::UpdateScreens(int model, const ScreenPic* pics, size_t n, bool* o
   ModelData& m = *models_[size_t(model)];
   if (!g_screen_share.load(std::memory_order_relaxed) || g_plant_screen_reupload || m.images_shared || m.images_external) {
     bool any = false;
-    for (size_t i = 0; i < n; ++i) any = (ok[i] = UpdateTextureDirect(model, pics[i].texture, pics[i].w, pics[i].h, pics[i].rgba, TexTag::Screen)) || any;
+    for (size_t i = 0; i < n; ++i) any = (ok[i] = UpdateTextureDirect(model, pics[i].texture, pics[i].w, pics[i].h, pics[i].rgba, TexTag::Screen, pics[i].planes)) || any;
     return any;
   }
   constexpr int64_t kMoveHold = 8;
@@ -3799,14 +3899,15 @@ bool FrontEnd::UpdateScreens(int model, const ScreenPic* pics, size_t n, bool* o
       if (b != a && !done[b] && pics[b].id == lead.id && pics[b].w == lead.w && pics[b].h == lead.h) group.push_back(b);
     for (size_t g : group) done[g] = 1;
     const uint8_t* rgba = nullptr;
+    const rf::c::YuvPlanes* planes = nullptr;   // S112 MOVIEYUV: a movie frame's planes (the GPU converts them) in place of rgba
     for (size_t g : group)
-      if (pics[g].rgba) { rgba = pics[g].rgba; break; }
+      if (pics[g].rgba || pics[g].planes) { rgba = pics[g].rgba, planes = pics[g].planes; break; }
     int tgt = -1;
     for (size_t e = 0; e < pool.size() && tgt < 0; ++e)   // 1. an image that already holds this picture: no upload
       if (pool[e].image != rdr::kNoImage && pool[e].known && pool[e].id == lead.id && pool[e].w == lead.w && pool[e].h == lead.h) tgt = int(e);
     bool upload = false;
     if (tgt < 0) {
-      if (!rgba) continue;   // (no bytes and no image holds it: not taken)
+      if (!rgba && !planes) continue;   // (no bytes and no image holds it: not taken)
       upload = true;
       for (size_t g : group) {   // 2. an image shown only by this group's screens: written in place (nobody else loses a picture)
         const int e = m.scr_of[pics[g].texture];
@@ -3829,10 +3930,12 @@ bool FrontEnd::UpdateScreens(int model, const ScreenPic* pics, size_t n, bool* o
     }
     const auto send = [&](int e) {
       ModelData::ScrImg& t = pool[size_t(e)];
-      renderer_.UpdateImage(t.image, 0, 0, rgba, bytes);
+      size_t sent = bytes;
+      if (planes) sent = SendPlanes(renderer_, t.image, *planes);   // S112 MOVIEYUV: the planes as they are (1.5 bytes a texel, 2.5 with alpha); the GPU converts them
+      else renderer_.UpdateImage(t.image, 0, 0, rgba, bytes);
       ++texture_updates_;
-      tex_bytes_[size_t(TexTag::Screen)] += bytes, ++tex_count_[size_t(TexTag::Screen)];
-      t.known = true, t.id = lead.id;
+      tex_bytes_[size_t(TexTag::Screen)] += sent, ++tex_count_[size_t(TexTag::Screen)];
+      t.known = sent != 0, t.id = lead.id;   // (a refused frame leaves the image an unknown picture: never matched by id)
     };
     if (upload) send(tgt);
     std::vector<int> wrote;   // entries a screen wrote in place instead of moving (the hold)
@@ -3844,7 +3947,7 @@ bool FrontEnd::UpdateScreens(int model, const ScreenPic* pics, size_t n, bool* o
         for (size_t h : group) on += m.scr_of[pics[h].texture] == e;
         const bool writable = pool[size_t(e)].users == on && pool[size_t(e)].w == lead.w && pool[size_t(e)].h == lead.h;
         const bool recent = m.scr_moved_at[tex] >= 0 && int64_t(scr_batch_no_) - m.scr_moved_at[tex] < kMoveHold;
-        if (writable && rgba && recent) {   // just moved: stay on the own image, write it (once for the screens on it)
+        if (writable && (rgba || planes) && recent) {   // just moved: stay on the own image, write it (once for the screens on it)
           if (std::find(wrote.begin(), wrote.end(), e) == wrote.end()) send(e), wrote.push_back(e);
           ok[g] = true, took = true;
           continue;
@@ -3961,7 +4064,56 @@ bool FrontEnd::UpdatePage(int model, size_t texture, uint64_t key, uint32_t w, u
   return true;
 }
 
+bool FrontEnd::UpdatePageRects(int model, size_t texture, uint64_t from_key, uint64_t key, uint32_t w, uint32_t h, const uint8_t* rgba, const rdr::Rect* rects, size_t n) {
+  if (model < 0 || size_t(model) >= models_.size() || !models_[size_t(model)]->live || !rgba || !w || !h || (n && !rects)) return false;
+  ModelData& m = *models_[size_t(model)];
+  JoinCurrentPage(model, texture);   // as UpdatePage
+  if (m.page_group == 0 || m.page_tex < 0 || size_t(m.page_tex) != texture) return false;   // a private page texture: the caller sends the whole page (UpdatePage)
+  const auto it = page_shares_.find(m.page_group);
+  if (it == page_shares_.end() || it->second.w != w || it->second.h != h) return false;
+  if (rdr_sw::BoolOr(rdr_sw::kPagePerCaller, g_rig_page_per_caller)) return false;   // the +dev switch measures the whole-page sends
+  PageShare& s = it->second;
+  if (s.key == key) { ++page_skip_key_; return true; }   // the group's one image already holds this page
+  const size_t whole = size_t(w) * h * 4;
+  if (s.key != from_key || s.sent.size() != whole) return false;   // the image holds another page than the one these rects change: the caller sends the whole page
+  size_t bytes = 0;
+  for (size_t i = 0; i < n; ++i) {
+    const rdr::Rect& r = rects[i];
+    if (r.x < 0 || r.y < 0 || !r.width || !r.height || uint64_t(r.x) + r.width > w || uint64_t(r.y) + r.height > h) return false;
+    bytes += size_t(r.width) * r.height * 4;
+  }
+  if (n) {
+    std::vector<uint8_t> packed(bytes);
+    size_t at = 0;
+    for (size_t i = 0; i < n; ++i) {
+      const rdr::Rect& r = rects[i];
+      const size_t row = size_t(r.width) * 4;
+      for (uint32_t y = 0; y < r.height; ++y) {
+        const size_t src = (size_t(uint32_t(r.y) + y) * w + uint32_t(r.x)) * 4;
+        std::memcpy(packed.data() + at, rgba + src, row);
+        std::memcpy(s.sent.data() + src, rgba + src, row);   // the kept copy stays the image's exact bytes (UpdatePage's same-bytes guard)
+        at += row;
+      }
+    }
+    renderer_.UpdateImage(s.image, 0, 0, packed.data(), bytes, rects, uint32_t(n));
+    ++texture_updates_;
+    tex_bytes_[size_t(TexTag::Page)] += bytes, ++tex_count_[size_t(TexTag::Page)];
+  }
+  s.key = key;
+  return true;
+}
+
 // ---- coverage -----------------------------------------------------------------------------------------------------------------
+
+// S112 SMALLREPEATS (8b): the census entry of material `material` (>= 0) of `m`. Its key, the material's shader name, is fixed when the model is added (ModelData::materials is assigned in
+// AddModelImpl only), and a std::map node stays where it is until erased (only ResetCoverage erases, and it bumps the generation): so the entry is found by name once per model, material and
+// generation, not by a string-map search per draw.
+EffectCoverage& FrontEnd::CoverageOf(ModelData& m, int material) {
+  if (m.cov_gen != coverage_gen_) m.cov_of.assign(m.materials.size(), nullptr), m.cov_gen = coverage_gen_;
+  EffectCoverage*& e = m.cov_of[size_t(material)];
+  if (!e) e = &coverage_[m.materials[size_t(material)].shader];
+  return *e;
+}
 
 std::vector<EffectCoverage> FrontEnd::Coverage() const {
   std::vector<EffectCoverage> out;
@@ -3999,6 +4151,7 @@ std::string FrontEnd::CoverageText() const {
 
 void FrontEnd::ResetCoverage() {
   coverage_.clear();
+  ++coverage_gen_;   // S112 SMALLREPEATS (8b): every model's cached entries (CoverageOf) pointed into the cleared map
   missing_fields_.clear();
   if (draw_lists_) draw_lists_->Clear();  // S103 G: bindings are made again
   for (ModelData* m : models_) {

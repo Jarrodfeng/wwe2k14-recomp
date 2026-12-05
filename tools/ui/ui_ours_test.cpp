@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../src/renderer_scene/record_io.h"
+#include "../../src/renderer_scene/record_ids.h"   // R100NAMES: ArenaOfAssetPac, the shipped rule
 #include "../../src/renderer_scene/ui_ours_core.h"
 
 using namespace rdr_scene;
@@ -229,10 +230,8 @@ int main(int argc, char** argv) {
       if (ReadRecord(capture.SceneRecordPath(f).string(), rec, err)) {
         std::vector<int> all;
         for (const AssetRef& as : rec.assets) {
-          const std::string pac(rec.Str(as.pac));
-          const size_t p = pac.rfind("bg");
-          int n = 0;
-          if (p != std::string::npos && std::sscanf(pac.c_str() + p, "bg%d", &n) == 1 && n >= 0 && std::find(all.begin(), all.end(), n) == all.end() && all.size() < 4) all.push_back(n);
+          const int n = ArenaOfAssetPac(rec.Str(as.pac));   // R100NAMES: the shipped rule itself, no copy
+          if (n >= 0 && std::find(all.begin(), all.end(), n) == all.end() && all.size() < 4) all.push_back(n);
         }
         if (!all.empty()) record_arenas = all;
       }

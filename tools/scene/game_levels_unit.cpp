@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../src/renderer_scene/game_levels.h"
@@ -36,6 +37,12 @@ static assets::Texture Uploaded(const assets::Texture& t) {
   if (!g_plant && gl::Relevel(t, out)) return out;
   return t;
 }
+
+// STREAKMEM review: how many fields an aggregate has (shape.fields_listed): T{v1..vN} compiles for N up to its field count and not past it (no member here is an aggregate, so no brace elision).
+struct AnyField {
+  template <class U> operator U() const;
+};
+template <class T, size_t... I> constexpr bool InitsWith(std::index_sequence<I...>) { return requires { T{(void(I), AnyField{})...}; }; }
 
 static size_t ChainBytes(TexFormat f, uint32_t w, uint32_t h, uint32_t levels) {
   size_t n = 0;
@@ -151,6 +158,15 @@ int main(int argc, char** argv) {
     }
     Check("grow.bc1a.cut_kept", cut);
   }
+  {  // all (S112 R100MIPS): RelevelAll levels each texture of a set that carries a count and leaves the others as they are
+    std::vector<assets::Texture> set = {Make(TexFormat::kBC1, 256, 256, 9, false), Make(TexFormat::kBC1, 16, 16, 5, false)};
+    set[0].game_levels = 3;   // the crowd's aud_NNa: a 9-level file at the crowd builder's 3
+    const std::vector<uint8_t> second = set[1].data;
+    const uint32_t n = g_plant ? 0u : gl::RelevelAll(set);
+    Check("all.changed", n == 1, "changed " + std::to_string(n));
+    Check("all.levels", set[0].mips == 3 && set[0].data.size() == ChainBytes(TexFormat::kBC1, 256, 256, 3), "mips " + std::to_string(set[0].mips));
+    Check("all.untouched", set[1].mips == 5 && set[1].data == second);
+  }
   {  // same
     assets::Texture none = Make(TexFormat::kBC1, 16, 16, 5, false), out;
     Check("same.no_count", !gl::Relevel(none, out));
@@ -160,6 +176,19 @@ int main(int argc, char** argv) {
     assets::Texture cube = none;   // one face's chain under faces = 6: MakeTexture refuses it, Relevel declines it
     cube.game_levels = 3, cube.faces = 6;
     Check("same.cube_short", !gl::Relevel(cube, out));
+  }
+  {  // S112 STREAKMEM: the levelled texture keeps every field but the bytes (assets::ShapeOf, no copy of the file buffer first) and the source is untouched
+    assets::Texture t = Make(TexFormat::kBC1, 64, 64, 7, false), out;
+    t.name = "keep", t.game_levels = 3, t.live = true, t.borrowed = true;
+    const std::vector<uint8_t> src = t.data;
+    const bool did = gl::Relevel(t, out);
+    Check("shape.kept", did && out.name == "keep" && out.format == TexFormat::kBC1 && out.width == 64 && out.height == 64 && out.faces == 1 && out.live && out.borrowed && out.game_levels == 3 && out.mips == 3 &&
+                            out.data.size() == ChainBytes(TexFormat::kBC1, 64, 64, 3), "mips " + std::to_string(out.mips));
+    Check("shape.source_untouched", t.data == src && t.mips == 7);
+    // STREAKMEM review: a tripwire for a field added to assets::Texture that ShapeOf does not copy (Relevel would upload it at its default): Texture is an aggregate of exactly the
+    // 10 fields ShapeOf lists (name, format, width, height, mips, faces, data, live, game_levels, borrowed). An 11th field makes it brace-initialisable from 11 values: copy it in
+    // ShapeOf, then raise these counts.
+    Check("shape.fields_listed", InitsWith<assets::Texture>(std::make_index_sequence<10>{}) && !InitsWith<assets::Texture>(std::make_index_sequence<11>{}));
   }
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;

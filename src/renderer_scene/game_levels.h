@@ -274,11 +274,22 @@ inline bool Relevel(const assets::Texture& t, assets::Texture& out) {
   if (cube && have != listed) return false;   // the faces lie at one whole chain each (MakeTexture refuses a cube without them too)
   const uint32_t want = GameLevels(t.game_levels, t.width, t.height);
   if (have == 0 || have == want) return false;
-  out = t;
-  out.data.clear();
+  out = assets::ShapeOf(t);   // S112 STREAKMEM: the fields without the bytes (the chain below writes them): `out = t` copied the whole file buffer of each character texture at its upload (ModelCache::Put -> AddModelImpl) only to clear it
   for (uint32_t f = 0; f < faces; ++f) detail::Chain(t.format, t.width, t.height, t.data.data() + size_t(f) * bytes, have, want, out.data);
   out.mips = want;
   return true;
+}
+
+// S112 R100MIPS (docs\research\s112\R100MIPS.md): every texture of a set at the game's level count, in place (Relevel each; one without a count, or already at it, stays).
+// The rule a replacement's file textures go through before their upload, on the loader's worker (a grown level is a box + re-encode: never on the live thread):
+// ArenaOurs::StartLoad (the stage set) and CrowdOurs::StartLoad (each body's set); FrontEnd::AddModelImpl runs Relevel per texture. Returns how many changed.
+inline uint32_t RelevelAll(std::vector<assets::Texture>& set) {
+  uint32_t n = 0;
+  for (assets::Texture& t : set) {
+    assets::Texture out;
+    if (Relevel(t, out)) t = std::move(out), ++n;
+  }
+  return n;
 }
 
 }  // namespace rdr_scene::game_levels

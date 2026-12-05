@@ -136,6 +136,7 @@ struct ImageEntry {
   uint8_t gpu_class = 0;       // S102 S0-3: api.h GpuClass, set by Renderer::SetImageClass (the per-role GPU line)
   bool carries_state = false;  // some frame has read it before writing it
   bool ever_read = false;      // some frame has sampled it, loaded it or copied from it (S100: a copy into an image never read yet is kept)
+  uint64_t content_key = 0;    // S112 RCOMPUTE2 review: the key of the last RECORDED keyed compute step that wrote it whole (ComputeOp::content_key); any other write clears it (Transition). Render thread.
 };
 
 struct BufferEntry {
@@ -143,6 +144,9 @@ struct BufferEntry {
   Allocation memory;
   size_t bytes = 0;
   bool live = false;
+  uint8_t usage = 0;        // S112 RCOMPUTE: api.h kBufUsage* bits; nonzero = tracked (compute_buffers.inc BufferAccess): the last GPU write, the reads since, what the write was made visible to
+  VkPipelineStageFlags w_stage = 0, r_stages = 0, vis_stages = 0;
+  VkAccessFlags w_access = 0, vis_access = 0;
   bool host = false;        // S103 PF2: made by CreateHostBuffer (the host writes it in place)
   uint64_t last_read = 0;   // S103 PF2: (host buffers) the newest Render serial whose draws name this buffer, + 1; 0 = never (atomic_ref: Render writes, the front end reads)
 };
@@ -189,6 +193,15 @@ struct ImageUpload {
   VkDeviceSize bytes = 0;  // S102 M1: the bytes asked for (not the driver's allocation size, which the counts must not follow)
   bool injected = false;   // S102 G5 plants 2 / 3 only: a copy of the first upload added to the frame (it owns no staging: never retired)
   uint8_t pool_class = 0;  // S102 RT1 (render_lean bit 4): the size class of a staging buffer that goes back to the pool once its slot is drained (0 = made for this upload alone)
+  std::vector<VkBufferImageCopy> rects;   // S112 LMPAGE: parts of the level (UpdateImage's rects, offsets into the staging buffer); empty = the whole level (the old upload)
+  bool yuv = false;                        // S112 MOVIEYUV: the staging holds a movie frame's constants block and planes (UpdateImageYuv); RecordYuvConvert converts it before the copies
+  uint32_t yuv_w = 0, yuv_h = 0;           // S112 RCOMPUTE2: the picture's size (the step's groups, its RGBA words)
+  VkBuffer copy_from = VK_NULL_HANDLE;     // S112 MOVIEYUV: set by RecordYuvConvert (S112 BCASTCGPU: or RecordBcAstc): the image is copied from this buffer at copy_offset, not from the staging
+  VkDeviceSize copy_offset = 0;
+  Format bc_from = Format::Undefined;      // S112 BCASTCGPU: the staging holds this format's BC blocks for an ASTC 4x4 level (UpdateImage); RecordBcAstc transcodes them before the copies
+  uint32_t bc_blocks = 0, bc_have = 0;     // the level's ASTC blocks; the BC blocks staged (fewer: the rest become transparent black)
+  BufferId bc_test_out = kNoBuffer;        // tests only (Renderer::StageBcAstcForTest): the blocks go into this host buffer, not an image
+  uint8_t bc_plant = 0;                    // tests only: rdr_bc_astc.comp's planted twin (1 = the weights in reversed texel order)
 };
 
 struct BufferUpload {
@@ -339,7 +352,7 @@ struct PassPlan {
   bool depth_cleared = false;  // a full depth / stencil clear became the load op
 };
 
-enum class StepKind : uint8_t { Pass, Copy, Present, Dispatch /* S102 L1b */ };
+enum class StepKind : uint8_t { Pass, Copy, Present, Compute /* S112 RCOMPUTE (S112 RCOMPUTE2: the light cubes' Dispatch step folded in) */ };
 struct Step {
   StepKind kind;
   uint32_t index;

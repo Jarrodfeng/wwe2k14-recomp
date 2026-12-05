@@ -425,6 +425,35 @@ def part_g():
     twin('G a cache whose key differs from the inputs is used', 'rebuilt' if c == a else None)
 
 
+# ------------------------------------------------------------------ H. the resolvers of THIS tree (S112 FIELDID review)
+def resolver_count_problem(branches, path, least=20):
+    """None, or why a parsed resolver is too small to be the resolver: its opening regex found another function (a one-line door)."""
+    return None if len(branches) >= least else f'{path}: {len(branches)} name branches parsed (fewer than {least}): the opening regex took another function'
+
+
+def part_h(root):
+    """H: each resolver of the tree under test parses its name branches (parts C / D read the FROZEN commit, so a regex that no longer
+    opens today's resolver passed them: S112 FIELDID added the one-line by-name doors `bool Resolve(const std::string& name, ...) { return
+    Resolve(FieldKey::Of(name), ...); }` and the old regex opened those: 0 branches, every field UNFED). The regex takes the body whether the
+    door stands above or below it."""
+    for key, path, fre in Q.RESOLVERS:
+        b, _p = Q.parse_resolver(open(os.path.join(root, path), encoding='utf-8').read(), fre, path)
+        why = resolver_count_problem(b, path)
+        check(f'H the {key} resolver of this tree parses its name branches ({len(b)})', why is None, why or '')
+    body = ('bool ResolveX(FieldKey name, uint32_t vec4s, const Ctx& c, float* out) {\n'
+            + ''.join(f'  if (name == "F{i}") {{ out[0] = mt.a; return true; }}\n' for i in range(24)) + '  return false;\n}\n')
+    door = 'bool ResolveX(const std::string& name, uint32_t vec4s, const Ctx& c, float* out) { return ResolveX(FieldKey::Of(name), vec4s, c, out); }   // the door\n'
+    fre = Q.RESOLVERS[0][2].replace('ResolveChar', 'ResolveX')
+    for order, text in (('door above', door + body), ('door below', body + door)):
+        b, _p = Q.parse_resolver(text, fre, 'syn.cpp')
+        check(f'H the opening regex takes the body, not the door ({order})', len(b) == 24, f'{len(b)} branches')
+    old = 'bool ResolveX(const std::string& name, uint32_t vec4s, const Ctx& c, float* out) {\n' + body.split('{\n', 1)[1]
+    b, _p = Q.parse_resolver(old, fre, 'syn.cpp')
+    check('H the opening regex still takes a by-name body (the FROZEN commits of parts C / D)', len(b) == 24, f'{len(b)} branches')
+    b, _p = Q.parse_resolver(door + body, r'^bool ResolveX\(const std::string& name', 'syn.cpp')
+    twin('H a regex that opens the one-line door (0 branches: every field UNFED)', resolver_count_problem(b, 'syn.cpp'))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(HERE)))
@@ -438,6 +467,7 @@ def main():
     part_e()
     part_cd(root)
     part_g()
+    part_h(root)
     print(f'{len(FAILS)} failed, {len(CAUGHT)} planted twins not caught')
     return 2 if CAUGHT else 1 if FAILS else 0
 

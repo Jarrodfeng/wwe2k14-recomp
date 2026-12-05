@@ -6,10 +6,9 @@
 // runs the same code on the captures without a GPU. No game or SDK includes.
 //
 // The join (ARENA map section 2): a stage-slot draw is made by the game's model-part recorder at call site 0x82C0A950 (the stored copy) or
-// 0x82C0B94C (the mirrored `r` copy; ViewProj with x negated). Its DrawOrigin names the model OBJECT and the PART. The object joins to a slot ONCE:
-//   1. declared: the origin's `asset` string "pac:entry[:mesh]" (names.h) when the game's loader names it;
-//   2. else by CONTENT (marked kOriginGuessed in spirit: no name exists yet): the candidates are the slots whose mesh `part` has the draw's vertex count and
-//      index count (with the index-group rule); the stream's vertex positions are compared with each candidate's, exactly one within 1e-3 joins.
+// 0x82C0B94C (the mirrored `r` copy; ViewProj with x negated). Its DrawOrigin names the model OBJECT and the PART. The object joins to a slot ONCE, by CONTENT
+// (the origin carries no file name: no producer fills DrawOrigin::asset, R100NAMES review): the candidates are the slots whose mesh `part` has the draw's vertex count and
+// index count (with the index-group rule); the stream's vertex positions are compared with each candidate's, exactly one within 1e-3 joins.
 // Every later draw of the object is checked (vertex count, index count, material class, slot-0 image size) and a failed check keeps the stream's draw.
 #pragma once
 #include <array>
@@ -95,7 +94,7 @@ class ArenaCore {
     int mesh = -1;                     // index into arena()->meshes
     int slot = -1;
     bool mirrored = false;
-    bool by_content = false, declared = false;  // how the object was joined (once)
+    bool by_content = false;           // the object was joined (once, by content)
     bool interchangeable = false;      // several slots hold this very mesh (same vertices, indices, material, textures): the slot is one of them
     int diffuse = -1, normal_map = -1, specular = -1, file_lightmap = -1;  // texture indices into arena()->textures for fragment slots 0, 4, 5, 13 (-1: the stream's)
   };
@@ -124,9 +123,9 @@ class ArenaCore {
   struct Stats {
     uint64_t decisions = 0, replaced = 0;
     uint64_t kept[uint8_t(KeepWhy::Count)] = {};
-    uint64_t joined_content = 0, joined_declared = 0;   // objects
+    uint64_t joined_content = 0;                        // objects
     uint64_t interchangeable = 0;                       // objects joined to one of several identical slots
-    uint64_t unjoined = 0, ambiguous = 0, foreign = 0;  // objects: content did not name one, several named, none of the stage's
+    uint64_t ambiguous = 0, foreign = 0;                // objects: several meshes named, none of the stage's
     uint64_t bad_vertices = 0, bad_indices = 0, bad_class = 0, bad_part = 0, bad_content = 0, bad_size = 0, bad_view = 0;  // per-draw check failures (bad_view: the stream slot's view format / swizzle is not plain)
     uint64_t size_unchecked = 0;
     uint64_t trimmed_meshes = 0, window_draws = 0;   // lane 243: stage meshes whose indices use fewer vertices than the file holds / draws whose vertex window is not the whole mesh
@@ -153,7 +152,6 @@ class ArenaCore {
   struct Join {
     int slot = -1;           // -1 with foreign: not a stage object of this arena
     bool foreign = false;
-    bool declared = false;
     bool interchangeable = false;
   };
   int FindMesh(int slot, int part) const;

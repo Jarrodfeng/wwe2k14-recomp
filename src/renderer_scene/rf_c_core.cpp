@@ -359,6 +359,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
       std::lock_guard<std::mutex> lk(g_mu);
       g_retired.insert(g_retired.end(), kv.second.set->all_models.begin(), kv.second.set->all_models.end());
       ctx.models.RetireOther(kv.second.set->key + ":ringpose:", "\x01");   // S103 C5: the posed ring pools of that set (named by its key: rf_ring.cpp)
+      ctx.models.ForgetKeys(kv.second.set->key + ":");   // S112 RELEASEFULL: the set's model keys (Register's "<key>:slot.." / ":ring.."): its ids are released through TakeRetired and reused
       ctx.models.front_end().SetCurrentPageGroup(0);   // S103 UP (review F2): the retired set's group is no longer the one a crowd model joins
       kv.second.set.reset(), kv.second.sig.clear(), kv.second.pristine.reset();
     }
@@ -429,6 +430,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     std::lock_guard<std::mutex> lk(g_mu);
     g_retired.insert(g_retired.end(), st.set->all_models.begin(), st.set->all_models.end());
     ctx.models.RetireOther(st.set->key + ":ringpose:", "\x01");   // S103 C5: the old signature's posed ring pools
+    ctx.models.ForgetKeys(st.set->key + ":");   // S112 RELEASEFULL: the old set's model keys (its ids are released through TakeRetired and reused); the new set's Register puts run after this
     ctx.models.front_end().SetCurrentPageGroup(0);   // S103 UP (review F2): the old signature's group is retired; ApplyArenaLive names the new set's
   }
   auto as = std::make_unique<ArenaSet>();
@@ -454,9 +456,11 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
       // S103 L2: the page composer's own cache (as asset_load.h builds the global one): base, match, the span, the pool sprite `lightmap00` (rgb x alpha)
       assets::stage_pools::Cache& pc = as->pcache;
       pc.w = int(live->width), pc.h = int(live->height), pc.base = as->page_base, pc.match = as->page_match, pc.lm_xy[0] = full.lm_scale[0], pc.lm_xy[1] = full.lm_scale[1];
+      // S112 R100POOLS: the game's default pool sprite is the name lookup of lightmap00 in the stage's OWN list (dirs 400 / 401 / 402: sub_825BA470 <- sub_825BB398, list from sub_824E7AE8);
+      // a miss gives the null key and the sprite draw (sub_82BC4890) issues nothing. So a borrowed lightmap00 (arenas 28 / 29 / 38 / 39) is not the pool sprite: no sprite, as the game.
       for (const assets::Texture& tx : full.textures) {
         std::vector<float> spr;
-        if (tx.name == "lightmap00" && assets::stage_pools::Decode(tx, spr)) {
+        if (tx.name == "lightmap00" && !tx.borrowed && assets::stage_pools::Decode(tx, spr)) {
           pc.sw = int(tx.width), pc.sh = int(tx.height);
           for (size_t i = 0; i < spr.size(); i += 4)
             for (int k = 0; k < 3; ++k) spr[i + size_t(k)] *= spr[i + 3];
@@ -753,10 +757,20 @@ void ApplyShowMasks(BuildCtx& ctx, ArenaSet& as) {
   }
 }
 
+// S112 HOSTCPU C6: once per record. A BuildCtx lives for one BuildFrame; within it EnsureArenaImpl's inputs are the record (const) and the render thread's own state, and its
+// writes are idempotent for a second ask of the same record (SigDebounce::Step counts a guest frame once; the unions only grow from the same rows; a matching signature returns the
+// built set; ApplyShowMasks gives the same masks from the same rows). So the first applier's answer is every applier's. The one input another thread moves (the created arena's paint
+// store, a game-thread latch) is now sampled once a record instead of at each applier: a snapshot that lands mid-build goes in at the next record, as one landing after the last applier did.
 ArenaSet* EnsureArena(BuildCtx& ctx, std::string& why, bool& miss) {
-  ArenaSet* as = EnsureArenaImpl(ctx, why, miss);
-  if (as) ApplyShowMasks(ctx, *as);
-  return as;
+  BuildCtx::ArenaAsk& ask = ctx.arena_ask;
+  if (!ask.asked) {
+    ask.asked = true;
+    ArenaSet* as = EnsureArenaImpl(ctx, ask.why, ask.miss);
+    if (as) ApplyShowMasks(ctx, *as);
+    ask.set = as;
+  }
+  why = ask.why, miss = ask.miss;
+  return ask.set;
 }
 
 bool RecordHasLightSet(const SceneTables& t, int set_id) {   // S103 L4

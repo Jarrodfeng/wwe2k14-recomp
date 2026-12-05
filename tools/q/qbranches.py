@@ -35,6 +35,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import qlisting  # noqa: E402
+import qswitch  # noqa: E402  S112 QSWITCH: the `; [case]` notes of the decomp listing
 from qlisting import (CONST, EXIT, IFRX, LABEL, PFX, STORE, edge_cond, enclosing, phi_values, split_args, targets,  # noqa: E402
                       when_text, qmulti)
 
@@ -65,7 +66,7 @@ def store_path():
 
 def code_stamp():
     import qcodestamp
-    return qcodestamp.stamp('qbranches.py', 'qlisting.py', 'qdecomp.py', 'qdecomp_phi.py')    # the rows are read off qdecomp's listing text
+    return qcodestamp.stamp('qbranches.py', 'qlisting.py', 'qdecomp.py', 'qdecomp_phi.py', 'qswitch.py')    # the rows are read off qdecomp's listing text
 
 
 def ro(name):
@@ -201,7 +202,8 @@ def parse(txt, paths=True):
     targeted = targets(lines)
 
     def add(at, kind, text, i, own=None):
-        rows.append({'at': at, 'kind': kind, 'text': text, 'when': cond_text(lines, i, callof, fr, paths, own)})
+        rows.append({'at': at, 'kind': kind, 'text': text,      # S112 QSWITCH: a row only one switch case reaches gets `(X == k)` first
+                     'when': qswitch.with_case(lines, i, cond_text(lines, i, callof, fr, paths, own), paths)})
 
     for i, raw in enumerate(lines):
         m = PFX.match(raw)
@@ -630,8 +632,9 @@ def main(argv):
             rc = 1
             continue
         print('%s branches [C tool]  (%s, unit %s)' % (f, d.get('name') or 'no db name', d.get('unit') if d.get('unit') is not None else '-'))
+        import qcallgloss
         for r in d['rows']:
-            print('  ' + row_line(r))
+            print('  ' + qcallgloss.gloss(row_line(r)))      # S112 ALLOCGLOSS: printed rows only; row_line stays bare
         for t in d.get('tables', []):
             print('  ' + table_line(t))
         if not d['rows']:

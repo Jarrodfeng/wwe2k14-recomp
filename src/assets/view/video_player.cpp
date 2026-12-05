@@ -1,5 +1,8 @@
-// Session 98 (tron video): the Media Foundation backend of video_player.h. One IMFSourceReader (RGB32 out), guarded by a mutex; a
+// Session 98 (tron video): the Media Foundation backend of video_player.h. One IMFSourceReader (NV12 out), guarded by a mutex; a
 // picture is chosen by time stamp only (the last sample with pts <= t), so a seek and a forward read give the same picture.
+// S112 R100MOVIE: the planes are turned to colour by OUR converter with the game's movie matrix (renderer_scene\yuv_rgba.h YuvaToRgba), not by
+// Media Foundation's RGB32 conversion, which picks a matrix from the stream's tag (the export's MP4s carry none): the card shows what the game plays.
+#include "../../renderer_scene/yuv_rgba.h"
 #include "../../thread_name.h"  // S102 H1
 #include "video_player.h"
 
@@ -106,8 +109,23 @@ struct VideoPlayer::Impl {
     Com<IMFMediaType> t;
     MFCreateMediaType(t.put());
     t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-    if (FAILED(rd->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, t.p))) return err = "the video can't be converted to RGB", false;
+    t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+    if (FAILED(rd->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, t.p))) return err = "the video can't be decoded to NV12", false;
+    if (!ReadType(err)) return false;
+    PROPVARIANT var;
+    PropVariantInit(&var);
+    duration = 0;
+    if (SUCCEEDED(rd->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &var))) duration = double(var.uhVal.QuadPart) * 1e-7;
+    PropVariantClear(&var);
+    return true;
+  }
+
+  // The reader's current output type: the decoded size, its display aperture and the row pitch. Read at open AND whenever ReadSample
+  // flags MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED: the H.264 decoder announces its padded output only with its first sample (S112
+  // R100MOVIE review: a 1920x1080 clip opens as 1920x1080 and decodes as 1920x1088 with a 1080 aperture, a 642x362 one as 656x368; NV12's
+  // chroma rows start after ALL the decoded rows, so the opening type put them 8 rows early / gave the wrong pitch). tron_shim.h MfVideo
+  // ReadType does the same for the game.
+  bool ReadType(std::string& err) {
     Com<IMFMediaType> cm;
     if (FAILED(rd->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, cm.put()))) return err = "no video stream", false;
     MFGetAttributeSize(cm.p, MF_MT_FRAME_SIZE, &w, &h);
@@ -122,14 +140,9 @@ struct VideoPlayer::Impl {
           cx = UINT32(ox), cy = UINT32(oy), vw = UINT32(ap.Area.cx), vh = UINT32(ap.Area.cy);
       }
     }
-    stride = INT32(w) * 4;
+    stride = INT32(w);  // NV12: the luma rows' pitch (the interleaved chroma rows follow the h luma rows at the same pitch)
     UINT32 sv = 0;
     if (SUCCEEDED(cm->GetUINT32(MF_MT_DEFAULT_STRIDE, &sv))) stride = INT32(sv);
-    PROPVARIANT var;
-    PropVariantInit(&var);
-    duration = 0;
-    if (SUCCEEDED(rd->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &var))) duration = double(var.uhVal.QuadPart) * 1e-7;
-    PropVariantClear(&var);
     return true;
   }
 
@@ -140,6 +153,10 @@ struct VideoPlayer::Impl {
       LONGLONG ts = 0;
       nxt.reset();
       if (FAILED(rd->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &flags, &ts, nxt.put()))) return false;
+      if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) {  // (the sample that carries it is already in the new type)
+        std::string e;
+        if (!ReadType(e)) return nxt.reset(), false;
+      }
       if (flags & MF_SOURCE_READERF_ENDOFSTREAM) return at_end = true, nxt.reset(), false;
       if (nxt.p) return nxt_pts = ts, true;
     }
@@ -151,17 +168,25 @@ struct VideoPlayer::Impl {
     BYTE* data = nullptr;
     DWORD len = 0;
     if (FAILED(b->Lock(&data, nullptr, &len))) return false;
-    const size_t astride = size_t(stride < 0 ? -stride : stride);
-    if (len < astride * h) return b->Unlock(), false;
-    out.w = int(vw), out.h = int(vh);
-    out.rgba.resize(size_t(vw) * vh * 4);
-    for (UINT32 y = 0; y < vh; ++y) {
-      const UINT32 row = cy + y;
-      const BYTE* src = data + size_t(stride < 0 ? h - 1 - row : row) * astride + size_t(cx) * 4;  // negative stride: the first row in memory is the bottom one
-      uint8_t* dst = &out.rgba[size_t(y) * vw * 4];
-      for (UINT32 x = 0; x < vw; ++x) dst[4 * x] = src[4 * x + 2], dst[4 * x + 1] = src[4 * x + 1], dst[4 * x + 2] = src[4 * x], dst[4 * x + 3] = 255;
+    const size_t pitch = size_t(stride < 0 ? -stride : stride);
+    if (pitch < w || len < pitch * h + pitch * ((h + 1) / 2)) return b->Unlock(), false;
+    // NV12: h luma rows, then (h + 1) / 2 rows of interleaved Cb, Cr at the same pitch. The display aperture's chroma is split into two tight planes.
+    const UINT32 cw = (vw + 1) / 2, ch = (vh + 1) / 2;
+    std::vector<uint8_t> cb(size_t(cw) * ch), cr(size_t(cw) * ch);
+    const BYTE* uv = data + pitch * h + size_t(cy / 2) * pitch + size_t(cx / 2) * 2;
+    for (UINT32 y = 0; y < ch; ++y) {
+      const BYTE* src = uv + size_t(y) * pitch;
+      for (UINT32 x = 0; x < cw; ++x) cb[size_t(y) * cw + x] = src[2 * x], cr[size_t(y) * cw + x] = src[2 * x + 1];
     }
+    rdr_scene::rf::c::YuvPlanes p;
+    p.w = vw, p.h = vh;
+    p.y = data + size_t(cy) * pitch + cx, p.y_pitch = uint32_t(pitch);
+    p.cb = cb.data(), p.cb_pitch = cw;
+    p.cr = cr.data(), p.cr_pitch = cw;
+    const bool ok = rdr_scene::rf::c::YuvaToRgba(p, out.rgba);  // the game's movie matrix; alpha 255 (no alpha plane)
     b->Unlock();
+    if (!ok) return false;
+    out.w = int(vw), out.h = int(vh);
     return true;
   }
   void Seek(LONGLONG t) {

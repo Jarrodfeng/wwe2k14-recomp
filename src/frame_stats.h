@@ -96,6 +96,7 @@ REXCVAR_DECLARE(bool, wwe2k14_gpu_keep_warm);
 REXCVAR_DECLARE(bool, wwe2k14_frame_split);
 REXCVAR_DECLARE(int32_t, wwe2k14_gpu_keep_warm_mb);
 REXCVAR_DECLARE(double, wwe2k14_gpu_keep_warm_target_ms);
+REXCVAR_DECLARE(bool, wwe2k14_rdr_owner);  // S112 ENDFREEZE review: the slow-frame line's "made" part comes from our renderer when it owns the window
 
 namespace wwe2k14 {
 
@@ -204,6 +205,7 @@ class FrameStats {
       window_first_frame_ = 1;
       rex::perf::frame_events::Get().measure_gpu.store(REXCVAR_GET(wwe2k14_frame_gpu_time), std::memory_order_relaxed);
       last_cpu_ns_ = ThreadCpuNs();
+      (void)frame_split::TakeWaits();   // S112 ENDFREEZE: the waits before the first frame are not a frame's
       OpenCsv();
       REXLOG_INFO("[wwe2k14][frames] first guest frame{}", csv_ ? " (per-frame CSV: " + csv_path_ + ")" : "");
       return;
@@ -289,6 +291,9 @@ class FrameStats {
     const uint32_t images = events.images.load(std::memory_order_relaxed);
     const uint32_t shaders = events.shaders.load(std::memory_order_relaxed);
     const uint64_t gpu_wait_us = events.gpu_wait_us.load(std::memory_order_relaxed);
+    // S112 ENDFREEZE review: our renderer's own "made" totals (renderer\overlay.h), for the slow-frame line in owner mode.
+    const uint64_t rdr_pipelines = rdr::g_pipelines_built_total.load(std::memory_order_relaxed), rdr_images = rdr::g_images_made_total.load(std::memory_order_relaxed);
+    const uint64_t rdr_uploads = rdr::g_image_uploads_total.load(std::memory_order_relaxed), rdr_upload_bytes = rdr::g_image_upload_bytes_total.load(std::memory_order_relaxed);
     // b78: this frame's waits by why; the biggest for the CSV.
     constexpr uint32_t kSites = rex::perf::frame_events::kWaitSiteCount;
     double wait_ms_by[kSites];
@@ -300,6 +305,9 @@ class FrameStats {
       if (wait_ms_by[i] > wait_ms_by[wait_main]) wait_main = i;
     }
     const double wait_ms = double(gpu_wait_us - last_gpu_wait_us_) / 1000.0;
+    // S112 ENDFREEZE: this thread's own waits since its last swap, always counted (frame_split.h TakeWaits): the frame barrier (the game's update threads), the GPU fence
+    // waits and our present hooks' wall time. "game CPU" is this thread's CPU only: a long frame with little of it is one of these, or time the line does not name.
+    const frame_split::WaitsMs waits = frame_split::TakeWaits();
     const uint32_t files = g_frame_file_opens.load(std::memory_order_relaxed);
     const uint32_t probes = g_frame_mem_probes.load(std::memory_order_relaxed);
     std::string scene;
@@ -362,14 +370,24 @@ class FrameStats {
       ++slow_logged_;
       std::string gpu_part = shown_gpu_ms >= 0 ? fmt::format("GPU {:.1f} ms", shown_gpu_ms) : std::string("GPU -");
       if (gpu_mhz > 0) gpu_part += fmt::format(" at {} MHz", gpu_mhz);
-      REXLOG_INFO("[wwe2k14][frames] slow frame {}: {:.0f} ms (t={:.1f} s): game CPU {}, GPU thread {}, {}; made: "
-                  "{} pipelines, {} images, {} shaders, {} texture loads ({:.1f} MB); {} files opened, {} memory "
-                  "probes; GPU waits {:.1f} ms{}{}{}{}",
+      // S112 ENDFREEZE review: in owner mode (every player build: stream-free, owner pinned on) the SDK's renderer draws nothing, so its counters (pipelines / images /
+      // shaders / texture loads, GPU waits) are 0 by construction and read as "nothing happened". There the line says what OUR renderer made and leaves the SDK's GPU
+      // waits out (the game's own GPU waits are the "GPU fences" below). With the SDK drawing (a stream build, owner off) the SDK's fields stay as they were.
+      std::string made_part, sdk_wait_part;
+      if (REXCVAR_GET(wwe2k14_rdr_owner)) {
+        made_part = fmt::format("made by our renderer: {} pipelines on demand, {} images, {} image uploads ({:.1f} MB)", rdr_pipelines - last_rdr_pipelines_,
+                                rdr_images - last_rdr_images_, rdr_uploads - last_rdr_uploads_, double(rdr_upload_bytes - last_rdr_upload_bytes_) / 1048576.0);
+      } else {
+        made_part = fmt::format("made: {} pipelines, {} images, {} shaders, {} texture loads ({:.1f} MB)", pipelines - last_pipelines_, images - last_images_,
+                                shaders - last_shaders_, textures - last_textures_, double(texture_kb - last_texture_kb_) / 1024.0);
+        sdk_wait_part = fmt::format("; GPU waits {:.1f} ms{}", wait_ms, WaitSplit(wait_ms_by));
+      }
+      REXLOG_INFO("[wwe2k14][frames] slow frame {}: {:.0f} ms (t={:.1f} s): game CPU {}, GPU thread {}, {}; {}; {} files opened, {} memory probes{}; "
+                  "this thread waited: frame barrier {:.1f} ms (the game's update threads), GPU fences {:.1f} ms; in our present hooks {:.1f} ms (wall, their CPU "
+                  "included){}{}{}",
                   frame, ms, t, game_cpu_ms >= 0 ? fmt::format("{:.1f} ms", game_cpu_ms) : std::string("-"),
-                  gpu_thread_ms >= 0 ? fmt::format("{:.1f} ms", gpu_thread_ms) : std::string("-"), gpu_part,
-                  pipelines - last_pipelines_, images - last_images_, shaders - last_shaders_,
-                  textures - last_textures_, double(texture_kb - last_texture_kb_) / 1024.0, files - last_files_,
-                  probes - last_probes_, wait_ms, WaitSplit(wait_ms_by),
+                  gpu_thread_ms >= 0 ? fmt::format("{:.1f} ms", gpu_thread_ms) : std::string("-"), gpu_part, made_part, files - last_files_,
+                  probes - last_probes_, sdk_wait_part, waits.barrier, waits.fence, waits.hooks,
                   warm_kb != last_warm_kb_ ? fmt::format("; keep-warm {:.0f} MB", (warm_kb - last_warm_kb_) / 1024.0)
                                            : std::string(),
                   last_scene_.empty() ? "" : fmt::format("; {:.1f} s after {}", t - last_scene_t_, last_scene_),
@@ -378,6 +396,7 @@ class FrameStats {
     last_pipelines_ = pipelines, last_images_ = images, last_shaders_ = shaders;
     last_files_ = files, last_probes_ = probes, last_gpu_wait_us_ = gpu_wait_us;
     last_textures_ = textures, last_texture_kb_ = texture_kb, last_warm_kb_ = warm_kb;
+    last_rdr_pipelines_ = rdr_pipelines, last_rdr_images_ = rdr_images, last_rdr_uploads_ = rdr_uploads, last_rdr_upload_bytes_ = rdr_upload_bytes;
 
     window_ms_.push_back(ms);
     const int32_t hitch_ms = REXCVAR_GET(wwe2k14_hitch_ms);
@@ -741,6 +760,7 @@ class FrameStats {
   // Session 73
   uint64_t last_cpu_ns_ = 0, last_gpu_thread_ns_ = 0, last_gpu_frames_done_ = 0, last_gpu_wait_us_ = 0, last_owner_gpu_frames_ = 0, last_owner_gpu_ns_ = 0;  // lane 269
   uint32_t last_pipelines_ = 0, last_images_ = 0, last_shaders_ = 0, last_files_ = 0, last_probes_ = 0;
+  uint64_t last_rdr_pipelines_ = 0, last_rdr_images_ = 0, last_rdr_uploads_ = 0, last_rdr_upload_bytes_ = 0;  // S112 ENDFREEZE review: rdr::g_*_total at the last swap
   uint32_t slow_logged_ = 0;
   std::string last_scene_;
   double last_scene_t_ = 0.0;

@@ -142,6 +142,11 @@ def main(cmd, rest):
             raise qread.ReadError('nothing stored yet')
         if not us:
             print('%s: no unit holds it' % label)
+        import qblind
+        if qblind.on():     # S112 SHEETFIX: q's blind switch (q read unit N --blind): no stored page, reading, road or claim; the unit id only
+            for u in us:
+                print('%s -> unit %d  %s' % (label, u, qblind.withheld('its stored pages, readings, roads and claims')))
+            return 0
         import qclaimview      # S111 CLAIMSINMAP: the lodged claims in the unit, and the pages that predate them
         crows = qclaimview.all_rows()
         unit_of = qclaimview.unit_index()

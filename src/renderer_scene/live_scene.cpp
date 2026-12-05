@@ -17,6 +17,7 @@ static census_flush::Site g_cf_swap_once, g_cf_pool;  // S102 CEN1
 #include "../renderer_game/node_switch.h"   // S103 lane S: the frame's stamps (no game or SDK includes)
 #include "guest_model_draw.h"   // S103 CTX2: the CAW guest-model draw counters, re-printed once a census window (CAWD Q1)
 #include "../scene_live/input_changes.h"   // S103 S2: the changes census per input (pure; off unless --wwe2k14_rdr_scene_changes)
+#include "page_log.h"   // S112 FRONTROW: SetLog also feeds the arena's [L2] dev lines (rf_arena_live.cpp UpdatePages)
 #include "string_pool.h"
 #include "swap_once.h"    // S102 SW1: wwe2k14_rdr_swap_once (the swap thread's every-frame work done once)
 #include "tables_pool.h"   // S102 SW1
@@ -120,6 +121,7 @@ void SetLog(LogFn fn) {
   State& s = S();
   std::lock_guard lock(s.mu);
   s.log = fn;
+  PageLogRef().store(fn, std::memory_order_release);   // S112 FRONTROW: the [L2] page lines reach the run log too (page_log.h)
 }
 
 void SetEmitStampFill(StampFillFn fn) {
@@ -174,6 +176,10 @@ bool Validate(const SceneTables& t, std::string& error) {
       error = rp0;
       return false;
     }
+  }
+  if (const std::string wp = CrowdWordsProblem(t); !wp.empty()) {  // S112 CROWDCULL-REC: the crowd words must index their words, member rows, assets and palettes inside the tables
+    error = wp;
+    return false;
   }
   for (size_t i = 0; i < t.light_refs.size(); ++i)  // S101 lane 109: a light ref must point inside the light states
     if (t.light_refs[i].state >= t.light_states.size()) {

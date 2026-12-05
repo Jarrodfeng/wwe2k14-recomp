@@ -1,10 +1,10 @@
 # Selftest of tools\harness\thread_share.ps1 (S112 RELEASEONE): the build's share of the threads from the run lock's build count.
 #   pwsh -NoProfile -File tools\harness\thread_share_selftest.ps1      -> exit 0 only when every row is PASS
 # 0 load: no lock taken, no build; the live-build count is passed in (-LiveBuilds), plus one read of the real run lock's slots.
-# Memory (S112 RELEASEONE review, Jarrod's decision A): Request-ShareJobs asks the compile queue (tools\admit\Admit.ps1) for the share; a STUB admit answers
-# (tools\admit\wiring_stub_admit.py behind a .cmd under %TEMP%, named in WWE_ADMIT_EXE, as tools\admit\wiring_test.py does): nothing is held on the real queue.
-# The build scripts' own sites are read as text: each asks the queue for its share with its kind and ends the hold.
-# -Plant: the split ignores the build count (the old fixed share) and the -j ignores the queue's answer (threads only): those rows must FAIL (exit 1).
+# Memory (S112 RELEASEONE review, Jarrod's decision A; S112 ADMITSTALL): Request-ShareJobs sizes the -j from free memory (tools\admit\Admit.ps1
+# Request-BuildParallel, the build share: no queue); the memory is a fake one (WWE_ADMIT_FAKE_MEM), the real PC's is not read.
+# The build scripts' own sites are read as text: each asks for its share with its kind (and keeps its Release-BuildParallel, which releases nothing).
+# -Plant: the split ignores the build count (the old fixed share) and the -j ignores free memory (threads only): those rows must FAIL (exit 1).
 param([switch]$Plant)
 $here = $PSScriptRoot
 . (Join-Path $here '..\runlock.ps1')
@@ -36,38 +36,29 @@ $line = (Get-ThreadShareJobs -Lock $build -LiveBuilds 2 -Threads 32 -Who 'x' 6>&
 T 'the [share] line names the caller and the split' "$line" '[share] x: 16 jobs (32 threads / 2 builds)'
 $live = @(Get-RunLockBuildSlots | Where-Object Live).Count
 T 'the real run lock is read (no -LiveBuilds)' (Get-ThreadShareJobs -Lock $build -Threads 32 -Quiet) ([int][Math]::Floor(32 / [Math]::Max(1, $live)))
-# Memory: the -j is what the compile queue admits for the share (a stub admit), never the share alone.
-$stubDir = Join-Path ([IO.Path]::GetTempPath()) "thread_share_selftest_$PID"
-[void][IO.Directory]::CreateDirectory($stubDir)
-$stub = Join-Path $stubDir 'stub_admit.cmd'
-[IO.File]::WriteAllText($stub, "@`"$((Get-Command py -ErrorAction Stop).Source)`" -I `"$([IO.Path]::GetFullPath((Join-Path $here '..\admit\wiring_stub_admit.py')))`" %*`r`n")
-$stubLog = Join-Path $stubDir 'calls.log'
-$envKeys = 'WWE_ADMIT_EXE', 'STUB_MODE', 'STUB_LOG', 'STUB_SEQ', 'WWE_NO_ADMIT', 'WWE_BUILD_PARALLEL', 'WWE_ADMIT_CONFIG', 'WWE_ADMIT_HELD'
+# Memory (S112 ADMITSTALL): the -j is the build share of free memory (fake memory through WWE_ADMIT_FAKE_MEM), never the share of threads alone,
+# and it is answered at once: no queue, no hold, never a wait or a refusal.
+$envKeys = 'WWE_ADMIT_FAKE_MEM', 'WWE_NO_ADMIT', 'WWE_BUILD_PARALLEL', 'WWE_ADMIT_CONFIG', 'WWE_ALONE_FILE'
 $envSaved = @{}
 foreach ($k in $envKeys) { $envSaved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $null) }
-function Get-StubCalls { if (Test-Path -LiteralPath $stubLog) { , @(Get-Content -LiteralPath $stubLog | ForEach-Object { ((ConvertFrom-Json $_) -join ' ') -replace ' --pid \d+', '' }) } else { , @() } }   # (the comma: one call stays a list)
 try {
-    $env:WWE_ADMIT_EXE = $stub; $env:STUB_LOG = $stubLog
-    $env:STUB_MODE = 'grant 6 held'
+    $env:WWE_ALONE_FILE = Join-Path ([IO.Path]::GetTempPath()) "thread_share_selftest_$PID.none"   # never created: the real alone pause is not read
+    $env:WWE_ADMIT_FAKE_MEM = '22 22'
     $n = Request-ShareJobs -Lock $excl -Kind cc.game_src -Threads 32 -Quiet 6>$null
-    $calls = Get-StubCalls
-    T 'memory: an exclusive game build runs what the queue admits (6), not all 32 threads' $n 6
-    T 'memory: it asks for its share capped at cc.game_src''s max_slots (admit.json 16), minimum ONE compile (S112: a quarter of 32 SDK units outgrew free memory)' $calls[0] 'hold --kind cc.game_src --want 16 --min 1 --detach --max-s 900'
-    Release-BuildParallel 6>$null
-    T 'memory: Release-BuildParallel ends that hold' (Get-StubCalls)[-1] 'release --kind cc.game_src'
-    Remove-Item -LiteralPath $stubLog -ErrorAction SilentlyContinue
-    $env:STUB_MODE = 'grant 8 held'
+    T 'memory: an exclusive game build runs what free memory allows (22 GB free, 3 GB each above a 4 GB floor: 6), not all 32 threads' $n 6
+    $env:WWE_ADMIT_FAKE_MEM = '100 100'
+    $n = Request-ShareJobs -Lock $excl -Kind cc.game_src -Threads 32 -Quiet 6>$null
+    T 'memory: with memory to spare the share is capped at cc.game_src''s max_slots (admit.json 16)' $n 16
+    $env:WWE_ADMIT_FAKE_MEM = '20 20'
     $n = Request-ShareJobs -Lock $build -LiveBuilds 2 -Kind cc.sdk -Threads 32 -Quiet 6>$null
-    T 'memory: 2 builds: the SDK build asks for its thread share (16), the queue''s 8 wins' "$n | $((Get-StubCalls)[0])" '8 | hold --kind cc.sdk --want 16 --min 1 --detach --max-s 900'
+    T 'memory: 2 builds: the SDK build''s thread share is 16, free memory allows 8 (20 GB, 2 GB each above 4)' $n 8
+    $env:WWE_ADMIT_FAKE_MEM = '5 5'
+    $n = Request-ShareJobs -Lock $excl -Kind cc.sdk -Threads 32 -Quiet 6>$null
+    T 'memory: no room above the floor: 1 compile at once, never a wait (S112 ADMITSTALL)' $n 1
     Release-BuildParallel 6>$null
-    $env:STUB_MODE = 'refused'
-    $threw = ''
-    try { $null = Request-ShareJobs -Lock $excl -Kind cc.sdk -Threads 32 -Quiet 6>$null } catch { $threw = "$($_.Exception.Message)" }
-    T 'memory: a refusal stops the build (it throws), it never falls back to the share' ($threw -match 'REFUSED') $true
-} catch { T 'memory: the stub rows ran without an error' "$($_.Exception.Message)" '' }
+} catch { T 'memory: the rows ran without an error' "$($_.Exception.Message)" '' }
 finally {
     foreach ($k in $envKeys) { [Environment]::SetEnvironmentVariable($k, $envSaved[$k]) }
-    Remove-Item -Recurse -Force -LiteralPath $stubDir -ErrorAction SilentlyContinue
 }
 # The build scripts: each asks the queue for its share (its kind) and ends the hold; none sizes its -j from the threads alone.
 $repo = [IO.Path]::GetFullPath((Join-Path $here '..\..'))

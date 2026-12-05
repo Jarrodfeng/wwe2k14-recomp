@@ -135,20 +135,61 @@ struct Renderer::Impl {
   VkDescriptorSet constants_set = VK_NULL_HANDLE;
   VkPipelineCache pipeline_cache = VK_NULL_HANDLE;
 
-  // ---- S102 lane L1b (light_cubes.h): the light cubes' compute pipeline, made on the first dispatch (lc_state 0 untried, 1 ready, 2 failed). One descriptor set per frame slot. Render thread only. ----
-  int lc_state = 0;
-  VkDescriptorSetLayout lc_set_layout = VK_NULL_HANDLE;
-  VkPipelineLayout lc_layout = VK_NULL_HANDLE;
-  VkShaderModule lc_module = VK_NULL_HANDLE, lc_dirs_module = VK_NULL_HANDLE;
-  VkPipeline lc_pipeline = VK_NULL_HANDLE, lc_dirs_pipeline = VK_NULL_HANDLE, lc_dirs_pipeline_swap = VK_NULL_HANDLE;
-  ImageId lc_table = kNoImage;      // review F7: the direction table (64x64x6 RGBA32F), made again only when the texel -> grid mapping changes
-  float lc_table_k[4] = {};
-  bool lc_table_valid = false, lc_table_swap = false;
-  uint64_t lc_table_builds = 0;
-  VkDescriptorPool lc_pool = VK_NULL_HANDLE;
-  std::vector<VkDescriptorSet> lc_sets;
-  bool LightCubesInit();
-  void RecordLightCubes(VkCommandBuffer cmd, const DispatchOp& op, uint32_t slot_index, VkDeviceSize ring_base);
+  // ---- S112 MOVIEYUV (yuv_convert.inc): movie frames staged as planes, one compute step each into the frame slot's output buffer (S112 RCOMPUTE2: a ComputeOp of the renderer's general
+  // compute, RecordCompute; the slot's pair is tracked storage buffers from CreateBuffer). yc_state 0 untried, 1 ready, 2 failed. Render thread only (UpdateImageYuv stages on any thread). ----
+  int yc_state = 0;
+  uint16_t yc_program = kNoComputeProgram;
+  struct YuvPair { BufferId in = kNoBuffer, out = kNoBuffer; VkDeviceSize in_cap = 0, out_cap = 0; };
+  std::vector<YuvPair> yc_slots;   // per frame slot (index = the slot's place in `slots`)
+  uint64_t yc_frames = 0;
+  bool YuvInit();
+  bool YuvRoom(YuvPair& pair, VkDeviceSize in_need, VkDeviceSize out_need);
+  void RecordYuvConvert(VkCommandBuffer cmd, FrameSlot& slot, std::vector<ImageUpload>& work);
+  void YuvShutdown();
+  // ---- S112 BCASTCGPU (bc_astc_gpu.inc): BC1 / BC2 / BC3 levels of ASTC 4x4 images transcoded on the GPU, one dispatch a frame (a round per 64 MB). bca_state 0 untried, 1 ready,
+  // 2 failed (Renderer::Create, or a test's thread before it renders). The slot pairs and the table write are the render thread's. ----
+  int bca_state = 0;
+  uint16_t bca_program = kNoComputeProgram;
+  BufferId bca_tables = kNoBuffer;
+  std::vector<uint32_t> bca_table_words;   // built once from bc_astc.h, written into bca_tables by the first RecordBcAstc, then freed
+  struct BcAstcPair { BufferId in = kNoBuffer, out = kNoBuffer; VkDeviceSize in_cap = 0, out_cap = 0; };
+  std::vector<std::vector<BcAstcPair>> bca_slots;   // per frame slot: one pair per round, kept while the slot's frames transcode; its first frame without a BC level keeps one small pair (RecordBcAstc)
+  uint64_t bca_levels = 0, bca_blocks = 0, bca_dispatches = 0;
+  bool BcAstcInit();
+  bool BcAstcRoom(BcAstcPair& pair, VkDeviceSize in_need, VkDeviceSize out_need);
+  void RecordBcAstc(VkCommandBuffer cmd, FrameSlot& slot, std::vector<ImageUpload>& work);
+  void BcAstcShutdown();
+  // ---- S112 RCOMPUTE (compute_buffers.inc, compute_ops.h): general compute over storage buffers. cp_state 0 untried, 1 ready, 2 failed (made under cp_mutex by the first
+  // CreateComputeProgram); programs are published by cp_count (release). Pools, sets and the buffers' GPU access states are the render thread's. ----
+  std::mutex cp_mutex;
+  int cp_state = 0;
+  // S112 RCOMPUTE2 review: one set layout and pipeline layout per binding SHAPE (the storage buffers and images a program declares, ComputeShapeOf; shape = buffers * (kMaxComputeImages
+  // + 1) + images), made under cp_mutex at the first program of that shape and kept; cp_shape[program] is published with the program by cp_count (release).
+  static constexpr uint32_t kComputeShapes = (uint32_t(kMaxComputeBuffers) + 1) * (uint32_t(kMaxComputeImages) + 1);
+  VkDescriptorSetLayout cp_set_layouts[kComputeShapes] = {};
+  VkPipelineLayout cp_layouts[kComputeShapes] = {};
+  uint8_t cp_shape[kMaxComputePrograms] = {};
+  std::atomic<uint64_t> cp_keyed_records{0};   // S112 RCOMPUTE2 review: keyed steps recorded (Renderer::KeyedComputeRecords)
+  VkPipeline cp_pipelines[kMaxComputePrograms] = {};
+  uint64_t cp_hash[kMaxComputePrograms] = {};                    // S112 CROWDSKIN2: each program's SPIR-V words, hashed and kept (CreateComputeProgram finds the same words again)
+  std::vector<uint32_t> cp_words[kMaxComputePrograms];
+  std::atomic<uint32_t> cp_count{0};
+  std::vector<VkDescriptorPool> cp_pools;   // per frame slot
+  std::vector<uint64_t> cp_pool_serial;     // per frame slot: serial + 1 of the Render that last reset its pool
+  std::atomic<bool> cp_any_tracked{false};  // a buffer with a kBufUsage* bit was made: the draws' buffer reads are tracked from then on
+  std::vector<BufferId> cp_needed;          // Compile: the tracked buffers a persistent step of this frame reads
+  std::vector<VkBufferMemoryBarrier> buffer_barriers;   // flushed with `barriers` (FlushBarriers)
+  bool ComputeInit();
+  bool ComputeLayoutFor(uint32_t shape);
+  void ComputeShutdown(VkDevice dev);
+  const char* ComputeOpProblem(const ComputeOp& op);
+  void ComputeNoteReads(const Frame& frame, const PassPlan& plan);
+  bool ComputePersistent(const ComputeOp& op);
+  void RecordCompute(VkCommandBuffer cmd, const ComputeOp& op, uint32_t slot_index, VkDeviceSize ring_base);
+  void BufferAccess(BufferId id, VkPipelineStageFlags stage, VkAccessFlags access);
+  void PassBufferReads(const Frame& frame, const PassPlan& pass);
+  void IssueIndexed(VkCommandBuffer cmd, const DrawOp& d, int32_t base_vertex, CallCounts& pc);
+  void UploadStagesExtra(VkPipelineStageFlags& src, VkAccessFlags& src_access, VkPipelineStageFlags& dst, VkAccessFlags& dst_access);
   ImageId dummy_image = kNoImage;
   ImageId dummy_cube = kNoImage;
   ImageId dummy_volume = kNoImage;
@@ -156,7 +197,9 @@ struct Renderer::Impl {
   bool filterable[uint32_t(Format::Count)] = {};
   uint32_t pipeline_delay_ms = 0;  // RendererOptions::pipeline_delay_ms (test only)
   uint32_t bc_mode = 1;       // S102 U1: RendererOptions::bc_decode (0 off, 1 auto: only where the device cannot sample BC, 2 force)
+  bool bc_astc = false;       // S112 BCASTC: the device samples ASTC 4x4 with linear filtering (S112 BCASTCGPU: and dispatches, and the transcode was made): a BC1 / BC2 / BC3 image it cannot sample is made in ASTC 4x4 (bc_astc_gpu.inc), else RGBA8
   std::atomic<uint64_t> bc_decoded_levels{0}, bc_images{0}, bc_decoded_bytes{0};
+  std::atomic<uint64_t> bc_astc_images{0}, bc_astc_bytes{0};   // S112 BCASTC: of bc_images / bc_decoded_bytes, those made in ASTC 4x4
   std::atomic<uint64_t> frames_dropped{0};  // S103 CB1: Renderer::FramesDropped
   std::atomic<size_t> render_thread{0};  // S102 U1: hash of the thread that calls Render (WaitForStagingRoom must never wait on it: only its own DrainRetired frees staging)
   uint64_t max_staged = kMaxStagedBytes;  // dev tests may shrink it (RendererOptions::staging_cap_mb)

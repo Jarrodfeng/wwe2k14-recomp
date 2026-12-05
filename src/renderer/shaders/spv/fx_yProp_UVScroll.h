@@ -2,21 +2,21 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_UVScroll_base_vert[1242];
+extern const uint32_t kFx_yProp_UVScroll_base_vert[1265];
 
-extern const uint32_t kFx_yProp_UVScroll_skinned_vert[3667];
+extern const uint32_t kFx_yProp_UVScroll_skinned_vert[3690];
 
-extern const uint32_t kFx_yProp_UVScroll_uv2_vert[1288];
+extern const uint32_t kFx_yProp_UVScroll_uv2_vert[1311];
 
-extern const uint32_t kFx_yProp_UVScroll_uv3_vert[1347];
+extern const uint32_t kFx_yProp_UVScroll_uv3_vert[1370];
 
-extern const uint32_t kFx_yProp_UVScroll_uv4_vert[1393];
+extern const uint32_t kFx_yProp_UVScroll_uv4_vert[1416];
 
-extern const uint32_t kFx_yProp_UVScroll_skinned_uv2_vert[3713];
+extern const uint32_t kFx_yProp_UVScroll_skinned_uv2_vert[3736];
 
-extern const uint32_t kFx_yProp_UVScroll_skinned_uv3_vert[3772];
+extern const uint32_t kFx_yProp_UVScroll_skinned_uv3_vert[3795];
 
-extern const uint32_t kFx_yProp_UVScroll_skinned_uv4_vert[3818];
+extern const uint32_t kFx_yProp_UVScroll_skinned_uv4_vert[3841];
 
 extern const uint32_t kFx_yProp_UVScroll_base_frag[217];
 

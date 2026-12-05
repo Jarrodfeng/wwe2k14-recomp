@@ -105,6 +105,7 @@ class FrameHooks {
   std::unique_ptr<LiveParticles> particles_;
   std::unique_ptr<LiveScene2D> scene2d_;   // S103 SCS
   uint64_t frames_ = 0;
+  rf::ModelCache* cache_ = nullptr;   // S112 RELEASEFULL: the cache whose releases the maps' caster caches hear (ModelCache::SetOnRelease; cleared in ~FrameHooks: the owners destroy the hooks before the cache)
   // S103 F5: the record's particle Texture assets (pac\prtcls.pac, entry "pBBBB/EEE/1/Name") -> image, loaded through the cache's asset source on first sight, kept (a failure is kept too: no
   // reload every frame). Render thread only.
   rdr::Renderer& renderer_;

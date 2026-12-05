@@ -289,7 +289,6 @@ inline void StartLive() {
       options.low_tier = low;   // S102 lane G3
       const uint32_t size_was = options.shadow_map_size;
       options.shadow_map_size = rdr_adapter::low_levers::ShadowMapSize(REXCVAR_GET(wwe2k14_rdr_low_shadow_small), low, options.shadows_ours, options.shadow_map_size);
-      options.prelight_compute = REXCVAR_GET(wwe2k14_rdr_prelight_compute);   // S102 L1b review F2: the start-time value
       options.prelight_layered = REXCVAR_GET(wwe2k14_rdr_prelight_layered);   // S102 C1 review F2: the start-time value (the device enables multiview only then)
       options.robust_buffers = applied.robust_buffers;   // S102 D1 (StartOnly: the device is made once; S103 SPB: start_settings.cpp)
       options.exclusive_fullscreen = applied.exclusive_fullscreen;  // S102 G2b (StartOnly: the swapchain is built once; Windows only, start_settings.cpp)

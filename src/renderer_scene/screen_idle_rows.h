@@ -23,7 +23,7 @@ inline size_t DropIdleScreens(std::map<int, std::pair<uint32_t, uint32_t>>& scre
 }
 
 // S110 MINITRON [C, SCM.md A; docs\research\s110\MINITRON.md]: the game's rule per shown screen per frame: its channel's movie when a row (a playing movie) exists, else the live frame grab (sub_8276AEF8 -> sub_8276A928,
-// else sub_8276A808). No frame counting: the store keeps a row for 90 guest frames after a movie's last flush, so a one-frame row hole cannot happen, and a debounce that restarted on every guest-frame jump (a phone
+// else sub_8276A808). No frame counting: the store keeps a row while the game's titan record shows the movie (S112 FREEZETRON, PlaneStore::TitanShowsMovie), so a dropped flush makes no row hole, and a debounce that restarted on every guest-frame jump (a phone
 // dropping ticks) kept the screen on its own texture, which the entrance had painted black.
 inline bool IdleNow(bool shown, bool sized_row) { return shown && !sized_row; }
 

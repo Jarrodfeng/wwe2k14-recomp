@@ -21,6 +21,9 @@ import sys
 import tempfile
 import threading
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import camera_block   # S112 CAMBLOCK-A: the per-view camera block of the yBG_ / yProp_ vertex stages (tools\renderer\camera_block.py)
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 SOURCE = os.path.join(ROOT, 'src', 'renderer', 'shaders')
 FX = os.path.join(SOURCE, 'fx')
@@ -313,9 +316,10 @@ def fx_target16_divisor(target_16):
     return float(plant)
 
 
-def wrapped_source(path, stage, alpha_test, target_16, integer_locations=(), defines=()):
+def wrapped_source(path, stage, alpha_test, target_16, integer_locations=(), defines=(), camera=False):
     """The real shader: the author's main() plus what the build adds after it. The proving harness compares the shader without this.
-    integer_locations: vertex inputs that arrive as integers (bone indices). The author reads a float; the build declares the integer and casts."""
+    integer_locations: vertex inputs that arrive as integers (bone indices). The author reads a float; the build declares the integer and casts.
+    camera (S112 CAMBLOCK-A, vertex stage only): ViewProj / EyePos are read from the per-view CameraConstants block (camera_block.rewrite)."""
     with open(path, encoding='utf-8') as f:
         text = f.read()
     first_newline = text.index('\n') + 1
@@ -325,6 +329,8 @@ def wrapped_source(path, stage, alpha_test, target_16, integer_locations=(), def
         declarations, body = bind_textures(body, stage)
         body = body.replace('#define FX_TEXTURE_DECLARATIONS', declarations, 1)
         casts = {}
+        if camera:
+            body = camera_block.rewrite(body)   # S112 CAMBLOCK-A
         def as_integer(match):
             location, kind, name = match.group(1), match.group(2), match.group(3)
             if int(location) not in integer_locations:
@@ -393,8 +399,9 @@ def wrapped_source(path, stage, alpha_test, target_16, integer_locations=(), def
     return body + '}\n'
 
 
-def block_layout(path, defines, block):
-    """std140 offsets of the constant block's members, in the order the shader declares them. Every member is vec4 or a vec4 array, or the Bools pair."""
+def block_layout(path, defines, block, camera=False):
+    """std140 offsets of the constant block's members, in the order the shader declares them. Every member is vec4 or a vec4 array, or the Bools pair.
+    camera (S112 CAMBLOCK-A): the layout of the block once ViewProj / EyePos have moved to the camera block (camera_block.split_offsets)."""
     out_text = cached_preprocess(['-E', '-I' + SOURCE, '-I' + FX, *[f'-D{d}' for d in defines], path], list(defines), path)
     match = re.search(block + r'\s*\{(.*?)\}', out_text, re.S)
     offsets = {}
@@ -404,6 +411,8 @@ def block_layout(path, defines, block):
             elements = int(count) if count else 1
             offsets[name] = size
             size += 16 * elements
+    if camera:
+        offsets, size, _ = camera_block.split_offsets(offsets, size)
     return offsets, size
 
 
@@ -562,11 +571,15 @@ def compile_effect(json_path):
         symbol = f'kFx_{effect}_{variant["name"]}_vert'
         defines = variant.get('defines', [])
         integer_locations = {a['location'] for a in variant.get('attributes', []) if a.get('integer')}
-        vwords = compile_text(wrapped_source(vert, 'vert', False, None, integer_locations, defines=defines), defines, 'vert')
+        cam_on = camera_block.opted(effect)   # S112 CAMBLOCK-A
+        vwords = compile_text(wrapped_source(vert, 'vert', False, None, integer_locations, defines=defines, camera=cam_on), defines, 'vert')
         text.append(array_decl(symbol, vwords))
         data.append(array_def(symbol, vwords))
         offsets, size = block_layout(vert, defines, 'VertexConstants')
-        rows['vertex'].append({**variant, 'symbol': symbol, 'offsets': offsets, 'block_bytes': size})
+        camera = {}
+        if cam_on:
+            offsets, size, camera = camera_block.split_offsets(offsets, size)
+        rows['vertex'].append({**variant, 'symbol': symbol, 'offsets': offsets, 'block_bytes': size, 'camera': camera})
     fragment_variants = list(spec.get('fragment', []))
     if effect in ANALYTIC_EFFECTS:   # S102 L1: the analytic pre-light twins (fx_prelight.glsl), one per variant that samples the light cube at slot 13
         fragment_variants += analytic_twins(fragment_variants)
@@ -675,7 +688,10 @@ def write_registry(all_rows, own=()):
             'struct Sampler { uint8_t slot, kind; };',
             '// S111 TOOLLINK: a Variant holds no address of its words (only their sizes: sizeof of a declared array makes no link reference), so a unit that reads kVariants links without',
             '// fx_spv_data.cpp. The words: Words(variant index, alpha twin), defined there. bytes_alpha != 0 = the variant has an alpha-test twin.',
-            'struct Variant { const char* name; size_t bytes; size_t bytes_alpha; const ConstantRange* constants; uint16_t constant_count; uint16_t block_bytes; uint16_t bools_offset; const Attribute* attributes; uint16_t attribute_count; const Sampler* samplers; uint16_t sampler_count; uint8_t out_alpha; uint8_t vc_fetch; };',
+            '// S112 CAMBLOCK-A: camera = the camera fields this vertex variant reads from the per-view block at set 0 binding 2 (bit 0 ViewProj, bit 1 EyePos; 0 = none, the draw binds no camera block);',
+            '// camera_ranges = the game registers of those fields, {reg, count, offset INTO the 80-byte camera block, blend} (the stream binder copies the game\'s own rows with them).',
+            'struct Variant { const char* name; size_t bytes; size_t bytes_alpha; const ConstantRange* constants; uint16_t constant_count; uint16_t block_bytes; uint16_t bools_offset; const Attribute* attributes; uint16_t attribute_count; const Sampler* samplers; uint16_t sampler_count; uint8_t out_alpha; uint8_t vc_fetch; uint8_t camera; const ConstantRange* camera_ranges; uint16_t camera_count; };',
+            f'inline constexpr uint32_t kCameraBlockBytes = {camera_block.CAMERA_BYTES};   // S112 CAMBLOCK-A: CameraConstants {{ vec4 ViewProj[4]; vec4 EyePos; }} (ViewProj at 0, EyePos at 64)',
             'const uint32_t* Words(size_t variant, bool alpha);   // kVariants[variant]\'s SPIR-V (alpha: its alpha-test twin, nullptr when it has none); defined in fx_spv_data.cpp',
             'struct HashEntry { uint64_t hash; uint32_t variant; };',
             '// S110 RDRPREP: our own shaders (kSpv_<name> of src\\renderer\\shaders\\*.vert|*.frag, test_* left out): the pipeline store\'s shader catalog holds them beside kVariants (pipeline_catalog.h).',
@@ -694,6 +710,10 @@ def write_registry(all_rows, own=()):
                         ranges.append(f'{{{c["register"]}, {c["count"]}, {v["offsets"][c["field"]]}, {blend}}}')
                 if ranges:
                     out.append(f'inline constexpr ConstantRange kC_{ident}[] = {{{", ".join(ranges)}}};')
+                camera = v.get('camera', {})   # S112 CAMBLOCK-A: the camera fields' registers, offsets into the camera block
+                cam_ranges = [f'{{{c["register"]}, {c["count"]}, {camera[c["field"]]}, 1}}' for c in v.get('constants', []) if c['field'] in camera]
+                if cam_ranges:
+                    out.append(f'inline constexpr ConstantRange kCam_{ident}[] = {{{", ".join(cam_ranges)}}};')
                 bools = v['offsets'].get('Bools', 0xFFFF)
                 kinds = {'2d': 0, 'cube': 1, 'volume': 2, '3d': 2}
                 samplers = [f'{{{s["slot"]}, {kinds.get(s.get("kind", "2d"), 0)}}}' for s in v.get('samplers', [])]
@@ -705,10 +725,11 @@ def write_registry(all_rows, own=()):
                 alpha = v.get('symbol_alpha')
                 out_alpha, vc_fetch = alpha_meta(rows['effect'], stage, v)
                 word_rows.append((v['symbol'], alpha))   # S111 TOOLLINK: the kWords row of this variant (fx_spv_data.cpp), in kVariants order
-                variants.append('{"%s", sizeof(%s), %s, %s, %d, %d, %d, %s, %d, %s, %d, %d, %d}' % (
+                variants.append('{"%s", sizeof(%s), %s, %s, %d, %d, %d, %s, %d, %s, %d, %d, %d, %d, %s, %d}' % (
                     ident, v['symbol'], f'sizeof({alpha})' if alpha else '0',
                     f'kC_{ident}' if ranges else 'nullptr', len(ranges), v['block_bytes'], bools, f'kA_{ident}' if attrs else 'nullptr', len(attrs),
-                    f'kS_{ident}' if samplers else 'nullptr', len(samplers), out_alpha, vc_fetch))
+                    f'kS_{ident}' if samplers else 'nullptr', len(samplers), out_alpha, vc_fetch,
+                    camera_block.bits(camera), f'kCam_{ident}' if cam_ranges else 'nullptr', len(cam_ranges)))
                 for h in v['hashes']:
                     hashes.append((int(h, 16), index))
     hashes.sort()
@@ -763,7 +784,15 @@ def main():
             plain_todo.append(path)
 
     # S102 lane L1b (docs\renderer\PRELIGHT_DIRECT.md section 9): the light-cube compute shader (rdr_skin_once.comp is built by tools\shaders\build_skin_once.py, not here) and its planted twin (the faces swapped)
-    for comp, defines, suffix in (('rdr_light_cubes.comp', (), ''), ('rdr_light_dirs.comp', (), ''), ('rdr_light_dirs.comp', ('FACE_SWAP',), '_swap')):
+    # S112 RCOMPUTE: rdr_compute_selftest.comp = the compute unit's program (tools\renderer\compute_unit.cpp)
+    # S112 MOVIEYUV: rdr_yuv_rgba.comp (a movie frame's planes -> RGBA words, renderer_parts\yuv_convert.inc)
+    # S112 BCASTCGPU: rdr_bc_astc.comp (BC1 / BC2 / BC3 blocks -> ASTC 4x4 blocks, renderer_parts\bc_astc_gpu.inc)
+    # S112 CROWDSKIN: rdr_crowd_pose.comp (the crowd's pose pass, src\renderer_scene\crowd_pose_pass.h)
+    # S112 CROWDCULL-GPU: rdr_crowd_cull.comp (the crowd's member buckets and indirect records, src\renderer_scene\crowd_cull_pass.h)
+    # S112 RCOMPUTE2: rdr_compute_image_selftest.comp (the compute unit's image case: the write step, and the COPY_STEP twin that reads one storage image and writes another)
+    for comp, defines, suffix in (('rdr_light_cubes.comp', (), ''), ('rdr_light_dirs.comp', (), ''), ('rdr_light_dirs.comp', ('FACE_SWAP',), '_swap'), ('rdr_compute_selftest.comp', (), ''), ('rdr_yuv_rgba.comp', (), ''),
+                                  ('rdr_bc_astc.comp', (), ''), ('rdr_crowd_pose.comp', (), ''), ('rdr_crowd_cull.comp', (), ''),
+                                  ('rdr_compute_image_selftest.comp', (), ''), ('rdr_compute_image_selftest.comp', ('COPY_STEP',), '_copy')):
         path = os.path.join(SOURCE, comp)
         header = os.path.join(OUT, comp.replace('.', '_') + suffix + '.h')
         if force or not os.path.exists(header) or os.path.getmtime(header) < max(os.path.getmtime(path), newest_include):

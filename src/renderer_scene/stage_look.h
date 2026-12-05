@@ -224,7 +224,7 @@ inline void Pools(const SceneTables& t, std::vector<assets::stage_pools::Pool>& 
   for (uint32_t ri = 0; ri < nrows; ++ri) {
     const StageLookRow& r = *rows[ri];
     assets::stage_pools::Pool p;
-    p.x = r.dir[0], p.z = r.dir[1], p.half = r.dir[2] > 0.f ? r.dir[2] : (r.kind == kSlSpot ? assets::stage_pools::kFollowHalf : 375.f);
+    p.x = r.dir[0], p.z = r.dir[1], p.half = r.dir[2] > 0.f ? r.dir[2] : (r.kind == kSlSpot ? assets::stage_pools::kFollowHalf : assets::stage_pools::kPoolHalf);
     p.rgb[0] = r.col[0], p.rgb[1] = r.col[1], p.rgb[2] = r.col[2];
     p.disk = r.kind == kSlSpot;
     if (p.disk && (r.flags & kSlfAtEntrant)) {

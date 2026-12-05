@@ -1043,10 +1043,16 @@ def print_fn(r, args):
         print(f'  data words pointing at it: {len(r["data_pointers"])}: ' + ', '.join(r['data_pointers'][:8]))
     for s in r['vtable_slots'][:L]:
         print(f'  vtable slot: {s["class"]} {s["vtable"]} [{s["slot"]}]')
+    import qsubthis      # S112 SUBTHIS: a slot of a table an owner stores at +N receives this = owner+N
+    for ln in qsubthis.lines_for(int(r['addr'], 16)):
+        print('  ' + ln)
     ce = r['callees']
     print(f'  callees ({len(ce)}; indirect calls {r["indirect_calls"]}, indirect jumps {r["indirect_jumps"]}): '
           + ', '.join(x['func'] + ('' if x['kinds'] == ['call'] else f'({"/".join(x["kinds"])})') for x in ce[:L])
           + (' ...' if len(ce) > L else ''))
+    import qretgloss      # S112 RETGLOSS: what a constant-return callee returns and when (the branches store's return rows)
+    for ln in qretgloss.callee_lines([x['func'] for x in ce[:L]]):
+        print('  ' + ln)
     for s in r['strings'][:L]:
         print(f'  string @{s["site"]}: {json.dumps(s["text"])[:100]}' + ('' if s['how'] == 'direct' else f'  ({s["how"]})')
               + ('  ? uncertain' if s.get('uncertain') else ''))
@@ -1058,8 +1064,9 @@ def print_fn(r, args):
     if r['constants']:
         print('  constants: ' + ', '.join(f'{x["value"]}' for x in r['constants'][:L * 2])
               + (' ...' if len(r['constants']) > L * 2 else ''))
+    import qindexfold      # S112 INDEXFOLD: shifted indexed addresses folded in the printed decomp lines
     for line in r.get('decomp', []):
-        print(line)
+        print(qindexfold.fold(line))
     cov = r['coverage']
     if cov is None:
         print('  coverage: (no out/harness/coverage/coverage.json yet)')
@@ -1145,6 +1152,11 @@ def main(argv=None):
     if not argv:    # S108: the first screen says which command answers which question
         print(ROUTING)
         return 0
+    import qlibonly      # S112 EXAM: the library-only exam switch (WWE_Q_LIBRARY_ONLY=1 / out\harness\qlibonly.txt): code verbs refused before any dispatch (tools/q/qlibonly.py)
+    _why = qlibonly.refusal(argv)
+    if _why:
+        print(_why, file=sys.stderr)
+        return 2
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     if any(a == '--where' or a.startswith('--where=') for a in argv) and argv[0] != 'multi':      # S111 QWHERE: --where REGEX [--context N] on ANY verb (tools/q/qwhere.py); the one seam every verb and every multi question passes
         import qwhere

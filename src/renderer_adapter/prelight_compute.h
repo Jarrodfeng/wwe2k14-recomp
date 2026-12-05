@@ -2,8 +2,9 @@
 //
 // The game bakes the lights into a 64x64x6 RGBA8 cube five times a frame (a slot = SetTargets(384x64 strip), one yPreLight 'sss' draw of call site 0x82C20B90, six strip -> layer copies) and many
 // draws sample the cubes. This lever keeps every reader exactly as it is (they sample the cubes) and replaces the WRITING: the 8 ops of each taken slot are not recorded (G4's drop mechanism) and ONE
-// DispatchOp, issued where the first taken slot began, writes all the taken cubes from the slots' own draw constants (shaders/rdr_light_cubes.comp: the bake's function at the direction the strip's raster
-// would have interpolated for each texel). No strip, no render pass, no copy, no pipeline bind but one.
+// compute step (S112 RCOMPUTE2: an rdr::ComputeOp of the renderer's one compute path, built by binder\prelight_alias.inc PreLightComputeDispatch), issued where the first taken slot began, writes all
+// the taken cubes from the slots' own draw constants (shaders/rdr_light_cubes.comp: the bake's function at the direction the strip's raster would have interpolated for each texel). No strip, no
+// render pass, no copy, no pipeline bind but one.
 //
 // A slot (group) is TAKEN when, in this frame:
 //   - the plan is allowed (not an isolate / velocity bind, not a part of a split frame, not a lasting-only bind), the device can dispatch and the cube was made with storage usage, and no other planner
@@ -306,7 +307,8 @@ class Planner {
     }
   }
 
-  std::string Report() const {
+  // table_builds: the direction table's steps the renderer RECORDED (S112 RCOMPUTE2 review: Renderer::KeyedComputeRecords; review F7: the first frame, then only when K[15] changes)
+  std::string Report(uint64_t table_builds) const {
     char b[1100];
     std::string reasons;
     for (int w = 1; w < kWhyCount; ++w)
@@ -315,12 +317,12 @@ class Planner {
         reasons += b;
       }
     std::snprintf(b, sizeof b,
-                  "[rdr][prelight_compute] frames %llu (with slots %llu, taken %llu), groups %llu, taken %llu, declined %llu%s%s | dispatches %llu, cubes written %llu, ops dropped %llu | audit: taken read between %llu, taken overlapping %llu | planner %.1f us a frame, meshes checked %llu",
+                  "[rdr][prelight_compute] frames %llu (with slots %llu, taken %llu), groups %llu, taken %llu, declined %llu%s%s | dispatches %llu, cubes written %llu, ops dropped %llu | audit: taken read between %llu, taken overlapping %llu | planner %.1f us a frame, meshes checked %llu | the direction table was made %llu time(s)",
                   static_cast<unsigned long long>(census.frames), static_cast<unsigned long long>(census.frames_with_groups), static_cast<unsigned long long>(census.frames_taken),
                   static_cast<unsigned long long>(census.groups), static_cast<unsigned long long>(census.taken), static_cast<unsigned long long>(census.groups - census.taken), reasons.empty() ? "" : " (", reasons.c_str(),
                   static_cast<unsigned long long>(census.dispatches), static_cast<unsigned long long>(census.cubes_written), static_cast<unsigned long long>(census.ops_dropped),
                   static_cast<unsigned long long>(census.taken_read_between), static_cast<unsigned long long>(census.taken_overlapping), census.plan_runs ? double(census.plan_ns) / 1000.0 / double(census.plan_runs) : 0.0,
-                  static_cast<unsigned long long>(census.meshes_checked));
+                  static_cast<unsigned long long>(census.meshes_checked), static_cast<unsigned long long>(table_builds));
     std::string out = b;
     if (!reasons.empty()) out.insert(out.find(" | dispatches"), ")");
     return out;

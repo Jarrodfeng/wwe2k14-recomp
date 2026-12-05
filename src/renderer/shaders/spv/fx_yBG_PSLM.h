@@ -2,9 +2,9 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_PSLM_static_lean_vert[1048];
+extern const uint32_t kFx_yBG_PSLM_static_lean_vert[1071];
 
-extern const uint32_t kFx_yBG_PSLM_vertex_lm_static_lean_vert[1145];
+extern const uint32_t kFx_yBG_PSLM_vertex_lm_static_lean_vert[1168];
 
 extern const uint32_t kFx_yBG_PSLM_pickup_no_bias_lean_frag[424];
 

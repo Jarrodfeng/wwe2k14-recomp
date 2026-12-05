@@ -210,6 +210,7 @@ const char* Renderer::Impl::LayeredTargetsProblem(const TargetsOp& t) {
 
 void Renderer::Impl::Transition(ImageEntry& entry, uint32_t first_sub, uint32_t sub_count, VkImageLayout layout, VkPipelineStageFlags stage, VkAccessFlags access, bool discard, bool ranged) {
   constexpr VkAccessFlags kWrites = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+  if (access & kWrites) entry.content_key = 0;   // S112 RCOMPUTE2 review: any write ends what a keyed compute step's key says the image holds (RecordCompute sets it again after its own)
   if (ranged && sub_count > 1 && (first_sub / entry.layers) == ((first_sub + sub_count - 1) / entry.layers)) {   // S102 C1 review F9: one range barrier for the layers of a layered target when they agree
     bool same = true;
     const SubresourceState first = entry.states[first_sub];
@@ -268,10 +269,12 @@ void Renderer::Impl::Transition(ImageEntry& entry, uint32_t first_sub, uint32_t 
 }
 
 void Renderer::Impl::FlushBarriers(VkCommandBuffer cmd) {
-  if (barriers.empty()) return;
+  if (barriers.empty() && buffer_barriers.empty()) return;
   ++out_flushes;  // S102 G5
-  vkCmdPipelineBarrier(cmd, barrier_src, barrier_dst, 0, 0, nullptr, 0, nullptr, uint32_t(barriers.size()), barriers.data());
+  // S112 RCOMPUTE: the tracked buffers' barriers (compute_buffers.inc BufferAccess) go out in the same command as the image barriers
+  vkCmdPipelineBarrier(cmd, barrier_src, barrier_dst, 0, 0, nullptr, uint32_t(buffer_barriers.size()), buffer_barriers.data(), uint32_t(barriers.size()), barriers.data());
   if (options.counts) ++counts_cur.total.barriers, counts_cur.total.barrier_images += uint32_t(barriers.size());  // S102 M1
   barriers.clear();
+  buffer_barriers.clear();
   barrier_src = barrier_dst = 0;
 }

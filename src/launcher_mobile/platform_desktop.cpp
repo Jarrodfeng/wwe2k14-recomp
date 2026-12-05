@@ -43,7 +43,7 @@ fs::path FilesDir() { return g_files; }
 // S113 ANDSTORE: the PC test build keeps the phone's app-folder layout in its files folder; changing it is the phone's only.
 UserFolder GetUserFolder() {
   UserFolder u;
-  u.root = g_files, u.saves = g_files / ".local" / "share" / "wwe2k14", u.offered = "Download/WWE 2K14 (on the phone)";
+  u.root = g_files, u.saves = g_files / ".local" / "share" / "wwe2k14";
   return u;
 }
 void ChangeUserFolder(const std::string&) {

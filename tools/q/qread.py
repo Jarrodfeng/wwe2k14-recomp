@@ -608,6 +608,12 @@ def main(argv):
             print('  SKIPPED "%s": %s' % (lb, why))
         print('listing needed: yes for %d unit(s)%s' % (len(r['listing']), ': ' + ' '.join(map(str, r['listing'])) if r['listing'] else ''))
         return 0
+    if cmd == 'check':      # S112 READCHECK: the numbers a reading states looked up in its unit's [C tool] facts (qreadcheck.py)
+        import qreadcheck
+        try:
+            return qreadcheck.main(rest)
+        except qreadcheck.CheckError as e:
+            raise ReadError(str(e))
     if cmd == 'claims':
         import qreadclaim      # VERIFYMECH: the claims of every reading checked against the index (claim_read)
         return qreadclaim.main(rest)
@@ -615,6 +621,10 @@ def main(argv):
         import qreadverify
         return qreadverify.main(rest)
     if cmd == 'show':
+        import qblind
+        if qblind.on():     # S112 SHEETFIX: the whole answer is stored readings
+            print(qblind.withheld('the stored readings of q read show'))
+            return 0
         show(rest[0] if rest else None)
         return 0
     if cmd == 'stats':

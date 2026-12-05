@@ -2,17 +2,17 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_DefaultLM_lightmap_vert[1259];
+extern const uint32_t kFx_yProp_DefaultLM_lightmap_vert[1282];
 
-extern const uint32_t kFx_yProp_DefaultLM_skinned_lightmap_vert[3678];
+extern const uint32_t kFx_yProp_DefaultLM_skinned_lightmap_vert[3701];
 
-extern const uint32_t kFx_yProp_DefaultLM_spec_lightmap_vert[1363];
+extern const uint32_t kFx_yProp_DefaultLM_spec_lightmap_vert[1376];
 
-extern const uint32_t kFx_yProp_DefaultLM_lightmap_noise_vert[1319];
+extern const uint32_t kFx_yProp_DefaultLM_lightmap_noise_vert[1342];
 
-extern const uint32_t kFx_yProp_DefaultLM_skinned_spec_lightmap_vert[3782];
+extern const uint32_t kFx_yProp_DefaultLM_skinned_spec_lightmap_vert[3795];
 
-extern const uint32_t kFx_yProp_DefaultLM_skinned_lightmap_noise_vert[3738];
+extern const uint32_t kFx_yProp_DefaultLM_skinned_lightmap_noise_vert[3761];
 
 extern const uint32_t kFx_yProp_DefaultLM_lightmap_frag[355];
 

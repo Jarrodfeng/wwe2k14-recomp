@@ -26,17 +26,22 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <map>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "build_stamp.h"  // S112 SEATSTAMP: the build's git hash is the code id of the EV files' input stamp (EvCodeId)
 #include "guest_call.h"
 #include "guest_read.h"
 #include "mods.h"
 #include "seat_alias_plan.h"  // S110 LIBSIZE lane 3: the EV file's stamp (WriteEvIfChanged)
+#include "seat_ev_prep.h"  // S112 SEATSTAMP: a resident's EV file kept by its input stamp without reading his pac
+#include "thread_name.h"
 #include "seat_occ.h"  // S110 SEAT3: who sits in each seat now (every reader below asks it)
 #include "seats_core.h"
 #include "superstars.h"
@@ -112,23 +117,81 @@ inline bool EndsWithNoCase(const char* path48, const std::string& tail) {
   return true;
 }
 
-// S110 LIBSIZE lane 3: a resident's EV file (his EVP blobs re-targeted to his seat and bank, SeatEvFile) written to <seatev>\S<seat>.ev unless the file there carries the same
-// stamp (seat_alias_plan.h), made visible to the game (PublishSeatEv), then its node (the guests' file and node, src\seat_bind.h Arrive). A failure leaves him with no entrance banks.
+// S112 SEATSTAMP (docs\research\s112\SEATSTAMP.md): the residents' EV files are prepared at boot on our own thread (StartEvPrep, from src\dlc.h Install
+// right after the seatev mount), not on the game's thread inside its row pass; a file whose inputs did not change is not even read (seat_ev_prep.h, the
+// input stamp). The row pass takes the result (TakeEvPrep): it waits for the thread only while the thread still runs, and a seat the thread did not
+// prepare is prepared there, as before.
+inline std::string EvCodeId() {  // "" = the build's code is not known (no stamp, or a dirty tree): the input stamp never skips a build
+  const build_stamp::Values v = build_stamp::Get();
+  if (v.dirty || !v.git || std::strcmp(v.git, "unknown") == 0) return {};
+  return v.git;
+}
+inline seat_ev_prep::Prep PrepResidentEv(const std::filesystem::path& lib, const std::filesystem::path& seatev, const sc::Card& card, int seat, int bank,
+                                         const std::string& code_id) {
+  return seat_ev_prep::PrepEv(lib / card.key / CharRel(card.key), seatev / ("S" + std::to_string(seat) + ".ev"), card.key, seat, bank, code_id,
+                              [&](sb::EvFile& ev, std::string& err) { return SeatEvFile(lib, card, seat, bank, ev, err); });
+}
+inline std::future<std::map<int, seat_ev_prep::Prep>> g_ev_prep_job;  // StartEvPrep's thread (boot); taken by the first row pass
+inline std::map<int, seat_ev_prep::Prep> g_ev_prep;                    // seat -> his prepared EV file (game thread, once taken)
+inline void StartEvPrep() {
+  if (g_seatev_dir.empty() || g_roster.res.empty() || g_ev_prep_job.valid()) return;
+  struct Job {
+    sc::Card card;
+    int seat = 0, bank = 0;
+  };
+  std::vector<Job> jobs;
+  for (const Resident& r : g_roster.res) jobs.push_back({r.card, r.seat, r.bank});
+  g_ev_prep_job = std::async(std::launch::async, [jobs = std::move(jobs), lib = g_roster.library, seatev = g_seatev_dir, code = EvCodeId()] {
+    NameThread(L"ours_seat_ev");
+    const auto t0 = std::chrono::steady_clock::now();
+    std::map<int, seat_ev_prep::Prep> out;
+    int kept = 0, wrote = 0, failed = 0;
+    for (const Job& j : jobs) {
+      seat_ev_prep::Prep p = PrepResidentEv(lib, seatev, j.card, j.seat, j.bank, code);
+      kept += p.kept_by_input ? 1 : 0, wrote += p.wrote ? 1 : 0, failed += p.ok ? 0 : 1;
+      out[j.seat] = std::move(p);
+    }
+    const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    REXLOG_INFO("[wwe2k14][seats] EV files prepared on our own thread: {} resident(s), {} kept by the input stamp (pac not read){}, {} written, {} failed, {} ms",
+                jobs.size(), kept, code.empty() ? " (no clean build stamp: every file built)" : "", wrote, failed, ms);
+    return out;
+  });
+}
+inline seat_ev_prep::Prep TakeEvPrep(const Resident& r) {
+  if (g_ev_prep_job.valid()) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool ready = g_ev_prep_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    try {
+      g_ev_prep = g_ev_prep_job.get();
+    } catch (const std::exception& e) {
+      REXLOG_WARN("[wwe2k14][seats] the EV files' thread failed ({}): each resident's file is prepared in the row pass", e.what());
+    }
+    if (!ready)
+      REXLOG_INFO("[wwe2k14][seats] row pass: waited {} ms for the EV files' thread",
+                  (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+  }
+  if (const auto it = g_ev_prep.find(r.seat); it != g_ev_prep.end()) return it->second;
+  return PrepResidentEv(g_roster.library, g_seatev_dir, r.card, r.seat, r.bank, EvCodeId());  // (the thread did not prepare him: here, as before)
+}
+
+// S110 LIBSIZE lane 3: a resident's EV file (his EVP blobs re-targeted to his seat and bank, SeatEvFile) at <seatev>\S<seat>.ev, prepared off the game's
+// thread (TakeEvPrep above), made visible to the game (PublishSeatEv), then its node (the guests' file and node, src\seat_bind.h Arrive). A failure leaves
+// him with no entrance banks.
 inline void AddResidentEv(scene_director::Caller& call, uint8_t* base, uint32_t mgr, uint32_t list, const Resident& r) {
-  sb::EvFile ev;
+  seat_ev_prep::Prep p;
   std::string err;
-  bool wrote = false;
   char ev_path[40];
   std::snprintf(ev_path, sizeof ev_path, "SSEAT:\\S%d.EV", r.seat);
   if (g_seatev_dir.empty()) err = "no seatev folder";
-  else if (!SeatEvFile(g_roster.library, r.card, r.seat, r.bank, ev, err)) {
-  } else if (!seat_alias::WriteEvIfChanged(g_seatev_dir / ("S" + std::to_string(r.seat) + ".ev"), ev, r.key, r.seat, r.bank, wrote, err)) {
-  } else if (!PublishSeatEv(ev_path)) err = "the file is not visible to the game on SSEAT:";
+  else if (p = TakeEvPrep(r); !p.ok) err = p.err.empty() ? std::string("not prepared") : p.err;
+  else if (!PublishSeatEv(ev_path)) err = "the file is not visible to the game on SSEAT:";
   if (!err.empty()) {
     REXLOG_WARN("[wwe2k14][seats] seat {}: no EV file ({}): his entrance banks are not served", r.seat, err);
     return;
   }
   const uint8_t term[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+  sb::EvFile ev;
+  ev.rows = p.rows;  // (sb::EvNodeRows reads the rows only)
   const std::vector<uint8_t> rows = sb::EvNodeRows(ev, term);
   uint8_t path[kPathBytes + 16] = {};
   std::memcpy(path, ev_path, std::strlen(ev_path));
@@ -139,7 +202,8 @@ inline void AddResidentEv(scene_director::Caller& call, uint8_t* base, uint32_t 
   }
   call(sub_82C525A8, {mgr, rbuf, uint64_t(rows.size() - 4), pbuf});
   g_res_ev_node[r.seat] = U32(base, list);
-  REXLOG_INFO("[wwe2k14][seats] seat {}: EV file {} ({} blob(s), {} bytes), node added", r.seat, wrote ? "written" : "kept (same stamp)", ev.rows.size(), ev.bytes.size());
+  REXLOG_INFO("[wwe2k14][seats] seat {}: EV file {} ({} blob(s), {} bytes), node added", r.seat,
+              p.kept_by_input ? "kept (input stamp: his pac not read)" : p.wrote ? "written" : "kept (same stamp)", p.rows.size(), p.bytes);
 }
 
 // One node per resident through the game's own sub_82C525A8, then his EV file and its node, then the alias nodes. Returns false while the pac manager's list does not exist yet (the next call retries).

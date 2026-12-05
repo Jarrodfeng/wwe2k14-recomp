@@ -338,7 +338,7 @@ static void LoadFollowArm() {
 static void StartWaitArm() {
   namespace sw = rdr_scene::startwait;
   sw::g_plant = sh::g_plant >= 39 && sh::g_plant <= 51 ? sh::g_plant - 38 : sh::g_plant == 56 ? 14 : sh::g_plant == 57 ? 15 : 0;   // 56 / 57: S112 ENTRYWARM
-  rdr_scene::startbodies::g_seat_plant = sh::g_plant >= 53 && sh::g_plant <= 55 ? sh::g_plant - 52 : 0;   // S114 RUMBLEHITCH (start_bodies.h SEAT_PLANT)
+  rdr_scene::startbodies::g_seat_plant = sh::g_plant >= 53 && sh::g_plant <= 55 ? sh::g_plant - 52 : sh::g_plant == 58 ? 4 : 0;   // S114 RUMBLEHITCH (start_bodies.h SEAT_PLANT); 58: S112 STREAKMEM
   Check(sw::WaitOn(-1, false, false) && !sw::WaitOn(-1, true, false) && sw::WaitOn(1, true, true) && !sw::WaitOn(0, false, false), "ENTRWAIT2: normal play waits; det / replay does not unless =1; =0 never");
   Check(!sw::WaitOn(-1, false, true) && sw::WaitOn(1, false, true), "ENTRWAIT2: a scripted run does not wait unless =1 (exact guest frames)");
   Check(sw::PartStartPoint(0x8200A4BCu, 0) && sw::PartStartPoint(0x8200A3C0u, 0) && sw::PartStartPoint(0x8200A410u, 0) && !sw::PartStartPoint(0x8200A4BCu, 1),
@@ -534,6 +534,14 @@ static void StartWaitArm() {
     const sb::SeatChange s4 = w.Step(t2);
     Check(s1.arrived == 0x10u && s2.arrived == 0 && s2.left[4] == 0 && s3.left[4] == 0x40500000u && s3.arrived == 0 && s4.arrived == 0x10u && s4.left[4] == 0,
           "RUMBLEHITCH: SeatWatch names an arrival once, a leaver once, and nothing for an unchanged seat");
+    // S112 STREAKMEM: the same occupant address named by another body (a character rebuilt at a freed one's address, a key renamed once its colours latch): the old body is handed back to retire
+    b.Clear();
+    b.TakeIfNew(seen, got, ret);
+    b.Set(1, 0x40700000u, body(7));
+    b.TakeIfNew(seen, got, ret);
+    const bool renamed = b.Set(1, 0x40700000u, body(8));
+    const bool handed = b.TakeIfNew(seen, got, ret) && ret.size() == 1 && ret[0] == body(7) && got.size() == 1 && got[0] == body(8);
+    Check(renamed && handed, "STREAKMEM: a seat's body that changes under the same occupant address hands the old body back to retire (the board never loses track of a resident body)");
     b.Clear();
   }
   sw::g_host_frame.store(0), sw::g_host_idle.store(false), sw::g_asked_at.store(0), sw::g_bodies_at.store(0), sw::g_host_done.store(0);

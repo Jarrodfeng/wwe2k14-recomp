@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "field_id.h"   // S112 FIELDID: KeptField::key
+
 namespace rdr_scene {
 
 // What a constant field can depend on. A field is rewritten when (changed stamps & its mask) != 0; mask 0 = static (written when the block is built).
@@ -57,6 +59,8 @@ struct KeptField {
   uint32_t offset = 0;         // bytes into the block
   uint32_t vec4s = 0;
   uint32_t mask = kStAll;      // FieldMask(name)
+  std::string sname;           // S112 HOSTCPU: `name` as a std::string, made once in Add (FrontEnd::Record reports a miss by it)
+  FieldKey key;                // S112 FIELDID: the field's id (field_id.h), what the resolvers take every frame; set in Add (the front end passes the variant's key, FieldKeysOf)
 };
 
 // One constant block (vertex or fragment) of a kept draw.
@@ -65,7 +69,8 @@ struct KeptBlock {
   std::vector<KeptField> fields;
   bool valid = false;  // fields listed and every field resolved once
   void Begin(uint32_t size) { bytes.assign(size, 0), fields.clear(), valid = false; }
-  void Add(const char* name, uint32_t offset, uint32_t vec4s) { fields.push_back({name, offset, vec4s, FieldMask(name)}); }
+  void Add(const char* name, uint32_t offset, uint32_t vec4s) { Add(name, offset, vec4s, FieldKey::Of(name)); }
+  void Add(const char* name, uint32_t offset, uint32_t vec4s, FieldKey key) { fields.push_back({name, offset, vec4s, FieldMask(name), std::string(name ? name : ""), key}); }
 };
 
 struct DrawKey {

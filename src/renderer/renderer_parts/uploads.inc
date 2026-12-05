@@ -25,10 +25,12 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
   }
   for (const auto& [image, cls] : class_work)  // S102 R21-B (hazard 3): the record thread is the only writer of a live image's class
     if (image != kNoImage && image < images.high_water()) images[image].gpu_class = cls;
+  RecordYuvConvert(cmd, slot, image_work);   // S112 MOVIEYUV: the movie frames staged as planes become RGBA in the slot's output buffer (yuv_convert.inc); their copies below read it
+  RecordBcAstc(cmd, slot, image_work);   // S112 BCASTCGPU: the BC levels of ASTC 4x4 images become ASTC blocks in the slot's output buffer (bc_astc_gpu.inc); their copies below read it
   // Nothing is ever undefined: new images start cleared to transparent black (TEXTURES_FRAME C22, C32), unless this frame uploads every one of
   // their subresources. Block-compressed formats cannot be cleared; they always come with their upload (a file texture).
   std::unordered_map<ImageId, uint32_t> uploads_per_image;
-  for (const ImageUpload& upload : image_work) ++uploads_per_image[upload.image];
+  for (const ImageUpload& upload : image_work) if (upload.rects.empty()) ++uploads_per_image[upload.image];   // S112 LMPAGE: a rect upload writes only part of its level
   // S102 G5: the barrier count of this call starts here (the clears' barriers count too). The plant (rdr::g_upload_batch_plant, tests only): 1 = the batched groups' last flush is dropped,
   // 2 = a duplicate upload is injected and the duplicate fallback is off, 3 = the same duplicate with the fallback ON (the control: must stay clean).
   const uint64_t flushes_before = out_flushes;
@@ -131,7 +133,7 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
       const ImageUpload& upload = image_work[ui];
       ImageEntry& entry = images[upload.image];
       if (!entry.live) continue;
-      Transition(entry, upload.mip * entry.layers + upload.layer, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, true);
+      Transition(entry, upload.mip * entry.layers + upload.layer, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, upload.rects.empty());   // S112 LMPAGE: rects keep the rest
     }
     FlushBarriers(cmd);
   }
@@ -156,7 +158,7 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
     if (!entry.live) continue;
     const uint32_t sub = upload.mip * entry.layers + upload.layer;
     if (!batch) {
-      Transition(entry, sub, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, true);
+      Transition(entry, sub, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, upload.rects.empty());   // S112 LMPAGE: rects keep the rest
       FlushBarriers(cmd);
     }
     VkBufferImageCopy region{};
@@ -165,7 +167,10 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
     // copied as 1920x1080 read past its buffer): copied into a temporary image of that size, then blitted up (linear) onto the scaled one.
     const uint32_t guest_w = std::max(1u, uint32_t(entry.desc.width) >> upload.mip), guest_h = std::max(1u, uint32_t(entry.desc.height) >> upload.mip);
     const uint32_t scaled_w = std::max(1u, entry.width >> upload.mip), scaled_h = std::max(1u, entry.height >> upload.mip);
-    if (!entry.depth && (guest_w != scaled_w || guest_h != scaled_h)) {
+    if (!upload.rects.empty()) {   // S112 LMPAGE: parts of the level (UpdateImage's rects); the change to copy-destination above kept the contents
+      if (guest_w != scaled_w || guest_h != scaled_h) Problem("image_rects_scaled", "image %u: rects into a scaled image are not copied", unsigned(upload.image));
+      else vkCmdCopyBufferToImage(cmd, upload.staging, entry.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(upload.rects.size()), upload.rects.data()), CountCopy();
+    } else if (!entry.depth && (guest_w != scaled_w || guest_h != scaled_h)) {
       ++out_scaled;  // S102 G5: a temporary image, its memory and a blit for this upload (render scale other than 1)
       VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
       info.imageType = VK_IMAGE_TYPE_2D;
@@ -215,7 +220,8 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
       }
     } else {
       region.imageExtent = {scaled_w, scaled_h, 1};
-      vkCmdCopyBufferToImage(cmd, upload.staging, entry.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      region.bufferOffset = upload.copy_offset;   // S112 MOVIEYUV: a movie frame converted on the GPU is copied from the slot's output buffer (RecordYuvConvert); 0 for every other upload
+      vkCmdCopyBufferToImage(cmd, upload.copy_from ? upload.copy_from : upload.staging, entry.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
       CountCopy();  // S102 M1
     }
     if (!batch) {
@@ -247,9 +253,13 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
       ++slot.ts_need;
     }
     VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-    before.srcAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    // S112 RCOMPUTE: once a tracked (storage / indirect) buffer exists, the copies also wait for compute writes and indirect reads and are made visible to them (compute_buffers.inc UploadStagesExtra)
+    VkPipelineStageFlags up_src = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, up_dst = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+    VkAccessFlags up_src_access = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, up_dst_access = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+    UploadStagesExtra(up_src, up_src_access, up_dst, up_dst_access);
+    before.srcAccessMask = up_src_access;
     before.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
+    vkCmdPipelineBarrier(cmd, up_src, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
     CountBarrier(0), ++out_up_explicit;  // S102 M1 (+ G5)
     for (const BufferUpload& upload : buffer_work) {
       VkBufferCopy region{0, upload.offset, upload.bytes};
@@ -265,8 +275,8 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
     }
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    barrier.dstAccessMask = up_dst_access;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, up_dst, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     CountBarrier(0), ++out_up_explicit;  // S102 M1 (+ G5)
   }
   // S102 G5: the barriers this call recorded, counted where they are recorded: the flushes (FlushBarriers) and the explicit ones (a scaled upload's temp image, the buffer copies).

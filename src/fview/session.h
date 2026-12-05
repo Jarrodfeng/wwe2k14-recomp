@@ -227,6 +227,7 @@ class Session {
     std::vector<std::array<int, 3>> attributes;  // fetch, location, integer
     std::vector<std::array<int, 2>> samplers;    // slot, kind
     int block_bytes = 0, bools = 0xFFFF;
+    std::vector<std::array<int, 3>> camera;      // S112 CAMBLOCK-A: camera register, count, offset into the camera block
   };
   std::string CheckLayout(int variant, const VariantLayout& layout) const;
   // Reloaded shaders the driver refused since the last call.

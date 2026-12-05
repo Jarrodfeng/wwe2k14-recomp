@@ -106,6 +106,7 @@
 #include "../audio_import/audio_import.h"  // lane 283: song import (decode, loudness-normalise, cover art)
 #include "../importer/importer_core.h"  // Session 98: the SUPERSTARS tab's table (LoadPack / SavePack)
 #include "../importer/screen_text.h"  // S110 SEAT-C: the count line, "not seated", the old pack's conversion line
+#include "../recycle_bin_win32.h"  // S112 SUPERDELETE review: MODS > SUPERSTARS DELETE's Recycle Bin move (the viewer's one)
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")

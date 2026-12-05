@@ -22,6 +22,7 @@
 #include "../../src/assets/crowd_body.h"
 #include "../../src/renderer_adapter/capture_reader.h"
 #include "../../src/renderer_scene/record_io.h"
+#include "../../src/renderer_scene/record_ids.h"   // R100NAMES: ArenaOfAssetPac
 
 namespace {
 using rdr_adapter::CaptureReader;
@@ -83,12 +84,8 @@ bool ParseId(std::string_view id, bool& card, int& type) {
 }
 
 int ArenaOf(const SceneTables& t) {
-  for (const auto& a : t.assets) {
-    const std::string pac(t.Str(a.pac));
-    const size_t p = pac.rfind("bg");
-    int n = 0;
-    if (p != std::string::npos && std::sscanf(pac.c_str() + p, "bg%d", &n) == 1) return n;
-  }
+  for (const auto& a : t.assets)   // R100NAMES: the renderer's rule (record_ids.h ArenaOfAssetPac)
+    if (const int n = rdr_scene::ArenaOfAssetPac(t.Str(a.pac)); n >= 0) return n;
   return -1;
 }
 

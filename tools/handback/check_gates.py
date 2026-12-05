@@ -211,6 +211,18 @@ def claims_inputs(ch):
     return next((p for p in sorted(ch.status) if p.startswith('db/claims/') and p.endswith('.json') and ch.status[p] != 'D'), None)
 
 
+GATE_REACH_OWN = ('tools/scene/gate_reach_lint.py', 'tools/scene/gate_reach_known_open.txt', 'CMakeLists.txt', 'tools/scene/keep_stream_sources.txt',
+                  'tools/scene/keep_stream_off_sources.txt')
+
+
+def gate_reach_inputs(ch):
+    """S112 GATELINT: a changed (or deleted) src\\ code file (a gate, a reporter, a reader or an #include moved), the two build lists, CMakeLists.txt, or the lint's own files."""
+    hit = _self(ch) or next((p for p in GATE_REACH_OWN if p in ch.status), None)
+    if hit:
+        return hit
+    return next((p for p in sorted(ch.status) if p.startswith('src/') and p.endswith(CODE_EXT)), None)
+
+
 GATES = {}   # {row name: gate function}: filled by check.py from the `gate` keys of tools\handback\rows\*.toml (check_rows.py); this file holds the gate FUNCTIONS only
 
 

@@ -21,7 +21,7 @@
 // Every caller of sub_822E61A8 gets the cleared word, not only the picker: the preset applies (sub_822E9670 / sub_822E99F0 /
 // sub_822EA238) and the item put-on (sub_8338FFD8, whose callers then run sub_822E62C8) keep mixed logos too, and the picker's slot draw
 // sub_8340A258 sets the per-slot element 779 + k visible (+144 = 1) where it would have hidden it for a mixing logo.
-// Bit 2 stays: with LOGOHOOKS' free (logo_store_ext_core.h FreeIndex) it is set only when every index a layer can name is taken, and the
+// Bit 2 stays: with LOGOHOOKS' free (logo_store_tags_core.h FreeEntry) it is set only when every tag a layer can name is taken, and the
 // assign has then stored entry 0 in the layer (+0x138), so the box (and its YES's removal) is the honest answer there. Bit 4 stays (52013,
 // not a limit).
 // With Enabled() false, or before the LOGOHOOKS lane is in this tree, the game's assign runs alone: the console's boxes, byte for byte

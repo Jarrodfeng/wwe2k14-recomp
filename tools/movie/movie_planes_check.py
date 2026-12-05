@@ -63,11 +63,14 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
+        if rel == 'src/cvars':  # S110 CVARSHARD: the cvar definitions live in the generated shard units, whichever one holds it
+            d = os.path.join(root, 'src', 'cvars')
+            return ''.join(text('src/cvars/' + f) for f in sorted(os.listdir(d)) if f.endswith('.cpp'))
         with open(os.path.join(root, rel), encoding='utf-8') as f:
             return f.read()
     need = [
         ('src/d3d_textures.h', 'movie_planes_tap::OnFlush(set)', 'the existing sub_827FB540 hook hands the display set to the movie planes store'),
-        ('src/scene_live/movie_planes_tap.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_movie_planes, false', 'the dev switch defaults to false'),
+        ('src/cvars', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_movie_planes, false', 'the dev switch defaults to false'),
         ('src/scene_live/movie_planes_tap.h', 'wwe2k14::IsDevBuild() && REXCVAR_GET(wwe2k14_rdr_movie_planes)', 'the switch is DEV ONLY: a release build never copies'),
         ('src/scene_live/movie_planes_tap.h', 'if (!Active()) return;', 'the flush entry returns at once with the switch off'),
         ('src/scene_live/movie_planes.h', 'std::atomic<bool> g_guest_planes{false}', 'MovieOurs takes guest planes only when the switch is on'),

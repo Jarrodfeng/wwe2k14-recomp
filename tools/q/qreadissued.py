@@ -18,6 +18,9 @@ needed (kept: it is only reported). classify() names the cases a reader of the c
   noflag       counted though stored without --deep (the flag was forgotten)
   nocite       a sheet was issued, the reading came after, but it cites nothing of the block (read from headers / strings / callees)
   flag_nosheet stored with --deep but no deep sheet issued before it: NOT counted
+  notread      S112 TOPUPNOTREAD: the best reading names a function it did not read (`sub_X (not read)`, qnotread.of_reading): NOT counted, the unit is open
+               (`q topup` sends those functions); S112 TOPUPBOUND (qreadbound.notread): only a member of the unit itself or an orphan counts, a member of
+               another unit is that unit's business, as in `q topup`
 """
 import json
 import os
@@ -190,14 +193,15 @@ def load(c):
 
 # ------------------------------------------------------------------------------------------------------------------ the rule
 def classify(c):
-    """-> dict(deep, tool, noflag, nocite, flag_nosheet: sets of unit ids) from the read store connection c"""
+    """-> dict(deep, tool, noflag, nocite, flag_nosheet, notread: sets of unit ids) from the read store connection c"""
     import qreadbest
+    import qreadbound
     import qreadcode
     per = {}
     for r in qreadbest.rows(c):
         per.setdefault(r['unit_id'], []).append(r)
     iss = load(c)
-    out = {k: set() for k in ('deep', 'tool', 'noflag', 'nocite', 'flag_nosheet')}
+    out = {k: set() for k in ('deep', 'tool', 'noflag', 'nocite', 'flag_nosheet', 'notread')}
     for u, rs in per.items():
         b = qreadbest.ranked(rs)[0]
         if any(r.get('model') == qreadcode.TOOL_MODEL and r.get('batch') == qreadcode.TOOL_BATCH and r.get('confidence') in CONF for r in rs):
@@ -212,7 +216,9 @@ def classify(c):
         toks = set()
         for _at, tk in before:
             toks.update(tk)
-        if cited(b.get('because'), toks):
+        if qreadbound.notread(b):          # S112 TOPUPBOUND: only names of the unit's own members and orphans keep it open
+            out['notread'].add(u)
+        elif cited(b.get('because'), toks):
             out['deep'].add(u)
             if not b.get('deep'):
                 out['noflag'].add(u)
@@ -228,7 +234,8 @@ def render(d, members=None):
     return ['== deep-read rule (qreadissued.py): best reading is a model reading, medium / high, not refuted, stored after a deep sheet was issued, and its because: cites'
             ' a token only the decomp block of that sheet has (offset, address, constant, callee name)',
             '  deep-read %d (of them %d stored WITHOUT --deep); deep sheet issued but the reading does not cite its code %d; stored with --deep but no deep sheet issued before it'
-            ' %d (not counted)' % (n('deep'), n('noflag'), n('nocite'), n('flag_nosheet'))]
+            ' %d (not counted); the reading names a function it did not read %d (not counted: `q topup` sends them)'
+            % (n('deep'), n('noflag'), n('nocite'), n('flag_nosheet'), n('notread') if 'notread' in d else 0)]
 
 
 def main(rest):

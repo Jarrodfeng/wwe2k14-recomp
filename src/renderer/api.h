@@ -93,7 +93,7 @@ struct Rect {
   uint32_t width = 0, height = 0;
 };
 
-enum class OpKind : uint8_t { Targets, Clear, Draw, Copy, Present, Dispatch /* S102 L1b */ };
+enum class OpKind : uint8_t { Targets, Clear, Draw, Copy, Present, Compute /* S112 RCOMPUTE (S112 RCOMPUTE2: the light cubes' Dispatch folded in) */ };
 
 struct Op {
   OpKind kind;
@@ -219,13 +219,19 @@ struct DrawOp {
   uint32_t blend_first;
   uint32_t blend_key_low; // stable identity of this draw between game ticks; 0 = none (never interpolated)
   uint32_t blend_key_high;
+  BufferRange indirect;   // S112 RCOMPUTE: kNoBuffer = the plain draw; else ONE VkDrawIndexedIndirectCommand (20 bytes: indexCount, instanceCount, firstIndex, vertexOffset, firstInstance 0) at that offset of a kBufUsageIndirect buffer, drawn with vkCmdDrawIndexedIndirect (drawCount 1): count / first / base_vertex / instances are then the GPU's. Indexed draws only
+  uint32_t cam_constants = 0;   // S112 CAMBLOCK-A: byte offset into Frame::constants of the draw's VIEW camera block (set 0 binding 2, rdr::fx::kCameraBlockBytes), for a program whose registry row has Variant::camera != 0; a draw that reads none leaves 0
 };
 
-// A run of vertex constants (matrices, bones) that may be interpolated between game ticks. Relative to the draw's vs_constants.
+// A run of vertex constants (matrices, bones) that may be interpolated between game ticks. Relative to the draw's vs_constants, or (block
+// kBlendCamera, S112 CAMBLOCK-A) to its cam_constants: the camera rows of a yBG_ / yProp_ draw live in its view's camera block.
+enum : uint8_t { kBlendVertex = 0, kBlendCamera = 2 };
 struct BlendRange {
   uint32_t offset;
   uint32_t bytes;
+  uint8_t block = kBlendVertex;
 };
+inline uint32_t BlendBase(const DrawOp& draw, const BlendRange& range) { return range.block == kBlendCamera ? draw.cam_constants : draw.vs_constants; }
 
 enum class CopyFilter : uint8_t { Nearest, Linear };
 
@@ -242,15 +248,55 @@ struct PresentOp {
   Rect source_rect;
 };
 
-// S102 lane L1b (docs/renderer/PRELIGHT_DIRECT.md section 9): ONE compute dispatch that writes the game's light cubes (64x64, six layers, RGBA8, each given kUsageStorage) from their baked-lights constants:
-// no strip, no render pass, no copy. `constants` is a byte offset into Frame::constants of `cube_count` blocks of kLightCubeVec4 vec4 (the PreLightK layout of fx_prelight.glsl; [15] holds the
-// texel -> grid mapping). The readers sample the cubes as they always did.
+// S102 lane L1b (docs/renderer/PRELIGHT_DIRECT.md section 9): the game's light cubes (64x64, six layers, RGBA8, each given kUsageStorage) are written from their baked-lights constants by ONE
+// compute step (S112 RCOMPUTE2: a ComputeOp of rdr_light_cubes.comp that the binder builds, renderer_adapter\binder\prelight_alias.inc PreLightComputeDispatch): no strip, no render pass,
+// no copy. Its constants are kMaxLightCubes blocks of kLightCubeVec4 vec4 (the PreLightK layout of fx_prelight.glsl; [15] holds the texel -> grid mapping). The readers sample the cubes
+// as they always did.
 constexpr int kMaxLightCubes = 5;
 constexpr uint32_t kLightCubeVec4 = 18;
-struct DispatchOp {
-  ImageId cube[kMaxLightCubes];
-  uint32_t cube_count = 0;
-  uint32_t constants = 0;
+
+// S112 RCOMPUTE (docs\research\s112\CROWDCULL.md section 4.1; renderer_parts\compute_buffers.inc): ONE general compute dispatch over up to kMaxComputeBuffers storage buffers,
+// kMaxComputeImages storage images and the frame ring's constants: the renderer's only compute path (S112 RCOMPUTE2). `program` = Renderer::CreateComputeProgram's id. The shader's
+// set 0: binding 0 = a uniform block of at most kComputeConstantBytes at byte offset `constants` of Frame::constants, bindings 1..8 = buffers[0..7] (std430 storage blocks; bindings
+// past buffer_count repeat the last buffer), bindings 9..14 = images[0..5] (storage images: mip 0, every layer, a 2D-array view for an image of several layers and a 2D view for one;
+// bindings past image_count repeat the last image). Every buffer is made with kBufUsageStorage; `offset` is a multiple of the device's storage alignment (256 is always safe); `bytes`
+// 0 = to the buffer's end; `write` = the shader writes it. Every image is made with kUsageStorage, in the format of the shader's format qualifier (the renderer cannot check that).
+// The barrier between a write and a later read is the renderer's: a buffer's against a draw naming it as DrawOp::vertex / index / indirect, another ComputeOp or an UpdateBuffer; an
+// image's from its tracked layout and access, as every image's (a pass sampling it, a copy, another ComputeOp). A compute step ends the open pass. It runs with the frame's display
+// work unless it is persistent: `lasting`, a later persistent step reads a buffer it writes, or it writes an image by the copies' rule (lasting usage, carries state from frame to
+// frame, needed by a later persistent step, never read yet): then once per game frame, as a pass into a lasting image.
+// A program's layout follows what its SPIR-V declares (S112 RCOMPUTE2 review): binding 0, the buffer bindings up to the highest it decorates and the image bindings up to the
+// highest it decorates (compute_buffers.inc ComputeShapeOf), so a program of buffers only asks the device for no storage image; one that asks more than the device allows a stage
+// is refused by CreateComputeProgram.
+constexpr int kMaxComputeBuffers = 8;
+constexpr int kMaxComputeImages = 6;   // S112 RCOMPUTE2: the light cubes' five cubes and their direction table
+constexpr uint32_t kComputeConstantBytes = 8192;
+constexpr uint16_t kNoComputeProgram = 0xFFFF;
+constexpr uint8_t kBufUsageStorage = 1;   // Renderer::CreateBuffer `usage`: a ComputeOp may bind it (it stays vertex / index usable: a compute-written buffer is drawn from with no copy)
+constexpr uint8_t kBufUsageIndirect = 2;  // a DrawOp::indirect may name it
+struct ComputeBuffer {
+  BufferId buffer = kNoBuffer;
+  uint32_t offset = 0;
+  uint32_t bytes = 0;   // 0 = to the buffer's end
+  uint8_t write = 0;
+};
+struct ComputeImage {   // S112 RCOMPUTE2
+  ImageId image = kNoImage;
+  uint8_t write = 0;   // 0 = read; 1 = written (its contents are kept: the shader may read them too); 2 = every texel of mip 0's layers written (the old contents are discarded)
+};
+struct ComputeOp {
+  uint16_t program = kNoComputeProgram;
+  uint8_t buffer_count = 0;
+  uint8_t lasting = 0;   // a later frame reads what it writes: the step runs once per game frame (persistent)
+  ComputeBuffer buffers[kMaxComputeBuffers];
+  uint32_t constants = 0;   // byte offset into Frame::constants (FrameBuilder::PushConstants)
+  uint32_t groups[3] = {1, 1, 1};
+  uint8_t image_count = 0;   // S112 RCOMPUTE2: 0..kMaxComputeImages (buffer_count + image_count is at least 1)
+  ComputeImage images[kMaxComputeImages];
+  // S112 RCOMPUTE2 review: nonzero = what the step writes is a function of what this key names. The step is recorded only when an image it writes does not already hold this key,
+  // and an image holds a key only from a RECORDED step that wrote it whole (any other write clears it: Transition), so a frame built but never recorded leaves nothing stale.
+  // (The light cubes' direction table, keyed on cube 0's K[15] and the face-swap plant.)
+  uint64_t content_key = 0;
 };
 
 template <class T>
@@ -285,7 +331,7 @@ struct Frame {
   Span<DrawOp> draws;
   Span<CopyOp> copies;
   Span<PresentOp> presents;
-  Span<DispatchOp> dispatches;   // S102 L1b
+  Span<ComputeOp> computes;      // S112 RCOMPUTE (S112 RCOMPUTE2: the light cubes' dispatches too)
   Span<DrawState> states;
   Span<DynamicState> dynamics;
   Span<SamplerDesc> samplers;
@@ -308,6 +354,11 @@ struct Frame {
   Span<uint8_t> draw_groups;     // S102 R24-F: one group id (group_stamps.h GroupId) per draw, parallel to `draws`; empty unless wwe2k14_rdr_gpu_group_stamps is on (the binder writes it)
   uint8_t group_min_run = 0;     // S102 R24-F: this frame's wwe2k14_rdr_gpu_group_stamps (0 = off), decided at record time; the render thread reads only this
   uint64_t upload_seal = 0;      // S102 R21-B: the upload batches this frame applies (Renderer::SealUploads); 0 = every upload made so far (the one-thread path)
+  // S112 CROWDBAND: the copy (index in `copies`) that carries THIS tick's picture into a history image the next tick reads (the stage screens' live grab, FrontEnd::Record,
+  // FrameBuilder::MarkTickCopy); ~0u = none. `halfway` = a picture between two ticks (TickBlender::Blend): not a tick of its own, so the renderer skips that copy in it and the
+  // history advances once per guest tick, as the game's does (the 120 tween's tick picture then shows the previous tick's grab, not the halfway one).
+  uint32_t tick_copy = ~0u;
+  bool halfway = false;
 };
 
 struct ProgramDesc {

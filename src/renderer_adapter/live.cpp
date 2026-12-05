@@ -713,8 +713,8 @@ struct LiveSink::Impl {
       // S102 T19: a record that carries crowd run markers (wwe2k14_rdr_crowd_run_markers) becomes the plain member list here, on this thread, before anything reads message.record / d3_record
       // (tools\lint\t19_lint.py checks the order). The table comes from this thread's pool of three (reused once nothing holds it) and is keyed by the record: the present's record is the
       // d3_record now and the record of the next message, and is found there, not expanded twice. A record with no markers is passed as it is (one empty() test).
-      if (message.record && !message.record->crowd_runs.empty()) message.record = rdr_scene::ExpandedForReading(message.record);
-      if (message.d3_record && !message.d3_record->crowd_runs.empty()) message.d3_record = rdr_scene::ExpandedForReading(message.d3_record);
+      if (message.record && rdr_scene::HasCrowdMarkers(*message.record)) message.record = rdr_scene::ExpandedForReading(message.record);   // (S112 CROWDCULL-REC: or the crowd words)
+      if (message.d3_record && rdr_scene::HasCrowdMarkers(*message.d3_record)) message.d3_record = rdr_scene::ExpandedForReading(message.d3_record);
       // Images first: a frame never names an image the table lacks. Releases after the frame that last used them (they came with a newer one).
       if (message.has_images) {
         source.records = std::move(message.images);
@@ -2403,8 +2403,6 @@ bool LiveSink::Start(const LiveOptions& options, std::string& error) {
   ro.present_noclear = options.present_noclear;  // S102 G1 lever 2
   ro.exclusive_fullscreen = options.exclusive_fullscreen;  // S102 G2b
   ro.robust_buffers = options.robust_buffers;  // S102 D1
-  // START-ONLY(ON): the pre-light cubes' compute pipelines are the stream binder's (its consumers are binder-only: SP2 M8)
-  ro.light_cube_compute = options.prelight_compute;  // S102 L1b review F2
   // START-ONLY(ON): layered pre-light is the stream binder's (consumers binder-only)
   ro.multiview = options.prelight_layered;  // S102 C1 review F2
   ro.present_hz = options.present_hz;  // S100 phone 120 fix 2

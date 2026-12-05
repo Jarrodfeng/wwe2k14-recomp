@@ -4,6 +4,7 @@
 // an applier in its OWN file; this file only orders them. Includes the front-end and the record only: no game, no SDK, no viewer.
 #pragma once
 #include <cstdint>
+#include <functional>   // S112 RELEASEFULL: SetOnRelease
 #include <memory>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include "front_end.h"
 #include "named_load_fail.h"   // S103 DLW
 #include "record_io.h"
+#include "asset_info_memo.h"   // S112 SMALLREPEATS (8c): AssetInfo + the parse memo (BuildFrame)
 
 namespace rdr_scene::rf {
 
@@ -35,13 +37,7 @@ class AssetSource {
   virtual bool Load(const std::string& pac, const std::string& entry, uint32_t variant, assets::Model& out, std::string& error) = 0;
 };
 
-// What the record's assets are, parsed ONCE per asset index per record (BuildFrame fills it; appliers read it, never re-parse a pac / entry string per object).
-struct AssetInfo {
-  enum Kind : uint8_t { Other = 0, ArenaSlot = 1, Crowd = 2 };
-  Kind kind = Other;
-  int arena = -1;  // ArenaSlot / Crowd: the arena id (pac\bg\bgNN.pac)
-  int slot = -1;   // ArenaSlot: the slot K
-};
+// AssetInfo (what the record's assets are): asset_info_memo.h (S112 SMALLREPEATS).
 
 // Front-end models by asset key, kept across frames. Offline: Get() loads on a miss. Live (lane S): Get() never loads on the render thread;
 // a miss is queued for the loader and answers -1 with why = "not resident" (the frame is then GameWalks: FRAME_CONTRACT 3 item 2).
@@ -89,6 +85,14 @@ class ModelCache {
   // Until it does, the models stay and are counted (retired_pending()).
   void RetireOther(const std::string& prefix, const std::string& keep);
   void ReleaseRetired();
+  // S112 RELEASEFULL: told each front-end id ReleaseRetired releases. FrontEnd reuses a released slot, so a holder keyed by the id drops it here (FrameHooks: its maps' caster caches,
+  // LiveMapsHook::ForgetAsset). One listener per cache; null = none. Inline (tools that link rf_*.cpp with their own ModelCache need no new definition).
+  void SetOnRelease(std::function<void(int)> fn) { on_release_ = std::move(fn); }
+  // S112 RELEASEFULL: forget every model key starting with `prefix` WITHOUT retiring it: for an owner that releases its models itself (rf::c's arena sets go through TakeRetired), so the
+  // cache never keeps a key to an id that is released and may be reused. Inline for the same reason as SetOnRelease (c_driver links rf_c_core.cpp with its own ModelCache).
+  void ForgetKeys(const std::string& prefix) {
+    for (auto it = models_.begin(); it != models_.end();) it = it->first.rfind(prefix, 0) == 0 ? models_.erase(it) : std::next(it);
+  }
   size_t retired_pending() const { return retired_.size(); }
   uint64_t retired_total() const { return retired_total_; }
   // S103 R2: keep the CPU copy of every WRESTLER model (pac\ch\) that Get() / PutLoaded() makes (a few MB each; no other family): the live maps hook builds its caster geometry
@@ -143,6 +147,7 @@ class ModelCache {
   void SetStartDrawn(bool v) { start_drawn_ = v; }
   // BuildFrame's per-record scratch: the asset infos and keys of the record being built (reused across records).
   std::vector<AssetInfo>& InfoScratch() { return info_; }
+  AssetNamesMemo& AssetNames() { return asset_names_; }   // S112 SMALLREPEATS (8c): the names info_ was parsed from (asset_info_memo.h AssetInfoFor)
   void BeginRecord(const SceneTables& t);
   void EndRecord();
   // stderr, once per key (the per-frame path never prints twice).
@@ -190,6 +195,7 @@ class ModelCache {
   std::unordered_map<std::string, rdr::ImageId> guest_images_;   // S103 CTX2: FrontEnd::ImageKey -> the shared image (PutGuest)
   std::vector<int> retired_;
   uint64_t retired_total_ = 0;
+  std::function<void(int)> on_release_;   // S112 RELEASEFULL (SetOnRelease)
   uint64_t uploads_ = 0;
   uint32_t misses_ = 0;
   bool scene_drawn_ = false;   // S105 SKB fix F3
@@ -197,6 +203,7 @@ class ModelCache {
   std::vector<Missed> missed_;                       // queued, not yet taken
   std::unordered_set<std::string> pending_;          // keys queued or being loaded (deduplicated until PutLoaded / MissFailed)
   std::vector<AssetInfo> info_;
+  AssetNamesMemo asset_names_;                       // S112 SMALLREPEATS (8c): info_'s input (every asset's kind + pac + entry text); info_ is parsed again only when it changes
   std::vector<std::string> keys_;                    // per asset index of the current record (BeginRecord)
   std::vector<int> resolved_;                        // per asset index: the front-end model once found (-1 = not yet)
   const SceneTables* record_ = nullptr;              // the record BeginRecord was called with (keys_ / resolved_ belong to it)
@@ -222,6 +229,8 @@ enum BuildMode : uint32_t {
   kBuildWarm = 1,  // only ASK for the assets (queue misses; a loading cache loads): no posing, no Put, no objects. For the walked frames of mode 2
 };
 
+namespace c { struct ArenaSet; }   // rf_c.h (BuildCtx::ArenaAsk holds the record's answer)
+
 struct BuildCtx {
   const SceneTables& t;
   ModelCache& models;
@@ -239,6 +248,13 @@ struct BuildCtx {
   Family family(size_t object_index) const { return Family((*fam_ptr)[object_index]); }
   bool warm() const { return mode == kBuildWarm; }
   void Emit(const Object& o);                // appends to frame.objects (space rule applied)
+  // S112 HOSTCPU C6: the record's arena set, asked ONCE per BuildCtx (one BuildFrame = one record): rf::c::EnsureArena keeps its first answer here and every later stage applier
+  // (ring early / late, arena, screens, props, flashes) takes it, instead of re-hashing the slot signature and re-applying the show masks on the same inputs six times a frame.
+  struct ArenaAsk {
+    bool asked = false, miss = false;
+    c::ArenaSet* set = nullptr;
+    std::string why;
+  } arena_ask;
 };
 
 // A class applier (one per class, in the class's own file): appends its objects / stage hooks to ctx.frame and its report. Returns false only

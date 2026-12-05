@@ -555,7 +555,6 @@ int main(int argc, char** argv) {
   ro.render_scale = o.scale;
   ro.format_caps_mask = o.format_caps_mask;  // lane 200
   ro.bc_decode = o.bc_decode;                // S102 U1
-  ro.light_cube_compute = rdr_adapter::prelight_compute::g_fview.load() || rdr_adapter::prelight_compute::g_storage_always.load();   // S102 L1b review F2
   ro.multiview = rdr_adapter::prelight_layered::g_fview.load();   // S102 C1 review F2
   ro.present_offscreen_w = o.present_w, ro.present_offscreen_h = o.present_h;  // S102 G2
   ro.present_sgsr = o.present_effect == 1;

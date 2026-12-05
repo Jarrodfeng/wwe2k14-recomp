@@ -12,10 +12,8 @@
 //   every loaded entry) run here; states 1, 3 and 6 run the game's.
 // - the eight getters by loaded index (sub_822DF100 / 130 / 188 / 210 / 228 / 258 / 288 / 2A0): an index of 20 or more is answered from
 //   the side block; below 20 the game's own getter runs.
-// - sub_833D8CA8 (the Threads crowd-sign logo page): it files each logo by SLOT number in three 20-word tables of its 1224-byte page
-//   (+964 / +1044 / +1124) and shows only slots below 20 (sub_833D7A20 +0x2D8, sub_833D7E58 +0xFC: `<u 20`). Here it sees only the
-//   loaded logos from slots 1-20 (the loader's count is lowered for the call and put back). A band-aid: that page keeps 20; widening it
-//   means moving its three tables and its 2 x 16 cell grid.
+// - sub_833D8CA8 (the Threads crowd-sign logo page) files each logo by SLOT number in three 20-word tables of its 1224-byte page: its
+//   hook is in src\logo_slots_pages.h (S112 SLOTS100: the page's logo pages over every slot through a 20-slot window).
 #pragma once
 
 #include <cstdint>
@@ -46,7 +44,6 @@ REX_EXTERN(__imp__sub_822DF228);  // slot sum by loaded index
 REX_EXTERN(__imp__sub_822DF258);  // slot number by loaded index
 REX_EXTERN(__imp__sub_822DF288);  // header address by loaded index (no bound check)
 REX_EXTERN(__imp__sub_822DF2A0);  // header byte +41 by loaded index
-REX_EXTERN(__imp__sub_833D8CA8);  // the Threads crowd-sign logo page's constructor
 // The game's functions this file calls (the same ones the replaced code calls).
 REX_EXTERN(sub_82C2E1E0);  // which allocator: 1 = bytes (sub_82C2DCD8), 0 = 16-byte units (sub_82C2F5A8); reads only the thread
 REX_EXTERN(sub_82C2DCD8);
@@ -349,18 +346,4 @@ REX_HOOK_RAW(sub_822DF2A0) {
   Entry e;
   if (!SideCase(base, ctx.r3.u32, ctx.r4.s32, true, e)) return __imp__sub_822DF2A0(ctx, base);
   ctx.r3.u64 = Call(ctx, base, sub_827D8B20, e.header);
-}
-
-REX_HOOK_RAW(sub_833D8CA8) {
-  using namespace wwe2k14::logo_slots_cas;
-  if (!Wide()) return __imp__sub_833D8CA8(ctx, base);
-  const uint32_t loader = Call(ctx, base, sub_822D2BA8);
-  const uint32_t loaded = loader ? Ld32(base, loader + kLoaded) : 0;
-  const uint32_t shown = LoadedBelow(loaded, wwe2k14::logo_slots::kConsoleSlots, [&](uint32_t k) {
-    Entry e;
-    return EntryAt(loader, k, e) ? Ld32(base, e.slot) : 0xFFFFFFFFu;
-  });
-  if (shown != loaded) St32(base, loader + kLoaded, shown);
-  __imp__sub_833D8CA8(ctx, base);
-  if (shown != loaded) St32(base, loader + kLoaded, loaded);
 }

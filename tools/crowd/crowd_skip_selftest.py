@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / 'out' / 'tools' / 'crowd_skip_test.exe'
 PLANTS = ['ignore_kept', 'ignore_stale', 'drop_trigger', 'ignore_reads', 'card_without_ours', 'no_clean_wait', 'wrong_ring', 'unknown_group_skips',
-          'scene_crowd_open', 'stale_map', 'ignore_census']
+          'scene_crowd_open', 'stale_map', 'ignore_census', 'stream_free_waits']
 
 if not EXE.exists():
     print(f'FAIL: {EXE} does not exist (build it: tools/crowd/build_crowd_skip_test.ps1)')

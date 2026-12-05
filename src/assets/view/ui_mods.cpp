@@ -147,13 +147,13 @@ void ModsPanel::Draw(float d, Queue& q) {
   if (confirm_remove_) ImGui::OpenPopup("Remove my tron?"), confirm_remove_ = false;
   if (ImGui::BeginPopupModal("Remove my tron?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const std::string f = ml::U8(ml::TronFile(sel_).filename());
-    ImGui::Text("Move %s to %s?", f.c_str(), ml::Plat().recycle_name.c_str());
+    ImGui::Text("%s", ml::RecycleAsk(f).c_str());
     ImGui::TextDisabled("Only your file in the mods folder; the game's tron stays.");
     if (ImGui::Button("REMOVE")) {
       const int id = sel_;
       q.push_back([this, id] {
         const std::string r = Cmd("{\"cmd\":\"mods_remove\",\"tron\":" + std::to_string(id) + ",\"confirm\":true}");
-        SetNote(r, "Tron " + std::to_string(id) + " mod moved to " + ml::Plat().recycle_name);
+        SetNote(r, ml::RecycleDone("Tron " + std::to_string(id) + " mod"));
       });
       ImGui::CloseCurrentPopup();
     }
@@ -258,13 +258,13 @@ void ModsPanel::Draw(float d, Queue& q) {
     }
     if (confirm_remove_char_) ImGui::OpenPopup("Remove my character?"), confirm_remove_char_ = false;
     if (ImGui::BeginPopupModal("Remove my character?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-      ImGui::Text("Move %s to %s?", sel_char_.c_str(), ml::Plat().recycle_name.c_str());
+      ImGui::Text("%s", ml::RecycleAsk(sel_char_).c_str());
       ImGui::TextDisabled("Only your imported copy in the mods folder.");
       if (ImGui::Button("REMOVE")) {
         const std::string nm = sel_char_;
         q.push_back([this, nm] {
           const std::string r = Cmd("{\"cmd\":\"char_remove\",\"name\":\"" + jl::Esc(nm) + "\",\"confirm\":true}");
-          SetNote(r, nm + " moved to " + ml::Plat().recycle_name);
+          SetNote(r, ml::RecycleDone(nm));
           sel_char_.clear();
           scanned_ = false, ++chars_gen_;  // (S112 FRAMEIOCLEAR) CHARACTERS and the scene bar's CUSTOM list are listed again
         });

@@ -2,21 +2,21 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_BumpMap_base_vert[1149];
+extern const uint32_t kFx_yProp_BumpMap_base_vert[1166];
 
-extern const uint32_t kFx_yProp_BumpMap_skinned_vert[3584];
+extern const uint32_t kFx_yProp_BumpMap_skinned_vert[3601];
 
-extern const uint32_t kFx_yProp_BumpMap_spec_fade_vert[1207];
+extern const uint32_t kFx_yProp_BumpMap_spec_fade_vert[1224];
 
-extern const uint32_t kFx_yProp_BumpMap_screen_convert_vert[1273];
+extern const uint32_t kFx_yProp_BumpMap_screen_convert_vert[1290];
 
-extern const uint32_t kFx_yProp_BumpMap_skinned_spec_fade_vert[3642];
+extern const uint32_t kFx_yProp_BumpMap_skinned_spec_fade_vert[3659];
 
-extern const uint32_t kFx_yProp_BumpMap_skinned_screen_convert_vert[3708];
+extern const uint32_t kFx_yProp_BumpMap_skinned_screen_convert_vert[3725];
 
-extern const uint32_t kFx_yProp_BumpMap_spec_fade_screen_convert_vert[1331];
+extern const uint32_t kFx_yProp_BumpMap_spec_fade_screen_convert_vert[1348];
 
-extern const uint32_t kFx_yProp_BumpMap_skinned_spec_fade_screen_convert_vert[3766];
+extern const uint32_t kFx_yProp_BumpMap_skinned_spec_fade_screen_convert_vert[3783];
 
 extern const uint32_t kFx_yProp_BumpMap_spec_map_frag[1285];
 

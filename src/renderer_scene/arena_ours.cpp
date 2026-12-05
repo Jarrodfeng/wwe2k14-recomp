@@ -12,6 +12,7 @@ static census_flush::Site g_cf_arena_ours;  // S102 CEN1
 
 #include "../renderer/problem.h"
 #include "../renderer/shaders/spv/fx_registry.h"
+#include "game_levels.h"   // S112 R100MIPS: RelevelAll (the stage list's level counts, ARENALEVELS)
 
 
 namespace rdr_scene {
@@ -156,7 +157,10 @@ void ArenaOurs::StartLoad(int arena) {
       loaded.error = "no game files at " + root;
     } else {
       auto stage = std::make_shared<assets::arena_gs::StageArena>();
-      if (assets::arena_gs::Load(arena, *stage, loaded.error, viewer_space)) loaded.stage = std::move(stage);
+      if (assets::arena_gs::Load(arena, *stage, loaded.error, viewer_space)) {
+        game_levels::RelevelAll(stage->textures);   // S112 R100MIPS: the levels the game's stage builder gives each texture (Texture::game_levels), not the file's chain
+        loaded.stage = std::move(stage);
+      }
     }
     loaded_ = std::move(loaded);
     load_state_ = 2;

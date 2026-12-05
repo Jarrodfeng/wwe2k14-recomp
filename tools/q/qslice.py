@@ -197,7 +197,7 @@ def _decode(f):
 
 
 _CODE = []
-CODE_FILES = ('qslice.py', 'qdecomp.py', 'qdecomp_phi.py')      # what code_sha hashes (qslice_cache.maybe_prune hashes the same files of every checkout)
+CODE_FILES = ('qslice.py', 'qdecomp.py', 'qdecomp_phi.py', 'qswitch.py')      # what code_sha hashes (qslice_cache.maybe_prune hashes the same files of every checkout); qswitch: the block terms' cond text
 
 
 def code_sha():

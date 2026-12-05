@@ -7,7 +7,8 @@
 // picked file (a content:// stream) to <files>/viewer/import/<its name>, and this side hands that path to the same import as the PC
 // (char_mods.h Import: a .pac, or the .pac members of a .zip, copied into <mods>/characters). The copy in viewer/import is a
 // stand-in for the file the PC reads in place; it is removed at the next pick and at the next start.
-// REMOVE on the phone: there is no Recycle Bin, so the file moves to <files>/viewer/removed/ (the last removed copy of each name).
+// REMOVE on the phone: there is no Recycle Bin, so the file is deleted for good (S112 DELETEREAL, importer::DeleteForGood; the old
+// <files>/viewer/removed/ folder is deleted at the phone launcher's start, mobile_main.cpp App::Start).
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
@@ -20,6 +21,7 @@
 #include <jni.h>
 
 #include "../mods_lookup.h"
+#include "../../importer/importer_core.h"  // S112 DELETEREAL: importer::DeleteForGood, the phone's one delete (the launcher's too)
 #include "ui_mods.h"
 
 namespace view {
@@ -33,7 +35,6 @@ fs::path FilesDir() {
   return f && *f ? fs::u8path(f) : fs::path();
 }
 fs::path ImportDir() { return FilesDir().empty() ? fs::path() : FilesDir() / "viewer" / "import"; }
-fs::path RemovedDir() { return FilesDir().empty() ? fs::path() : FilesDir() / "viewer" / "removed"; }
 
 void ClearImportDir() {
   std::error_code ec;
@@ -134,16 +135,10 @@ std::string Utf8(JNIEnv* env, jstring s) {
   return o;
 }
 
-bool MoveToRemoved(const fs::path& file, std::string& err) {
-  if (RemovedDir().empty()) return err = "no app folder", false;
-  std::error_code ec;
-  fs::create_directories(RemovedDir(), ec);
-  const fs::path to = RemovedDir() / file.filename();
-  fs::remove(to, ec);
-  ec.clear();
-  fs::rename(file, to, ec);
-  if (ec) return err = "could not move it: " + ec.message(), false;
-  return true;
+// S112 DELETEREAL: the phone's REMOVE deletes for good through importer::DeleteForGood (the phone launcher's DELETE uses the same)
+bool DeleteModFile(const fs::path& file, std::string& err) {
+  const auto f = file.u8string();
+  return importer::DeleteForGood()(std::string(f.begin(), f.end()), err);
 }
 }  // namespace
 
@@ -155,8 +150,8 @@ void RegisterModsPlatform() {
   p.pick_character = PickCharacter;
   p.pick_characters = PickCharacters;  // Session 98 (Superstar Importer)
   p.pick_image = PickImage;
-  p.recycle = MoveToRemoved;
-  p.recycle_name = "the app's removed folder";
+  p.recycle = DeleteModFile;
+  p.recycle_deletes = true;  // (S112 DELETEREAL: the confirm texts say "deleted for good")
 }
 
 }  // namespace ui

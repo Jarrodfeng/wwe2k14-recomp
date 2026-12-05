@@ -49,8 +49,14 @@ struct SnapPolicy {
 };
 
 // `Member` has block, lod, index, card, floor, c[12] (crowd_contrib.h MemberObs); `Palettes` is indexable by slot = lod * kTypes + type with .size() (std::array of std::vector<float>).
+// S112 CROWDCULL-REC: the members an OURS snapshot carries as the game's words (crowd_words.h Judge), not as `members`: how many draw, a non-finite member row, a drawn (type, LOD) with no palette.
+// Every word member has a readable index and an in-range type / LOD by construction.
+struct ExtraMembers {
+  uint32_t drawn = 0;
+  bool bad_world = false, no_palette = false;
+};
 template <class Member, class Palettes>
-inline SnapWhy EvaluateSnapshot(bool fresh, int arena, uint32_t other, const std::vector<Member>& members, const Palettes& palettes, uint32_t types, uint32_t lods, uint32_t unknown, const SnapPolicy& pol = {}, int plant = 0, bool latch_built = false, bool latch_ok = true) {
+inline SnapWhy EvaluateSnapshot(bool fresh, int arena, uint32_t other, const std::vector<Member>& members, const Palettes& palettes, uint32_t types, uint32_t lods, uint32_t unknown, const SnapPolicy& pol = {}, int plant = 0, bool latch_built = false, bool latch_ok = true, const ExtraMembers& extra = {}) {
 #ifndef RDR_CROWD_SNAP_PLANTS
   (void)plant;
 #else
@@ -59,7 +65,7 @@ inline SnapWhy EvaluateSnapshot(bool fresh, int arena, uint32_t other, const std
   if (!fresh) return SnapWhy::Stale;
   if (!latch_ok) return SnapWhy::NoLatchRead;   // S103 D3b (review F2/3): only a snapshot the latch proved (read at the latch, or "the crowd entry was not reached") stamps
   if (latch_built && !pol.latch_partial_ok) return SnapWhy::LatchPartial;
-  if (members.empty()) return (other && pol.unmodelled_blocks) ? SnapWhy::Unmodelled : SnapWhy::Whole;   // review F5: nothing to draw and nothing unread = whole (a scene without a crowd)
+  if (members.empty() && extra.drawn == 0) return (other && pol.unmodelled_blocks) ? SnapWhy::Unmodelled : SnapWhy::Whole;   // review F5: nothing to draw and nothing unread = whole (a scene without a crowd)
   if (arena < 0) return SnapWhy::NoArena;
   if (other && pol.unmodelled_blocks) return SnapWhy::Unmodelled;
 #ifdef RDR_CROWD_SNAP_PLANTS
@@ -73,6 +79,7 @@ inline SnapWhy EvaluateSnapshot(bool fresh, int arena, uint32_t other, const std
     for (float v : m.c)
       if (!std::isfinite(v)) return SnapWhy::BadWorld;
   }
+  if (extra.bad_world) return SnapWhy::BadWorld;
   for (const Member& m : members) {
 #ifdef RDR_CROWD_SNAP_PLANTS
     if (plant == 5) break;   // planted: a missing palette is ignored
@@ -80,6 +87,10 @@ inline SnapWhy EvaluateSnapshot(bool fresh, int arena, uint32_t other, const std
     const uint32_t slot = (m.card ? 0u : m.lod) * types + m.block;   // S103 C1: a floor person's palette is its group's (lod * types + type; the walk's are LOD 0)
     if (slot >= palettes.size() || palettes[slot].empty()) return SnapWhy::NoPalette;
   }
+#ifdef RDR_CROWD_SNAP_PLANTS
+  if (plant != 5)   // planted: a missing palette is ignored
+#endif
+    if (extra.no_palette) return SnapWhy::NoPalette;
   return SnapWhy::Whole;
 }
 

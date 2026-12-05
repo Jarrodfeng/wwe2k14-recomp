@@ -17,7 +17,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
       if (frame.ops[i - 1].kind == OpKind::Draw) { plant_op = i - 1; break; }
   const auto plant_draw = [&](const DrawOp& d) {  // S102 M1 test plant (rplay --counts-plant N): one extra draw, the repeat of the draw before it. The picture is not meant to be judged.
     plant_done = true;
-    if (d.index.buffer != kNoBuffer) vkCmdDrawIndexed(cmd, d.count, d.instances, d.first, d.base_vertex, 0), ++pc.indexed_draws, pc.indices += uint64_t(d.count) * d.instances;
+    if (d.index.buffer != kNoBuffer) IssueIndexed(cmd, d, d.base_vertex, pc);   // (S112 RCOMPUTE: an indirect draw repeats as one)
     else vkCmdDraw(cmd, d.count, d.instances, d.first, 0), ++pc.draws, pc.vertices += uint64_t(d.count) * d.instances;
     pc.area_px += dyn_area_now;
   };
@@ -48,6 +48,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
     const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | (item.vertex ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT : 0);
     Transition(entry, 0, uint32_t(entry.states.size()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stages, VK_ACCESS_SHADER_READ_BIT, false);
   }
+  PassBufferReads(frame, pass);   // S112 RCOMPUTE: the barriers the draws' reads of compute-written buffers need (vertex / index / indirect), before the pass begins
   FlushBarriers(cmd);
 
   RenderPassKey pass_key{};
@@ -267,7 +268,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
           scissor.extent = {uint32_t(std::ceil(float(dyn.scissor.width) * factor_x)), uint32_t(std::ceil(float(dyn.scissor.height) * factor_y))};
           if (cut_plant == 4) scissor.offset.x = 8, scissor.extent.width = 0x7FFFFFFF;  // plant 4: offset + extent overflows int32 (VUID-vkCmdSetScissor-offset-00596): only the validation layer sees it; the driver clamps to the render area
           vkCmdSetScissor(cmd, 0, 1, &scissor);
-          vkCmdSetDepthBias(cmd, dyn.depth_bias_constant, dyn.depth_bias_clamp, dyn.depth_bias_slope);
+          vkCmdSetDepthBias(cmd, dyn.depth_bias_constant, dyn.depth_bias_clamp, dyn.depth_bias_slope * std::max(factor_x, factor_y));   // S112 R100STATE: the slope term per host pixel (the SDK's resolution-scale rule)
           vkCmdSetBlendConstants(cmd, dyn.blend_constants);
           vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, dyn.stencil_compare_mask);
           vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, dyn.stencil_write_mask);
@@ -275,9 +276,10 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
           vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(dyn.system), dyn.system);
           ++pc.dynamic_sets, ++pc.push_constants;
         }
-        const uint32_t offsets[2] = {uint32_t(ring_base + draw.vs_constants),
-                                     uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants)};
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
+        const uint32_t offsets[3] = {uint32_t(ring_base + draw.vs_constants),
+                                     uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants),
+                                     uint32_t(ring_base + draw.cam_constants)};   // S112 CAMBLOCK-A
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, offsets);
         ++pc.descriptor_binds;
         if (draw.textures != pre_textures) {
           VkDescriptorSet set = GetTextureSet(frame, draw.textures, slot);
@@ -306,8 +308,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
             vkCmdBindIndexBuffer(cmd, buffer, draw.index.offset + (frame_owned ? geometry_base : 0), draw.index_32bit ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
             ++pc.index_binds;
           }
-          vkCmdDrawIndexed(cmd, draw.count, draw.instances, draw.first, draw.base_vertex, 0);
-          ++pc.indexed_draws, pc.indices += uint64_t(draw.count) * draw.instances;
+          IssueIndexed(cmd, draw, draw.base_vertex, pc);   // S112 RCOMPUTE: plain or indirect
         } else {
           vkCmdDraw(cmd, draw.count, draw.instances, draw.first, 0);
           ++pc.draws, pc.vertices += uint64_t(draw.count) * draw.instances;
@@ -538,7 +539,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
       scissor.offset = {std::max(0, int32_t(float(dyn.scissor.x) * factor_x)), std::max(0, int32_t(float(dyn.scissor.y) * factor_y))};
       scissor.extent = {uint32_t(std::ceil(float(dyn.scissor.width) * factor_x)), uint32_t(std::ceil(float(dyn.scissor.height) * factor_y))};
       vkCmdSetScissor(cmd, 0, 1, &scissor);
-      vkCmdSetDepthBias(cmd, dyn.depth_bias_constant, dyn.depth_bias_clamp, dyn.depth_bias_slope);
+      vkCmdSetDepthBias(cmd, dyn.depth_bias_constant, dyn.depth_bias_clamp, dyn.depth_bias_slope * std::max(factor_x, factor_y));   // S112 R100STATE: the slope term per host pixel (the SDK's resolution-scale rule)
       vkCmdSetBlendConstants(cmd, dyn.blend_constants);
       vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, dyn.stencil_compare_mask);
       vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, dyn.stencil_write_mask);
@@ -573,9 +574,10 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
       vkCmdSetScissor(cmd, 0, 1, &tiny);
       bound_dynamic = ~0u;
     }
-    const uint32_t offsets[2] = {uint32_t(ring_base + draw.vs_constants),
-                                 uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants)};
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
+    const uint32_t offsets[3] = {uint32_t(ring_base + draw.vs_constants),
+                                 uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants),
+                                 uint32_t(ring_base + draw.cam_constants)};   // S112 CAMBLOCK-A
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, offsets);
     ++pc.descriptor_binds;  // S102 M1
     if (draw.textures != bound_textures) {
       VkDescriptorSet set = GetTextureSet(frame, draw.textures, slot);
@@ -628,8 +630,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
       }
       int32_t draw_base_vertex = draw.base_vertex;
       if (crumbs::g_plant.load(std::memory_order_relaxed) == 5 && !plant5_done) plant5_done = true, draw_base_vertex += 1 << 22;  // S102 D1 TEST ONLY (rplay --crumbs-plant 5): one vertex fetch a frame far past its vertex buffer: GPU-assisted validation must flag it
-      vkCmdDrawIndexed(cmd, draw.count, draw.instances, draw.first, draw_base_vertex, 0);
-      ++pc.indexed_draws, pc.indices += uint64_t(draw.count) * draw.instances;  // S102 M1
+      IssueIndexed(cmd, draw, draw_base_vertex, pc);   // S102 M1 (counted inside); S112 RCOMPUTE: plain or indirect
     } else {
       vkCmdDraw(cmd, draw.count, draw.instances, draw.first, 0);
       ++pc.draws, pc.vertices += uint64_t(draw.count) * draw.instances;  // S102 M1

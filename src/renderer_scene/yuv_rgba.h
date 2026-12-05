@@ -1,5 +1,6 @@
 // Decoded movie planes -> one RGBA8 picture, on the CPU (S103 lane C2; docs\renderer\STAGE_LIVE_WRITERS.md section 2). Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause.
-// Header only, no includes of ours: the screen feed (screen_feed_yuv.h) and the offline unit (tools\scene\stage_fx_unit.cpp) run THIS function.
+// Header only, no includes of ours. S112 MOVIEYUV: the stage screens no longer run it (their planes convert on the GPU, rdr_yuv_rgba.comp, the same operations in the same order);
+// it serves the export PNGs, the TRONS players and the units, and is the GPU conversion's reference (rplay --yuv-selftest compares them byte for byte).
 // The matrix is the game's own, read in MOVIE_OURS.md section 1 from src\renderer\shaders\fx\ySprite.frag (proven there against the game's shader): BT.601 limited range with the game's rounded
 // constants, slot 0 = Y, slot 1 = the blue-difference plane (Cb, 2.018), slot 2 = the red-difference plane (Cr, 1.596), slot 3 = alpha; every plane is read as 0..1 (byte / 255):
 //   r = 1.164 Y + 1.596 Cr - 0.87075,  g = 1.164 Y - 0.391 Cb - 0.813 Cr + 0.52925,  b = 1.164 Y + 2.018 Cb - 1.08175,  a = the alpha plane (1 where there is none).
@@ -24,6 +25,12 @@ struct YuvPlanes {
   const uint8_t* a = nullptr;  uint32_t a_pitch = 0;      // optional: null = opaque
 };
 
+// S112 R100MOVIE: THE movie matrix, the one place every converter of ours reads it (this file's YuvaToRgba, MovieOurs, the 2D drawer's movie rows, the launcher / viewer
+// TRONS players). Three rows (a, b, c, offset) over (Y, Cb, Cr) read as 0..1. The numbers are the literal constants of the game's movie pixel shaders (ySprite yuv /
+// yuv_alpha and the four yMovieDefault variants all carry the same three vectors, read with tools\shaders\harness\check_effect_ucode.py): BT.601 limited range with the
+// game's rounding; the offsets are 16/256 and 128/256 based, so a textbook BT.601 (16/255, 128/255) is up to a level darker than the game.
+inline constexpr float kMovieMatrix[3][4] = {{1.164f, 0.0f, 1.596f, -0.87075f}, {1.164f, -0.391f, -0.813f, 0.52925f}, {1.164f, 2.018f, 0.0f, -1.08175f}};
+
 inline uint8_t YuvClamp(float v) {
   const float c = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
   return uint8_t(c * 255.f + 0.5f);
@@ -37,7 +44,7 @@ struct YuvTables {
     const float k = 1.f / 255.f;
     for (int i = 0; i < 256; ++i) {
       const float v = uint8_t(i) * k;
-      ya[i] = 1.164f * v, rc[i] = 1.596f * v, gb[i] = 0.391f * v, gr[i] = 0.813f * v, bc[i] = 2.018f * v;
+      ya[i] = kMovieMatrix[0][0] * v, rc[i] = kMovieMatrix[0][2] * v, gb[i] = -kMovieMatrix[1][1] * v, gr[i] = -kMovieMatrix[1][2] * v, bc[i] = kMovieMatrix[2][1] * v;
     }
   }
 };
@@ -65,8 +72,9 @@ inline bool YuvaToRgba(const YuvPlanes& p, std::vector<uint8_t>& out) {
     // table path below (the "[host][cpu] ... yuv avx2|table" census field says which this build has). The same float operations in the same order, lane by lane (no FMA: -ffp-contract=off, and no intrinsic here fuses), so every
     // byte equals the scalar form below; the unit compares both builds with the old formula over every (Y, Cb, Cr) triple.
     const __m256 kInv = _mm256_set1_ps(1.f / 255.f), k255 = _mm256_set1_ps(255.f), kHalf = _mm256_set1_ps(0.5f), kOne = _mm256_set1_ps(1.f), kZero = _mm256_setzero_ps();
-    const __m256 c164 = _mm256_set1_ps(1.164f), c1596 = _mm256_set1_ps(1.596f), c0391 = _mm256_set1_ps(0.391f), c0813 = _mm256_set1_ps(0.813f), c2018 = _mm256_set1_ps(2.018f);
-    const __m256 kR = _mm256_set1_ps(0.87075f), kG = _mm256_set1_ps(0.52925f), kB = _mm256_set1_ps(1.08175f);
+    const __m256 c164 = _mm256_set1_ps(kMovieMatrix[0][0]), c1596 = _mm256_set1_ps(kMovieMatrix[0][2]), c0391 = _mm256_set1_ps(-kMovieMatrix[1][1]), c0813 = _mm256_set1_ps(-kMovieMatrix[1][2]),
+                 c2018 = _mm256_set1_ps(kMovieMatrix[2][1]);
+    const __m256 kR = _mm256_set1_ps(-kMovieMatrix[0][3]), kG = _mm256_set1_ps(kMovieMatrix[1][3]), kB = _mm256_set1_ps(-kMovieMatrix[2][3]);
     const auto to_byte = [&](__m256 v) {   // YuvClamp: clamp to 0..1, then uint8_t(c * 255 + 0.5)
       v = _mm256_max_ps(_mm256_min_ps(v, kOne), kZero);
       return _mm256_cvttps_epi32(_mm256_add_ps(_mm256_mul_ps(v, k255), kHalf));
@@ -91,9 +99,9 @@ inline bool YuvaToRgba(const YuvPlanes& p, std::vector<uint8_t>& out) {
     for (; x < p.w; ++x, o += 4) {
       const uint32_t cb = br[x / 2], cr = rr[x / 2];
       const float a = T.ya[yr[x]];
-      o[0] = YuvClamp(a + T.rc[cr] - 0.87075f);
-      o[1] = YuvClamp(a - T.gb[cb] - T.gr[cr] + 0.52925f);
-      o[2] = YuvClamp(a + T.bc[cb] - 1.08175f);
+      o[0] = YuvClamp(a + T.rc[cr] + kMovieMatrix[0][3]);
+      o[1] = YuvClamp(a - T.gb[cb] - T.gr[cr] + kMovieMatrix[1][3]);
+      o[2] = YuvClamp(a + T.bc[cb] + kMovieMatrix[2][3]);
       o[3] = ar ? ar[x] : 255;
     }
   }

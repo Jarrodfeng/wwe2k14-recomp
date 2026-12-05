@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -99,12 +100,24 @@ class UiFileIndex {
   std::atomic<uint32_t> generation_{0}, pacs_done_{0};
 };
 
-// The folder-or-image the pacs are read from (GameFiles); `cache_dir` (may be empty) holds one hash cache file per pac: valid while the pac's size and time are the same.
+// The folder-or-image the pacs are read from (GameFiles); `cache_dir` (may be empty) holds one hash cache file per pac: valid while UiPacCacheKey's file keeps its size and time.
 struct UiIndexOptions {
   std::string game_root;
   std::string cache_dir;
   size_t names_only_from = kUiBgBase;   // lane 126: pacs at or above this index keep only the texture-directory members named "*lightmap*" (the arena bgNN pacs; bgEtc keeps everything). Plant tier_boundary lowers it to bgEtc.
 };
+// The key of a pac's hash cache (S112 MENUSTALL): the size and write time of the file the pac is read from. A folder root: the pac's own file. A disc-image root (a
+// regular file, as GameFiles::is_image): the image file, which a pac inside it cannot outlive unchanged; the cache file's name tells the pacs apart. Before, an image
+// root had no key, so the index worker re-hashed every pac on each start (a 2-core laptop: ~10 s of one core). false: that file cannot be read (no cache).
+inline bool UiPacCacheKey(const std::string& game_root, const std::string& rel, uint64_t& size, uint64_t& time) {
+  std::error_code ec;
+  const std::filesystem::path root(game_root);
+  const std::filesystem::path file = !root.empty() && std::filesystem::is_regular_file(root, ec) ? root : root / rel;
+  size = std::filesystem::file_size(file, ec);
+  if (ec) return false;
+  time = uint64_t(std::filesystem::last_write_time(file, ec).time_since_epoch().count());
+  return !ec;
+}
 // Builds the entries of kUiPacs[pac]. false + err: the pac is missing or unreadable (the index then lacks it, loudly: the caller logs err).
 // PN5 review B3: what the walk of a pac's EPAC-header roster directories (SSFA / SSFB / SSFC) found: directories, entries read, names skipped (not 4 alphanumerics),
 // duplicate names (the first is kept), and mismatches between a directory row's count and its rows (note says which). Filled only when the pac is walked (not from the cache).

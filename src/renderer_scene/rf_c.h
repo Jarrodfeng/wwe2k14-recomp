@@ -15,6 +15,7 @@
 
 #include "../assets/ring_low_keys.h"  // S103 RLB2: the low ring pieces and their high twins
 #include "../assets/stage_pools.h"  // S103 L2
+#include "../assets/stage_page_delta.h"  // S112 LMPAGE: ArenaSet::page_delta
 #include "record_frame.h"
 #include "paint_bind.h"   // S111 CARBIND: ArenaSet::paint (a repaint into the built images in place)
 #include "stage_posed.h"   // S110 BARRICADE: PosedKeep
@@ -26,6 +27,7 @@ namespace rdr_scene::rf::c {
 // CONTRACT (S103 UPL review): the pointer `rgba` is valid only until the NEXT Picture call (a feed may keep a few converted frames in a round-robin cache and recycle one at any call: YuvScreenFeed). A caller that
 // needs a picture after the next call copies it first. `content_id` identifies the PIXELS: two calls that return the same id (with the same w x h) returned equal bytes, whatever the keys or serials; 0 = the feed
 // has no id (the caller then hashes the bytes). The id is what the front end compares to find a picture an image already holds: never the pointer, never a memcmp of kept copies.
+struct YuvPlanes;   // S112 MOVIEYUV: yuv_rgba.h (a movie frame's decoded planes)
 class ScreenFeed {
  public:
   virtual ~ScreenFeed() = default;
@@ -34,6 +36,12 @@ class ScreenFeed {
   bool Picture(uint32_t screen_key, uint32_t seq, uint32_t& w, uint32_t& h, const uint8_t*& rgba) {   // the units' form: no id wanted
     uint64_t id = 0;
     return Picture(screen_key, seq, w, h, rgba, id);
+  }
+  // S112 MOVIEYUV: a movie feed hands the decoded planes as they are; the renderer turns them to RGBA on the GPU with the game's matrix (rdr::Renderer::UpdateImageYuv, rdr_yuv_rgba.comp).
+  // ApplyScreens asks this first and Picture only when it answers false. The planes are valid until the NEXT call (the same contract as `rgba`); `content_id` as above. Default: no planes (an RGBA feed).
+  virtual bool Planes(uint32_t screen_key, uint32_t seq, YuvPlanes& planes, uint64_t& content_id) {
+    (void)screen_key, (void)seq, (void)planes, (void)content_id;
+    return false;
   }
 };
 ScreenFeed* GetScreenFeed();
@@ -99,6 +107,7 @@ struct ArenaSet {
   std::vector<uint8_t> page_base, page_match;  // S103 L: this arena's stage light-map pages (RGBA8, page_w x page_h), copied at registration; empty = the arena has none
   assets::stage_pools::Cache pcache;           // S103 L2: the same pages + the pool sprite (lightmap00) + the span, caller-owned: ComposeFrom builds the entrance page from the record's pools without the loader's global cache
   uint32_t page_w = 0, page_h = 0;
+  assets::stage_pools::PageDelta page_delta;   // S112 LMPAGE: the entrance page as last composed (rf_arena_live.cpp UpdatePages): a frame re-composes and sends only the pools' old and new boxes
   // S103 UP: the game has ONE stage page (image 388, bound by every draw). Every arena / moving model's page texture points at one shared front-end image of this group (FrontEnd::AdoptPage), uploaded once per
   // key change (the group's held key lives in the front end: FrontEnd::PageKeyOf).
   uint64_t page_group = 0;

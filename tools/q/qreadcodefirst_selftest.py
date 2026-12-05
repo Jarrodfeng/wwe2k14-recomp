@@ -118,8 +118,10 @@ def main():
         check(not to.startswith(qreadissued.CF_HEAD) and 'read: planted old purpose' in to and to.index('read: planted') < to.index('deep read'), 'D: without the flag the sheet is the old kind (stored reading above the block)')
         check(tn.startswith(qreadissued.CF_HEAD) and 'planted old' not in tn and tn.index('deep read') < tn.index(qreadissued.CF_FACTS), 'D: with the flag the block is first and the stored reading is not on the sheet')
         import qreadoutline     # S112 LISTINGTOPUP: the cut tails' branch outlines are new on the code-first sheet; the rest is compared
-        check(len(qreadoutline.strip_outlines(tn)) < len(to) + 1500, 'D: the code-first sheet (without its cut-tail outlines) is not bigger than the old one by more than its question (%d vs %d bytes)'
-              % (len(qreadoutline.strip_outlines(tn)), len(to)))
+        import qsheetmap        # S112 SHEETFIX: so are the writes-by-condition, index and objects blocks
+        core = qsheetmap.strip_blocks(qreadoutline.strip_outlines(tn))
+        check(len(core) < len(to) + 1500, 'D: the code-first sheet (without its cut-tail outlines and SHEETFIX blocks) is not bigger than the old one by more than its question (%d vs %d bytes)'
+              % (len(core), len(to)))
         check(uid in iss and any(tk == qreadissued.sheet_tokens(tn) for _at, tk in iss[uid]),'D: deep_issued holds the token set of the code-first block for the unit (%d tokens)' % len(iss.get(uid, [[0, []]])[0][1]))
     print('%d failure(s)' % len(fails))
     return 1 if fails else 0

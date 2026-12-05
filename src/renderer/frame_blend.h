@@ -37,6 +37,7 @@ class TickBlender {
   const Frame& Blend(const Frame& frame, float alpha, uint32_t& matched) {
     matched = 0;
     blended_ = frame;
+    blended_.halfway = true;   // S112 CROWDBAND: a picture between two ticks: the tick's history copy (Frame::tick_copy) is not made again in it
     if (!valid_ || frame.blend_ranges.count == 0) return blended_;
     mixed_.assign(frame.constants.data, frame.constants.data + frame.constants.count);
     for (uint32_t i = 0; i < frame.draws.count; ++i) {
@@ -51,12 +52,13 @@ class TickBlender {
       for (uint32_t r = 0; r < draw.blend_count; ++r) {
         const BlendRange& range = frame.blend_ranges[draw.blend_first + r];
         const BlendRange& range_before = ranges_[before.blend_first + r];
-        if (range.bytes != range_before.bytes || range.offset != range_before.offset) continue;
-        if (size_t(before.vs_constants) + range_before.offset + range_before.bytes > constants_.size()) continue;
-        if (size_t(draw.vs_constants) + range.offset + range.bytes > mixed_.size()) continue;
-        const auto* from = reinterpret_cast<const float*>(constants_.data() + before.vs_constants + range_before.offset);
-        const auto* to = reinterpret_cast<const float*>(frame.constants.data + draw.vs_constants + range.offset);
-        auto* out = reinterpret_cast<float*>(mixed_.data() + draw.vs_constants + range.offset);
+        if (range.bytes != range_before.bytes || range.offset != range_before.offset || range.block != range_before.block) continue;
+        const uint32_t base_before = BlendBase(before, range_before), base = BlendBase(draw, range);   // S112 CAMBLOCK-A: the vertex block or the view's camera block
+        if (size_t(base_before) + range_before.offset + range_before.bytes > constants_.size()) continue;
+        if (size_t(base) + range.offset + range.bytes > mixed_.size()) continue;
+        const auto* from = reinterpret_cast<const float*>(constants_.data() + base_before + range_before.offset);
+        const auto* to = reinterpret_cast<const float*>(frame.constants.data + base + range.offset);
+        auto* out = reinterpret_cast<float*>(mixed_.data() + base + range.offset);
         for (uint32_t c = 0; c < range.bytes / 4; ++c) out[c] = from[c] + (to[c] - from[c]) * alpha;
         any = true;
       }

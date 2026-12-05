@@ -405,7 +405,7 @@ def follow_calls(side, calls, read, ref, problems, cache, depth=1, active=(), lo
 def parse_resolve_char(char_text):
     """-> {field: [(constant, line)]} from ResolveChar's `if (.. name == "X" ..)` statements."""
     ms = CD._mask(char_text)
-    m = re.search(r'^bool ResolveChar\([^)]*\)\s*\{', ms, re.M)
+    m = re.search(r'^bool ResolveChar\([^)]*\)\s*\{[ \t\r]*$', ms, re.M)   # the body, not the one-line by-name door (S112 FIELDID)
     if not m:
         raise GuestDiffError(f'{CHAR}: no `bool ResolveChar(...) {{`')
     a = ms.index('{', m.start())

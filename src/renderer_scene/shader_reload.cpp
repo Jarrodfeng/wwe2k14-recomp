@@ -231,6 +231,15 @@ std::string ShaderReload::CheckLayoutJson(int variant, const std::string& json) 
         add("sampler " + std::to_string(i) + " differs");
         break;
       }
+  std::vector<std::vector<int>> camera;   // S112 CAMBLOCK-A: the camera rows ([reg, count, offset into the camera block]; absent in an older json = none)
+  Rows(json, "camera", camera);
+  if (int(v.camera_count) != int(camera.size())) add("camera ranges " + std::to_string(v.camera_count) + " compiled vs " + std::to_string(camera.size()) + " rebuilt");
+  else
+    for (size_t i = 0; i < camera.size(); ++i)
+      if (!same(camera[i], {v.camera_ranges[i].reg, v.camera_ranges[i].count, v.camera_ranges[i].offset})) {
+        add("camera range " + std::to_string(i) + " (register/count/offset) differs");
+        break;
+      }
   return why;
 }
 

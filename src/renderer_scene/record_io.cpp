@@ -194,6 +194,7 @@ void SceneTables::Recycle() {
   light_errors = 0;   // S103 A2
   param_overrides.clear(), param_errors = 0;
   crowd_runs.clear(), crowd_members.clear();
+  crowd_words.clear(), crowd_word_pool.clear(), crowd_set.reset();   // S112 CROWDCULL-REC
   c_errors = 0, model_lights.clear(), stage_fx.clear(), stage_look.clear(), crowd_props.clear(), crowd_singles.clear(), crowd_pictures.clear();  // S103 C, S103 L, S103 D4, S103 D6
   owned_passes.clear();  // S103 lane S
   particles.Clear();  // S103 F
@@ -478,6 +479,13 @@ std::vector<uint8_t> SerializeRecord(const SceneTables& seeded_or_not) {
     secs.push_back(Sec(kScCrowdRuns, t.crowd_runs));
     secs.push_back(Sec(kScCrowdMembers, t.crowd_members));
   }
+  const bool has_words = !t.crowd_words.empty();  // S112 CROWDCULL-REC: a record with the crowd words is version 3 (42-44, id order: after 40 / 41); the set is written whole (a file stands alone)
+  static const std::vector<CrowdSetRow> kNoSet;
+  if (has_words) {
+    secs.push_back(Sec(kScCrowdClassWords, t.crowd_words));
+    secs.push_back(Sec(kScCrowdWordPool, t.crowd_word_pool));
+    secs.push_back(Sec(kScCrowdMemberSet, t.crowd_set ? *t.crowd_set : kNoSet));
+  }
   if (!t.stage_look.empty()) secs.push_back(Sec(kScStageLook, t.stage_look));  // S103 L (45; id order: after 40 / 41, before 50)
   if (!t.crowd_props.empty()) secs.push_back(Sec(kScCrowdProps, t.crowd_props));  // S103 D4 (46)
   if (!t.crowd_singles.empty()) secs.push_back(Sec(kScCrowdSingles, t.crowd_singles));  // S103 D4 (47)
@@ -518,7 +526,7 @@ std::vector<uint8_t> SerializeRecord(const SceneTables& seeded_or_not) {
 
   SceneHeader h = t.header;
   h.magic = kSceneMagic;
-  h.version = has_runs ? kSceneVersionRuns : kSceneVersion;
+  h.version = has_words ? kSceneVersionWords : has_runs ? kSceneVersionRuns : kSceneVersion;
   h.section_count = uint32_t(secs.size());
   std::memset(h.pad, 0, sizeof h.pad);
 
@@ -549,11 +557,11 @@ bool ParseRecord(const uint8_t* data, size_t size, SceneTables& out, std::string
     return false;
   }
 #ifdef RDR_CROWD_RUNS_PLANTS
-  if ((h.version != kSceneVersion || g_run_plant == 3) && h.version != kSceneVersionRuns) {   // planted twin 3: the old format is no longer read
+  if ((h.version != kSceneVersion || g_run_plant == 3) && h.version != kSceneVersionRuns && h.version != kSceneVersionWords) {   // planted twin 3: the old format is no longer read
 #else
-  if (h.version != kSceneVersion && h.version != kSceneVersionRuns) {   // S102 T19: version 2 = a record with crowd run markers; version 1 is read as before
+  if (h.version != kSceneVersion && h.version != kSceneVersionRuns && h.version != kSceneVersionWords) {   // S102 T19: version 2 = a record with crowd run markers; version 1 is read as before; S112 CROWDCULL-REC: version 3 = the crowd words
 #endif
-    error = Fmt("record version %u, this reader reads versions %u and %u", h.version, kSceneVersion, kSceneVersionRuns);
+    error = Fmt("record version %u, this reader reads versions %u, %u and %u", h.version, kSceneVersion, kSceneVersionRuns, kSceneVersionWords);
     return false;
   }
   if (h.section_count > kMaxSections) {
@@ -802,6 +810,15 @@ bool ParseRecord(const uint8_t* data, size_t size, SceneTables& out, std::string
       }
       case kScCrowdRuns: if (h.version >= kSceneVersionRuns) ok = Load(size, data, e, out.crowd_runs, error); break;   // S102 T19 (a version 1 record cannot carry them)
       case kScCrowdMembers: if (h.version >= kSceneVersionRuns) ok = Load(size, data, e, out.crowd_members, error); break;
+      case kScCrowdClassWords: if (h.version >= kSceneVersionWords) ok = Load(size, data, e, out.crowd_words, error); break;   // S112 CROWDCULL-REC (a version 1 / 2 record cannot carry them)
+      case kScCrowdWordPool: if (h.version >= kSceneVersionWords) ok = Load(size, data, e, out.crowd_word_pool, error); break;
+      case kScCrowdMemberSet:
+        if (h.version >= kSceneVersionWords) {
+          auto set = std::make_shared<std::vector<CrowdSetRow>>();
+          ok = Load(size, data, e, *set, error);
+          out.crowd_set = std::move(set);
+        }
+        break;
       case kScOwnedPasses: ok = Load(size, data, e, out.owned_passes, error); break;   // S103 lane S
       case kScParticleBatches: { std::string werr; if (!Load(size, data, e, out.particles.batches, werr)) out.particles.batches.clear(); ok = true; break; }  // S103 F: a bad particle section drops the particles only
       case kScParticleScreen: { std::string werr; if (!Load(size, data, e, out.particles.screen, werr) || out.particles.screen.size() > 1) out.particles.screen.clear(); ok = true; break; }  // S103 MP
@@ -954,8 +971,9 @@ bool ParseRecord(const uint8_t* data, size_t size, SceneTables& out, std::string
       error = Fmt("LightRef %zu: state %u, but there are %zu light states", i, out.light_refs[i].state, out.light_states.size());
       return false;
     }
-  if (!out.crowd_runs.empty() || !out.crowd_members.empty()) {   // S102 T19: the markers become the plain member list here, so every reader of a file sees what it always saw
+  if (!out.crowd_runs.empty() || !out.crowd_members.empty() || HasCrowdMarkers(out)) {   // S102 T19: the markers become the plain member list here, so every reader of a file sees what it always saw (S112: the words too)
     if (const std::string rp0 = CrowdRunsProblem(out); !rp0.empty()) { error = rp0; return false; }
+    if (const std::string wp = CrowdWordsProblem(out); !wp.empty()) { error = wp; return false; }
     SceneTables plain = ExpandCrowdRuns(out);
     out = std::move(plain);
   }
@@ -1087,11 +1105,17 @@ bool ReadRecord(const std::string& path, SceneTables& out, std::string& error) {
 }
 
 // ---- S102 T19: the crowd run markers -----------------------------------------------------------------------------------------------------------
-std::string CrowdRunsProblem(const SceneTables& t) {
+std::string CrowdRunsProblem(const SceneTables& t) { return CrowdRunsProblemOf(t, t.crowd_runs, t.crowd_members); }
+
+// S112 CROWDCULL-REC (rows_crowd_words.h)
+bool HasCrowdMarkers(const SceneTables& t) { return !t.crowd_runs.empty() || !t.crowd_words.empty(); }
+std::string CrowdWordsProblem(const SceneTables& t) { return crowd_words::Problem(t); }
+
+std::string CrowdRunsProblemOf(const SceneTables& t, const std::vector<CrowdRun>& runs, const std::vector<CrowdMember>& members) {
   uint64_t next = 0;
   uint32_t last_at = 0;
-  for (size_t i = 0; i < t.crowd_runs.size(); ++i) {
-    const CrowdRun& r = t.crowd_runs[i];
+  for (size_t i = 0; i < runs.size(); ++i) {
+    const CrowdRun& r = runs[i];
     if (r.count == 0) return Fmt("CrowdRun %zu: no members", i);
     if (r.kind > kRunCard) return Fmt("CrowdRun %zu: kind %u", i, unsigned(r.kind));
     if (r.first_member != next) return Fmt("CrowdRun %zu: first member %u, expected %llu (runs must index the members in order)", i, r.first_member, (unsigned long long)next);
@@ -1099,13 +1123,13 @@ std::string CrowdRunsProblem(const SceneTables& t) {
 #ifdef RDR_CROWD_RUNS_PLANTS
     if (g_run_plant == 5) { if (r.kind > kRunCard) return Fmt("CrowdRun %zu: kind %u", i, unsigned(r.kind)); continue; }   // planted 5: the count / bounds checks are gone (only the kind is still refused)
 #endif
-    if (next > t.crowd_members.size()) return Fmt("CrowdRun %zu: members up to %llu, but there are %zu", i, (unsigned long long)next, t.crowd_members.size());
+    if (next > members.size()) return Fmt("CrowdRun %zu: members up to %llu, but there are %zu", i, (unsigned long long)next, members.size());
     if (r.asset >= t.assets.size()) return Fmt("CrowdRun %zu: asset %u, but there are %zu assets", i, r.asset, t.assets.size());
     if (r.skinned && uint64_t(r.bones_first) + r.bones_count > t.bones.size()) return Fmt("CrowdRun %zu: bones %u+%u past the %zu palette matrices", i, r.bones_first, r.bones_count, t.bones.size());
     if (r.at < last_at || r.at > t.objects.size()) return Fmt("CrowdRun %zu: insertion index %u (previous %u, %zu objects)", i, r.at, last_at, t.objects.size());
     last_at = r.at;
   }
-  if (next != t.crowd_members.size()) return Fmt("CrowdMember: %zu entries, the runs cover %llu", t.crowd_members.size(), (unsigned long long)next);
+  if (next != members.size()) return Fmt("CrowdMember: %zu entries, the runs cover %llu", members.size(), (unsigned long long)next);
   return {};
 }
 
@@ -1183,6 +1207,7 @@ static void CopyOtherTables(const SceneTables& t, SceneTables& o) {
   o.param_errors = t.param_errors;
   o.crowd_runs.clear();
   o.crowd_members.clear();
+  o.crowd_words.clear(), o.crowd_word_pool.clear(), o.crowd_set.reset();   // S112 CROWDCULL-REC: expanded with the runs
   o.c_errors = t.c_errors;  // S103 C
   o.model_lights.assign(t.model_lights.begin(), t.model_lights.end());
   o.stage_fx.assign(t.stage_fx.begin(), t.stage_fx.end());
@@ -1216,14 +1241,21 @@ static void ExpandInto(const SceneTables& t, SceneTables& o) {
     remapped.swap(o.objects);
   }
   const std::vector<Object>& tobjs = seeded_src ? remapped : t.objects;
-  const bool bad = t.crowd_runs.empty() || !CrowdRunsProblem(t).empty();   // (a table with bad markers expands to nothing: callers check CrowdRunsProblem first)
+  // S112 CROWDCULL-REC: the words' CPU lists (rows_crowd_words.h MergedRuns: the stands / cards runs, then the table's own runs) replace the table's runs when the words are there
+  const bool has_words = !t.crowd_words.empty();
+  thread_local std::vector<CrowdRun> word_runs;
+  thread_local std::vector<CrowdMember> word_members;
+  if (has_words) crowd_words::MergedRuns(t, word_runs, word_members);
+  const std::vector<CrowdRun>& runs = has_words ? word_runs : t.crowd_runs;
+  const std::vector<CrowdMember>& mems = has_words ? word_members : t.crowd_members;
+  const bool bad = runs.empty() || !CrowdRunsProblemOf(t, runs, mems).empty() || (has_words && !crowd_words::Problem(t).empty());   // (a table with bad markers expands to nothing: callers check CrowdRunsProblem / CrowdWordsProblem first)
   if (bad) {
     o.objects.assign(tobjs.begin(), tobjs.end());
     o.engine_objects.assign(t.engine_objects.begin(), t.engine_objects.end());
     return;
   }
   uint64_t total = 0;
-  for (const CrowdRun& r : t.crowd_runs) total += r.count;
+  for (const CrowdRun& r : runs) total += r.count;
   o.objects.clear();
   o.objects.reserve(tobjs.size() + size_t(total));
   const bool eng = !t.engine_objects.empty();
@@ -1242,7 +1274,7 @@ static void ExpandInto(const SceneTables& t, SceneTables& o) {
       for (size_t i = src; i < upto; ++i) o.engine_objects.push_back(i < t.engine_objects.size() ? t.engine_objects[i] : 0u);
     src = upto;
   };
-  for (const CrowdRun& r : t.crowd_runs) {
+  for (const CrowdRun& r : runs) {
     copy_to(r.at);
 #ifdef RDR_CROWD_RUNS_PLANTS
     if (g_run_plant == 6) unknown_ordinal = 0;   // planted: the index-less ordinal restarts in every run
@@ -1261,7 +1293,7 @@ static void ExpandInto(const SceneTables& t, SceneTables& o) {
     ob.flags = kObjVisible;
     if (r.skinned) ob.flags |= kObjSkinned, ob.bones_first = r.bones_first, ob.bones_count = r.bones_count;
     for (uint32_t i = 0; i < count; ++i) {
-      const CrowdMember& m = t.crowd_members[size_t(r.first_member) + i];
+      const CrowdMember& m = mems[size_t(r.first_member) + i];
       ob.world = WorldOfConstants(m.c);
       char* at = buf + prefix;
       uint32_t v = m.index;
@@ -1297,7 +1329,7 @@ SceneTables ExpandCrowdRuns(const SceneTables& t) {
 // The render thread's pool: three tables, each reused once nothing else holds it (use count 1) and keyed by the record it expanded (a weak reference: an expired record is never
 // matched, and its control block cannot be reused while the key lives). The present's record comes back as the next message's record: it is found, not expanded twice.
 std::shared_ptr<const SceneTables> ExpandedForReading(const std::shared_ptr<const SceneTables>& t) {
-  if (!t || t->crowd_runs.empty()) return t;
+  if (!t || !HasCrowdMarkers(*t)) return t;
   struct Slot { std::weak_ptr<const SceneTables> key; std::shared_ptr<SceneTables> out; };
   thread_local Slot slots[3];
   thread_local unsigned next = 0;

@@ -1,0 +1,110 @@
+#version 450
+// S112 CROWDCULL-GPU (docs\research\s112\CROWDCULL_GPU.md; the design: CROWDCULL.md section 4.2): the crowd's stands members bucketed by the game's own words, on the GPU
+// (src\renderer_scene\crowd_cull_pass.h, the ONE compute layout of renderer_parts\compute_buffers.inc). One workgroup per CrowdClassWords row (a person type); its members
+// are walked in chunks of 128, ascending member k (the game's order).
+// The rule is the game's, as rows_crowd_words.h crowd_words::ForEachDrawn holds it (the block draw sub_82518340 and the card loop sub_82512F70 called from sub_825185B0):
+//   body of LOD group g (bucket g, g = 0..2): !(flag & 0xC0000000) && group == g  (a group word above 2 draws no body);
+//   card (bucket 3): the type's gate word != 0 && !(flag & 0xA0000000).
+// Each bucket's member rows (the set's 12 floats, c76-c78) are written in ascending k from its first slot (a workgroup prefix sum per chunk), and every indirect record of the
+// bucket (one per mesh of the bucket's model) gets {its mesh's index count, the bucket's member count, 0, 0, 0}. Integer tests only: the words ARE the game's decision.
+// Then the player's CROWD DENSITY (our option, not the game's): below 100 a member is kept while MemberRank(type, k) < density (stateless: no state across frames).
+// Built by tools\renderer\compile_shaders.py.
+layout(local_size_x = 128) in;
+
+// w[0] = {rows n, records, plant (0 in a player's frame; crowd_cull_pass.h g_plant, unit only), CROWD DENSITY (0..100; 100 = every member)}
+// w[1 + 2 j] = row j {first flag word in Words (its group words follow `count` words later), first member row in Set, count, first instance slot in Rows}
+// w[2 + 2 j] = {gate word, person type, -, -}
+// w[1 + 2 n + r / 2] = record r: .xy for even r, .zw for odd r = {row << 2 | bucket, the mesh's index count}
+layout(set = 0, binding = 0) uniform Constants { uvec4 w[512]; } c;
+layout(std430, set = 0, binding = 1) readonly buffer Set { vec4 s[]; } set_rows;     // 3 vec4 a member (CrowdSetRow)
+layout(std430, set = 0, binding = 2) readonly buffer Words { uint v[]; } words;     // the record's word pool (host order)
+layout(std430, set = 0, binding = 3) writeonly buffer Rows { vec4 o[]; } rows;      // 3 vec4 an instance; bucket b of row j from slot base + b x count
+layout(std430, set = 0, binding = 4) writeonly buffer Args { uint a[]; } args;      // 5 words a record (VkDrawIndexedIndirectCommand)
+
+shared uint scan[4][128];
+
+// The player's CROWD DENSITY rank of member k of a person type, 0..99: crowd_density.h MemberRank, word for word (a stateless hash of the member's identity: the same member keeps
+// its rank in every frame, as a body and as a card, whatever the game's cull does to its neighbours).
+uint MemberRank(uint type, uint k) {
+  uint h = (type + 1u) * 0x9E3779B1u ^ k * 0x85EBCA77u;
+  h ^= h >> 16u;
+  h *= 0x7FEB352Du;
+  h ^= h >> 15u;
+  h *= 0x846CA68Bu;
+  h ^= h >> 16u;
+  return h % 100u;
+}
+
+void main() {
+  uint j = gl_WorkGroupID.x;
+  uint lid = gl_LocalInvocationID.x;
+  uvec4 head = c.w[0];
+  uvec4 rw = c.w[1u + 2u * j];
+  uint gate = c.w[2u + 2u * j].x;
+  uint type = c.w[2u + 2u * j].y;
+  uint density = head.w;
+  uint wf = rw.x;
+  uint sf = rw.y;
+  uint n = rw.z;
+  uint base = rw.w;
+  uint plant = head.z;
+  uvec4 running = uvec4(0u);
+  for (uint chunk = 0u; chunk < n; chunk += 128u) {
+    uint k = chunk + lid;
+    uint m = 0u;
+    if (k < n) {
+      uint fl = words.v[wf + k];
+      uint gr = words.v[wf + n + k];
+      if ((fl & 0xC0000000u) == 0u) {
+        if (gr < 3u) m |= 1u << gr;
+        else if (plant == 1u) m |= 4u;   // planted twin 1: a group word above 2 drawn in bucket 2 (min(gr, 2))
+      }
+      if ((gate != 0u || plant == 2u) && (fl & 0xA0000000u) == 0u) m |= 8u;   // planted twin 2: the gate word ignored
+      // CROWD DENSITY (crowd_density.h Decide: bodies and cards alike): a member is kept while its rank is below the percent; 100 = no test
+      uint rk = plant == 5u ? MemberRank(type, k ^ (fl & 0xFFFFu)) : MemberRank(type, k);   // planted twin 5: a rank keyed on a word that changes every frame
+      if (density < 100u && rk >= density) m = 0u;
+    }
+    for (uint b = 0u; b < 4u; ++b) scan[b][lid] = (m >> b) & 1u;
+    barrier();
+    for (uint off = 1u; off < 128u; off <<= 1u) {   // inclusive prefix sums of the four buckets' bits
+      uvec4 add = uvec4(0u);
+      if (lid >= off) add = uvec4(scan[0][lid - off], scan[1][lid - off], scan[2][lid - off], scan[3][lid - off]);
+      barrier();
+      scan[0][lid] += add.x;
+      scan[1][lid] += add.y;
+      scan[2][lid] += add.z;
+      scan[3][lid] += add.w;
+      barrier();
+    }
+    uvec4 total = uvec4(scan[0][127], scan[1][127], scan[2][127], scan[3][127]);
+    if (m != 0u) {
+      uint src = (sf + k) * 3u;
+      vec4 r0 = set_rows.s[src];
+      vec4 r1 = set_rows.s[src + 1u];
+      vec4 r2 = set_rows.s[src + 2u];
+      for (uint b = 0u; b < 4u; ++b) {
+        if (((m >> b) & 1u) == 0u) continue;
+        uint rank = scan[b][lid] - 1u;
+        if (plant == 3u) rank = total[b] - 1u - rank;   // planted twin 3: a chunk's members written in reverse order
+        uint slot = (base + b * n + running[b] + rank) * 3u;
+        rows.o[slot] = r0;
+        rows.o[slot + 1u] = r1;
+        rows.o[slot + 2u] = r2;
+      }
+    }
+    running += total;
+    barrier();   // (the next chunk writes scan[] again)
+  }
+  for (uint r = lid; r < head.y; r += 128u) {
+    uvec4 q = c.w[1u + 2u * head.x + (r >> 1u)];
+    uvec2 rec = (r & 1u) == 0u ? q.xy : q.zw;
+    if ((rec.x >> 2u) != j) continue;
+    uint cnt = running[rec.x & 3u];
+    if (plant == 4u && cnt > 0u) cnt -= 1u;   // planted twin 4: the bucket's last member not drawn
+    args.a[r * 5u] = rec.y;
+    args.a[r * 5u + 1u] = cnt;
+    args.a[r * 5u + 2u] = 0u;
+    args.a[r * 5u + 3u] = 0u;
+    args.a[r * 5u + 4u] = 0u;
+  }
+}

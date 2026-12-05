@@ -65,9 +65,9 @@ inline void CensusLine(std::string& out, const rf::c::YuvScreenFeed* feed) {
   auto u = [](uint64_t v) { return std::to_string((unsigned long long)v); };
   out += "[screens_live rows_bound " + u(Store().rows_bound()) + " rows_no_frame " + u(Store().rows_no_frame()) + " unbound_calls " + u(Store().rows_unbound_calls()) + ", flushes " + u(c.flushes) +
          " copied " + u(c.copied) + " bytes " + u(c.bytes) + " unbound_skipped " + u(c.unbound_skipped) + " not_bound_set " + u(c.resolved_none) + " bad_layout " + u(c.bad_layout) + " unreadable " + u(c.unreadable) + " wrong_size_skipped " + u(c.wrong_size_skipped) + " no_stage_skipped " + u(c.no_stage_skipped) + " rows_wrong_size " + u(c.rows_wrong_size) + " non_movie " + u(c.non_movie) + " toggle_mismatch " + u(c.toggle_mismatch) + " pruned " + u(c.pruned) +
-         ", sets " + u(c.sets_seen) + ", pictures asked " + u(c.asked) + " answered " + u(c.answered) + " serial_exact " + u(c.serial_exact) + " serial_newest " + u(c.serial_newest) + " stale " + u(c.stale) +
+         ", sets " + u(c.sets_seen) + ", pictures asked " + u(c.asked) + " answered " + u(c.answered) + " serial_exact " + u(c.serial_exact) + " serial_newest " + u(c.serial_newest) +
          " no_frame " + u(c.no_frame);
-  if (feed) out += ", converted " + u(feed->converted()) + " shared " + u(feed->shared()) + " no_planes " + u(feed->no_planes()) + " bad_planes " + u(feed->bad_planes());
+  if (feed) out += ", planes " + u(feed->handed()) + " no_planes " + u(feed->no_planes()) + " bad_planes " + u(feed->bad_planes());   // S112 MOVIEYUV: planes handed to the GPU conversion
   out += ", per_key [";   // S103 SCN: key:rows_bound/rows_no_frame, bound keys only
   bool first = true;
   for (uint32_t k = 800; k <= 809; ++k) {

@@ -92,7 +92,7 @@ inline uint64_t HashInput(int bit, const SceneTables& t) {
       for (const Object& o : t.objects)
         if (o.klass == rdr_adapter::DrawClass::Crowd) Row(h, o), ++n;
       h.Word(n);
-      Rows(h, t.crowd_runs), Rows(h, t.crowd_members), Rows(h, t.crowd_props), Rows(h, t.crowd_singles), Rows(h, t.crowd_pictures);
+      Rows(h, t.crowd_runs), Rows(h, t.crowd_members), Rows(h, t.crowd_words), Rows(h, t.crowd_word_pool), Rows(h, t.crowd_set ? *t.crowd_set : std::vector<CrowdSetRow>{}), /* S112 CROWDCULL-REC: the words */ Rows(h, t.crowd_props), Rows(h, t.crowd_singles), Rows(h, t.crowd_pictures);
       break;
     }
     case scene_inputs::kInParticles: {

@@ -106,15 +106,24 @@ struct Platform {
   // Session 98 (Superstar Importer): several .pac / .zip at once (bulk import; empty = cancelled) and a PNG / JPG picker.
   std::function<std::vector<std::string>()> pick_characters;
   std::function<std::string()> pick_image;
-  std::function<bool(const fs::path&, std::string&)> recycle;                            // to the Recycle Bin
+  std::function<bool(const fs::path&, std::string&)> recycle;                            // to the Recycle Bin (the phone: deleted for good)
   std::function<void(const fs::path&)> open_folder;
-  std::string recycle_name = "the Recycle Bin";  // where `recycle` puts a file, for the UI (the phone: the app's removed folder)
+  std::string recycle_name = "the Recycle Bin";  // where `recycle` puts a file, for the UI
+  bool recycle_deletes = false;                  // S112 DELETEREAL: `recycle` deletes for good (the phone: no Recycle Bin, no hidden copy)
   std::string pick_error;                        // why the last pick gave "" when it was not a plain cancel (the phone's copy failed)
   fs::path cache_dir;  // the viewer's own frame cache (never the mods folder, never the launcher's cache)
 };
 inline Platform& Plat() {
   static Platform p;
   return p;
+}
+// S112 DELETEREAL: the UI's words for `recycle`: the question ("Delete X for good?" on the phone, "Move X to the Recycle Bin?" on the PC) and
+// what was done ("X deleted for good" / "X moved to the Recycle Bin").
+inline std::string RecycleAsk(const std::string& what) {
+  return Plat().recycle_deletes ? "Delete " + what + " for good?" : "Move " + what + " to " + Plat().recycle_name + "?";
+}
+inline std::string RecycleDone(const std::string& what) {
+  return what + (Plat().recycle_deletes ? std::string(" deleted for good") : " moved to " + Plat().recycle_name);
 }
 
 inline std::string SetDir(const fs::path& d) {
@@ -330,7 +339,7 @@ inline bool InsideMods(const fs::path& p) {
   if (Cfg().dir.empty()) return false;
   return SameOrInside(NormKey(p), NormKey(Cfg().dir)) && NormKey(p) != NormKey(Cfg().dir);
 }
-// Moves the tron's replacement to the Recycle Bin (never deletes for good).
+// The tron's replacement to `recycle` (the Recycle Bin; the phone deletes it for good, S112 DELETEREAL).
 inline std::string RemoveTron(int tron) {
   const fs::path f = TronFile(tron);
   if (f.empty()) return "tron " + std::to_string(tron) + " has no mod";

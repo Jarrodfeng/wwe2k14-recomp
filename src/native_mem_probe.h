@@ -14,10 +14,14 @@
 // "Fits" only gets easier as the size shrinks (first fit over the same free pages), so the largest fitting multiple of 64 KB is found
 // here by binary search: the same answer in ~13 tries, every success freed at once as the game does (the heap ends as it began).
 // Everything else (the locks, pass 1, the frees, the wrappers with the game's own arguments) is the game's code, called in its order.
+// S112 MEMPROBE (docs\research\s112\MEMPROBE.md): the RANGED probe (every character build, mid-match too) no longer allocates at all:
+// its two words come from the physical heap's page table (RunFromTable -> native_mem_probe_room.h Measure -> native_mem_probe_core.h
+// Answer), the same answer as the search above; the search stays the fallback and the unranged boot probe's path.
 // --wwe2k14_native_mem_probe (default on); off: the original.
 #pragma once
 
 #include "feed_seen.h"   // S111 FEEDLOC: the location param of the guest-read helpers below (empty outside coverage)
+#include "native_mem_probe_room.h"  // S112 MEMPROBE: Measure / Room, the ranged probe's answer from the page table
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -59,6 +63,7 @@ struct InProbe {
 
 struct Probe {
   bool ranged = false;
+  bool from_table = false;  // S112 MEMPROBE: answered by RunFromTable (no allocation)
   uint32_t protect = 0, min = 0, max = 0, out = 0;
   uint32_t tries = 0;
 };
@@ -150,12 +155,30 @@ inline void Run(PPCContext& ctx, uint8_t* base, Probe& p) {
   Locks(ctx, base, false);
 }
 
+// S112 MEMPROBE (docs\research\s112\MEMPROBE.md): the ranged probe's two words from the parent physical heap's page table, read once
+// under the game's own locks (native_mem_probe_room.h Measure), with no allocation: the same answer as Run (unit
+// tools\tests\native_mem_probe_test.cpp), without its ~27 SDK allocations and frees per character build. False = a shape Measure
+// does not model: the caller runs Run.
+inline bool RunFromTable(PPCContext& ctx, uint8_t* base, Probe& p) {
+  Room room;
+  Locks(ctx, base, true);
+  const bool ok = Measure(p.min, p.max, p.protect, &room);
+  if (ok) {
+    St32(base, p.out, room.largest);
+    St32(base, p.out + 4, room.counted);
+  }
+  Locks(ctx, base, false);
+  p.from_table = ok;
+  return ok;
+}
+
 inline void Log(const Probe& p, uint32_t largest) {
   static std::atomic<uint32_t> n{0};
   if (n.fetch_add(1, std::memory_order_relaxed) < 16) {
-    REXLOG_INFO("[wwe2k14][memprobe] {} probe{}: largest free block {} KB, {} allocation tries (the game's linear search made ~440)",
-                p.ranged ? "ranged" : "unranged", p.ranged ? fmt::format(" {:08X}-{:08X}", p.min, p.max) : std::string(), largest >> 10,
-                p.tries);
+    REXLOG_INFO("[wwe2k14][memprobe] {} probe{}: largest free block {} KB, {}", p.ranged ? "ranged" : "unranged",
+                p.ranged ? fmt::format(" {:08X}-{:08X}", p.min, p.max) : std::string(), largest >> 10,
+                p.from_table ? std::string("read from the page table (no allocation)")
+                             : fmt::format("{} allocation tries (the game's linear search made ~440)", p.tries));
   }
 }
 
@@ -196,6 +219,6 @@ REX_HOOK_RAW(sub_8225ED80) {
   p.max = ctx.r4.u32;
   p.protect = ctx.r5.u32;
   p.out = ctx.r6.u32;
-  wwe2k14::native_mem_probe::Run(ctx, base, p);
+  if (!wwe2k14::native_mem_probe::RunFromTable(ctx, base, p)) wwe2k14::native_mem_probe::Run(ctx, base, p);
   wwe2k14::native_mem_probe::Log(p, wwe2k14::native_mem_probe::Ld32(base, p.out));
 }

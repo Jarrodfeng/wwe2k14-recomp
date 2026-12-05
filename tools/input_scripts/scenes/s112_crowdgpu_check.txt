@@ -1,0 +1,39 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true
+# intent: owner on
+# S112 crowd GPU step check (the ONE check of CROWDSKIP + CROWDCULL-REC + CROWDSKIN + CROWDSKIN2 + CROWDCULL-GPU, main 68bbcd93b):
+# question: does the crowd draw complete and right on the GPU path (posed on the GPU, bucketed by the game's words, indirect draws) through
+# an entrance, the match and the finish on RAW (arena 1), with no missing / frozen / exploded fans and the far cards present?
+# Second arm (same route) adds --gpu_scene_crowd_density=70 (the phone default): about 70 % of the stands drawn, no popping.
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s112_crowdgpu_check.txt') -WaitSeconds 1800
+on_fail quit
+log crowdgpu: start
+include boot_to_menu
+wait_file INGAMELUA.PAC 3600
+wait_file 324.bik2 3600
+wait_state entrance_step_0 >=5 7200 2
+wait_frames 120
+screenshot cg1_entrance_bryan
+wait_frames 240
+screenshot cg2_entrance_bryan_late
+wait_state entrance_step_1 >=5 21600 2
+wait_frames 180
+screenshot cg3_entrance_brock
+wait_state match_clock >0 60000
+wait_event render roster_ready 2400 optional
+wait_frames 120
+screenshot cg4_match
+log_text 8
+wait_frames 600
+screenshot cg5_match_600
+momentum 0 100
+stock 0 1
+passive 1 on
+wait_frames 120
+wait_state 0x8376ACCC !=0 72000 2
+log crowdgpu: finish
+screenshot cg6_finish
+wait_frames 900
+screenshot cg7_victory
+log crowdgpu: done
+wait_frames 10
+quit

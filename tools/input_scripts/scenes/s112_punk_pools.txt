@@ -1,0 +1,146 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=131,324 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true --wwe2k14_scene_records=true
+# intent: owner on
+# S112 FRONTROW decisive run, ARM A (our 60 fps entrance). Env (set by the caller): WWE_RDR_L2_LOG=1, WWE_RDR_L2_DUMP=<scratch file>, so
+# rf_arena_live.cpp UpdatePages prints one "[L2] pool x .. z .." line per pool at every page rebuild, for Punk's WHOLE segment.
+# Question: does a floor pool step between two spots and their midpoint every tick at 60 (arm A) and hold one phase per pair at 30 (arm B,
+# s112_punk_pools_30.txt)? Jarrod (22:0x): the flicker is "mainly noticeable when he's in the ring", so bursts of 6 consecutive shots every
+# 600 frames over the whole segment, the last ones with Punk in the ring.
+on_fail quit
+log pools: start
+include boot_to_menu
+wait_file INGAMELUA.PAC 3600
+wait_state entrance_step_0 >=5 7200 2
+log pools: Punk's segment
+wait_frames 594
+screenshot pl_b00_0
+wait_frames 1
+screenshot pl_b00_1
+wait_frames 1
+screenshot pl_b00_2
+wait_frames 1
+screenshot pl_b00_3
+wait_frames 1
+screenshot pl_b00_4
+wait_frames 1
+screenshot pl_b00_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b01_0
+wait_frames 1
+screenshot pl_b01_1
+wait_frames 1
+screenshot pl_b01_2
+wait_frames 1
+screenshot pl_b01_3
+wait_frames 1
+screenshot pl_b01_4
+wait_frames 1
+screenshot pl_b01_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b02_0
+wait_frames 1
+screenshot pl_b02_1
+wait_frames 1
+screenshot pl_b02_2
+wait_frames 1
+screenshot pl_b02_3
+wait_frames 1
+screenshot pl_b02_4
+wait_frames 1
+screenshot pl_b02_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b03_0
+wait_frames 1
+screenshot pl_b03_1
+wait_frames 1
+screenshot pl_b03_2
+wait_frames 1
+screenshot pl_b03_3
+wait_frames 1
+screenshot pl_b03_4
+wait_frames 1
+screenshot pl_b03_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b04_0
+wait_frames 1
+screenshot pl_b04_1
+wait_frames 1
+screenshot pl_b04_2
+wait_frames 1
+screenshot pl_b04_3
+wait_frames 1
+screenshot pl_b04_4
+wait_frames 1
+screenshot pl_b04_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b05_0
+wait_frames 1
+screenshot pl_b05_1
+wait_frames 1
+screenshot pl_b05_2
+wait_frames 1
+screenshot pl_b05_3
+wait_frames 1
+screenshot pl_b05_4
+wait_frames 1
+screenshot pl_b05_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b06_0
+wait_frames 1
+screenshot pl_b06_1
+wait_frames 1
+screenshot pl_b06_2
+wait_frames 1
+screenshot pl_b06_3
+wait_frames 1
+screenshot pl_b06_4
+wait_frames 1
+screenshot pl_b06_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b07_0
+wait_frames 1
+screenshot pl_b07_1
+wait_frames 1
+screenshot pl_b07_2
+wait_frames 1
+screenshot pl_b07_3
+wait_frames 1
+screenshot pl_b07_4
+wait_frames 1
+screenshot pl_b07_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b08_0
+wait_frames 1
+screenshot pl_b08_1
+wait_frames 1
+screenshot pl_b08_2
+wait_frames 1
+screenshot pl_b08_3
+wait_frames 1
+screenshot pl_b08_4
+wait_frames 1
+screenshot pl_b08_5
+wait_frames 1
+wait_frames 594
+screenshot pl_b09_0
+wait_frames 1
+screenshot pl_b09_1
+wait_frames 1
+screenshot pl_b09_2
+wait_frames 1
+screenshot pl_b09_3
+wait_frames 1
+screenshot pl_b09_4
+wait_frames 1
+screenshot pl_b09_5
+wait_frames 1
+log pools: done
+wait_frames 10
+quit

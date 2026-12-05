@@ -375,30 +375,25 @@ class FakeSource final : public rf::c::PlaneSource {
 };
 
 static void TestFeed() {
-  // The feed already converts once per decoded picture (its cache is keyed by the decoder's content id; the row serial only asks when the id changed): 150 decoder flushes (a new id each time),
-  // each shown on 3 screens in the frame (the arena has several screens of one movie): converted must equal the flushes, shared 2 per flush, the bytes equal the old formula's.
+  // S112 MOVIEYUV: the feed converts nothing: it hands the decoder's planes and content id through (the front end uploads each distinct id once and the GPU converts it, rdr_yuv_rgba.comp).
+  // 150 decoder flushes (a new id each time), each asked by 3 screens: every answer is the source's own planes and id, the feed counts them as handed, and it gives no RGBA.
   const int flushes = 150, screens = 3;
   FakeSource src;
   rf::c::YuvScreenFeed feed(&src);
-  bool bytes_same = true;
-  std::vector<uint8_t> ref;
+  bool same = true;
   for (int f = 0; f < flushes; ++f) {
     src.Paint(uint8_t(f + 1)), src.id = uint64_t(f + 1);
     for (int s = 0; s < screens; ++s) {
-      uint32_t w = 0, h = 0;
-      const uint8_t* rgba = nullptr;
-      uint64_t cid = 0;
-      if (!feed.Picture(801 + uint32_t(s), uint32_t(src.id), w, h, rgba, cid) || cid != src.id) { bytes_same = false; continue; }
       rf::c::YuvPlanes pl;
-      uint64_t id2 = 0;
-      src.Planes(0, 0, pl, id2);
-      rf::c::YuvaToRgbaOld(pl, ref);
-      if (ref.size() != size_t(w) * h * 4 || std::memcmp(ref.data(), rgba, ref.size()) != 0) bytes_same = false;
+      uint64_t cid = 0;
+      if (!feed.Planes(801 + uint32_t(s), uint32_t(src.id), pl, cid) || cid != src.id || pl.y != src.y.data() || pl.cb != src.cb.data() || pl.cr != src.cr.data() || pl.w != src.w || pl.h != src.h) same = false;
     }
   }
-  Check(bytes_same, "feed.pictures_equal_the_old_formula_through_the_feed", std::to_string(flushes * screens) + " pictures");
-  Check(feed.converted() == uint64_t(flushes) && feed.shared() == uint64_t(flushes * (screens - 1)), "feed.bar_one_conversion_per_decoded_picture",
-        "converted " + std::to_string((unsigned long long)feed.converted()) + ", shared " + std::to_string((unsigned long long)feed.shared()) + " (RHP.md's 2.24 ms = this one conversion a presented frame, not a cache miss)");
+  Check(same, "feed.planes_handed_through", std::to_string(flushes * screens) + " answers");
+  uint32_t w = 0, h = 0;
+  const uint8_t* rgba = nullptr;
+  Check(feed.handed() == uint64_t(flushes * screens) && !feed.Picture(801, 1, w, h, rgba), "feed.no_cpu_conversion",
+        "handed " + std::to_string((unsigned long long)feed.handed()) + " (no RGBA from the feed: the GPU converts the planes)");
 }
 
 static void TestCensus() {

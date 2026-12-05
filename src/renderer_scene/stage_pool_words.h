@@ -24,6 +24,7 @@ namespace rdr_scene::stage_pool_words {
 inline constexpr uint32_t kPoolSlot = 2;                  // the pool object index in the manager's second list (kLoPool j = 2)
 inline constexpr uint32_t kFirstTrack = 7, kLastTrack = 16;
 inline constexpr float kPageC = 3000.f;   // C = [0x83622180] (an image constant, read once at 0x825BAD18): the sprite's world size = ints x C / 512 (TEN_ADV 3c [C]: 64 px -> 375, 32 px -> 187.5)
+inline constexpr float kDefaultPoolHalf = 64.f * kPageC / 512.f;   // the default sprite (the arena's OWN lightmap00, S112 R100POOLS: 64 texels in every arena that ships it, S112 R100PLACE; none on 28 / 29 / 38 / 39) at its natural size = 375
 inline constexpr uint32_t kPosWord0 = 104, kTintWord0 = 184;   // R + 416 and R + 736, in words; 4 words a track
 inline constexpr uint32_t kMaxRows = 10;                  // the 10 tracks (S103 TNB: track 1 joins; before: the spot + 8 pools)
 
@@ -111,11 +112,11 @@ inline bool Derive(const uint32_t* words, StageLookRow* out, uint32_t& n, const 
     StageLookRow r;
     if (!tracks) {
       if (t == 7) r.kind = kSlSpot, r.flags = kSlfAtEntrant;
-      else r.kind = kSlPool, r.dir[0] = x, r.dir[1] = z, r.dir[2] = 375.f;
+      else r.kind = kSlPool, r.dir[0] = x, r.dir[1] = z, r.dir[2] = kDefaultPoolHalf;
     } else {
       // The game reads keys and sizes ONLY at phase 4 (TEN_ADV 3b); an unresolved key (0, or size 0) draws the default sprite at its natural size (the 64 px pool sprite = 375). A resolved key: half = size int x C / 512.
       const bool keyed = tr->phase4 && tr->key[i] != 0 && tr->w[i] > 0;
-      const float half = keyed && !g_plant_size_ignored ? float(tr->w[i]) * kPageC / 512.f : 375.f;
+      const float half = keyed && !g_plant_size_ignored ? float(tr->w[i]) * kPageC / 512.f : kDefaultPoolHalf;
       if (keyed && tr->key[i] != tr->key[0]) ++ds.keyed_other;   // [U] a keyed track whose sprite is not track 0's: drawn as a pool of its size (the texture is unknown)
       if (keyed && tr->w[i] != tr->h[i]) ++ds.nonsquare;         // the Pool has one half: w is used
       if (tr->phase4 && tr->key[i] != 0 && tr->w[i] <= 0) ++ds.disk_size_unknown;

@@ -21,8 +21,13 @@
   covers, posts and desk. If one is still wrong for you, please send a report (launcher: Report a problem).
 - v0.5.2 changes made from the game's code and not yet seen in the game by me: clicking or tapping LT / RT on the letter strip, the
   invisible wrestler after Superstar Threads / Create a Superstar, and the attire rename button on the phone's importer.
-- Logos past the old limit (new in v0.5.2) live in a small file next to the superstar's save: opened on an older version, or with that
-  file missing, the superstar keeps only the logos the console could hold.
+- Logos past the old limit (Create a Superstar since v0.5.2; Create a Championship and Create an Arena since v0.5.3) live in a small file of
+  mine next to your saves: opened on an older version, or with that file missing, the superstar, title or arena keeps only the logos the
+  console could hold (an older version may crash on such a save). The championship and arena lifts are built from the game's code and not
+  seen in game yet. A superstar that already lost an extra logo to v0.5.2's mix-up keeps the other superstar's until you re-apply it.
+- v0.5.3 changes made from the game's code and tested outside the game, not seen in game by me yet: the Universe logo pickers and the
+  Superstar Threads crowd signs past logo 20, REMOVE / DELETE for imported superstars, and the 120 fps big-screen fix. Not seen on a phone
+  that uses it: the ASTC texture conversion (phones without BC textures, many Mali and older Adreno).
 - Custom titantrons: big screen only. On phones, v0.5.1's decoder fix (10-bit and HDR videos) is not seen on a phone yet; a video without a frame-rate tag plays at 29.97 pictures a second, and a video's rotation tag is not applied (on PC either). A removed custom titantron cannot be brought back from the launcher.
 - Alphabetical order (every select-screen tab and the full-screen superstar pickers new in v0.5.0): LT / RT jump by letter instead of their old use there; to get the old use back, add `--wwe2k14_letter_jump=false` in Settings -> Advanced (extra flags). The letter strip beside the full-screen pickers (Create a Move-set and the others) is placed from the screen's layout and not seen in game yet; the Universe team list (CUSTOMIZE) stays in the game's order; the CHANGE PARTICIPANTS list of a Royal Rumble has no letter box. The letter strip takes clicks and taps since v0.5.2 (built from the game's code, not seen in game yet).
 - A crash in the Move-set editor was reported to me; I could not make it happen. If it happens to you, please send a report (launcher: Report a problem).
@@ -69,15 +74,17 @@
 - Menu touch on phones (new in v0.5.0, on by default): checked on my own phone only. The virtual gamepad hides on menus; the icon in the
   bottom-right corner brings it back. If a menu ever stops answering your taps, bring the pad back with that icon and please send a report.
 - 100 logo slots (new in v0.5.0): the first time the game grows your logo file it keeps a backup of the 20-slot file. Going back to an older
-  version with a 100-slot logo file can crash at start: restore the "before 100 logo slots" backup if you do. Superstar Threads' crowd-sign
-  page shows logos 1 to 20 only. The Championship and Arena logo pickers past slot 20 have not been seen yet.
+  version with a 100-slot logo file can crash at start: restore the "before 100 logo slots" backup if you do. Since v0.5.3 the Universe
+  pickers and Superstar Threads' crowd signs reach all 100 (not seen in game yet).
 - The 512 MB memory layout is gone by default (v0.5.0): checked on PC, not yet on a phone. If the game misbehaves with very large mods, add
   `--wwe2k14_mem_unbound=false` in Settings -> Advanced (extra flags) to get the console's layout back, and please send a report.
-- Phones (v0.5.0): your saves, mods and user files move to a WWE 2K14 folder in Downloads (or a folder you pick) on the first start of this
-  version. Checked on my own phone; to be safe, keep a copy of your saves before updating, and send a report if anything is missing afterwards.
-- Phones with Mali graphics (Mali-G610, realme / MediaTek Mali-G57): a black screen from boot on graphics drivers r38 to r44. v0.5.2.1 sets
-  the drawing state the way v0.4.5 did on every Mali phone (Arm's own recommended way); not confirmed on such a phone yet. If it
-  still happens, please send the report zip (it records the screen setup).
+- Phones (v0.5.3): the app no longer asks for access to all your files. Your saves, mods and user files live in the app's own folder, shown
+  as WWE 2K14 in your phone's file picker; on the first start a screen asks you to pick your old Downloads/WWE 2K14 folder once and copies it
+  (the old folder is left as it was). Some phone makers' own file managers may not list WWE 2K14: use the system file picker (any app's
+  "choose a file"). Checked on my own phone; keep a copy of your saves before updating, and send a report if anything is missing afterwards.
+  On phones, DELETE (imported superstars, and REMOVE in the Arena Viewer's mods) deletes the file for good.
+- Phones with Mali graphics: the black screen from boot on graphics drivers r38 to r44 is fixed in v0.5.2.1 (confirmed by a Mali-G610 player).
+  If any Mali phone is still black for you, please send the report zip (it records the screen setup).
 - Typing on the PC keyboard into the game's name fields was tested in the championship name; other fields use the
   same on-screen keyboard. Keyboard layouts other than US English type what their keys show, but only the characters
   the game's on-screen keyboard has.

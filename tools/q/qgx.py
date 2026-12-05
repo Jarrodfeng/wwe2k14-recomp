@@ -2,7 +2,8 @@ r"""q game extras (S105 lane QG): five small answers the game-side index lacked.
 
     py tools/q/q.py switch FUNC [--limit N]        the full case -> target table of every jump-table switch in FUNC, with the
                                                    `li` constants / stores of constants / calls inside each case body
-                                                   (`q decomp FUNC --cases` = the same)
+                                                   (`q decomp FUNC --cases` = the same); then every counter-chain switch
+                                                   (`mtctr` + bdzf / bdz / bdnz / bne run): case value -> target (tools/q/qswitch.py)
     py tools/q/q.py text ID [--lang N] [--all]     text id -> string, from the game's own string tables (pac\string.pac,
                                                    docs/formats/string_pac.md)
     py tools/q/q.py csdt [ERA [KEY]] [--lang L]    the evtdata.pac /CSDT caption tables (docs/formats/evtdata_csdt.md): the
@@ -324,10 +325,15 @@ def switch_main(argv, con, resolve):
     if note:
         print('(%s)' % note)
     r = cmd_switch(con, addr, a.limit)
+    import qswitch      # S112 QSWITCH: the counter-chain switches (mtctr + bdzf / bdz / bdnz run), after the jump tables
+    cs = qswitch.for_addr(con, addr)
     if a.json:
-        print(json.dumps(r, indent=1))
+        print(json.dumps(dict(r, counter=qswitch.to_json(cs, addr)), indent=1))
     else:
-        print_switch(r, a.limit)
+        if r['switches'] or not cs:
+            print_switch(r, a.limit)
+        if cs or not r['switches']:
+            qswitch.print_counter(r['func'], addr, cs)
     return 0
 
 

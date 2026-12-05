@@ -94,6 +94,7 @@ NOT_CACHE = {
     'qfieldpass.py': 'S112: reads the indexes read-only; writes sheets to the caller\'s --out and the library store db\\fields\\NAME.json (a store, rebuilt by --store)',
     'qheldback.py': 'S112: reads the indexes read-only; writes the frozen held-back set tools\\q\\heldback_s112.json (a record, never rebuilt)',
     'qhitrate.py': 'S112: reads the indexes read-only; writes the caller\'s --json report',
+    'qreadcheck.py': 'S112 READCHECK: reads the indexes read-only (fields.s2.db mode=ro, the branches store); writes the --all-pages report out\\readcheck\\PREFIX.json (or --out), never read back',
 }
 WRITE = re.compile(r'pickle\.dump|json\.dump\(|sqlite3\.connect\((?![^\n]*mode=ro)|gzip\.open\(.*[\'"]w|open\((?!os\.devnull)[^)]*[\'"]w[bt]?[\'"]')
 INDEX_TOK = re.compile(r"harness['\"]\s*,\s*['\"]index|\bIDX\b|INDEX_DIR|CACHE_DIR|\bidx_dir\b|index_db_dir")

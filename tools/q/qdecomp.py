@@ -926,6 +926,9 @@ def do_bctr(c, ins):
 
 def do_cond(c, ins):
     text, neg, struct_ = cond_of(c, ins.mn, ins.ops)
+    if ins.mn.startswith('bd'):     # S112 QSWITCH: a counter-chain branch reads as its case values (tools/q/qswitch.py decomp_cond)
+        import qswitch
+        text, neg, struct_ = qswitch.decomp_cond(c, ins, (text, neg, struct_))
     mn = ins.mn.rstrip('+-')
     t = branch_target(ins)
     if mn.endswith('lr') and mn != 'blr':
@@ -1111,6 +1114,8 @@ def render_func(fn, db_head, listing_name, first_line):
         hdr = f'{pad}@{b.start:08X}  [listing :{b.line}]' + (f'  (loop head; back edge from {", ".join(f"@{p:08X}" for p in back)})' if back else '')
         out_lines.append(hdr)
         out_lines.append(qdecomp_phi.slot(b.start, pad))    # the join values this block defines (filled by the audit)
+        import qswitch      # S112 QSWITCH: `; [case] X == k` under a block only one switch case reaches (tools/q/qswitch.py block_notes)
+        out_lines.extend(qswitch.block_notes(fn, b.start, pad))
         for e in b.events:
             if e['k'] == 'RET' and e.get('cond') is None and False:
                 continue
@@ -1231,7 +1236,7 @@ def _lookup(con, addr):
 
 
 _CODE_SHA = []
-CODE_FILES = ('qdecomp.py', 'qdecomp_phi.py')      # what _code_sha hashes (qslice_cache.maybe_prune hashes the same files of every checkout)
+CODE_FILES = ('qdecomp.py', 'qdecomp_phi.py', 'qswitch.py')      # what _code_sha hashes (qslice_cache.maybe_prune hashes the same files of every checkout)
 
 
 def _code_sha():
@@ -1466,5 +1471,13 @@ def main(argv, con, resolve):
     addr, note = resolve(con, a.func)
     if note:
         print(f'({note})')
-    print(run(con, addr, a))
+    import qcallgloss
+    out = run(con, addr, a)
+    if not a.json:
+        import qsubthis
+        out = qsubthis.after_header(out, addr)      # S112 SUBTHIS: a sub-object's slot function says where its this points
+        import qretgloss
+        out = qretgloss.annotate(out, addr)      # S112 RETGLOSS: what a constant-return callee returns and when
+    import qindexfold      # S112 INDEXFOLD: shifted indexed addresses folded, printed text only
+    print(out if a.json else qindexfold.fold(qcallgloss.gloss(out)))      # S112 ALLOCGLOSS: printed text only; run's text stays bare for the tools that parse it
     return 0

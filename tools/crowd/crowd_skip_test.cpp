@@ -2,7 +2,8 @@
 // binder and the game-side hooks include), on a fake guest memory laid out as sub_8250BAF0 lays out the manager. No game, no SDK, no GPU.
 //   crowd_skip_test.exe            -> checks the shipped logic; exit 0 = all pass
 //   crowd_skip_test.exe --plant N  -> the same checks against a deliberately wrong policy N (a positive control): must exit 1
-// Plants: ignore_kept, ignore_stale, drop_trigger, ignore_reads, card_without_ours, no_clean_wait, wrong_ring, unknown_group_skips, scene_crowd_open, stale_map, ignore_census.
+// Plants: ignore_kept, ignore_stale, drop_trigger, ignore_reads, card_without_ours, no_clean_wait, wrong_ring, unknown_group_skips, scene_crowd_open, stale_map, ignore_census,
+// stream_free_waits (S112 CROWDSKIP: the stream-free decision still waits on the gate).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -97,6 +98,19 @@ int main(int argc, char** argv) {
     CHECK(!Drop(d, false, true, false, t0), "no report: a card draw must be recorded");
     const Mem m = BuildManager(0);
     CHECK(!Skip(m, BufferOf(5, 0), t0), "no report: the skin loop must run");
+  }
+
+  // 1b. S112 CROWDSKIP: the stream-free build has no binder, so no report ever comes: it skips a known group's loop without the gate and whatever the
+  // floor getter read; an unknown buffer and an off switch still run the loop.
+  {
+    const Mem m = BuildManager(0);
+    cs::InvalidateMap();
+    const bool sf = !Plant("stream_free_waits");
+    CHECK(cs::SkipSkin(m, kManager, BufferOf(5, 0), true, t0, sf), "stream-free: no report, the skin loop is skipped");
+    cs::g_reads.NoteRead(6, t0);
+    CHECK(cs::SkipSkin(m, kManager, BufferOf(6, 0), true, t0, sf), "stream-free: a group the floor getter read is skipped too");
+    CHECK(!cs::SkipSkin(m, kManager, 0x7FFFFFF0u, true, t0, sf), "stream-free: an unknown buffer's skin loop runs");
+    CHECK(!cs::SkipSkin(m, kManager, BufferOf(5, 0), false, t0, sf), "stream-free: switch off, the loop runs");
   }
 
   // 2. Frames in which ours drew with nothing kept: the third makes it proven.

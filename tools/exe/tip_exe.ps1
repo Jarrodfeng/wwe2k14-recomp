@@ -7,7 +7,7 @@
 # tools\scene\build_rig.ps1 in the main checkout) is rebuilt when src / tools\scene differ from its stamp's commit, unless the main checkout has uncommitted
 # edits there (said, not built). HEAD moving meanwhile = one more pass. No runner handle: two callers of the same tip-<c9> meet in lane_exe's BUILD hold, and
 # the second finds the folder built (lane_exe.ps1 "B2" re-judge after the hold; the folder is published by rename).
-# It waits for the admission queue's own bound (180 s) and lane_exe's lock wait; the last line is TIP_EXE <path> on success.
+# It waits for lane_exe's lock wait (the build share answers at once: S112 ADMITSTALL); the last line is TIP_EXE <path> on success.
 # Every event: a line in out\exe\tip.log. Exit: 0 ok, 2 bad arguments, 4 BUILD lock not free, 5 build failed, 6 refused, 75 not admitted.
 # Test hooks: -Main (a fake checkout), -LaneExe / -RigBuild (stubs), -NoRig.
 param([string]$Preset = 'win-amd64-release-off', [int]$Jobs = 10,

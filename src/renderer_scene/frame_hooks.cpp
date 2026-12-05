@@ -12,6 +12,7 @@
 namespace rdr_scene {
 
 FrameHooks::~FrameHooks() {
+  if (cache_) cache_->SetOnRelease(nullptr);   // S112 RELEASEFULL: the cache outlives the hooks (LiveSceneDraw resets the hooks first; frame_rig's hooks are declared after its cache)
   for (auto& kv : particle_images_)
     if (kv.second != rdr::kNoImage) renderer_.DestroyImage(kv.second);
 }
@@ -48,6 +49,9 @@ FrameHooks::FrameHooks(rdr::Renderer& renderer, rf::ModelCache& cache, const Fra
     maps_->SetGuestPredicate([c](uint32_t asset) { return c->IsGuestCaster(int(asset)); });   // S103 CS1B
     maps_->SetFaults(options_.maps_faults);   // S103 E3
     maps_->SetPropProvider([c](uint32_t asset, uint32_t& serial) -> const assets::Model* { return c->PropCpuModel(int(asset), serial); });   // S103 MBC
+    // S112 RELEASEFULL: a released id's caster geometry goes before the front-end can reuse the id (CasterOf's pointer compare cannot tell a reused id's new CPU copy at the freed copy's address)
+    cache_ = c;
+    c->SetOnRelease([m = maps_.get()](int id) { m->ForgetAsset(uint32_t(id)); });
   }
   // particle textures: the lookup is set per frame in AttachFrameHooks (it reads the record's asset table); until then the hook's white stand-in is used and counted as no_texture
   if (options_.particles) {

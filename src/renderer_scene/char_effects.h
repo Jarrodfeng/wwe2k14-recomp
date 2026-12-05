@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../assets/asset_model.h"
+#include "field_id.h"   // S112 FIELDID: FieldKey
 
 namespace rdr_scene {
 
@@ -144,5 +145,7 @@ struct CharCtx {
 // S103 L7: how many key-light resolves rotated a record key light (view space), and how many of those had |d.x| > 1e-3 (the right-axis sign is only testable with those)
 void KeyLightCensus(uint64_t& resolves, uint64_t& with_x);
 bool ResolveChar(const std::string& name, uint32_t vec4s, const CharCtx& c, float* out);
+// S112 FIELDID: the same resolver by the field's id (front_end.cpp's kept blocks: the id is fixed once per variant). The by-name form above is FieldKey::Of(name) then this.
+bool ResolveChar(FieldKey name, uint32_t vec4s, const CharCtx& c, float* out);
 
 }  // namespace rdr_scene

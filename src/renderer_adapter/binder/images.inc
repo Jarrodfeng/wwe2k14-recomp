@@ -69,7 +69,7 @@
         pl_target_ids_.insert(record.id);
       }
       pc_storage_ids_.erase(record.id);
-      if (PreLightCubeShape(record) && (rdr_sw::BoolOr(rdr_sw::kPrelightCompute, prelight_compute::g_fview.load(std::memory_order_relaxed)) || prelight_compute::g_storage_always.load(std::memory_order_relaxed)) && renderer_.compute_supported() && renderer_.StorageTargetable(desc.format)) {   // S102 L1b: a light cube the compute dispatch writes needs storage usage (made so only while the switch is on at the time the image is made; the planner counts the rest)
+      if (PreLightCubeShape(record) && (rdr_sw::BoolOr(rdr_sw::kPrelightCompute, prelight_compute::g_fview.load(std::memory_order_relaxed)) || prelight_compute::g_storage_always.load(std::memory_order_relaxed)) && PreLightComputeReady() && renderer_.StorageTargetable(desc.format)) {   // S102 L1b: a light cube the compute dispatch writes needs storage usage (made so only while the switch is on at the time the image is made; the planner counts the rest). S112 RCOMPUTE2: and only once the binder's programs are made
         desc.usage = uint8_t(desc.usage | rdr::kUsageStorage);
         pc_storage_ids_.insert(record.id);
       }

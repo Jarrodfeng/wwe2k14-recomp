@@ -47,6 +47,7 @@ inline constexpr uint32_t kTitanGlobal = 0x8392477C;   // [C q addr] the titan m
 inline constexpr uint32_t kTitanController = 16;       // T + 16 [C sub_827F9D88 0x827F9D9C `lwz r4,16(r4)`]
 inline constexpr uint32_t kTitanSlotOfChannel = 32;    // T + 84 ch + 32 [C 0x827F9DBC-0x827F9DC4]
 inline constexpr uint32_t kTitanStride = 84;
+inline constexpr uint32_t kTitanState = 72;            // T + 84 i + 72: titan record i's state 0..16 [C sub_827FA070 / sub_827F9B68 read word +72 of record i]
 inline constexpr uint32_t kChannels = 6;               // sub_827F9D88 accepts 0 <= ch < 6 (0x827F9DB0-0x827F9DB8)
 inline constexpr uint32_t kCtrlSlots = 6;              // sub_827E0018 walks 6 slot records (r27 = 6)
 inline constexpr uint32_t kCtrlRecords = 2144, kCtrlStride = 32, kRecState = 4, kRecMovie = 28;   // [C sub_827DFEB8 0x827DFEB8-0x827DFED0, sub_827E0018 0x827E004C]
@@ -60,7 +61,8 @@ inline constexpr uint32_t kRing = 4;                   // frames kept per set: t
 inline constexpr size_t kMaxSets = 12;                 // display sets kept (review F3)
 // S103 E7: no display-set flush of ANY set for this many guest frames = the game plays no movie (a decoded frame flushes every video frame): see PlaneStore::Idle.
 inline constexpr uint64_t kIdleFlushFrames = 60;
-inline constexpr uint64_t kStaleFrames = 90;           // a set with no flush for this many guest frames emits no row and answers no picture, so the screen's texture FREEZES on its last picture (nothing is uploaded; the movie ended / was closed)
+// Memory only: a display set no bound channel resolves to and nobody flushed for this many guest frames is dropped (Prune). Whether a screen SHOWS its movie is the game's titan state (TitanShowsMovie), never a frame age.
+inline constexpr uint64_t kPruneFrames = 90;
 
 // Planted faults (offline unit only; the live path never sets them). Each makes one thing wrong and must fail the check that names it.
 struct Plants {
@@ -76,6 +78,7 @@ struct Plants {
   bool ignore_pitch = false;    // rows read as if pitch == width
   bool stale_screen_pic = false; // S103 SCN twin: every flush after a set's FIRST copy is dropped (the picture never refreshes: run 38's static 805)
   bool header_chroma = false;   // S103 P4: copy the chroma planes at the set header's own size (+140 / +144: a 1280x280 movie has 640x144 chroma textures, the decoder pads to 16 rows) instead of (w+1)/2 x (h+1)/2; the movie draw's uv spans the WHOLE plane texture, so a 140-row copy would rescale the chroma. Default false: the stage screens' conversion expects (w+1)/2 x (h+1)/2
+  bool ignore_titan_state = false;   // S112 FREEZETRON twin: every bound channel counts as shown, whatever its titan record's state (a released movie keeps its row instead of going to the grab)
 };
 
 // One decoded frame, copied (packed rows). cb / cr are (w+1)/2 x (h+1)/2.
@@ -92,7 +95,7 @@ struct Frame {
 
 struct StoreCensus {
   uint64_t flushes = 0, copied = 0, bytes = 0, sets_seen = 0, bad_layout = 0, unreadable = 0, unbound_skipped = 0, resolved_none = 0;
-  uint64_t asked = 0, answered = 0, serial_exact = 0, serial_newest = 0, stale = 0, no_frame = 0, non_movie = 0, toggle_mismatch = 0, pruned = 0, wrong_size_skipped = 0, no_stage_skipped = 0, rows_wrong_size = 0;
+  uint64_t asked = 0, answered = 0, serial_exact = 0, serial_newest = 0, no_frame = 0, non_movie = 0, toggle_mismatch = 0, pruned = 0, wrong_size_skipped = 0, no_stage_skipped = 0, rows_wrong_size = 0;
 };
 
 // The mapping screen key (800-809) -> titan channel (0..5) with the picture size the key's texture expects. Text form "803:0@320x320,805:2@256x128" (the size is optional: no size = any).
@@ -247,6 +250,7 @@ class PlaneStore {
   Plants plants;
   ScreenBinding binding;
   bool (*stage_live)() = nullptr;   // review C1: null = always (the unit); the glue sets StageFx().Stage() != 0
+  ReadFn titan_read = nullptr;      // S112 FREEZETRON: the guest reader Rows uses for the game's titan state (TitanShowsMovie), at the latch; the glue sets ReadBase in Register before it installs the rows provider. Null = no movie shown (no rows)
 
   // Channel -> display set, by the chain above. 0 = unresolved (no manager, channel unopened, not ready).
   static uint32_t SetOfChannel(ReadFn read, uint32_t channel, const Plants& pl, uint32_t* movie_out = nullptr, bool* non_movie = nullptr) {
@@ -267,6 +271,23 @@ class PlaneStore {
     if (!stagefx::ReadWord(read, movie + kMovieDisplaySet, set) || set < 0x10000) return 0;
     if (movie_out) *movie_out = movie;
     return set;
+  }
+
+  // S112 FREEZETRON [C sub_8276A928 +14..+68]: whether the game draws screen channel `channel`'s movie (else the frame grab). No titan manager ([0x8392477C] == 0) = the grab. The titan record is the
+  // FIRST of records 0..5 whose word +32 equals the channel (sub_827FA158; none = the grab); its state +72 in {5 playing, 10 / 11 seeking} (sub_827FA070) or {8 / 9 pausing / paused} (sub_827F9B68)
+  // draws the movie, any other state the grab. No frame-age test: a paused or held movie keeps its last frame (the post-match freeze frame), a released one (15 / 16 / 0) goes to the grab at once.
+  // A word that does not read (the manager being rebuilt) counts as no movie, as no reader does (the unit's stores that never set one).
+  static bool TitanShowsMovie(ReadFn read, uint32_t channel) {
+    uint32_t t = 0;
+    if (!read || !stagefx::ReadWord(read, kTitanGlobal, t) || t < 0x10000) return false;
+    for (uint32_t i = 0; i < kChannels; ++i) {
+      uint32_t id = 0, state = 0;
+      if (!stagefx::ReadWord(read, t + kTitanStride * i + kTitanSlotOfChannel, id)) return false;
+      if (id != channel) continue;
+      if (!stagefx::ReadWord(read, t + kTitanStride * i + kTitanState, state)) return false;
+      return state == 5 || state == 10 || state == 11 || state == 8 || state == 9;
+    }
+    return false;
   }
 
   // The flush of display set `set` at guest frame `gf`: copy its display buffer if some bound channel resolves to it. Returns true when a frame was stored.
@@ -340,7 +361,8 @@ class PlaneStore {
     return true;
   }
 
-  // The frame screen `key` shows for row serial `serial` (low 32 bits of a frame id): the exact one if still held, else the newest. null = unbound / no frame / stale.
+  // The frame screen `key` shows for row serial `serial` (low 32 bits of a frame id): the exact one if still held, else the newest. null = unbound / no frame / wrong size. Whether the screen shows a
+  // movie at all is decided at the latch (Rows: the game's titan state); a row's serial is answered here whatever its age.
   std::shared_ptr<const Frame> Find(ReadFn read, uint32_t key, uint32_t serial, uint64_t gf_now) {
     int ch = binding.ChannelOf(key);
     if (ch < 0 && plants.unbound_falls_back)
@@ -352,11 +374,6 @@ class PlaneStore {
     Slot* s = set ? FindSlot(set) : nullptr;
     if (!s || !s->latest) {
       ++c_.no_frame;
-      return nullptr;
-    }
-    // render-clock: lookup - [U] screen stale by guest-frame gap; the game's movie ended state is not looked up yet
-    if (gf_now > s->latest->guest_frame + kStaleFrames) {
-      ++c_.stale;
       return nullptr;
     }
     uint32_t ew = 0, eh = 0;
@@ -372,17 +389,18 @@ class PlaneStore {
     return Materialise(read, s->latest);
   }
 
-  // The rows the latch emits: every bound key whose set holds a fresh frame, its newest serial and size. Never reads guest memory itself when the cache holds the channel's set.
+  // The rows the latch emits: every bound key whose channel the game shows a movie on (TitanShowsMovie, through titan_read) and whose set holds a frame, its newest serial and size. The set comes from
+  // the channel -> set cache (the flushes fill it).
   size_t Rows(ReadFn read, uint64_t gf_now, uint16_t* keys, uint32_t* serials, uint32_t* ws, uint32_t* hs, size_t cap) {
     size_t n = 0;
     for (uint32_t key = 800; key <= 809 && n < cap; ++key) {
       const int ch = binding.ChannelOf(key);
       if (ch < 0) continue;
+      const bool shows = plants.ignore_titan_state || TitanShowsMovie(titan_read, uint32_t(ch));   // S112 FREEZETRON: the game's own test (guest read at the latch, outside the lock)
       std::lock_guard<std::mutex> lk(m_);
       const uint32_t set = SetOfChannelCached(read, uint32_t(ch));
       Slot* s = set ? FindSlot(set) : nullptr;
-      // render-clock: lookup - [U] screen stale by guest-frame gap; the game's movie ended state is not looked up yet
-      if (!s || !s->latest || gf_now > s->latest->guest_frame + kStaleFrames) {
+      if (!shows || !s || !s->latest) {
         ++rows_no_frame_;
         ++key_no_frame_[key - 800];
         continue;
@@ -482,7 +500,7 @@ class PlaneStore {
     }
     return std::make_shared<Frame>();
   }
-  // Drop sets nobody can show any more: no flush for kStaleFrames and not a bound channel's set; at most kMaxSets kept (the oldest go first) (review F3). Caller holds m_.
+  // Drop sets nobody can show any more: no flush for kPruneFrames and not a bound channel's set; at most kMaxSets kept (the oldest go first) (review F3). Caller holds m_.
   void Prune(uint64_t gf) {
     auto bound = [&](uint32_t set) {
       for (uint32_t c = 0; c < kChannels; ++c)
@@ -490,8 +508,8 @@ class PlaneStore {
       return false;
     };
     for (size_t i = 0; i < slots_.size();) {
-      // render-clock: lookup - [U] screen stale by guest-frame gap; the game's movie ended state is not looked up yet
-      const bool dead = !slots_[i].latest || (slots_[i].latest->guest_frame + kStaleFrames < gf && !bound(slots_[i].set));
+      // render-clock: lookup - drop an unbound set nobody flushed lately (memory only, never what a screen shows)
+      const bool dead = !slots_[i].latest || (slots_[i].latest->guest_frame + kPruneFrames < gf && !bound(slots_[i].set));
       if (dead) slots_.erase(slots_.begin() + long(i)), ++c_.pruned;
       else ++i;
     }

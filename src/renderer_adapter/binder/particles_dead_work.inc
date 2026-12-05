@@ -204,7 +204,7 @@
   std::string PreLightAnalyticReport() const { return pa_planner_.Report(); }   // S102 lane L1
   const prelight_analytic::Census& prelight_analytic_census() const { return pa_planner_.census; }
   std::string PreLightReport() const { return pl_planner_.Report(); }   // S102 lane C1
-  std::string PreLightComputeReport() const { return pc_planner_.Report(); }   // S102 lane L1b
+  std::string PreLightComputeReport() const { return pc_planner_.Report(renderer_.KeyedComputeRecords()); }   // S102 lane L1b (S112 RCOMPUTE2 review: the table steps the renderer recorded; the direction table is the only keyed compute step)
   const prelight_layered::Census& prelight_census() const { return pl_planner_.census; }
   std::string FrameCutsReport() const { return frame_cuts_.Report(frame_cuts_blit_, frame_cuts_restore_); }   // S102 lane G11
   std::string FrameRoundTripReport() const {   // S102 R18-B1

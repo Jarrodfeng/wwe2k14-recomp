@@ -1,9 +1,9 @@
 # S106 lane C5: "alone" for the run lock (docs\research\s106\C5.md, docs\harness\runlock.md "Alone"). Dot-sourced by tools\runlock.ps1; it only defines functions.
 #
 # `-Alone` = EXCLUSIVE (no other game, no run-lock build) + a PAUSE FILE (<run lock dir>\alone.lock: byte 0 locked by this process, a JSON record
-# {pid, pid_start, token, name, since, until} from byte 1) that the compile queue (tools\admit: admit.exe, admit_py.py, Admit.ps1) honours: while the pause
-# is held admit grants nothing, the forced path included, and paused time does not count toward a caller's timeout. The holder then DRAINS: it waits (at most
-# -AloneDrainSeconds, default 300) until nothing else runs: no wwe2k14 process, no run-lock build slot, no live admit slot, no compiler process, none of them
+# {pid, pid_start, token, name, since, until} from byte 1) that the build share (tools\admit\Admit.ps1 Request-BuildParallel, admit_py.py hold) honours: a
+# build or pool that starts while the pause is live waits until it ends (S112 ADMITSTALL: no queue, no admit.exe). The holder then DRAINS: it waits (at most
+# -AloneDrainSeconds, default 300) until nothing else runs: no wwe2k14 process, no run-lock build slot, no compiler process, none of them
 # in the holder's own process tree. At the limit it releases everything and refuses (exit 3, the recipe's BLOCKED-ALONE). While the run lasts a sampler (a
 # runspace thread of this process: it dies with the process) looks every 2 s and notes anything it sees; the end line says `held` or `broken`.
 # Crash: the OS frees the pause when the holder dies; the EXCLUSIVE record goes stale and the next taker takes it over. Nothing needs cleaning.
@@ -12,7 +12,7 @@
 #   alone: yes (games 0, compiles 0, since 19:50:06; waited 78 s for games and run-lock holders, 0 s for compiles)
 #   alone: held (games 0, compiles 0, 19:50:06-19:51:11, 33 samples)
 #   alone: broken at 19:50:40 (clang++.exe pid 1234, seen 19:50:40-19:50:52): readout not judged
-#   alone: NO after 300 s (games 0; compiles 6: admit cc.tool.0 pid 10836 for pid 12772 'hold for pid 12772', clang++.exe x3): not run
+#   alone: NO after 300 s (games 0; compiles 4: run-lock build slot 'build.ps1 rel' pid 10836, clang++.exe x3): not run
 
 function Get-RunLockAloneFilePath {
     if ($env:WWE_ALONE_FILE) { return $env:WWE_ALONE_FILE }
@@ -20,7 +20,7 @@ function Get-RunLockAloneFilePath {
 }
 
 # The busy test, one scan. Self-contained on purpose (it runs inside the sampler's runspace too): everything comes in through $Cfg
-# (HolderPids, GameNames, CompilerNames, BuildFiles, AdmitDirs). -> @{ Games; Compiles; Items = @(@{ Kind; Text; Key }) }; Items empty = alone.
+# (HolderPids, GameNames, CompilerNames, BuildFiles). -> @{ Games; Compiles; Items = @(@{ Kind; Text; Key }) }; Items empty = alone.
 function Get-RunLockAloneBusy {
     param([hashtable]$Cfg)
     $items = New-Object System.Collections.Generic.List[object]
@@ -80,47 +80,13 @@ function Get-RunLockAloneBusy {
         if (& $own ([int]$rec.pid)) { continue }
         $items.Add(@{ Kind = 'build'; Text = "run-lock build slot '$($rec.name)' pid $($rec.pid)"; Key = "build:$($rec.pid)" })
     }
-    # a live admit slot: byte 0 locked (FileStream.Lock = the same Win32 lock admit.exe and python's msvcrt take); the record from byte 1
-    foreach ($ad in @($Cfg.AdmitDirs)) {
-        if (-not $ad -or -not [System.IO.Directory]::Exists($ad)) { continue }
-        foreach ($f in [System.IO.Directory]::GetFiles($ad)) {
-            $leaf = [System.IO.Path]::GetFileName($f)
-            if ($leaf -notmatch '^[A-Za-z0-9_.-]+\.\d{1,3}$') { continue }
-            $live = $false; $raw = ''
-            $fs = $null
-            try {
-                $fs = [System.IO.FileStream]::new($f, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite, 1)
-                try { $fs.Lock(0, 1); $fs.Unlock(0, 1) }
-                catch [System.IO.IOException] {
-                    $live = $true
-                    try { $fs.Position = 1; $buf = New-Object byte[] 4096; $n = $fs.Read($buf, 0, 4096); if ($n -gt 0) { $raw = [System.Text.Encoding]::UTF8.GetString($buf, 0, $n) } } catch { }
-                }
-            } catch [System.IO.FileNotFoundException] { } catch [System.IO.DirectoryNotFoundException] { } catch { $live = $true }   # opened without sharing: someone has it
-            finally { if ($fs) { $fs.Dispose() } }
-            if (-not $live) { continue }
-            $rec = $null
-            if ($raw) { try { $rec = $raw | ConvertFrom-Json } catch { } }
-            if ($rec) {
-                $mine = $false
-                foreach ($id in @($rec.pid, $rec.parent, $rec.for_pid)) { if ($id -and (& $own ([int]$id))) { $mine = $true } }
-                if ($mine) { continue }
-            }
-            $what = "admit $leaf"
-            if ($rec) {
-                $what += " pid $($rec.pid)"
-                if ($rec.for_pid) { $what += " for pid $($rec.for_pid)" }
-                $lab = if ($rec.prog) { $rec.prog } elseif ($rec.check) { $rec.check } else { '' }
-                if ($lab) { $what += " '$lab'" }
-            }
-            $items.Add(@{ Kind = 'admit'; Text = $what; Key = "admit:$leaf" })
-        }
-    }
+    # (S112 ADMITSTALL: no admit slots any more: a build outside the run lock is seen by its compiler processes, CompilerNames above)
     $cc = 0
     foreach ($i in $items) { if ($i.Kind -ne 'game') { $cc++ } }
     return @{ Games = $games; Compiles = $cc; Items = $items.ToArray() }
 }
 
-# "clang++.exe x3, admit cc.tool.0 pid 10836 ..." (compilers of one name grouped)
+# "run-lock build slot 'X' pid 10836, clang++.exe x3" (compilers of one name grouped)
 function Format-RunLockAloneItems($Items) {
     $parts = @()
     $cc = @{}
@@ -153,9 +119,8 @@ function Get-RunLockAloneAncestors([int]$Id) {
 }
 
 function New-RunLockAloneCfg($HolderPids) {
-    $admit = if ($env:WWE_ADMIT_DIR) { $env:WWE_ADMIT_DIR } else { Join-Path (Split-Path $script:RunLockDir -Parent) 'admit' }
-    @{ HolderPids = @($HolderPids); AncestorPids = @(Get-RunLockAloneAncestors $PID); OwnCache = [hashtable]::Synchronized(@{}); AdmitDir0 = $admit; GameNames = @($script:RunLockGameNames); CompilerNames = @($script:RunLockCompilerNames)
-       BuildFiles = @(1..$script:RunLockMaxBuild | ForEach-Object { Get-RunLockBuildFile $_ }); AdmitDirs = @($admit) }
+    @{ HolderPids = @($HolderPids); AncestorPids = @(Get-RunLockAloneAncestors $PID); OwnCache = [hashtable]::Synchronized(@{}); GameNames = @($script:RunLockGameNames); CompilerNames = @($script:RunLockCompilerNames)
+       BuildFiles = @(1..$script:RunLockMaxBuild | ForEach-Object { Get-RunLockBuildFile $_ }) }
 }
 
 # The sampler: a runspace thread of THIS process (it ends with it). Every $IntervalMs it scans and keeps what it saw in the synchronized $State.
@@ -195,7 +160,7 @@ while (-not $State.Stop) {
 }
 '@
 
-# S106 C5FF N3: the planted-fault hooks (WWE_ALONE_TEST) are honoured only with WWE_ADMIT_TEST=1, as admit.exe gates its plants on its test mode
+# S106 C5FF N3: the planted-fault hooks (WWE_ALONE_TEST) are honoured only with WWE_ADMIT_TEST=1 (tools\harness\alone_selftest.ps1 sets it), never by a stray variable alone
 function Get-RunLockAloneTestHook { if ("$($env:WWE_ADMIT_TEST)" -eq '1') { return "$($env:WWE_ALONE_TEST)" } return '' }
 
 function Test-RunLockAloneHeldBy([string]$Token) {
@@ -219,13 +184,13 @@ function Enter-RunLockAlone {
     $t0 = Get-Date
     if (-not $Token) { $Token = "$($Handle.Token)" }   # (the run-lock token: history rows only)
     $name = "$($Handle.Name)"
-    if ($name.Length -gt 200) { $name = $name.Substring(0, 200) }   # S106 C5F note 1: the record stays far under admit's 8 KB read and our 4 KB read
-    $aloneTok = [guid]::NewGuid().ToString('N')   # S106 C5F note 3: a DEDICATED token (env WWE_ALONE_TOKEN, honoured by admit.exe / admit_py / Admit.ps1): only this process's tree carries it
+    if ($name.Length -gt 200) { $name = $name.Substring(0, 200) }   # S106 C5F note 1: the record stays far under the build share's 8 KB read (Admit.ps1 / admit_py.py) and our 4 KB read
+    $aloneTok = [guid]::NewGuid().ToString('N')   # S106 C5F note 3: a DEDICATED token (env WWE_ALONE_TOKEN, honoured by admit_py / Admit.ps1): only this process's tree carries it
     $prevAloneTok = $env:WWE_ALONE_TOKEN
     $f = Get-RunLockAloneFilePath
     [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($f))
     $fs = $null
-    for ($k = 0; $k -lt 60 -and -not $fs; $k++) {   # (admit's scans lock byte 0 for an instant: a few tries)
+    for ($k = 0; $k -lt 60 -and -not $fs; $k++) {   # (the build share's pause checks lock byte 0 for an instant: a few tries)
         try {
             $try = [System.IO.FileStream]::new($f, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete, 1)
             try { $try.Lock(0, 1); $fs = $try } catch { $try.Dispose(); Start-Sleep -Milliseconds 50 }
@@ -246,7 +211,7 @@ function Enter-RunLockAlone {
         $fs.Write($bytes, 0, $bytes.Length)
         $fs.Flush($true)
     } catch {
-        # S106 C5F note 1: admit reads a locked file without a parseable record as NO pause, so a record that did not get written is no pause: refuse
+        # S106 C5F note 1: a pause whose record did not get written has no `until` and no token (the build share reads it as a 900 s pause): refuse
         $m = $_.Exception.Message
         try { $fs.SetLength(0) } catch { }
         $fs.Dispose()
@@ -260,10 +225,8 @@ function Enter-RunLockAlone {
     # the drain throws before they are assigned
     $state = $null; $ps = $null; $rs = $null; $async = $null
     try {
-    # S106 C5F note 4: one pass through admit's machine lock after the pause is taken: a grant that was in flight when the pause began has finished (its slot is
-    # on disk for the drain to see); every later grant looks at the pause inside that lock and is refused
-    $barrierOk = $true
-    if ((Get-RunLockAloneTestHook) -ne 'nobarrier') { $barrierOk = Invoke-RunLockAloneAdmitBarrier }
+    # S112 ADMITSTALL: no admit barrier (admit.exe, its machine lock and its slots are retired). A build that read its share just before the pause was taken
+    # shows up as its compiler processes: the drain waits for them; one that starts after the yes line is the sampler's `broken`.
     $holders = @($PID)
     $cfg = New-RunLockAloneCfg $holders
     $said = $false; $lastSay = $t0
@@ -304,10 +267,8 @@ function Enter-RunLockAlone {
         [void]$ps.AddScript($script:RunLockAloneWatchSource).AddArgument($state).AddArgument($cfg).AddArgument($fnText).AddArgument($tsv).AddArgument(2000)
         $async = $ps.BeginInvoke()
     } catch { Write-RunLockMsg "[runlock] warning: the alone sampler did not start ($($_.Exception.Message)): the end line says so" ; $state.Err = "sampler did not start: $($_.Exception.Message)" }
-    # S106 C5F note 5: does the INSTALLED admit.exe honour the pause? (an older exe does not: it grants compiles during the run, unseen until the sampler notices)
-    $honour = Get-RunLockAloneAdmitHonours
     $untilTxt = [DateTimeOffset]::FromUnixTimeSeconds($untilS).ToLocalTime().ToString('HH:mm:ss')
-    $yes = "alone: yes (games 0, compiles 0, since $($since.ToString('HH:mm:ss')), pause until $untilTxt; waited $([int][Math]::Round($QueueWaited)) s for games and run-lock holders, $([int][Math]::Round($drained)) s for compiles; $honour$(if (-not $barrierOk) { "; the barrier timed out: admit's machine lock stayed busy for 5 s, so a grant in flight may not be on disk yet (the sampler is the watch)" } else { '' }))"
+    $yes = "alone: yes (games 0, compiles 0, since $($since.ToString('HH:mm:ss')), pause until $untilTxt; waited $([int][Math]::Round($QueueWaited)) s for games and run-lock holders, $([int][Math]::Round($drained)) s for compiles)"
     $Handle | Add-Member -NotePropertyName Alone -NotePropertyValue @{ Stream = $fs; State = $state; Ps = $ps; Rs = $rs; Async = $async; Since = $since; Tsv = $tsv; Cfg = $cfg
         YesLine = $yes; Token = $Token; Name = $name; PrevAloneToken = $prevAloneTok } -Force
     Write-RunLockHistory -Kind 'alone' -Mode 'exclusive' -Name $name -Waited ($QueueWaited + $drained) -Games 0 -Token $Token -Note $yes
@@ -325,40 +286,6 @@ function Enter-RunLockAlone {
             $env:WWE_ALONE_TOKEN = $prevAloneTok
         }
     }
-}
-
-# The installed admit.exe: out\tools\admit\admit.exe of the main checkout ($env:WWE_ADMIT_EXE for tests). `admit capabilities` names alone_pause; an older exe answers its usage.
-function Get-RunLockAloneAdmitHonours {
-    try {
-        $exe = if ($env:WWE_ADMIT_EXE) { $env:WWE_ADMIT_EXE } else { Join-Path (Split-Path (Split-Path $script:RunLockDir -Parent) -Parent) 'tools\admit\admit.exe' }
-        if (-not (Test-Path -LiteralPath $exe)) { return 'no admit.exe installed: compiles are not queued, the sampler is the only watch' }
-        $psi = [System.Diagnostics.ProcessStartInfo]::new($exe)
-        $psi.ArgumentList.Add('capabilities')
-        $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
-        $p = [System.Diagnostics.Process]::Start($psi)
-        $so = $p.StandardOutput.ReadToEndAsync()
-        if (-not $p.WaitForExit(10000)) { try { $p.Kill() } catch { }; return 'admit.exe did not answer `capabilities` in 10 s: pause not confirmed (rebuild: tools\admit\build_admit.ps1)' }
-        if ($p.ExitCode -eq 0 -and $so.Result -match 'alone_pause') { return 'admit.exe honours the pause' }
-        return 'admit.exe does NOT honour the pause (an older build): compiles are granted during the run; rebuild it with tools\admit\build_admit.ps1'
-    } catch { return "admit.exe not checked ($($_.Exception.Message))" }
-}
-
-# One pass through admit's machine lock (<admit dir>\admit.lock, byte 0, the lock admit.exe takes around a grant), bounded to 5 s, never throws.
-function Invoke-RunLockAloneAdmitBarrier {   # S106 C5FF N5: returns $false when it gave up after 5 s (a grant may still be in flight), $true otherwise
-    try {
-        $ad = if ($env:WWE_ADMIT_DIR) { $env:WWE_ADMIT_DIR } else { Join-Path (Split-Path $script:RunLockDir -Parent) 'admit' }
-        $lf = Join-Path $ad 'admit.lock'
-        if (-not [System.IO.File]::Exists($lf)) { return $true }
-        $fs = [System.IO.FileStream]::new($lf, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete, 1)
-        try {
-            $t = Get-Date
-            while (((Get-Date) - $t).TotalSeconds -lt 5) {
-                try { $fs.Lock(0, 1); $fs.Unlock(0, 1); return $true } catch [System.IO.IOException] { Start-Sleep -Milliseconds 20 }
-            }
-            return $false
-        } finally { $fs.Dispose() }
-    } catch { return $false }   # S106 main (C5FF re-review note c): a barrier that could not run is NOT a pass: the yes line names it
-    return $true
 }
 
 # The sample line so far (`held` / `unverified` / `broken`), from the sampler's state. $Final = the run is over.

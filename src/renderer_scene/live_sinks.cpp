@@ -118,7 +118,7 @@ void FolderSink::Run() {
     if (g_run_plant == 8) ok = WriteRecord(path, *item.tables, error);   // planted 8: the marker record is written as it is (a version 2 file)
     else
 #endif
-    if (item.tables->crowd_runs.empty()) ok = WriteRecord(path, *item.tables, error);
+    if (!HasCrowdMarkers(*item.tables)) ok = WriteRecord(path, *item.tables, error);   // (S112 CROWDCULL-REC: the crowd words are markers too)
     else ok = WriteRecord(path, ExpandCrowdRuns(*item.tables), error);
     {
       std::lock_guard<std::mutex> lock(mu_);

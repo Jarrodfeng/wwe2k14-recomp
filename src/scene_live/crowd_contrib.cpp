@@ -34,6 +34,7 @@ void Contributor::NoteUnmodelled() { ++building_other_; }
 void Contributor::EndDraw() {
   std::lock_guard<std::mutex> lock(mu_);
   published_.swap(building_);
+  published_words_.Clear(), published_set_.reset();   // S112 CROWDCULL-REC: a walk's snapshot lists its stands itself
   snap_latch_built_ = false;   // S103 D3b: a walk's snapshot
   published_other_ = building_other_;
   published_unobserved_ = building_unobserved_;   // S103 D3b F1
@@ -80,6 +81,7 @@ void Contributor::SetArena(int number) {
   std::lock_guard<std::mutex> lock(mu_);
   if (number != arena_) {  // another arena: the old one's members and poses are not this one's
     published_.clear(), building_.clear();
+    published_words_.Clear(), published_set_.reset(), set_cache_.Drop();   // S112 CROWDCULL-REC: another arena, another crowd build
     published_other_ = 0;
     for (auto& set : palettes_) for (auto& p : set) p.clear();
     for (auto& set : pal_hist_) for (auto& p : set) p.clear();   // S103 D9
@@ -93,6 +95,7 @@ void Contributor::SetArena(int number) {
 void Contributor::Reset() {
   std::lock_guard<std::mutex> lock(mu_);
   building_.clear(), published_.clear();
+  published_words_.Clear(), published_set_.reset(), set_cache_.Drop();   // S112 CROWDCULL-REC
   building_other_ = published_other_ = 0;
   for (auto& set : palettes_) for (auto& p : set) p.clear();
   for (auto& p : published_palettes_) p.clear();
@@ -127,7 +130,7 @@ void Contributor::Reset() {
 // ---- S102 U1 (docs\renderer\SWAP_TAIL.md): the snapshot every Emit path takes, now in one place so the latch can take it before the release ----
 // The block the three paths had (unchanged): no crowd draw since the last record -> the first two such frames repeat the snapshot (a frame the crowd was
 // not drawn in), after that the crowd is not on screen (a menu, another scene) and nothing is emitted; counted once per episode.
-void Contributor::SnapLocked(bool& skip, bool& count_stale, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other) {
+void Contributor::SnapLocked(bool& skip, bool& count_stale, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other, words::ClassWords& words, words::SetPtr& set) {
   skip = count_stale = false;
   const bool fresh = draw_seq_ != emitted_seq_;   // S103 D3: a crowd draw ended since the previous snapshot
   snap_verdict_ = SnapWhy::kCount;                // "not judged" (Mode Off, or no sink)
@@ -139,6 +142,7 @@ void Contributor::SnapLocked(bool& skip, bool& count_stale, std::vector<MemberOb
     stale_run_ = 0;
   }
   members = published_;  // (a copy: the hooks go on; into kept storage where the caller keeps it)
+  words = published_words_, set = published_set_;   // S112 CROWDCULL-REC: the words (8 bytes a member) and the shared set (no copy)
   for (size_t i = 0; i < palettes.size(); ++i) palettes[i] = published_palettes_[i];
   arena = arena_;
   other = published_other_;
@@ -163,10 +167,12 @@ SnapWhy Contributor::JudgeLocked(bool fresh) const {
 #ifdef RDR_CROWD_SNAP_PLANTS
   if (snap_plant == 6) unread = published_other_;   // planted: the unobserved floor people are ignored
 #endif
+  ExtraMembers extra;   // S112 CROWDCULL-REC: an OURS snapshot's stands and cards, judged from the words
+  words::Judge(published_words_, published_set_.get(), published_palettes_, extra.drawn, extra.bad_world, extra.no_palette);
   if (presence::g_crowd.load(std::memory_order_relaxed)) {   // S103 S2: hold by presence (crowd_snapshot_core.h): latch_partial lifted, a shown holder / sign / picture holds this frame only
     static_assert(kSingleHiddenLod == kShLod, "crowd_snapshot_core.h kSingleHiddenLod is crowd_contrib.h kShLod");
     static_assert(kSingleHiddenScreen == kShScreen, "crowd_snapshot_core.h kSingleHiddenScreen is crowd_contrib.h kShScreen");
-    const SnapWhy w = EvaluateSnapshot(fresh, arena_, unread, published_, published_palettes_, kTypes, kLods, kUnknown, PresencePolicy(policy_), plant, snap_latch_built_, latch_ok_);
+    const SnapWhy w = EvaluateSnapshot(fresh, arena_, unread, published_, published_palettes_, kTypes, kLods, kUnknown, PresencePolicy(policy_), plant, snap_latch_built_, latch_ok_, extra);
     SnapWhy v = ApplyPresence(w, presence_);
     // S103 C1 (R14-4, census LABEL only): on a walked frame each sign / foam-hand op 21 is a NoteProp row AND a NoteUnmodelled (crowd_hooks.h OnOp21), so a frame that shows a sign was judged `unmodelled`
     // before ApplyPresence could name it `holder_present`. Judged again without those prop counts: when that verdict is holder_present the frame is labelled so. Never Whole: the label changes, a stamp never does.
@@ -177,13 +183,13 @@ SnapWhy Contributor::JudgeLocked(bool fresh) const {
     if (relabel) {
       const uint32_t prop_other = std::min<uint32_t>(uint32_t(published_props_.size()), published_other_);
       if (prop_other) {
-        const SnapWhy w2 = EvaluateSnapshot(fresh, arena_, unread - prop_other, published_, published_palettes_, kTypes, kLods, kUnknown, PresencePolicy(policy_), plant, snap_latch_built_, latch_ok_);
+        const SnapWhy w2 = EvaluateSnapshot(fresh, arena_, unread - prop_other, published_, published_palettes_, kTypes, kLods, kUnknown, PresencePolicy(policy_), plant, snap_latch_built_, latch_ok_, extra);
         if (ApplyPresence(w2, presence_) == SnapWhy::HolderPresent) v = SnapWhy::HolderPresent;
       }
     }
     return v;
   }
-  return EvaluateSnapshot(fresh, arena_, unread, published_, published_palettes_, kTypes, kLods, kUnknown, policy_, plant, snap_latch_built_, latch_ok_);
+  return EvaluateSnapshot(fresh, arena_, unread, published_, published_palettes_, kTypes, kLods, kUnknown, policy_, plant, snap_latch_built_, latch_ok_, extra);
 }
 
 void Contributor::NoteVerdict(SnapWhy w, uint64_t record_frame, const Presence* shown) {
@@ -310,6 +316,7 @@ void Contributor::LatchFeedLocked() {
   const bool fresh_walk = draw_seq_ != emitted_seq_;
   if (!fresh_walk && !skipped) {   // the crowd entry was not reached this frame (a menu, a scene without a crowd): the game draws no crowd, so the frame's crowd is EMPTY and whole (review F5)
     published_.clear();
+    published_words_.Clear(), published_set_.reset();   // S112 CROWDCULL-REC
     published_props_.clear();   // S103 D5 review 1: no crowd, no signs either
     published_singles_.clear(), published_pictures_.clear();
     published_other_ = published_unobserved_ = 0;
@@ -330,6 +337,7 @@ void Contributor::LatchFeedLocked() {
   // under the manager lock at +572), so only data the skin pass never writes is read at the entry (scope 2: floor seats, props, holders, pictures); the stands, cards and palettes are read at the latch (scope 1).
   latch_scratch_.scope = entry_ok ? 1 : 0;
   latch_scratch_.hand_cache = &hand_cache_;   // S103 SG review 3
+  latch_scratch_.set_cache = &set_cache_;   // S112 CROWDCULL-REC: the member rows are rebuilt only when their source words change (crowd_words.h EnsureSet)
   why = latch_reader_(latch_scratch_);
   if (entry_ok && !why) {
     ++lstats_.entry_used;
@@ -358,6 +366,7 @@ void Contributor::LatchFeedLocked() {
     }
     if (!fresh_walk) {   // an OURS frame the reader could not read: draw NO crowd rather than repeat the previous frame's (review F6)
       published_.clear();
+      published_words_.Clear(), published_set_.reset();   // S112 CROWDCULL-REC
       published_props_.clear();   // S103 D5 review 1: a declined OURS frame draws no signs / hands either
       published_singles_.clear(), published_pictures_.clear();
       published_other_ = published_unobserved_ = 0;
@@ -392,6 +401,7 @@ void Contributor::LatchFeedLocked() {
   if (fresh_walk) {   // a mirror frame: the walk's own snapshot stands, the reader's is compared with it
     ++lstats_.compared;
     const uint64_t stands_diff_before = lstats_.stands.differs;
+    words::PrependMembers(latch_scratch_.words, latch_scratch_.set.get(), latch_scratch_.members, kCardLayer);   // S112 CROWDCULL-REC: the compare wants the reader's list (a walked frame: census only)
     CompareMembers(published_, latch_scratch_.members, false, lstats_.stands);
     if (latch_scratch_.ring_moved && lstats_.stands.differs != stands_diff_before) ++lstats_.ring_moved_stands_diff;   // S103 D8
     CompareMembers(published_, latch_scratch_.members, true, lstats_.cards);
@@ -444,6 +454,7 @@ void Contributor::LatchFeedLocked() {
     for (const SingleObs& s : latch_scratch_.singles) lstats_.walked_singles_held += (s.hidden == 0 && s.bind_ok && !s.screen_unknown);   // (S112 ERFRONT: world kind 3 is read now)
     return;
   }
+  std::swap(published_words_, latch_scratch_.words), published_set_ = std::move(latch_scratch_.set);   // S112 CROWDCULL-REC: the stands and cards as words + the shared set
   published_.swap(latch_scratch_.members);   // an OURS frame: the reader's snapshot is the frame's, as a walk's EndDraw would publish it
   published_palettes_ = entry_ok ? entry_pal_ : palettes_[latch_scratch_.read_ring];   // (S103 D9: the entry's copy when the entry read was used)   // the set the walk would publish (review F2): the hook on sub_82509CB8 keeps filling the rings on OURS frames (update side)
   published_props_.swap(latch_scratch_.props);   // S103 D3c: read, not yet drawn (the record rows and the applier are another lane's)
@@ -522,7 +533,7 @@ bool Contributor::Latch(const FrameInfo& f) {
   // slots_[held_] still holds latch f - 1's, the one record f carries.
   const uint8_t w = uint8_t(held_ ^ 1u);
   InputLatch& b = slots_[w];
-  SnapLocked(b.skip, b.count_stale, b.members, b.palettes, b.arena, b.other);
+  SnapLocked(b.skip, b.count_stale, b.members, b.palettes, b.arena, b.other, b.words, b.set);
   b.props.clear();   // S103 D5: rows only for a snapshot BUILT at the latch (an OURS frame); a walked frame's props are the stream's
   b.in_place = false;
   if (!b.skip && snap_latch_built_) b.props = published_props_;
@@ -554,8 +565,9 @@ bool Contributor::Latch(const FrameInfo& f) {
   return true;
 }
 
-bool Contributor::TakeInputs(const FrameInfo& f, Counters& c, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other) {
+bool Contributor::TakeInputs(const FrameInfo& f, Counters& c, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other, words::ClassWords& words, words::SetPtr& set) {
   bool skip = false, count_stale = false;
+  words.Clear(), set.reset();   // S112 CROWDCULL-REC
   SnapWhy verdict = SnapWhy::kCount;   // S103 D3
   InputLatch& l = slots_[hand_];   // S111 CUTCROWD2: the snapshot this record carries (Latch chose it)
   if (l.mark.Use(f.guest_frame, Name())) {
@@ -568,6 +580,7 @@ bool Contributor::TakeInputs(const FrameInfo& f, Counters& c, std::vector<Member
       took_singles_.swap(l.singles);   // S103 D6
       took_pictures_.swap(l.pictures);
       members.swap(l.members);   // (capacity cycles between the latch and the caller's kept storage)
+      std::swap(words, l.words), set = std::move(l.set);   // S112 CROWDCULL-REC
       for (size_t i = 0; i < palettes.size(); ++i) palettes[i].swap(l.palettes[i]);
       arena = l.arena;
       other = l.other;
@@ -575,7 +588,7 @@ bool Contributor::TakeInputs(const FrameInfo& f, Counters& c, std::vector<Member
   } else {
     std::lock_guard<std::mutex> lock(mu_);
     latch_ok_ = false;   // S103 D3b: an Emit with no latch cannot read the guest (a deferred Emit must not): nothing proved, no stamp
-    SnapLocked(skip, count_stale, members, palettes, arena, other);
+    SnapLocked(skip, count_stale, members, palettes, arena, other, words, set);
     took_props_.clear(), took_singles_.clear(), took_pictures_.clear();   // S103 D5
     took_in_place_ = false;   // S103 SG2: no latch = nothing proved (latch_ok_ is false), so a walked frame's set is not used on this path
     if (!skip && snap_latch_built_) took_props_ = published_props_, took_singles_ = published_singles_, took_pictures_ = published_pictures_;
@@ -676,7 +689,10 @@ void Contributor::Emit(const FrameInfo& finfo, SceneTables& t, Counters& c) {
   std::array<std::vector<float>, kTypes * kLods> palettes;
   int arena = -1;
   uint32_t other = 0;
-  if (!TakeInputs(finfo, c, members, palettes, arena, other)) return;   // S102 U1: the block moved to SnapLocked (unchanged), the latch's copy or one now
+  words::ClassWords cwords;
+  words::SetPtr cset;
+  if (!TakeInputs(finfo, c, members, palettes, arena, other, cwords, cset)) return;   // S102 U1: the block moved to SnapLocked (unchanged), the latch's copy or one now
+  words::PrependMembers(cwords, cset.get(), members, kCardLayer);   // S112 CROWDCULL-REC: this path writes an Object per member: the CPU list from the words
   AppendPropRows(t, c);   // S103 D5
   AppendSingleRows(t, c, arena);   // S103 D6
   c.unknown += other;  // members of the populations not modelled (signs / foam hands, the other op-21 sites): seen, not recorded
@@ -831,13 +847,14 @@ PooledField* Contributor::PoolSlot(uint32_t variant, uint32_t block, uint32_t n)
 void Contributor::EmitCached(const FrameInfo& f, SceneTables& t, Counters& c) {
   int arena = -1;
   uint32_t other = 0;
-  if (!TakeInputs(f, c, scratch_members_, scratch_palettes_, arena, other)) {   // S102 U1 (kept storage: swapped with the latch's, no allocation once grown)
+  if (!TakeInputs(f, c, scratch_members_, scratch_palettes_, arena, other, scratch_words_, scratch_set_)) {   // S102 U1 (kept storage: swapped with the latch's, no allocation once grown)
     ++ids_stats_.declined;
     if (StringPool* sp = t.SeedPool()) ++sp->stats.crowd_stale;   // S102 T11b
     return;
   }
   AppendPropRows(t, c);   // S103 D5
   AppendSingleRows(t, c, arena);   // S103 D6
+  words::PrependMembers(scratch_words_, scratch_set_.get(), scratch_members_, kCardLayer);   // S112 CROWDCULL-REC: an Object per member: the CPU list from the words
   const std::vector<MemberObs>& members = scratch_members_;
   const auto& palettes = scratch_palettes_;
   c.unknown += other;
@@ -1037,7 +1054,7 @@ void Contributor::EmitCached(const FrameInfo& f, SceneTables& t, Counters& c) {
 void Contributor::EmitRuns(const FrameInfo& f, SceneTables& t, Counters& c) {
   int arena = -1;
   uint32_t other = 0;
-  if (!TakeInputs(f, c, scratch_members_, scratch_palettes_, arena, other)) { ++run_stats_.declined_stale; return; }   // S102 U1
+  if (!TakeInputs(f, c, scratch_members_, scratch_palettes_, arena, other, scratch_words_, scratch_set_)) { ++run_stats_.declined_stale; return; }   // S102 U1
   AppendPropRows(t, c);   // S103 D5
   AppendSingleRows(t, c, arena);   // S103 D6
   const std::vector<MemberObs>& members = scratch_members_;
@@ -1127,6 +1144,12 @@ void Contributor::EmitRuns(const FrameInfo& f, SceneTables& t, Counters& c) {
   uint32_t run_kind = 9, run_block = 0, run_layer = 0;   // the open run's key (kind 9 = none open)
   bool run_has_palette = false;
   uint32_t recorded = 0;
+  {   // S112 CROWDCULL-REC: the stands and cards as the game's words + the shared member set (record version 3, crowd_words.h AppendRecord), not a marker member each; the floor seats follow as runs
+    static_assert(kCardLayer == kWordsCardLayer && kTypes == words::kTypes && kLods == kWordsGroups, "the words tables name the contributor's layers");
+    uint32_t no_pal = 0;
+    const uint32_t drawn = words::AppendRecord(t, scratch_words_, scratch_set_, at, asset, palette, no_pal, used.data());
+    c.objects += drawn, c.unknown += no_pal, recorded += drawn;
+  }
   for (const MemberObs& m : members) {
     if (m.block >= kTypes) {
       ++c.unknown;

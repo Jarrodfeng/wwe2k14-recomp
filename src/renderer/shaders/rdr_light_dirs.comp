@@ -9,7 +9,7 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 0, std140) uniform LightCubeConstants { vec4 K[90]; } lc;   // five cubes' PreLightK blocks; only cube 0's [15] is read (the planner proves all cubes share it)
-layout(set = 0, binding = 6, rgba32f) uniform writeonly image2DArray dirs;
+layout(set = 0, binding = 14, rgba32f) uniform writeonly image2DArray dirs;   // S112 RCOMPUTE2: the one compute layout's image binding 14 (rdr_light_cubes.comp reads the table there)
 
 vec3 fx_normalize(vec3 v) {
   float lengthSq = dot(v, v);

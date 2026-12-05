@@ -264,6 +264,8 @@
     }
     if (stars_sel_ >= int(stars_.stars.size())) stars_sel_ = -1;
   }
+  // S112 SUPERDELETE: DELETE's files to the Recycle Bin, undoable: the Arena Viewer's own route (src\recycle_bin_win32.h RecycleBinMove)
+  static bool RecycleStarFile(const std::string& file, std::string& err) { return wwe2k14::RecycleBinMove(fs::path(Widen(file)), err); }
   void SuperstarsTab() {
     RefreshStars(false);
     const float dpi = Dpi(), right_w = 430 * dpi, thumb = 44 * dpi;
@@ -345,22 +347,27 @@
       }
       ImGui::Spacing();
       if (ImGui::Button("Edit in the importer", ImVec2(-1, 0))) LaunchImporter(EditArgs(x));
-      if (ImGui::Button("Remove from the pack...", ImVec2(-1, 0))) ImGui::OpenPopup("remove_star");
-      if (ImGui::BeginPopupModal("remove_star", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("Remove %s from the pack?", x.name.c_str());
-        ImGui::TextDisabled("This deletes the superstar's library folder (the model made for the game and the menu pictures). The source file you imported stays in the mods folder.");
-        if (ImGui::Button("Remove")) {
-          importer::PackState st;
-          std::string err;
-          // (importer review: by slot, read fresh - the importer may have changed the list since this table was drawn; S110 SEAT-C: by his key, a character with no seat has no slot)
-          const bool read = importer::LoadPack(PathStr(paths_.mods), st, err);
-          const auto it = std::find_if(st.stars.begin(), st.stars.end(), [&](const importer::Superstar& y) { return !x.key.empty() ? y.key == x.key : x.slot >= 0 && y.slot == x.slot; });
-          if (read && it != st.stars.end()) {
-            st.stars.erase(it);
-            st.needs_build = true;
-            if (!importer::SavePack(PathStr(paths_.mods), st, err)) Status("Not removed: " + err);
-            else Status("Removed from the pack: " + x.name + " (build the pack again in the importer)");
-          } else Status("Not removed: " + (err.empty() ? std::string("he is no longer in the pack") : err));
+      // S112 SUPERDELETE (Jarrod: "two buttons simply REMOVE which is current behavior, and DELETE which also deleted the file in the mods folder")
+      const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+      if (ImGui::Button("REMOVE", ImVec2(half, 0))) ImGui::OpenPopup("remove_star");
+      ImGui::SameLine();
+      if (ImGui::Button("DELETE", ImVec2(-1, 0))) ImGui::OpenPopup("delete_star");
+      for (const bool del : {false, true}) {
+        if (!ImGui::BeginPopupModal(del ? "delete_star" : "remove_star", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) continue;
+        if (!del) {
+          ImGui::Text("Remove %s from the pack?", x.name.c_str());
+          ImGui::TextDisabled("This deletes the superstar's library folder (the model made for the game and the menu pictures). The source file you imported stays in the mods folder.");
+        } else {
+          ImGui::Text("Delete %s?", x.name.c_str());
+          ImGui::TextDisabled("He leaves the pack as with REMOVE, and the files the importer copied for him into the mods folder (superstars\\sources) go to the Recycle Bin: restore them from there if this was a mistake.");
+        }
+        if (ImGui::Button(del ? "Delete" : "Remove")) {
+          // (the importer core's one rule, src\importer\star_delete.h: read fresh, by his key, else his seat; DELETE then his own files)
+          const importer::RemoveResult r = importer::RemoveSuperstar(PathStr(paths_.mods), x.key, x.slot, del, del ? importer::RecycleFn(RecycleStarFile) : importer::RecycleFn());
+          if (!r.removed) Status(std::string(del ? "Not deleted: " : "Not removed: ") + r.err);
+          else if (!r.err.empty()) Status("Removed from the pack: " + x.name + ", but " + r.err + " (build the pack again in the importer)");
+          else if (!del) Status("Removed from the pack: " + x.name + " (build the pack again in the importer)");
+          else Status("Deleted: " + x.name + (r.gone.empty() ? std::string(" (no file of his was left in the mods folder)") : "; " + std::to_string(r.gone.size()) + " file(s) moved to the Recycle Bin") + " (build the pack again in the importer)");
           stars_sel_ = -1;
           RefreshStars(true);
           ImGui::CloseCurrentPopup();

@@ -130,8 +130,8 @@ int main(int argc, char** argv) {
         LiveMapsTestAccess::Tick(hook, plant != "no_sweep");
         peak = std::max(peak, LiveMapsTestAccess::Casters(hook));
       }
-      cache.ReleaseRetired();
     }
+    cache.ReleaseRetired();   // S112 RELEASEFULL: once, after the loop: the front-end reuses a released slot, so a release inside the loop gave the next PutGuest the same id back (2 ids, not 500) and the no_sweep twin stayed bounded
     // F2: bounded by LIVENESS (a caster entry lives only while the provider holds its model): at most the live guest(s) + the one retired this change, swept at the next tick
     const size_t bound = cache.cpu_count() + 1;
     check(peak <= bound, ("caster cache bounded by liveness over 500 guest-id changes (peak " + std::to_string(peak) + ", bound live cpu_ " + std::to_string(bound) + ")").c_str());

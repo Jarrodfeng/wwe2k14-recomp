@@ -42,7 +42,7 @@ def audit(rows, window=None, warm=10):
             uses += [('copy_src', r['src']), ('copy_dst', r['dst'])]
             if r['src'][0] == r['dst'][0]:
                 out['feedback'].append('frame %d step %d: copy %d from image %d into itself' % (f, r['s'], r['i'], r['src'][0]))
-        elif r['k'] == 'dispatch':
+        elif r['k'] in ('dispatch', 'compute'):   # S112 RCOMPUTE2: a compute step names the first image it writes (the light cubes' dispatch is one)
             uses += [('dispatch', i) for i in r['t']]
         else:
             uses += [('present_src', r['src'])]

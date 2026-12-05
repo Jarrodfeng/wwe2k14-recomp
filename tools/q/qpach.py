@@ -44,7 +44,7 @@ DEC_RE = re.compile(r'(?<![\w@#])(\d{10})(?!\w)')      # a global the decomp sum
 SUB_RE = re.compile(r'sub_([0-9A-F]{8})')
 VIA_MAX_CALLERS = 8        # a callee called from more functions is a shared utility (sub_82C2DCD8: 1911, sub_82C2D940: 467): its globals are not the leaf's
 COPY_DEFS = ('[in_r3 + 48]', '[in_r3 + 52]')       # r5 / r6 of a site re-passing the table of the reader it runs on (the ctor's own +48 / +52)
-DEPS = ('qpach.py', 'qcallargs.py', 'qslice.py', 'qdecomp.py', 'qdecomp_phi.py', 'qdecomp_range.py', 'qvtable.py', 'qwords.py')
+DEPS = ('qpach.py', 'qcallargs.py', 'qslice.py', 'qdecomp.py', 'qdecomp_phi.py', 'qswitch.py', 'qdecomp_range.py', 'qvtable.py', 'qwords.py')
 
 
 class PachError(Exception):

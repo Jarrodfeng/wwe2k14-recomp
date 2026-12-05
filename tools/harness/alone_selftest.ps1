@@ -1,24 +1,20 @@
-# S106 lane C5: the planted test of `runlock.ps1 run -Alone` (docs\research\s106\C5.md "Planted test", steps 1-7; step 8 is alone_replay.py).
-#   pwsh -NoProfile -File tools\harness\alone_selftest.ps1        (about 2 minutes, 0 game runs, no real run lock, no real admit state)
+# S106 lane C5: the planted test of `runlock.ps1 run -Alone` (docs\research\s106\C5.md "Planted test"; its step-8 replay of the queue's history is retired).
+#   pwsh -NoProfile -File tools\harness\alone_selftest.ps1        (about 2 minutes, 0 game runs, no real run lock, no real memory reading)
 # Isolated like tools\owned\test_runlock_build.ps1: a scratch copy of tools\runlock.ps1 (+ harness\runlock_alone.ps1) with its OWN lock folder and swapped
-# names (games = wwe2k14_fake_game, compilers = wwe2k14_fake_cc), an own admit state folder (WWE_ADMIT_DIR, WWE_ADMIT_TEST under %TEMP%), the pause file
-# WWE_ALONE_FILE in the scratch lock folder, and THIS checkout's out\tools\admit\admit.exe. Holders block on a named event (no polling) and are killed.
+# names (games = wwe2k14_fake_game, compilers = wwe2k14_fake_cc), the pause file WWE_ALONE_FILE in the scratch lock folder, and the build share's wrappers
+# (tools\admit\admit_py.py hold, Admit.ps1 Request-BuildParallel) on fake memory (WWE_ADMIT_FAKE_MEM). Holders block on a named event (no polling) and are killed.
 # Prints PASS / FAIL per check; exit 1 on any FAIL. Each UNSAFE arm (a plant) must FAIL its detector, or the test says so.
-# entry: Enter-RunLock -Alone (tools\runlock.ps1, via `runlock.ps1 run -Alone`) and admit.exe hold / run (attempt, admit_wait)
+# entry: Enter-RunLock -Alone (tools\runlock.ps1, via `runlock.ps1 run -Alone`) and the wrappers' pause wait (admit_py.py _wait_pause, Admit.ps1 Wait-AdmitPause).
+# S112 ADMITSTALL review: admit.exe is retired, so the steps that drove it (2: a live admit slot, 4: an admit hold under the pause, 11: the admit barrier) are
+# gone; steps 5 and 6 drive the build share's wrapper instead.
 param([string]$Scratch =(Join-Path ([System.IO.Path]::GetTempPath()) ('alone_selftest_' + $PID)), [string]$ToolsDir = '', [string]$Only = '')   # S106 C5F: -ToolsDir = a folder holding runlock.ps1 + harness\runlock_alone.ps1 (an OLD copy proves the new steps fail on it); -Only new = steps U, 8-12 only
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $ToolsDir) { $ToolsDir = Join-Path $repo 'tools' }
 $runOld = ($Only -ne 'new')
-$admitExe = Join-Path $repo 'out\tools\admit\admit.exe'
-if (-not (Test-Path $admitExe) -or (Get-Item $admitExe).LastWriteTime -lt (Get-Item (Join-Path $repo 'tools\admit\admit.cpp')).LastWriteTime) {   # built here, never through admit
-    & pwsh -NoProfile -File (Join-Path $repo 'tools\admit\build_admit.ps1'); if ($LASTEXITCODE -ne 0) { throw 'admit build failed' }
-}
 if (Test-Path $Scratch) { Remove-Item -Recurse -Force $Scratch }
 $lockDir = Join-Path $Scratch 'lock'
-$admitDir = Join-Path $Scratch 'admit'
-New-Item -ItemType Directory -Force $lockDir, $admitDir, (Join-Path $Scratch 'harness') | Out-Null
-Set-Content -Path (Join-Path $admitDir 'fake_mem.txt') -Value '100 100'
+New-Item -ItemType Directory -Force $lockDir, (Join-Path $Scratch 'harness') | Out-Null
 # --- the scratch copy of runlock.ps1: its own folder, fake names (each substitution must happen) ---
 $copy = Join-Path $Scratch 'runlock.ps1'
 $text = Get-Content -Raw (Join-Path $ToolsDir 'runlock.ps1')
@@ -33,8 +29,8 @@ $text = $text.Replace($m.Value, "`$script:RunLockCompilerNames = @('wwe2k14_fake
 Set-Content -Path $copy -Value $text -NoNewline
 Copy-Item (Join-Path $ToolsDir 'harness\runlock_alone.ps1') (Join-Path $Scratch 'harness\runlock_alone.ps1')
 $aloneFile = Join-Path $lockDir 'alone.lock'
-foreach ($v in 'WWE_NO_ADMIT', 'WWE_ADMIT_CONFIG', 'WWE2K14_RUNLOCK_TOKEN', 'WWE_BUILD_PARALLEL') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
-$env:WWE_ADMIT_DIR = $admitDir; $env:WWE_ADMIT_TEST = '1'; $env:WWE_ADMIT_MODE = 'enforce'; $env:WWE_ALONE_FILE = $aloneFile; $env:WWE_ADMIT_EXE = $admitExe
+foreach ($v in 'WWE_NO_ADMIT', 'WWE_ADMIT_CONFIG', 'WWE2K14_RUNLOCK_TOKEN', 'WWE_BUILD_PARALLEL', 'WWE_ALONE_TOKEN') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+$env:WWE_ADMIT_TEST = '1'; $env:WWE_ALONE_FILE = $aloneFile; $env:WWE_ADMIT_FAKE_MEM = '100 100'   # (WWE_ADMIT_TEST=1 arms runlock_alone's WWE_ALONE_TEST hooks)
 $fails = 0; $started = New-Object System.Collections.Generic.List[object]
 function Check([string]$what, [bool]$ok, [string]$detail = '') { if ($ok) { "PASS  $what" } else { $script:fails++; "FAIL  $what  $detail" } }
 # --- helpers ---
@@ -60,16 +56,34 @@ function Start-RL([string[]]$RlArgs, [string]$Id, [switch]$Hold) {
 }
 function Get-Out([string]$Id) { (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "$Id.out")) + (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "$Id.err")) }
 function Test-Marker([string]$Id) { Test-Path (Join-Path $Scratch "marker_$Id.txt") }
-function Start-Pipe([string]$Exe, [string[]]$ArgList) {   # a child whose stdin / stdout we hold (closing stdin ends it)
-    $psi = [System.Diagnostics.ProcessStartInfo]::new($Exe)
-    foreach ($a in $ArgList) { $psi.ArgumentList.Add($a) }
-    $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
-    $p = [System.Diagnostics.Process]::Start($psi); $started.Add($p); return $p
-}
 function Stop-Tree($p) { if ($p -and -not $p.HasExited) { & taskkill.exe /F /T /PID $p.Id *> $null } }
 function Get-History { if (Test-Path (Join-Path $lockDir 'history.tsv')) { @(Import-Csv -Delimiter "`t" (Join-Path $lockDir 'history.tsv')) } else { @() } }
-$interop = Join-Path $repo 'tools\admit\lock_interop.py'
-$admitDirSlot = Join-Path $admitDir 'cc.tool.0'
+function Test-FileFree([string]$Path) {   # byte 0 of $Path can be locked now (nobody holds it): the same FileStream.Lock the pause and its readers use
+    if (-not [System.IO.File]::Exists($Path)) { return $true }
+    $fs = $null
+    try { $fs = [System.IO.FileStream]::new($Path, 'Open', 'ReadWrite', [System.IO.FileShare]'ReadWrite, Delete', 1); $fs.Lock(0, 1); $fs.Unlock(0, 1); return $true }
+    catch { return $false } finally { if ($fs) { $fs.Dispose() } }
+}
+# The build share's wrappers (steps 5-7): wrap.py = admit_py.hold, wrap.ps1 = Request-BuildParallel; each prints its answer once the pause lets it go
+Set-Content -Path (Join-Path $Scratch 'wrap.py') -Value @'
+import sys
+sys.path.insert(0, sys.argv[1])
+import admit_py
+with admit_py.hold('cc.tool', 1) as n:
+    print('WHY', n.why, flush=True)
+'@
+Set-Content -Path (Join-Path $Scratch 'wrap.ps1') -Value @'
+param($Ps1)
+. $Ps1
+$n = Request-BuildParallel -Want 1
+Release-BuildParallel
+Write-Output "N $n"
+'@
+function Start-Wrap([string]$Id) {   # the python wrapper on this checkout's admit_py.py; its output in w_<Id>.out / .err
+    $p = Start-Process -FilePath py -ArgumentList @('-I', (Join-Path $Scratch 'wrap.py'), (Join-Path $repo 'tools\admit')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Scratch "w_$Id.out") -RedirectStandardError (Join-Path $Scratch "w_$Id.err")
+    $started.Add($p); return $p
+}
+function Get-W($k) { (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "w_$k.out")) + (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "w_$k.err")) }
 
 try {
   if ($runOld) {
@@ -91,18 +105,6 @@ try {
     $acq = $h | Where-Object { $_.event -eq 'acquire' -and $_.name -eq 'alone_1' } | Select-Object -First 1
     Check '1d the history: the alone acquire is after the holder release and has games 0' ($rel -and $acq -and ([datetime]$acq.time -ge [datetime]$rel.time) -and $acq.games -eq '0') "rel $($rel.time) acq $($acq.time) games $($acq.games)"
 
-    # ---- 2. a fake admit grant (a live admit slot) keeps an alone request out; once it ends the next one starts ----
-    $fake = Start-Pipe 'py' @('-I', $interop, 'hold', $admitDirSlot)
-    Check '2 setup: the fake admit slot is held' ($fake.StandardOutput.ReadLine() -eq 'locked')
-    $a2 = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_2') 'a2'
-    $done = $a2.WaitForExit(90000)
-    $o2 = Get-Out 'a2'
-    Check '2a the alone request is refused: exit 3, the NO line names cc.tool.0 and its pid, nothing started' ($done -and $a2.ExitCode -eq 3 -and $o2 -match "alone: NO after \d+ s \(games 0; compiles 1: admit cc\.tool\.0 pid \d+" -and -not (Test-Marker 'a2')) "exit $($a2.ExitCode): $o2"
-    Check '2b the refusal is in the history' ((Get-History | Where-Object { $_.event -eq 'alone_refused' -and $_.name -eq 'alone_2' }).Count -eq 1)
-    $fake.StandardInput.Close(); [void]$fake.WaitForExit(30000)
-    $a2b = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_2b') 'a2b'
-    Check '2c with the holder gone the next alone request starts' ($a2b.WaitForExit(90000) -and $a2b.ExitCode -eq 0 -and (Get-Out 'a2b') -match 'alone: yes') (Get-Out 'a2b')
-
     # ---- 3. a fake compiler process: the same NO line; one that appears during the run makes the end line `broken` ----
     $cc = Join-Path $Scratch 'wwe2k14_fake_cc.exe'
     Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $cc   # (a console-less hidden process that just lives ~2 min; choice.exe exits at once without a console)
@@ -111,6 +113,7 @@ try {
     $a3 = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_3') 'a3'
     $d3 = $a3.WaitForExit(90000)
     Check '3a a fake compiler process is named in the NO line (exit 3, nothing started)' ($d3 -and $a3.ExitCode -eq 3 -and (Get-Out 'a3') -match 'compiles 1: wwe2k14_fake_cc\.exe' -and -not (Test-Marker 'a3')) (Get-Out 'a3')
+    Check '3a2 the refusal is in the history' ((Get-History | Where-Object { $_.event -eq 'alone_refused' -and $_.name -eq 'alone_3' }).Count -eq 1)
     Stop-Tree $ccp; [void]$ccp.WaitForExit(30000)
     $e3 = New-Ev 'h3'
     $a3b = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_3b') 'h3' -Hold
@@ -127,86 +130,43 @@ try {
     Check '3d the end line says `broken` and names it (readout not judged)' ($d3b -and (Get-Out 'h3') -match 'alone: broken at \d\d:\d\d:\d\d \(wwe2k14_fake_cc\.exe pid \d+' -and (Get-Out 'h3') -match 'readout not judged') (Get-Out 'h3')
     Stop-Tree $ccp2
 
-    # ---- 4. the pause blocks admit; S109 GATE: the paused wait counts toward the bound, so both asks are REFUSED naming the run; ending the pause grants ----
-    $e4 = New-Ev 'h4'
-    $a4 = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_4') 'h4' -Hold
-    Check '4 setup: the alone run holds the pause' ($e4.S.WaitOne(90000))
-    $hp = Start-Pipe $admitExe @('hold', '--kind', 'cc.tool', '--want', '1', '--min', '1', '--timeout', '2')
-    $rd = $hp.StandardOutput.ReadLineAsync()
-    $rp = Start-Pipe $admitExe @('run', '--kind', 'cc.tool', '--timeout', '2', '--', 'cmd', '/c', 'exit 0')
-    Check '4a a paused hold is REFUSED at its 2 s bound, naming the alone run' ($rd.Wait(15000) -and $rd.Result -like 'refused REFUSED after *' -and $rd.Result -match "held off by an alone run '") "got '$(if ($rd.IsCompleted) { $rd.Result })'"
-    Check '4b ... and the paused run-form is REFUSED (exit 75), its command never runs' ($rp.WaitForExit(15000) -and $rp.ExitCode -eq 75)
-    $hp.StandardInput.Close(); [void]$hp.WaitForExit(30000)
-    $e4.G.Set() | Out-Null
-    [void]$a4.WaitForExit(60000)
-    $hp4 = Start-Pipe $admitExe @('hold', '--kind', 'cc.tool', '--want', '1', '--min', '1', '--timeout', '30')
-    $rd4 = $hp4.StandardOutput.ReadLineAsync()
-    Check '4c with the pause ended a hold is granted ("granted 1 held")' ($rd4.Wait(30000) -and $rd4.Result -eq 'granted 1 held') "got '$(if ($rd4.IsCompleted) { $rd4.Result })'"
-    $hp4.StandardInput.Close(); [void]$hp4.WaitForExit(30000)
-
-    # ---- 5. crash release: a killed holder frees the pause at once; a waiting admit is granted; the next EXCLUSIVE taker takes over ----
+    # ---- 5. crash release: a killed holder frees the pause at once; a build-share wrapper waiting on it answers; the next EXCLUSIVE taker takes over ----
     $e5 = New-Ev 'h5'
     $a5 = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_5') 'h5' -Hold
     Check '5 setup: the alone run holds the pause' ($e5.S.WaitOne(90000))
-    $hp5 = Start-Pipe $admitExe @('hold', '--kind', 'cc.tool', '--want', '1', '--min', '1', '--timeout', '30')
-    $rd5 = $hp5.StandardOutput.ReadLineAsync()
-    Check '5a a waiting hold is not granted while the holder lives' (-not $rd5.Wait(2500))
+    $w5 = Start-Wrap 'w5'
+    Check '5a a wrapper that starts during the pause waits while the holder lives' (-not $w5.WaitForExit(2500)) (Get-W 'w5')
     Stop-Tree $a5; [void]$a5.WaitForExit(30000)
-    Check '5b after taskkill /F /T the waiting admit is granted within 10 s' ($rd5.Wait(10000) -and $rd5.Result -like 'granted*') "got '$(if ($rd5.IsCompleted) { $rd5.Result })'"
-    $tr = Start-Pipe 'py' @('-I', $interop, 'try', $aloneFile)
-    Check '5c lock_interop try alone.lock reads free' ($tr.StandardOutput.ReadLine() -eq 'free')
+    Check '5b after taskkill /F /T the waiting wrapper answers within 10 s' ($w5.WaitForExit(10000) -and (Get-W 'w5') -match 'WHY free memory') (Get-W 'w5')
+    Check '5c the pause file is free (its byte 0 is not held)' (Test-FileFree $aloneFile)
     $n5 = Start-RL @('-Name', 'next_5') 'n5'
     Check '5d the next EXCLUSIVE taker takes over the stale lock' ($n5.WaitForExit(90000) -and $n5.ExitCode -eq 0 -and (Get-Out 'n5') -match 'stale lock') (Get-Out 'n5')
-    $hp5.StandardInput.Close(); [void]$hp5.WaitForExit(30000)
 
     # ---- 6. an expired pause (the lock is held, the record's until has passed): a hung holder cannot hold compiles forever ----
     $fs = [System.IO.FileStream]::new($aloneFile, 'OpenOrCreate', 'ReadWrite', [System.IO.FileShare]'ReadWrite, Delete', 1)
+    $w6b = $null
     try {
         $fs.Lock(0, 1)
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $b = [System.Text.Encoding]::UTF8.GetBytes("{`"pid`":$PID,`"token`":`"expired`",`"name`":`"hung`",`"since`":$($now - 900),`"until`":$($now - 30)}")
         $fs.SetLength(1); $fs.Position = 1; $fs.Write($b, 0, $b.Length); $fs.Flush($true)
-        $hp6 = Start-Pipe $admitExe @('hold', '--kind', 'cc.tool', '--want', '1', '--min', '1', '--timeout', '30')
-        Check '6 an expired pause is ignored (granted at once)' ($hp6.StandardOutput.ReadLineAsync().Wait(15000))
-        $hp6.StandardInput.Close(); [void]$hp6.WaitForExit(30000)
+        $w6 = Start-Wrap 'w6'
+        Check '6 an expired pause is ignored (the wrapper answers at once)' ($w6.WaitForExit(15000) -and (Get-W 'w6') -match 'WHY free memory') (Get-W 'w6')
         # and the same record with a future until DOES hold it off (the detector for 6 can fail)
         $b = [System.Text.Encoding]::UTF8.GetBytes("{`"pid`":$PID,`"token`":`"live`",`"name`":`"live`",`"since`":$now,`"until`":$($now + 600)}")
         $fs.SetLength(1); $fs.Position = 1; $fs.Write($b, 0, $b.Length); $fs.Flush($true)
-        $hp6b = Start-Pipe $admitExe @('hold', '--kind', 'cc.tool', '--want', '1', '--min', '1', '--timeout', '30')
-        Check '6 plant: the same pause with a future until holds it off' (-not $hp6b.StandardOutput.ReadLineAsync().Wait(3000))
-        $hp6b.StandardInput.Close(); [void]$hp6b.WaitForExit(30000)   # (the stdin of a still-waiting admit: it ends it)
-    } finally { $fs.Dispose() }
-    Stop-Tree $hp6b
+        $w6b = Start-Wrap 'w6b'
+        Check '6 plant: the same pause with a future until holds it off' (-not $w6b.WaitForExit(3000)) (Get-W 'w6b')
+    } finally { $fs.Dispose() }   # the pause ends here: the waiting wrapper answers
+    if ($w6b) { [void]$w6b.WaitForExit(15000); Stop-Tree $w6b }
 
-    # ---- 7. a wrapper under a pause (S109 GATE): the ask is REFUSED loudly at admit's bound (exit 75 / a throw), never `not held` (E5's unseen compiles) ----
-    $old = Join-Path $Scratch 'old'; New-Item -ItemType Directory -Force $old | Out-Null
-    # The OLD wrappers (the plant: the unsafe direction) = the new files with the S109 refusal turned back into the pre-GATE fall-open (`not held`, the full want).
-    $newPy = Get-Content -Raw (Join-Path $repo 'tools\admit\admit_py.py')
-    $oldPyText = $newPy.Replace('        raise Refused(refused)', '        refused = None   # (plant: the pre-GATE fall-open)')
-    if ($oldPyText -eq $newPy) { throw 'could not make the old (pre-GATE) admit_py.py: the refusal raise was not found' }
-    Set-Content -Path (Join-Path $old 'admit_py.py') -Value $oldPyText -NoNewline
-    Copy-Item (Join-Path $repo 'tools\admit\admit.json') $old; Copy-Item (Join-Path $repo 'tools\admit\tool_build_parallel.json') $old
+    # ---- 7. a wrapper under a pause (S112 ADMITSTALL: no queue; the wrappers size a build from free memory): the ask WAITS while the pause is live, then answers ----
+    # The plant (the unsafe direction): a copy of Admit.ps1 whose Request-BuildParallel does not wait on the pause
+    $plantDir = Join-Path $Scratch 'plant7'; New-Item -ItemType Directory -Force $plantDir | Out-Null
     $newPs = Get-Content -Raw (Join-Path $repo 'tools\admit\Admit.ps1')
-    $oldPsText = [regex]::Replace($newPs, '(?m)^  throw "\[admit\] \$Kind build of .*$', '  Write-Host "[admit] $Want compiles at once (not held: $refusal)"; return $Want')
-    if ($oldPsText -eq $newPs) { throw 'could not make the old (pre-GATE) Admit.ps1: the refusal throw was not found' }
-    Copy-Item (Join-Path $repo 'tools\admit\admit.json') $old
-    Set-Content -Path (Join-Path $old 'Admit.ps1') -Value $oldPsText -NoNewline
-    Copy-Item (Join-Path $repo 'tools\admit\tool_build_parallel.json') $old -ErrorAction SilentlyContinue
-    Set-Content -Path (Join-Path $Scratch 'wrap.py') -Value @'
-import sys, time
-sys.path.insert(0, sys.argv[1])
-import admit_py
-admit_py.GRACE_S = 1
-with admit_py.hold('cc.tool', 1, timeout_s=1, interactive=True) as n:
-    print('WHY', n.why, flush=True)
-'@
-    Set-Content -Path (Join-Path $Scratch 'wrap.ps1') -Value @'
-param($Ps1)
-. $Ps1
-$n = Request-BuildParallel -Want 1 -TimeoutS 1 -Interactive
-Release-BuildParallel
-'@
-    $env:WWE_ADMIT_GRACE_S = '1'
+    $plantPs = $newPs.Replace('  Wait-AdmitPause $Kind', '  # (plant: no wait on the pause)')
+    if ($plantPs -eq $newPs) { throw 'could not make the planted Admit.ps1: the pause wait was not found' }
+    Set-Content -Path (Join-Path $plantDir 'Admit.ps1') -Value $plantPs -NoNewline
     $fs = [System.IO.FileStream]::new($aloneFile, 'OpenOrCreate', 'ReadWrite', [System.IO.FileShare]'ReadWrite, Delete', 1)
     $w = @{}
     try {
@@ -214,23 +174,23 @@ Release-BuildParallel
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $b = [System.Text.Encoding]::UTF8.GetBytes("{`"pid`":$PID,`"token`":`"w7`",`"name`":`"wrapper test`",`"since`":$now,`"until`":$($now + 600)}")
         $fs.SetLength(1); $fs.Position = 1; $fs.Write($b, 0, $b.Length); $fs.Flush($true)
-        foreach ($which in 'new_py', 'old_py', 'new_ps', 'old_ps') {
-            $argl = switch ($which) { 'new_py' { @('-I', (Join-Path $Scratch 'wrap.py'), (Join-Path $repo 'tools\admit')) } 'old_py' { @('-I', (Join-Path $Scratch 'wrap.py'), $old) }
-                'new_ps' { @('-NoProfile', '-File', (Join-Path $Scratch 'wrap.ps1'), (Join-Path $repo 'tools\admit\Admit.ps1')) } 'old_ps' { @('-NoProfile', '-File', (Join-Path $Scratch 'wrap.ps1'), (Join-Path $old 'Admit.ps1')) } }
+        foreach ($which in 'new_py', 'new_ps', 'plant_ps') {
+            $argl = switch ($which) { 'new_py' { @('-I', (Join-Path $Scratch 'wrap.py'), (Join-Path $repo 'tools\admit')) }
+                'new_ps' { @('-NoProfile', '-File', (Join-Path $Scratch 'wrap.ps1'), (Join-Path $repo 'tools\admit\Admit.ps1')) } 'plant_ps' { @('-NoProfile', '-File', (Join-Path $Scratch 'wrap.ps1'), (Join-Path $plantDir 'Admit.ps1')) } }
             $exe = if ($which -like '*_py') { 'py' } else { 'pwsh' }
             $w[$which] = Start-Process -FilePath $exe -ArgumentList $argl -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Scratch "w_$which.out") -RedirectStandardError (Join-Path $Scratch "w_$which.err")
             $started.Add($w[$which])
         }
-        foreach ($k in @($w.Keys)) { [void]$w[$k].WaitForExit(30000) }   # admit answers at its 1 s bound while the pause is still held
-        $allDone = -not (@($w.Values) | Where-Object { -not $_.HasExited })
+        [void]$w['plant_ps'].WaitForExit(30000)   # the plant does not wait: it answers while the pause is held
+        Start-Sleep -Seconds 3
+        $plantDone = $w['plant_ps'].HasExited
+        $noneDone = -not $w['new_py'].HasExited -and -not $w['new_ps'].HasExited   # 600 s of pause left: both still wait
     } finally { $fs.Dispose() }   # the pause ends here
     foreach ($k in $w.Keys) { [void]$w[$k].WaitForExit(60000) }
-    function Get-W($k) { (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "w_$k.out")) + (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "w_$k.err")) }
-    Check '7 plant (python): the OLD (pre-GATE) wrapper falls open: `not held`, unseen compiles (the detector can fail)' ((Get-W 'old_py') -match 'WHY not held') (Get-W 'old_py')
-    Check '7 plant (PowerShell): the OLD wrapper falls open the same way' ((Get-W 'old_ps') -match 'not held') (Get-W 'old_ps')
-    Check '7a every wrapper answered while the pause was still held (admit''s bound, not the pause, ends the wait)' $allDone
-    Check '7b admit_py.hold is REFUSED under the pause (exit 75, the run named), never `not held`' ($w['new_py'].ExitCode -eq 75 -and (Get-W 'new_py') -match "REFUSED after .*held off by an alone run 'wrapper test'" -and (Get-W 'new_py') -notmatch 'not held') (Get-W 'new_py')
-    Check '7c Request-BuildParallel throws the refusal under the pause, never `not held`' ($w['new_ps'].ExitCode -ne 0 -and (Get-W 'new_ps') -match 'REFUSED after ' -and (Get-W 'new_ps') -notmatch 'not held') (Get-W 'new_ps')
+    Check '7 plant: a wrapper that does not wait on the pause answers while it is held (the 7a detector can fail)' $plantDone (Get-W 'plant_ps')
+    Check '7a both wrappers still wait while the pause is held (no build starts during an alone run)' $noneDone
+    Check '7b admit_py.hold answers once the pause ends, and said it waited' ($w['new_py'].ExitCode -eq 0 -and (Get-W 'new_py') -match 'WHY free memory' -and (Get-W 'new_py') -match "alone run's pause holds compiles off") (Get-W 'new_py')
+    Check '7c Request-BuildParallel answers once the pause ends, and said it waited' ($w['new_ps'].ExitCode -eq 0 -and (Get-W 'new_ps') -match 'N 1' -and (Get-W 'new_ps') -match "alone run's pause holds compiles off") (Get-W 'new_ps')
   }
   # ======== S106 C5F (docs\research\s106\review_C5.md): B2 and notes 2, 3, 4, 5, 9, 10 ========
   # ---- U. the end line is `held` only for a sampler that is proven alive (B2): a pure unit over Format-RunLockAloneLine ----
@@ -290,8 +250,7 @@ $g = [System.Threading.EventWaitHandle]::new($false, 'ManualReset', 'Local\wwe_a
   Check '9 setup: the drain threw in the long-lived caller (and it lives on)' ($e9.S.WaitOne(90000) -and -not $th.HasExited -and (Get-Content -Raw (Join-Path $Scratch 'thrower_result.txt')) -match 'threw') (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch 'thrower_result.txt'))
   $sh9 = Start-RL @('-Shared', '-TimeoutMinutes', '0.4', '-Name', 'after_throw') 'n9'
   Check '9a a SHARED request is granted at once after the throw (the exclusive lock was given back)' ($sh9.WaitForExit(60000) -and $sh9.ExitCode -eq 0 -and (Test-Marker 'n9')) "exit $($sh9.ExitCode): $(Get-Out 'n9')"
-  $tr9 = Start-Pipe 'py' @('-I', $interop, 'try', $aloneFile)
-  Check '9b the pause file is free after the throw' ($tr9.StandardOutput.ReadLine() -eq 'free')
+  Check '9b the pause file is free after the throw' (Test-FileFree $aloneFile)
   $e9.G.Set() | Out-Null; [void]$th.WaitForExit(30000)
 
   # ---- 10. note 3: own = the alone run's tree + its ancestors; a compiler that is a SIBLING (another child of the outer holder) makes the drain say NO ----
@@ -316,34 +275,8 @@ Stop-Process -Id $c.Id -Force -ErrorAction SilentlyContinue
   $r10 = (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch 'own10.out')) + (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch 'own10.err'))
   Check '10b the alone run''s OWN compiler child is not a sighting: `alone: held`, not `broken`' ($r10 -match 'alone: held' -and $r10 -notmatch 'alone: broken') $r10
 
-  # ---- 5/11. note 5 and note 4: the yes line says what admit.exe does; the pause passes admit's machine lock once before the drain ----
-  $y = Get-Out 'a1'
-  Check '5 the yes line prints `pause until` and whether the installed admit.exe honours the pause' ([bool]($r10 -match 'alone: yes \(.*pause until \d\d:\d\d:\d\d.*admit\.exe honours the pause')) $r10
-  $fakeOld = Join-Path $Scratch 'old_admit.exe'
-  Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $fakeOld   # answers `capabilities` with an error: what an admit.exe without the pause does
-  $env:WWE_ADMIT_EXE = $fakeOld
-  $p5 = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', 'alone_5old') 'a5old'
-  [void]$p5.WaitForExit(90000)
-  $env:WWE_ADMIT_EXE = $admitExe
-  Check '5a with an admit.exe that does not know the pause the yes line says it does NOT honour it' ((Get-Out 'a5old') -match 'alone: yes \(.*admit\.exe does NOT honour the pause') (Get-Out 'a5old')
-  foreach ($arm in 'plant', 'real') {
-      if ($arm -eq 'plant') { $env:WWE_ALONE_TEST = 'nobarrier' } else { Remove-Item Env:WWE_ALONE_TEST -ErrorAction SilentlyContinue }
-      $hold11 = Start-Pipe 'py' @('-I', $interop, 'hold', (Join-Path $admitDir 'admit.lock'))   # an admit grant in flight: the machine lock is held
-      Check "11 setup ($arm): the fake grant holds admit's machine lock" ($hold11.StandardOutput.ReadLine() -eq 'locked')
-      $b11 = Start-RL @('-Alone', '-AloneDrainSeconds', '3', '-Name', "alone_11_$arm") "b11$arm"
-      $seen = $b11.WaitForExit(40000) -or (Test-Marker "b11$arm")
-      $acq = Get-History | Where-Object { $_.event -eq 'acquire' -and $_.name -eq "alone_11_$arm" } | Select-Object -First 1
-      $mk = Join-Path $Scratch "marker_b11$arm.txt"
-      $gap = if ($acq -and (Test-Path $mk)) { ((Get-Item $mk).LastWriteTime - [datetime]$acq.time).TotalSeconds } else { -1 }
-      Set-Variable -Name "gap11$arm" -Value $gap
-      $hold11.StandardInput.Close(); [void]$hold11.WaitForExit(30000); [void]$b11.WaitForExit(60000)
-  }
-  Remove-Item Env:WWE_ALONE_TEST -ErrorAction SilentlyContinue
-  Check '11 plant: with the barrier off the run starts within ~2 s of taking the pause although a grant holds admit''s lock (the detector can fail)' ($gap11plant -ge 0 -and $gap11plant -lt 4) "gap $gap11plant s"
-  Check '11a the barrier waits for the grant in flight (up to 5 s) before the drain: the run starts >= 4 s after the pause, and later than the plant' ($gap11real -ge 4 -and $gap11real -gt $gap11plant + 1.5) "gap real $gap11real s, plant $gap11plant s"
-  # S106 C5FF N5: the yes line says when the barrier gave up (a grant may be in flight and not on disk yet); a free admit lock says nothing
-  Check '11b N5 the barrier that timed out says so on the yes line (the fake grant held admit''s lock past 5 s)' ((Get-Out 'b11real') -match 'alone: yes \(.*barrier timed out') (Get-Out 'b11real')
-  Check '11c N5 control: with admit''s lock free (own10) the yes line does not say it' ($r10 -match 'alone: yes' -and $r10 -notmatch 'barrier timed out') $r10
+  # ---- 5/11. note 5: the yes line prints `pause until`; S112 ADMITSTALL review: admit.exe and its barrier are retired, so the line names neither ----
+  Check '5 the yes line prints `pause until` and names no admit.exe or admit barrier' ([bool]($r10 -match 'alone: yes \(.*pause until \d\d:\d\d:\d\d' -and $r10 -notmatch 'admit\.exe|barrier')) $r10
 
   # ---- 12. C5FF R1: ensure_lock(alone=True) starts exactly ONE child (hard bound 60 s; the probe refuses to go past 4 starts, so the old fault ends in a count) ----
   $s12 = Join-Path $Scratch 'ens12'; New-Item -ItemType Directory -Force $s12 | Out-Null
@@ -379,8 +312,7 @@ $g = [System.Threading.EventWaitHandle]::new($false, 'ManualReset', 'Local\wwe_a
   Check '13 setup: the caller stopped its own pipeline inside the drain (and lives on)' ($e13.S.WaitOne(90000) -and -not $st.HasExited) "$(Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch 'st13.err'))"
   $sh13 = Start-RL @('-Shared', '-TimeoutMinutes', '0.4', '-Name', 'after_stop') 'n13'
   Check '13a a SHARED request is granted at once after the stop (the exclusive lock was given back)' ($sh13.WaitForExit(60000) -and $sh13.ExitCode -eq 0 -and (Test-Marker 'n13')) "exit $($sh13.ExitCode): $(Get-Out 'n13')"
-  $tr13 = Start-Pipe 'py' @('-I', $interop, 'try', $aloneFile)
-  Check '13b the pause file is free after the stop' ($tr13.StandardOutput.ReadLine() -eq 'free')
+  Check '13b the pause file is free after the stop' (Test-FileFree $aloneFile)
   $e13.G.Set() | Out-Null; [void]$st.WaitForExit(30000)
   Stop-Tree $ccp13
 
@@ -412,7 +344,6 @@ $g = [System.Threading.EventWaitHandle]::new($false, 'ManualReset', 'Local\wwe_a
   }
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { & taskkill.exe /F /T /PID $p.Id *> $null } } catch { } }
-    Remove-Item Env:WWE_ADMIT_GRACE_S -ErrorAction SilentlyContinue
 }
 ''
 if ($fails) { "alone_selftest: $fails FAIL"; exit 1 }

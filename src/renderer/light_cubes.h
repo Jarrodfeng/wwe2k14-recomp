@@ -1,6 +1,7 @@
-// S102 lane L1b (docs/renderer/PRELIGHT_DIRECT.md section 9): the game's light cubes written by ONE compute dispatch (a DispatchOp, api.h) instead of five strip passes and thirty copies.
-// The renderer's side: a compute pipeline (src/renderer/shaders/rdr_light_cubes.comp), one descriptor set per frame slot (the constants, five storage-image views), the cubes' layout changes in
-// ONE barrier, one vkCmdDispatch of 8 x 8 x (6 per cube) groups. Offline instruments only: the globals below (fview / rplay flags); a player's frame never reads them but for one relaxed load.
+// S102 lane L1b (docs/renderer/PRELIGHT_DIRECT.md section 9): the game's light cubes written by ONE compute dispatch instead of five strip passes and thirty copies. S112 RCOMPUTE2: the
+// dispatch is a ComputeOp of the renderer's one compute path (api.h ComputeOp, its storage images; renderer_parts\compute_buffers.inc RecordCompute: the cubes' layout changes in ONE
+// barrier flush, one vkCmdDispatch of 8 x 8 x (6 per cube) groups), built by the binder (renderer_adapter\binder\prelight_alias.inc: its programs and the direction table).
+// Offline instruments only: the globals below (fview / rplay flags); a player's frame never reads them but for one relaxed load.
 #pragma once
 #include <atomic>
 #include <cstdint>

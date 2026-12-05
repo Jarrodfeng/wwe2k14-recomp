@@ -27,6 +27,8 @@
 //   arena_ignored      S111 TRONKEY: the latch never hands the binding the stage's arena (a created arena keeps the shipped key -> channel table)              -> "bind.arena_table"
 //   tron_by_key        S111 TRONLIVE: "a tron plays" = a row for 804 / 807 (the shipped keys; a created arena's panel / wall movies) instead of the tron's channel  -> "screens.tron_by_channel"
 //   look_by_remap      S112 STAGEBLACK: the screens' look is "a light set is remapped" (set 500 left by the entrance) instead of the match phase word            -> "screens.look_phase"
+//   titan_unread       S112 FREEZETRON: the latch never reads the game's titan state (a paused movie has no row: the walls take the grab)                    -> "screens.paused_movie_holds"
+//   titan_ignored      S112 FREEZETRON: every bound channel counts as shown whatever its titan state (a released movie keeps its row)                       -> "screens.released_movie_grab"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -148,6 +150,18 @@ static void OpenChannel(uint32_t ch, uint32_t slot, uint32_t state = 1) {
   g_guest.Put(rec + 28, MovieOfSlot(slot));
   g_guest.Put(MovieOfSlot(slot) + 36, SetOfSlot(slot));
 }
+// S112 FREEZETRON: the game finds a screen channel's titan record by its word +32 (sub_827FA158: the first of records 0..5 whose +32 is the channel) and reads its state +72; this writes the state
+// there. (The unit's world maps channel -> slot through record `ch`'s +32, SetOfChannel's chain, so the record found here is another one; every titan opener the game has writes +32 = the record's own
+// index, sub_827FABA0 +A8..+B4 / sub_827FAE08 +AC..+B4 with the request's +40 = 0x7FFFFFFF from sub_82344228 or the record's own number.)
+static void TitanState(uint32_t channel, uint32_t state) {
+  for (uint32_t i = 0; i < 6; ++i) {
+    const auto it = g_guest.words.find(kT + 84 * i + 32);
+    if (it != g_guest.words.end() && it->second == channel) {
+      g_guest.Put(kT + 84 * i + 72, state);
+      return;
+    }
+  }
+}
 
 static bool MatchesFrame(const scr::Frame& f, uint32_t slot, uint32_t buf, uint32_t frame, bool alpha, std::string* why = nullptr) {
   auto bad = [&](const char* what, uint32_t x, uint32_t y) {
@@ -192,8 +206,11 @@ int main(int argc, char** argv) {
   OpenChannel(3, 5, 0);
   OpenChannel(0, 3);
   OpenChannel(5, 1);
+  g_guest.Put(kT + 84 * 4 + 32, 0);   // record 4 unopened: +32 = 0, the manager constructor's value (sub_827FB358)
+  for (uint32_t i = 0; i < 6; ++i) g_guest.Put(kT + 84 * i + 72, 5);   // S112 FREEZETRON: every titan record plays (state 5): the game shows each channel's movie (TitanShowsMovie)
 
   scr::PlaneStore& st = scr::Store();
+  st.titan_read = &ReadThunk;   // S112 FREEZETRON: the rows read the game's titan state (the glue's ReadBase)
   st.plants.wrong_buffer = Plant("wrong_buffer");
   st.plants.swap_channels = Plant("swap_channels");
   st.plants.lazy_copy = Plant("lazy_copy");
@@ -225,9 +242,9 @@ int main(int argc, char** argv) {
     const size_t n = st.Rows(nullptr, g_now, keys, se, ws, hs, 10);
     scr::StorePlaneSource ps(&st);
     rf::c::YuvScreenFeed feed(&ps);
-    uint32_t w = 0, h = 0;
-    const uint8_t* px = nullptr;
-    Check(!stored && n == 0 && !feed.Picture(801, 1, w, h, px) && st.Census().copied == 0 && st.Census().unbound_skipped == 1, "bind.unbound_none_at_start", "copied " + std::to_string(st.Census().copied));
+    rf::c::YuvPlanes pl;
+    uint64_t pid = 0;
+    Check(!stored && n == 0 && !feed.Planes(801, 1, pl, pid) && st.Census().copied == 0 && st.Census().unbound_skipped == 1, "bind.unbound_none_at_start", "copied " + std::to_string(st.Census().copied));
   }
 
   // ---------------------------------------------------------------- 2. bind: panels 801 and 802 show channel 1, 803 shows channel 2; 805 / 806 are unbound
@@ -286,23 +303,25 @@ int main(int argc, char** argv) {
   std::string why_after;
   Check(after && MatchesFrame(*after, 2, 0, 10, false, &why_after), "copy.stable", why_after);
 
-  // ---------------------------------------------------------------- 4. one conversion per decoded frame, shared by the two screens that show it
+  // ---------------------------------------------------------------- 4. S112 MOVIEYUV: the feed hands each decoded frame's planes with its content id; the two screens that show one frame get the same id (the front end uploads and converts it once)
   {
-    uint32_t w = 0, h = 0;
-    const uint8_t *r801 = nullptr, *r802 = nullptr, *r803 = nullptr;
+    rf::c::YuvPlanes p1, p2, p3;
+    uint64_t i1 = 0, i2 = 0, i3 = 0;
     const uint32_t sA = uint32_t(st.Find(nullptr, 801, 0, g_now)->id), sB = uint32_t(st.Find(nullptr, 803, 0, g_now)->id);
-    const bool a = feed.Picture(801, sA, w, h, r801), b = feed.Picture(802, sA, w, h, r802), c = feed.Picture(803, sB, w, h, r803);
-    Check(a && b && c && w == kW && h == kH, "feed.pictures", "a " + std::to_string(int(a)) + std::to_string(int(b)) + std::to_string(int(c)));
-    Check(feed.converted() == 2 && feed.shared() == 1 && r801 == r802 && r801 != r803, "feed.shared_once", "converted " + std::to_string((unsigned long long)feed.converted()) + " shared " + std::to_string((unsigned long long)feed.shared()));
-    // a NEW decoded frame of movie A: one more conversion for the pair, not two
+    const bool a = feed.Planes(801, sA, p1, i1), b = feed.Planes(802, sA, p2, i2), c = feed.Planes(803, sB, p3, i3);
+    Check(a && b && c && p1.w == kW && p1.h == kH, "feed.pictures", "a " + std::to_string(int(a)) + std::to_string(int(b)) + std::to_string(int(c)));
+    Check(i1 == i2 && i1 != i3, "feed.shared_once", "ids " + std::to_string((unsigned long long)i1) + " " + std::to_string((unsigned long long)i2) + " " + std::to_string((unsigned long long)i3));
+    // a NEW decoded frame of movie A: a new id for the pair
     Decode(2, 1, 11, false);
     st.OnFlush(&ReadThunk, SetOfSlot(2), g_now);
     const uint32_t sA2 = uint32_t(st.Find(nullptr, 801, 0, g_now)->id);
-    const bool a2 = feed.Picture(801, sA2, w, h, r801), b2 = feed.Picture(802, sA2, w, h, r802);
-    Check(a2 && b2 && sA2 != sA && feed.converted() == 3 && feed.shared() == 2, "feed.one_per_frame", "converted " + std::to_string((unsigned long long)feed.converted()) + " shared " + std::to_string((unsigned long long)feed.shared()));
+    rf::c::YuvPlanes q1, q2;
+    uint64_t j1 = 0, j2 = 0;
+    const bool a2 = feed.Planes(801, sA2, q1, j1), b2 = feed.Planes(802, sA2, q2, j2);
+    Check(a2 && b2 && sA2 != sA && j1 == j2 && j1 != i1, "feed.one_per_frame", "ids " + std::to_string((unsigned long long)j1) + " " + std::to_string((unsigned long long)j2) + " after " + std::to_string((unsigned long long)i1));
   }
 
-  // ---------------------------------------------------------------- 4b. S103 UPL (review): the content id names the decoded frame, and a cache hit's pointer is valid only until the NEXT call (the cache recycles round-robin)
+  // ---------------------------------------------------------------- 4b. S103 UPL (review): the content id names the decoded frame (S112 MOVIEYUV: the feed passes the source's id and planes through; nothing is cached or converted)
   {
     struct Fake : rf::c::PlaneSource {
       std::vector<uint8_t> yp, cbp, crp;
@@ -315,18 +334,13 @@ int main(int argc, char** argv) {
       }
     } fake;
     rf::c::YuvScreenFeed f4(&fake);
-    uint32_t w = 0, h = 0;
-    const uint8_t* ptr[6] = {};
+    rf::c::YuvPlanes pl;
     uint64_t ids[6] = {};
     bool all = true;
-    for (uint32_t i = 1; i <= 4; ++i) all = f4.Picture(800 + i, i, w, h, ptr[i], ids[i]) && all;
-    const size_t n = size_t(w) * h * 4;
-    const std::vector<uint8_t> taken(ptr[1], ptr[1] + n);   // what a caller that copies at the time has
-    const bool hit = f4.Picture(801, 1, w, h, ptr[0], ids[0]);
-    Check(all && hit && ptr[0] == ptr[1] && ids[0] == 1001 && ids[1] == 1001 && ids[2] == 1002 && ids[3] != ids[4], "feed.content_id", "ids " + std::to_string((unsigned long long)ids[1]) + " " + std::to_string((unsigned long long)ids[2]) + " hit " + std::to_string((unsigned long long)ids[0]));
-    const bool fifth = f4.Picture(805, 5, w, h, ptr[5], ids[5]);   // a fifth distinct frame recycles the oldest entry: the one the hit pointed at
-    const std::vector<uint8_t> now(ptr[1], ptr[1] + n);
-    Check(fifth && ptr[5] == ptr[1] && ids[5] == 1005 && now != taken, "feed.recycled_under_a_kept_pointer", "a pointer kept past the next call reads another picture (the contract: valid until the next Picture call; rf_screens copies per content id)");
+    for (uint32_t i = 1; i <= 5; ++i) all = f4.Planes(800 + i, i, pl, ids[i]) && all;
+    const bool again = f4.Planes(801, 1, pl, ids[0]);
+    Check(all && again && ids[0] == 1001 && ids[1] == 1001 && ids[2] == 1002 && ids[3] != ids[4] && ids[5] == 1005 && pl.y == fake.yp.data(), "feed.content_id",
+          "ids " + std::to_string((unsigned long long)ids[1]) + " " + std::to_string((unsigned long long)ids[2]) + " again " + std::to_string((unsigned long long)ids[0]));
   }
 
   // ---------------------------------------------------------------- 5. the row's serial picks its frame (the record lags the game by a frame): the earlier frame is still found
@@ -342,9 +356,7 @@ int main(int argc, char** argv) {
   {
     rf::c::YuvPlanes q;
     uint64_t id = 0;
-    uint32_t w = 0, h = 0;
-    const uint8_t* px = nullptr;
-    const bool p805 = ps.Planes(805, 0, q, id), p800 = ps.Planes(800, 0, q, id), pf = feed.Picture(806, 1, w, h, px);
+    const bool p805 = ps.Planes(805, 0, q, id), p800 = ps.Planes(800, 0, q, id), pf = feed.Planes(806, 1, q, id);
     Check(!p805 && !p800 && !pf, "bind.unbound_none", "805 " + std::to_string(int(p805)) + " 800 " + std::to_string(int(p800)) + " 806 " + std::to_string(int(pf)));
     uint16_t keys[10];
     uint32_t se[10], ws[10], hs[10];
@@ -353,14 +365,34 @@ int main(int argc, char** argv) {
     Check(only && ws[0] == kW && hs[0] == kH && se[0] == se[1] && se[2] != se[0], "rows.bound_keys_only", "n " + std::to_string(n));
   }
 
-  // ---------------------------------------------------------------- 7. stale: a movie that stopped flushing shows nothing
+  // ---------------------------------------------------------------- 7. S112 FREEZETRON: the game's titan state, never a frame age, says whether a screen keeps its movie
+  // [C sub_8276A928 +14..+68]: the record whose word +32 is the screen's channel, first of 0..5 (sub_827FA158); states 5 / 10 / 11 / 8 / 9 draw the movie, any other the grab; no titan manager = the
+  // grab. Paused (9) long after the last flush: the row and the frame stay (the post-match freeze frame). Released (16) with a fresh frame: no row. No manager: no row.
   {
-    const bool fresh = st.Find(nullptr, 801, 0, g_now + scr::kStaleFrames) != nullptr;
-    const bool stale = st.Find(nullptr, 801, 0, g_now + scr::kStaleFrames + 1) == nullptr;
+    if (Plant("titan_unread")) st.titan_read = nullptr;   // planted: the latch never reads the titan state
+    st.plants.ignore_titan_state = Plant("titan_ignored");   // planted: every bound channel counts as shown
+    TitanState(1, 9);
     uint16_t keys[10];
     uint32_t se[10], ws[10], hs[10];
-    const size_t n = st.Rows(nullptr, g_now + scr::kStaleFrames + 1, keys, se, ws, hs, 10);
-    Check(fresh && stale && n == 0, "stale.none", "fresh " + std::to_string(int(fresh)) + " stale " + std::to_string(int(stale)) + " rows " + std::to_string(n));
+    const uint64_t late = g_now + 100000;   // no flush for 100000 guest frames
+    const size_t n = st.Rows(nullptr, late, keys, se, ws, hs, 10);
+    bool r801 = false;
+    uint32_t s801 = 0;
+    for (size_t i = 0; i < n; ++i)
+      if (keys[i] == 801) r801 = true, s801 = se[i];
+    const bool pic = r801 && st.Find(nullptr, 801, s801, late) != nullptr;
+    Check(r801 && pic, "screens.paused_movie_holds", std::string("paused channel 100000 frames after its last flush: row ") + (r801 ? "kept" : "DROPPED (the grab)") + ", picture " + (pic ? "kept" : "none"));
+    TitanState(1, 16);
+    const size_t m = st.Rows(nullptr, g_now, keys, se, ws, hs, 10);
+    bool fresh801 = false;
+    for (size_t i = 0; i < m; ++i) fresh801 = fresh801 || keys[i] == 801;
+    TitanState(1, 5);
+    g_guest.Put(scr::kTitanGlobal, 0);   // no titan manager
+    const size_t z = st.Rows(nullptr, g_now, keys, se, ws, hs, 10);
+    g_guest.Put(scr::kTitanGlobal, kT);
+    Check(!fresh801 && z == 0, "screens.released_movie_grab", std::string("a releasing channel with a fresh frame: ") + (fresh801 ? "row KEPT" : "no row (the grab)") + "; no titan manager: rows " + std::to_string(z));
+    st.titan_read = &ReadThunk;
+    st.plants.ignore_titan_state = false;
   }
 
   // ---------------------------------------------------------------- 8. a layout we do not trust is refused, counted, never copied
@@ -550,6 +582,7 @@ int main(int argc, char** argv) {
   // ---------------------------------------------------------------- 16. review B1: an unopened channel ALIASES slot 0's movie (another size): never copied, never a row, the expected size stays
   {
     scr::PlaneStore sb;
+    sb.titan_read = &ReadThunk;
     sb.plants.ignore_expected_size = Plant("size_ignored");
     sb.binding.Clear();
     sb.binding.Set(804, 0, kW, kH);
@@ -694,9 +727,10 @@ int main(int argc, char** argv) {
       const uint64_t o200 = runi(900, 200);        // the channel is still OPEN (state 1): a movie may be about to flush: not idle
       g_guest.Put(rec4, 0);                        // the movie closed
       const uint64_t w30 = runi(901, 30), w60 = runi(902, 60);   // inside the window
-      const uint64_t w61 = runi(903, 61);          // 61 frames after the last flush: idle (805 still has its fresh row; 801 gets an idle row)
+      const uint64_t w61 = runi(903, 61);          // 61 frames after the last flush: idle (805's titan record still plays: it keeps its row; 801 gets an idle row)
       const size_t idle_at_61 = idle_rows;
-      const uint64_t w200 = runi(904, 200);        // 805's row is stale too: both get idle rows
+      TitanState(2, 0);                            // S112 FREEZETRON: the titan record of 805's channel is released (state 0): 805 has no row either
+      const uint64_t w200 = runi(904, 200);        // both get idle rows
       const std::vector<StageFxRow> rows200 = last_rows;
       g_guest.Put(kT + 84 * 4 + 60, 1);            // a picture that does not come through the flush (the titan's non-movie flag)
       const uint64_t nm200 = runi(905, 200);
@@ -707,6 +741,7 @@ int main(int argc, char** argv) {
       const uint64_t unk = runi(907, 200);         // unknown look: fails closed
       s_look = 1;
       OpenChannel(2, 4);
+      TitanState(2, 5);
       g_now = keep_now;
       gs.SetIdleWindow(scr::kIdleFlushFrames);
       gs.plants.ignore_channels = false;
@@ -716,7 +751,7 @@ int main(int argc, char** argv) {
             "stamps: channel open " + std::to_string((unsigned long long)o200) + ", +30 " + std::to_string((unsigned long long)w30) + ", +60 " + std::to_string((unsigned long long)w60) + ", +61 " + std::to_string((unsigned long long)w61) + " (idle rows " +
                 std::to_string((unsigned long long)idle_at_61) + "), +200 " + std::to_string((unsigned long long)w200) + ", non-movie flag " + std::to_string((unsigned long long)nm200) + ", entrance look " + std::to_string((unsigned long long)ent) +
                 ", unknown look " + std::to_string((unsigned long long)unk));
-      // review B3: a movie ran (805 had a live texture) and stopped; 91+ frames on, the idle rows take the texture out so the file's own picture is drawn
+      // review B3: a movie ran (805 had a live texture) and stopped; once its titan record is released, the idle rows take the texture out so the file's own picture is drawn
       std::map<int, std::pair<uint32_t, uint32_t>> live_tex;
       live_tex[805] = {kW, kH};
       const size_t dropped = rdr_scene::rf::c::DropIdleScreens(live_tex, rows200, !Plant("idle_keeps_texture"));
@@ -793,9 +828,11 @@ int main(int argc, char** argv) {
     const uint32_t set = 0x41000000, movie = 0x41100000, ctrl = 0x41200000, tt = 0x41300000;
     g_guest.Put(scr::kTitanGlobal, tt);
     g_guest.Put(tt + 16, ctrl);
-    g_guest.Put(tt + 84 * 2 + 32, 3);                          // channel 2 -> controller slot 3
-    g_guest.Put(ctrl + 2144 + 32 * 3 + 4, 1);                  // record state 1 = open
-    g_guest.Put(ctrl + 2144 + 32 * 3 + 28, movie);
+    for (uint32_t i = 0; i < 6; ++i) g_guest.Put(tt + 84 * i + 32, 0), g_guest.Put(tt + 84 * i + 72, 0);   // S112 FREEZETRON: six titan records, unopened (+32 = 0, state 0)
+    g_guest.Put(tt + 84 * 2 + 32, 2);                          // titan record 2 opened on channel 2 (+32 = its own index, as every opener writes) -> controller slot 2
+    g_guest.Put(tt + 84 * 2 + 72, 5);                          // playing (state 5): the game shows the movie
+    g_guest.Put(ctrl + 2144 + 32 * 2 + 4, 1);                  // record state 1 = open
+    g_guest.Put(ctrl + 2144 + 32 * 2 + 28, movie);
     g_guest.Put(movie + 36, set);
     g_guest.Put(set + 128, 2), g_guest.Put(set + 132, EW), g_guest.Put(set + 136, EH), g_guest.Put(set + 140, ECW), g_guest.Put(set + 144, ECH), g_guest.Put(set + 148, 0);
     const uint32_t pitch[4] = {EPY, EPC, EPC, EPY}, pw[4] = {EW, ECW, ECW, EW}, ph[4] = {EH, ECH, ECH, EH};
@@ -839,6 +876,7 @@ int main(int argc, char** argv) {
         }
     };
     scr::PlaneStore eq;
+    eq.titan_read = &ReadThunk;
     eq.plants.stale_screen_pic = Plant("stale_screen_pic");
     eq.binding.LoadDefaults(false);   // the SHIPPED table: 805 -> channel 2 @ 256x128
     scr::StorePlaneSource eps(&eq);
@@ -854,9 +892,10 @@ int main(int argc, char** argv) {
       const size_t n = eq.Rows(nullptr, gf, keys, se, ws, hs, 10);
       for (size_t i = 0; i < n; ++i) {
         if (keys[i] != 805 || se[i] == tex_seq) continue;   // rf_screens.cpp: `if (r.seq == sc->seq) continue`
-        uint32_t w = 0, h = 0;
-        const uint8_t* px = nullptr;
-        if (efeed.Picture(805, se[i], w, h, px) && w == EW && h == EH) tex.assign(px, px + size_t(w) * h * 4), tex_seq = se[i], texw = w, texh = h;
+        rf::c::YuvPlanes pl;
+        uint64_t pid = 0;
+        std::vector<uint8_t> px;   // S112 MOVIEYUV: the feed hands planes; the picture the GPU makes of them equals the reference converter's (yuv_rgba.h YuvaToRgba)
+        if (efeed.Planes(805, se[i], pl, pid) && pl.w == EW && pl.h == EH && rf::c::YuvaToRgba(pl, px)) tex.swap(px), tex_seq = se[i], texw = pl.w, texh = pl.h;
       }
     };
     flush_and_apply(0, 1, want[0], 2000);

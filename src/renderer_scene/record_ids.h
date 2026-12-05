@@ -46,4 +46,25 @@ inline ArenaId ParseArenaId(std::string_view id, bool short_prefix = false) {
   return r;
 }
 
+// R100NAMES (S112): the arena of a scene-record asset's pac name, or -1. Our writers print the GAME's arena (the stage id at CStage + 1216, read by
+// arena_hooks.h OnLightSets) as exactly "pac\bg\bgNN.pac" (ArenaContributor::Emit, the crowd contributor; created arenas 200-249 the same way); a '/' is
+// taken for '\' as the record readers do. The WHOLE name is checked: a pac that merely contains "bg" and digits (pac\bg\bgEtc.pac, a mod's or a pack's
+// file named "..bg7..") names no arena. The one rule of every reader of the record's arena (ArenaCore / RingCore ArenaOfRecord, UiOurs::SetRecord,
+// BuildRopeInput); it replaced their rfind("bg") + sscanf("bg%d") test, which took the last "bg" of any name.
+inline int ArenaOfAssetPac(std::string_view pac) {
+  static constexpr char kPre[] = "pac?bg?bg";   // '?' = a path separator
+  constexpr size_t kPreLen = sizeof(kPre) - 1, kExtLen = 4;   // ".pac"
+  if (pac.size() < kPreLen + 1 + kExtLen) return -1;
+  for (size_t i = 0; i < kPreLen; ++i)
+    if (kPre[i] == '?' ? (pac[i] != '\\' && pac[i] != '/') : pac[i] != kPre[i]) return -1;
+  const size_t end = pac.size() - kExtLen;
+  if (pac.substr(end) != ".pac") return -1;
+  int n = 0;
+  for (size_t i = kPreLen; i < end; ++i) {
+    if (pac[i] < '0' || pac[i] > '9' || i - kPreLen >= 6) return -1;
+    n = n * 10 + (pac[i] - '0');
+  }
+  return n;
+}
+
 }  // namespace rdr_scene

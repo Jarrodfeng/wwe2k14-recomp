@@ -75,6 +75,8 @@
 #include "../tron_slots_ui_core.h"        // S114 TRONSPHONE: the custom tron slots (the PC launcher's CUSTOM TRONS rule)
 #include "../tron_sheet_core.h"           // S114 TRONSPHONE: a 320x320 tron sheet's big-screen rows (the TRONS card's picture)
 #include "../launcher/trons_page_core.h"  // S114 TRONSPHONE: the TRONS page's rules (roster, search, badge, card labels, picker purpose)
+#include "folder_card_core.h"             // S112 FOLDERPOP: the folder card over HOME (when it shows, its buttons)
+#include "modal_scrim_imgui.h"            // S112 FOLDERPOP review: the folder card's dimmed layer (HOME under it takes no taps)
 #include "../assets/view/video_player.h"  // S114 TRONSPHONE: the TRONS card's picture and PLAY (the Arena Viewer's player)
 #include "../importer/importer_core.h"  // Session 98: the SUPERSTARS list (LoadPack / SavePack)
 #include "../importer/screen_text.h"  // S110 SEAT-C: the count line, "not seated", the old pack's conversion line
@@ -189,6 +191,13 @@ class App {
     fs::create_directories(files_ / "logs", ec);
     log_.open(files_ / "logs" / "launcher.log", std::ios::trunc);
     Log("wwe2k14 phone launcher %s on %s, files %s, ui scale %.2f", kVersion, platform::Name(), U8(files_).c_str(), ui_);
+    // S112 DELETEREAL (Jarrod: "Delete should literally just delete the file on Android"): DELETE / REMOVE delete for good now; the old
+    // removed folder (recycled mod files no player could reach, in the app's own folder) goes.
+    if (fs::exists(files_ / "viewer" / "removed", ec)) {
+      const auto gone = fs::remove_all(files_ / "viewer" / "removed", ec);
+      Log("the old removed folder (viewer/removed) deleted: %lld entries%s", static_cast<long long>(ec ? 0 : gone), ec ? " (not all: an error)" : "");
+    }
+    ec.clear();
     Log("user folder: %s %s (saves %s)", uf_.state.c_str(), U8(uf_.root).c_str(), U8(uf_.saves).c_str());
     s_ = LoadSettings(SettingsPath());
     if (!s_.tier_defaults_applied) {  // Session 95: once per file (a first run, or a file from before the key): AUTO is LOW on a phone, so LOW's starting crowd goes into the slider
@@ -202,7 +211,7 @@ class App {
     CheckDriver();
     for (const auto& d : kDrivers) driver_bundled_.push_back(DriverBundled(d.file));
     if (!driver_ask_.empty()) page_ = kGraphics;  // Session 73: the question at the top of GRAPHICS
-    else if (uf_.state == "unasked" || uf_.state == "lost") page_ = kSaves;  // S113 ANDSTORE: where the player's files live (SAVES' first group)
+    // (S112 FOLDERPOP: a 0.5.x folder not copied in yet opens on HOME under the folder card, DrawCard Card::kFolder; it opened SAVES before)
     RefreshGame();
     ResumeAfterPrecompile();  // Session 93
     ResumeAfterDiag();        // Session 95
@@ -307,6 +316,7 @@ class App {
     last_back_ = now;
     if (lg_box_ >= 0) lg_box_ = -1;  // S113 ANDLOGO: closes the logo lightbox first
     else if (drawer_open_) drawer_open_ = false;
+    else if (page_ == kHome && CurrentCard() == Card::kFolder) FolderLater();  // S112 FOLDERPOP: Back on the folder card is its NOT NOW
     else if (page_ == kMods && mods_cat_ >= 0) OpenModsCategory(-1);  // S112 MODSHOME: a MODS category page -> the MODS home
     else if (page_ != kHome) GoPage(kHome);
     else platform::Quit();
@@ -365,8 +375,8 @@ class App {
   float D(float v) const { return v * ui_; }  // density-independent pixels -> ImGui's
 
   fs::path SettingsPath() const { return files_ / "launcher_settings.json"; }
-  // S113 ANDSTORE: the player's own files live in uf_ (UserFolder.java decides: the app's own folder or a shared one such as
-  // Download/WWE 2K14); the app's working files (settings, logs, caches, markers) stay in files_.
+  // S113 ANDSTORE / S112 APPFOLDER: the player's own files live in uf_ (UserFolder.java decides: always the app's own folder, the same one
+  // as files_); the app's working files (settings, logs, caches, markers) are beside them in files_.
   fs::path DlcDir() const { return uf_.root / "dlc"; }
   fs::path UsbGameDir() const { return uf_.root / "game"; }
   // The game's save folder (GameActivity passes the same one as --user_data_root). In the app's own folder it is the SDK's default user
@@ -1722,7 +1732,7 @@ class App {
   std::string stars_err_;
   std::chrono::steady_clock::time_point stars_checked_{};
   int stars_sel_ = -1;
-  bool stars_confirm_ = false;
+  int stars_confirm_ = 0;  // S112 SUPERDELETE: 1 = REMOVE asked, 2 = DELETE asked
   std::string ModsDir() const { return U8(uf_.root / "mods"); }
   std::string stars_sig_;
   // ---- Session 101 (lane 199, Jarrod: "as simple as possible to add characters"): the imported superstars before PLAY, the PC
@@ -1881,27 +1891,25 @@ class App {
           else if (x.slot >= 0) StartViewer({"--importer", "--importer-edit", std::to_string(x.slot)});
           else StartViewer({"--importer"});
         }
+        // S112 SUPERDELETE (Jarrod: REMOVE = as before; DELETE = REMOVE, then the files the importer copied for him); S112 DELETEREAL: deleted for good
         if (!stars_confirm_) {
-          if (Button("REMOVE FROM THE PACK", stars_free)) stars_confirm_ = true;
+          if (Button("REMOVE", stars_free)) stars_confirm_ = 1;
+          if (Button("DELETE", stars_free)) stars_confirm_ = 2;
         } else {
-          Note("Remove this superstar? This deletes the library folder made for the game. The source file you imported stays in the mods folder.");
-          if (Button("YES, REMOVE", stars_free)) {
-            importer::PackState st;
-            std::string err;
-            // (importer review: by slot, read fresh - the importer may have changed the list since)
-            const int slot = x.slot;
-            const std::string key = x.key;  // (S110 SEAT-C: by his key; one with no seat has no slot)
-            const bool read = importer::LoadPack(ModsDir(), st, err);
-            const auto it = std::find_if(st.stars.begin(), st.stars.end(), [slot, &key](const importer::Superstar& y) { return !key.empty() ? y.key == key : slot >= 0 && y.slot == slot; });
-            if (read && it != st.stars.end()) {
-              st.stars.erase(it);
-              st.needs_build = true;
-              if (!importer::SavePack(ModsDir(), st, err)) ShowToast("Not removed: " + err, 5000);
-            } else ShowToast("Not removed: " + (err.empty() ? std::string("he is no longer in the pack") : err), 5000);
-            stars_sel_ = -1, stars_confirm_ = false, stars_checked_ = {}, stars_sig_.clear();
+          const bool del = stars_confirm_ == 2;
+          if (!del) Note("Remove this superstar? This deletes the library folder made for the game. The source file you imported stays in the mods folder.");
+          else Note(("Delete " + x.name + "? He leaves the pack as with REMOVE, and the files the importer copied for him into the mods folder (superstars/sources) are deleted for good. This cannot be undone.").c_str());
+          if (Button(del ? "YES, DELETE" : "YES, REMOVE", stars_free)) {
+            // (the importer core's one rule, src\importer\star_delete.h: read fresh, by his key, else his seat; DELETE then his own files)
+            const std::string name = x.name;
+            const importer::RemoveResult r = importer::RemoveSuperstar(ModsDir(), x.key, x.slot, del, del ? importer::DeleteForGood() : importer::RecycleFn());
+            if (!r.removed) ShowToast(std::string(del ? "Not deleted: " : "Not removed: ") + r.err, 5000);
+            else if (!r.err.empty()) ShowToast(name + " removed from the pack, but " + r.err, 5000);
+            else if (del) ShowToast("Deleted: " + name + (r.gone.empty() ? std::string(" (no file of his was left in the mods folder)") : "; " + std::to_string(r.gone.size()) + " file(s) deleted for good"), 5000);
+            stars_sel_ = -1, stars_confirm_ = 0, stars_checked_ = {}, stars_sig_.clear();
             break;  // (the list changed under the loop)
           }
-          if (Button("CANCEL")) stars_confirm_ = false;
+          if (Button("CANCEL")) stars_confirm_ = 0;
         }
       }
     }
@@ -2532,53 +2540,83 @@ class App {
         save_bytes_ += e.file_size(ec), ++save_files_;
   }
 
-  // ---------------------------------------------------------------- S113 ANDSTORE: where the player's files are (UserFolder.java decides)
+  // ---------------------------------------------------------------- S113 ANDSTORE / S112 APPFOLDER: where the player's files are (UserFolder.java)
   void UserFolderGroup() {
     GroupTitle("WHERE YOUR FILES ARE");
-    const std::string& st = uf_.state;
-    const std::string where = U8(uf_.root);
-    if (st == "shared")
-      Note(("Your saves, mods, DLC, game folder and photos are in " + where + ". A file manager or a PC can reach them there, and they "
-            "stay when the app is uninstalled.").c_str());
-    else if (st == "lost")
-      Note(("Your files are set to " + where + ", but the app cannot reach it now (the folder or its card is gone, or All files access "
-            "was turned off). Put it back, or choose again below. PLAY waits until then.").c_str());
-    else if (st == "moving")
-      Note("Your files are being moved. PLAY works again when that is done.");
-    else
-      Note("Your saves, mods and DLC are in the app's own folder: on newer Android a file manager or a PC cannot reach it, and "
-           "uninstalling the app deletes it.");
-    if (st == "unasked")
-      Note(("Recommended: a WWE 2K14 folder in Download (" + uf_.offered + "). The app asks once for All files access, then moves "
-            "your files there.").c_str());
-    const bool can = !folder_busy_ && st != "moving";
-    if (Button("USE DOWNLOAD / WWE 2K14", can && !(st == "shared" && where == uf_.offered))) ChangeFolder("download");
-    if (Button("CHOOSE A FOLDER...", can)) ChangeFolder("pick");
-    Note("A chosen folder gets a WWE 2K14 folder of its own inside it: nothing else in it is touched.");  // (S113 review: UserFolder.rootFor)
-    if (Button(st == "unasked" ? "KEEP THEM IN THE APP" : "MOVE THEM BACK INTO THE APP", can && st != "app")) ChangeFolder("app");
+    if (uf_.state == "migrate") {  // S112 APPFOLDER: a 0.5.x folder not copied in yet (FolderMigration.java): the one screen
+      Note(("This version keeps your saves, mods, DLC and photos inside the app, so it no longer needs All files access. The ones from "
+            "the last version are still in " + uf_.old + ": copy them in now. Nothing there is changed or deleted.").c_str());
+      Note(uf_.resume ? "A copy was started and stopped before the end: CONTINUE COPYING MY FILES carries on from there. PLAY waits "
+                        "until the copy is done or you start fresh."
+                      : "Tap CHOOSE FOLDER: Android opens that folder; tap USE THIS FOLDER (some phones say SELECT), then ALLOW. PLAY "
+                        "waits until the copy is done or you start fresh.");
+      FolderButtons();  // (S112 FOLDERPOP review: the same buttons as the folder card over HOME)
+      return;
+    }
+    if (!uf_.declined.empty()) {  // S112 FOLDERPOP review: START FRESH left the old folder on record: the copy stays on offer here
+      Note(("Your files from the last version are still in " + uf_.declined + " (you chose START FRESH). COPY MY OLD FILES copies them "
+            "in: Android opens that folder; tap USE THIS FOLDER (some phones say SELECT), then ALLOW. Anything the app already has at the "
+            "same name is moved to WWE 2K14 > kept before 0.5.3, never deleted.").c_str());
+      FolderButtons();
+    }
+    Note("Your saves, mods, DLC, game folder and photos are in the app's own folder. To reach them, open the phone's Files app and choose "
+         "WWE 2K14 in its menu (any app's file picker shows it too): saves, mods, dlc, game, screenshots, logos.");
+    Note("When you uninstall the app, Android may ask whether to keep its data: keep it, or your saves go with the app. Export your save "
+         "first to be safe.");
   }
   void ChangeFolder(const char* how) {
-    if (TronsBlock("Moving your files")) return;
-    if (platform::GameAlive()) return ShowToast("The game is still running: close it, then move your files.", 6000);
+    if (TronsBlock("Copying your files")) return;
+    if (platform::GameAlive()) return ShowToast("The game is still running: close it, then copy your files.", 6000);
     StopPreview();
     if (stars_job_ || (mlib_ && mlib_->Pending() > 0))
-      return ShowToast("Your superstars or songs are being prepared: move your files when that is done.", 6000);
+      return ShowToast("Your superstars or songs are being prepared: copy your files when that is done.", 6000);
     folder_busy_ = true;
     Log("user folder: change (%s) from %s %s", how, uf_.state.c_str(), U8(uf_.root).c_str());
     platform::ChangeUserFolder(how);
   }
-  // (review) A change asked for and not answered, or a move not finished: the buttons that copy into the player's folder (ADD DLC FILES,
-  // IMPORT SAVE, the song picks) stay off, since their folder is named now and the copy would land in the old place.
-  bool FolderChanging() const { return folder_busy_ || uf_.state == "moving"; }
-  // PLAY and the viewer wait while the folder is changing or out of reach (a game there would start a second save).
+  // (review) A copy asked for and not answered, or a 0.5.x folder not copied in yet: the buttons that copy into the player's folder (ADD
+  // DLC FILES, IMPORT SAVE, the song and logo picks) stay off, so nothing lands where the copy is about to put the old files.
+  bool FolderChanging() const { return folder_busy_ || uf_.state == "migrate"; }
+  // PLAY and the viewer wait while the old files are not copied in or skipped (a game now would start a second save). S112 FOLDERPOP: the
+  // refusal brings the folder card back over HOME (its NOT NOW was for then), where the why and the buttons are.
   bool FolderBlock(const char* what) {
-    if (!folder_busy_ && uf_.state != "moving" && uf_.state != "lost") return false;
+    if (!folder_busy_ && uf_.state != "migrate") return false;
     Log("%s refused: the files folder is %s", what, folder_busy_ ? "changing" : uf_.state.c_str());
-    GoPage(kSaves);
-    ShowToast(std::string(what) + (uf_.state == "lost" ? " needs your files folder, which can't be reached now: see WHERE YOUR FILES ARE."
-                                                       : " waits until your files are moved."),
-              8000);
+    folder_later_ = false;
+    GoPage(kHome);
+    ShowToast(std::string(what) + " waits until your files from the last version are copied in (or you start fresh).", 8000);
     return true;
+  }
+  // S112 FOLDERPOP: the folder card over HOME (folder_card_core.h decides; DrawCard draws it, Card::kFolder).
+  folder_card::Plan FolderCardPlan() const {
+    return folder_card::Decide({uf_.state, uf_.resume, folder_busy_, folder_later_, skip_armed_, !uf_.declined.empty()});
+  }
+  void FolderLater() {
+    folder_later_ = true, skip_armed_ = false;
+    Log("user folder: the folder card put off (NOT NOW): it returns next launch or when PLAY is refused");
+  }
+  // S112 FOLDERPOP review: the folder step's buttons, ONE block for the folder card over HOME and SAVES' WHERE YOUR FILES ARE (they were
+  // two copies with different words; the picker-less phone's message names START FRESH). Each button keeps one ImGui id while its words
+  // change ("###"): a new label was a new id, so a pad / keyboard press after the first START FRESH landed on nothing. START FRESH still
+  // takes two presses on every input (the first only arms it). After START FRESH (state "app", the old folder on record): COPY MY OLD
+  // FILES only (ChangeUserFolder "later": the same copy, continued when it stopped, else the picker at that folder).
+  void FolderButtons() {
+    const folder_card::Plan fp = folder_card::Decide({uf_.state, uf_.resume, folder_busy_, false, skip_armed_, !uf_.declined.empty()});
+    if (fp.copy_later && Button("COPY MY OLD FILES###folder_later", fp.enabled)) ChangeFolder("later");
+    if (!fp.show) return;
+    if (Button((std::string(fp.primary) + "###folder_primary").c_str(), fp.enabled)) ChangeFolder(fp.primary_how);
+    if (fp.pick_again && Button("CHOOSE THE FOLDER AGAIN###folder_again", fp.enabled)) ChangeFolder("pick");
+    if (Button((std::string(fp.fresh) + "###folder_fresh").c_str(), fp.enabled)) {
+      if (skip_armed_) skip_armed_ = false, ChangeFolder("skip");
+      else skip_armed_ = true;
+    }
+    // (FolderMigration.skip: the choice becomes the app's folder (no card again) and the old folder stays on record (SAVES' COPY MY OLD
+    // FILES); the old folder is never touched. A stopped copy already checked whole is put in place instead.)
+    if (skip_armed_)
+      Note(("START FRESH: the app starts without your old files. Nothing in the old folder is touched: your files stay in " + uf_.old +
+            ", and you can still copy them later from SAVES (COPY MY OLD FILES)." +
+            (uf_.resume ? " (If the stopped copy had already been checked, it is put in place instead.)" : ""))
+               .c_str());
   }
   // After a change (kUserFolder): every path follows uf_; what holds a folder of its own is made again (the song library) and the
   // cached reads of the old folder are redone.
@@ -2600,7 +2638,6 @@ class App {
     GroupTitle("YOUR SAVE");
     if (save_exists_) ImGui::Text("%d files, %.1f MB", save_files_, double(save_bytes_) / (1024.0 * 1024.0));
     else Note("No save yet (the game makes one the first time it saves).");
-    if (uf_.state != "shared") Note("Saves in the app's own folder go when the app is uninstalled. Export a copy first.");
     ImGui::Dummy(ImVec2(0, D(6)));
     if (Button("EXPORT SAVE (.ZIP)", save_exists_)) platform::ExportSaves(SaveDir());
     if (Button("IMPORT SAVE (.ZIP)", !FolderChanging())) platform::ImportSaves(SaveDir());  // (S113 ANDSTORE review: as ADD DLC FILES)
@@ -3528,8 +3565,15 @@ class App {
       case E::kTronZipPicked:  // Session 98 (IMPORT TRON PREVIEWS)
         if (e.ok) StartTronZipImport(e.a, e.b);
         break;
-      case E::kUserFolder:  // S113 ANDSTORE: a change of the player's files folder ended (changed or not): every path is read again
-        folder_busy_ = false;
+      case E::kUserFolder:  // S113 ANDSTORE / S112 APPFOLDER: a copy or a skip ended (done or not): every path is read again
+        folder_busy_ = false, skip_armed_ = false;
+        // (S112 APPFOLDER review) b = the game's disc image the copy left in the old folder (its address, a tab, its name:
+        // LauncherActivity.folderDone): read from there through the copy's grant, as a picked game file, unless one is chosen already.
+        if (e.ok && !e.b.empty() && s_.game_uri.empty()) {
+          const size_t tab = e.b.find('\t');
+          s_.game_uri = e.b.substr(0, tab), s_.game_name = tab == std::string::npos ? std::string() : e.b.substr(tab + 1);
+          Save();
+        }
         ReloadUserFolder();
         if (!e.a.empty()) ShowToast(e.a, 10000);
         break;
@@ -3568,6 +3612,8 @@ class App {
   fs::path files_;
   platform::UserFolder uf_;            // S113 ANDSTORE: the player's files folder (mods, DLC, game, saves): ReloadUserFolder
   bool folder_busy_ = false;           // S113 ANDSTORE: a ChangeUserFolder has not answered yet
+  bool skip_armed_ = false;            // S112 APPFOLDER: START FRESH tapped once (the second tap skips the copy; FolderButtons)
+  bool folder_later_ = false;          // S112 FOLDERPOP: NOT NOW on the folder card (this launch only; PLAY refused brings it back)
   std::string last_run_;               // Session 73: the last game run's end in plain words, empty when normal
 
   // ---------------------------------------------------------------- Session 95 (LADDER): history, SAFE MODE, the cards
@@ -3659,10 +3705,11 @@ class App {
     }
   }
 
-  enum class Card { kNone, kDisk, kSafe, kEarly, kMemory, kFps, kStars };
+  enum class Card { kNone, kDisk, kSafe, kEarly, kMemory, kFps, kStars, kFolder };
   Card CurrentCard() const {
     if (stars_card_) return Card::kStars;  // Session 101
     if (disk_card_) return Card::kDisk;
+    if (FolderCardPlan().show) return Card::kFolder;  // S112 FOLDERPOP: before the run advice (PLAY waits on it)
     if (advice_.safe_next > 0 && !safe_dismissed_) return Card::kSafe;
     if (!advice_.early_key.empty() && !early_dismissed_) return Card::kEarly;
     if (advice_.memory_card && !memory_dismissed_) return Card::kMemory;
@@ -3673,13 +3720,18 @@ class App {
   void DrawCard(ImVec2 size) {
     const Card card = CurrentCard();
     if (card == Card::kNone) return;
-    const float w = std::min(size.x - D(32), D(520));
+    const bool folder = card == Card::kFolder;  // S112 FOLDERPOP: the folder card is modal, wider in landscape, and scrolls when tall
+    const bool take_focus = folder && modal_scrim::Draw("##folderscrim", size, 0.62f);  // (HOME dimmed under it, and takes no taps)
+    const float w = std::min(size.x - D(32), folder && landscape_ ? D(820) : D(520));
     ImGui::SetNextWindowPos(ImVec2(size.x / 2, size.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(w, 0));
+    if (folder) ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, std::max(D(200), safe_max_.y - safe_min_.y - D(16))));
+    if (take_focus) ImGui::SetNextWindowFocus();  // (a tap on the dimmed HOME gave the scrim the focus: the pad stays on the card's buttons)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(D(16), D(12)));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.06f, 0.07f, 0.98f));
     ImGui::Begin("##card", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+    if (folder) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow()), TouchScroll();  // (above the scrim; a drag scrolls a tall card)
     char text[512];
     switch (card) {
       case Card::kStars:  // Session 101 (lane 199)
@@ -3768,6 +3820,25 @@ class App {
         }
         if (Button("NOT NOW")) fps_dismissed_ = true;
         break;
+      case Card::kFolder: {  // S112 FOLDERPOP (folder_card_core.h): the 0.5.x folder's one-time copy, over HOME
+        GroupTitle("YOUR FILES FROM THE LAST VERSION");
+        Note("Why: this version no longer asks for access to all your files (some phone security apps flagged that permission as a "
+             "virus). Your saves, mods, DLC and photos now live in the app's own folder: you open it as \"WWE 2K14\" in your phone's "
+             "Files app or any file picker.");
+        Note(("Your files from the last version are still in " + uf_.old + ". Copy them in once:").c_str());
+        if (uf_.resume)
+          Note("A copy was started and stopped before the end: tap CONTINUE COPYING MY FILES and it carries on from there.");
+        else
+          Note("1. Tap CHOOSE FOLDER: Android's folder picker opens at that folder.\n2. Tap USE THIS FOLDER (some phones say SELECT), "
+               "then ALLOW.");
+        Note("Every file is copied and its size checked. Nothing in the old folder is changed or deleted, and a game disc image stays "
+             "where it is (the app reads it from there).");
+        if (folder_busy_) Note("Working on it: the progress shows at the bottom of the screen.");
+        FolderButtons();
+        if (Button("NOT NOW")) FolderLater();
+        Note("NOT NOW: PLAY waits, and this comes back the next time you open the app (or tap PLAY).");
+        break;
+      }
       default: break;
     }
     ImGui::End();

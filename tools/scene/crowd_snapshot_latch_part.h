@@ -368,7 +368,15 @@ static bool WorldsNear(const crowd::MemberObs& a, const crowd::MemberObs& b) {
   return true;
 }
 static Forge g_forge;
-static uint32_t ForgeRead(crowd::LatchSnapshot& out) { return uint32_t(crowd::latch::ReadSnapshot(g_forge, out)); }
+// S112 CROWDCULL-REC: a read as the pre-S112 latch listed it (crowd_latch_reader.h ListWordMembers: the stands and cards from the words, in front of the floor seats), so every check below
+// judges the same member list it judged before the latch handed over words.
+template <class M>
+static crowd::latch::Why ReadListed(const M& mem, crowd::LatchSnapshot& out) {
+  const crowd::latch::Why w = crowd::latch::ReadSnapshot(mem, out);
+  crowd::latch::ListWordMembers(out);
+  return w;
+}
+static uint32_t ForgeRead(crowd::LatchSnapshot& out) { return uint32_t(crowd::latch::ReadSnapshot(g_forge, out)); }   // (the contributor's reader: it takes the words itself)
 // A walked crowd draw with the oracle's members and the two palettes the forged manager holds.
 // The hook's palette copies (sub_82509CB8's hook) into ring `ring`, the six slots the forged manager holds; `shift` makes another set (review F2).
 static void FeedPalettes(crowd::Contributor& c, uint32_t ring, float shift = 0.f) {
@@ -410,7 +418,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
   {
     ForgeManager(g_forge);
     crowd::LatchSnapshot snap;
-    const crowd::latch::Why why = crowd::latch::ReadSnapshot(g_forge, snap);
+    const crowd::latch::Why why = ReadListed(g_forge, snap);
     Check(why == crowd::latch::Why::None, "latch.reads", std::to_string(int(why)));
     std::vector<crowd::MemberObs> st, cd;
     for (const auto& m : snap.members) (m.card ? cd : st).push_back(m);
@@ -425,30 +433,30 @@ static void LatchTests(crowd::Contributor& c, int p) {
       crowd::LatchSnapshot g;
       Forge nocard = g_forge;
       nocard.U(fm::E + crowd::latch::kCardGateOff + 0, 0);   // type 0's card gate closed
-      crowd::latch::ReadSnapshot(nocard, g);
+      ReadListed(nocard, g);
       size_t t0 = 0, t2 = 0, stands = 0;
       for (const auto& m : g.members) { if (m.card) (m.block == 0 ? t0 : t2)++; else stands++; }
       Check(t0 == 0 && t2 == 2 && stands == 5, "latch.card_gate", "t0 " + std::to_string(t0) + " t2 " + std::to_string(t2) + " stands " + std::to_string(stands));
       Forge no560 = g_forge;
       no560.U(fm::M + crowd::latch::kMgrDrawGateOff, 0);
       g.Clear();
-      Check(crowd::latch::ReadSnapshot(no560, g) == crowd::latch::Why::None && g.members.empty(), "latch.manager_draw_gate");
+      Check(ReadListed(no560, g) == crowd::latch::Why::None && g.members.empty(), "latch.manager_draw_gate");
       Forge nopass = g_forge;
       nopass.U(fm::M + crowd::latch::kPassGateOff0, 0);
       g.Clear();
-      Check(crowd::latch::ReadSnapshot(nopass, g) == crowd::latch::Why::None && g.members.empty() && !g.palettes[0].empty(), "latch.pass_gate_476_484");
+      Check(ReadListed(nopass, g) == crowd::latch::Why::None && g.members.empty() && !g.palettes[0].empty(), "latch.pass_gate_476_484");
       nopass.U(fm::M + crowd::latch::kPassGateOff2, 5);   // any one of the three opens it
       g.Clear();
-      crowd::latch::ReadSnapshot(nopass, g);
+      ReadListed(nopass, g);
       Check(!g.members.empty(), "latch.pass_gate_any_of_three");
       Forge nonode = g_forge;
       nonode.U(fm::N + crowd::latch::kNodeGateOff, 0);
       g.Clear();
       g.node = fm::N;
-      Check(crowd::latch::ReadSnapshot(nonode, g) == crowd::latch::Why::None && g.members.empty(), "latch.node_gate");
+      Check(ReadListed(nonode, g) == crowd::latch::Why::None && g.members.empty(), "latch.node_gate");
       g.Clear();
       g.node = fm::N;
-      crowd::latch::ReadSnapshot(g_forge, g);
+      ReadListed(g_forge, g);
       Check(!g.members.empty(), "latch.node_gate_open");
     }
     {   // the seated floor people (kind-0 group at node slot 0), phase word != 4 -> f31 = 0
@@ -456,7 +464,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       ForgeFloor(fl, 10.f);
       crowd::LatchSnapshot g;
       g.node = fm::N;
-      crowd::latch::ReadSnapshot(fl, g);
+      ReadListed(fl, g);
       std::vector<crowd::MemberObs> fm_;
       for (const auto& m : g.members) if (m.floor) fm_.push_back(m);
       // no camera block: nothing is hidden by the screen test; seat 1 is hidden by 0x1000, seats 2 (the screen-test bit), 3 (0x8000, flag mode off), 4 and 5 are read
@@ -469,7 +477,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
         ForgeCamera(cam);
         crowd::LatchSnapshot gc;
         gc.node = fm::N;
-        crowd::latch::ReadSnapshot(cam, gc);
+        ReadListed(cam, gc);
         std::vector<uint32_t> idx;
         for (const auto& m : gc.members) if (m.floor) idx.push_back(m.index);
         Check(idx.size() == 3 && idx[0] == 0 && idx[1] == 2 && idx[2] == 3, "latch.floor_screen", "n " + std::to_string(idx.size()));
@@ -480,7 +488,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
             SetScreenScale(sx, 1.f);
             crowd::LatchSnapshot gw;
             gw.node = fm::N;
-            crowd::latch::ReadSnapshot(wcam, gw);
+            ReadListed(wcam, gw);
             SetScreenScale(1.f, 1.f);
             for (const auto& m : gw.members) if (m.floor && m.index == 0) return true;
             return false;
@@ -496,7 +504,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
         cam2.F(kFloorMat + 64 * 4 + 20, 1000.f);  // and a big radius
         gc.Clear();
         gc.node = fm::N;
-        crowd::latch::ReadSnapshot(cam2, gc);
+        ReadListed(cam2, gc);
         bool has4 = false, has5 = false;
         for (const auto& m : gc.members) if (m.floor) has4 |= m.index == 4, has5 |= m.index == 5;
         Check(has4 && !has5, "latch.floor_near_cut", "has4 " + std::to_string(has4) + " has5 " + std::to_string(has5));
@@ -505,7 +513,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
         auto floor_count = [&](Forge& fx, uint32_t* unread = nullptr) {
           crowd::LatchSnapshot gx;
           gx.node = fm::N;
-          crowd::latch::ReadSnapshot(fx, gx);
+          ReadListed(fx, gx);
           if (unread) *unread = gx.unread;
           size_t n = 0;
           for (const auto& m : gx.members) n += m.floor;
@@ -521,7 +529,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
           lod.U(fm::M + 628 + 28 * 23, 1), lod.U(fm::M + 4 * (153 + 7 * 23), 0x9E010000u), lod.U(0x9E010000u, 0x9E010100u);   // group 23 open
           crowd::LatchSnapshot gx;
           gx.node = fm::N;
-          crowd::latch::ReadSnapshot(lod, gx);
+          ReadListed(lod, gx);
           size_t n1 = 0;
           bool all_lod1 = true;
           for (const auto& m : gx.members)
@@ -531,7 +539,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
           lod3.U(fm::N + crowd::latch::kNodeLodWord, 3);   // past the 3 x 20 groups: not modelled
           crowd::LatchSnapshot g3;
           g3.node = fm::N;
-          crowd::latch::ReadSnapshot(lod3, g3);
+          ReadListed(lod3, g3);
           Check(g3.unread_by[crowd::kUrFloorLod] == 1, "latch.floor_lod_past_groups", "floor_lod " + std::to_string(g3.unread_by[crowd::kUrFloorLod]));
         }
         Forge cap = fl;
@@ -556,23 +564,23 @@ static void LatchTests(crowd::Contributor& c, int p) {
         Forge pend = g_forge;
         pend.U(fm::M + crowd::mgr::kRequestOff, 1);
         crowd::LatchSnapshot gp;
-        Check(crowd::latch::ReadSnapshot(pend, gp) == crowd::latch::Why::ClassifyPending, "latch.pending_declines");
+        Check(ReadListed(pend, gp) == crowd::latch::Why::ClassifyPending, "latch.pending_declines");
         gp.Clear();
         gp.served = true;
-        Check(crowd::latch::ReadSnapshot(pend, gp) == crowd::latch::Why::None && !gp.members.empty(), "latch.served_not_a_decline");
+        Check(ReadListed(pend, gp) == crowd::latch::Why::None && !gp.members.empty(), "latch.served_not_a_decline");
         Forge nopass = pend;
         nopass.U(fm::M + crowd::latch::kPassGateOff0, 0);
         gp.Clear();
         gp.served = false;
-        Check(crowd::latch::ReadSnapshot(nopass, gp) == crowd::latch::Why::None, "latch.pending_only_matters_with_pass");
+        Check(ReadListed(nopass, gp) == crowd::latch::Why::None, "latch.pending_only_matters_with_pass");
         Forge wr = g_forge;
         wr.U(fm::M + crowd::latch::kWriteRingOffset, 0xFFFFFFFFu);
         gp.Clear();
         gp.want_palettes = true;
-        Check(crowd::latch::ReadSnapshot(wr, gp) == crowd::latch::Why::NoPalette, "latch.write_ring_needed_on_mirror");
+        Check(ReadListed(wr, gp) == crowd::latch::Why::NoPalette, "latch.write_ring_needed_on_mirror");
         gp.Clear();
         gp.want_palettes = false;
-        Check(crowd::latch::ReadSnapshot(wr, gp) == crowd::latch::Why::None && !gp.members.empty(), "latch.write_ring_not_needed_on_ours");
+        Check(ReadListed(wr, gp) == crowd::latch::Why::None && !gp.members.empty(), "latch.write_ring_not_needed_on_ours");
         // the sine table is sanity-checked before it is cached (the boot's sub_82C32720 may not have run)
         std::vector<float> saved_tbl = crowd::latch::SinCache();
         crowd::latch::SinCache().clear();
@@ -580,20 +588,20 @@ static void LatchTests(crowd::Contributor& c, int p) {
         badt.F(crowd::mgr::kSinTable + 4 * 16383, 0.f);
         gp.Clear();
         gp.want_palettes = true;
-        const bool declined = crowd::latch::ReadSnapshot(badt, gp) == crowd::latch::Why::Unreadable && crowd::latch::SinCache().empty();
+        const bool declined = ReadListed(badt, gp) == crowd::latch::Why::Unreadable && crowd::latch::SinCache().empty();
         Check(declined, "latch.sine_sanity");
         crowd::latch::SinCache() = saved_tbl;
       }   // the visible single-person object
       fl.U(crowd::latch::kPhaseWord, 4);
       g.Clear();
-      crowd::latch::ReadSnapshot(fl, g);
+      ReadListed(fl, g);
       bool ok10 = false;
       for (const auto& m : g.members) if (m.floor && m.index == 0) ok10 = WorldsNear(m, FloorOracle(0, 10.f));
       Check(ok10, "latch.floor_f31_phase4");
       fl.U(crowd::latch::kPhaseWord, 0);
       fl.U(fm::M + crowd::latch::kManagerFloorFlagMode, 1);   // flag mode on: 0x8000 hides, 0x1000 does not
       g.Clear();
-      crowd::latch::ReadSnapshot(fl, g);
+      ReadListed(fl, g);
       size_t n = 0; bool has1 = false, has3 = false;
       for (const auto& m : g.members) if (m.floor) { ++n, has1 |= m.index == 1, has3 |= m.index == 3; }
       Check(n == 5 && has1 && !has3, "latch.floor_flag_mode", "n " + std::to_string(n));
@@ -601,7 +609,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       ForgeFloor(nonode, 0.f);
       g.Clear();
       g.node = 0;
-      crowd::latch::ReadSnapshot(nonode, g);   // node unknown: no floor read
+      ReadListed(nonode, g);   // node unknown: no floor read
       bool any = false;
       for (const auto& m : g.members) any |= m.floor;
       Check(!any, "latch.floor_needs_node");
@@ -611,7 +619,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       ForgeProps(pf);
       crowd::LatchSnapshot g;
       g.node = fm::N;
-      crowd::latch::ReadSnapshot(pf, g);
+      ReadListed(pf, g);
       bool okw = g.props.size() == 2 && PropNear(g.props[0], PropOracle(0, 0, false)) && PropNear(g.props[1], PropOracle(2, 1, true));
       Check(okw, "latch.prop_world", "props " + std::to_string(g.props.size()));
       Check(g.props.size() == 2, "latch.prop_flags", std::to_string(g.props.size()));   // the object without 0x4000 is skipped
@@ -619,7 +627,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       pf2.U(0x9A000000u + 1184, 12345);   // another variant: neither a sign nor a foam hand
       g.Clear();
       g.node = fm::N;
-      crowd::latch::ReadSnapshot(pf2, g);
+      ReadListed(pf2, g);
       Check(g.props.size() == 1 && g.props[0].site == 2, "latch.prop_variant");
       Forge free2 = pf;   // pass 2: the free props
       free2.U(kPropThis + 596, 1);
@@ -629,7 +637,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
         for (uint32_t q = 0; q < 16; ++q) free2.F(base + 64 * j + 4 * q, float(100 * j + q));
       g.Clear();
       g.node = fm::N;
-      crowd::latch::ReadSnapshot(free2, g);
+      ReadListed(free2, g);
       bool okf = g.props.size() == 2 && g.props[0].site == 1 && g.props[0].index == 3 && g.props[1].site == 3 && g.props[1].index == 7;
       for (int r = 0; okf && r < 3; ++r)
         for (int k = 0; k < 4; ++k) okf = okf && g.props[0].c[r * 4 + k] == float(300 + k * 4 + r);   // c[r*4+k] = row_k[r]
@@ -638,7 +646,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       auto read_props = [&](const Forge& fg) {
         crowd::LatchSnapshot gs;
         gs.node = fm::N;
-        crowd::latch::ReadSnapshot(fg, gs);
+        ReadListed(fg, gs);
         return gs.props;
       };
       {
@@ -750,7 +758,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
         crowd::LatchSnapshot gs;
         gs.node = fm::N;
         gs.screen_cam = cam;
-        crowd::latch::ReadSnapshot(f2, gs);
+        ReadListed(f2, gs);
         return gs;
       };
       auto rd = [&](const Forge& fg) { return rd_full(fg).singles; };
@@ -941,7 +949,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
           skn.F(kSingleCam + 176 + 16 * 2 + 4 * 3, -1.f);
           crowd::LatchSnapshot gn;
           gn.node = fm::N, gn.screen_cam = kSingleCam;
-          crowd::latch::ReadSnapshot(skn, gn);
+          ReadListed(skn, gn);
           Check(gn.singles.size() == 1 && gn.singles[0].hidden == crowd::kShScreen, "latch.single_screen_near");
         }
         const crowd::LatchSnapshot gz = rd_full(sk, 0);   // sub_82BA7748 gave 0: the test returns 0, nothing drawn (0x8276E304)
@@ -952,13 +960,13 @@ static void LatchTests(crowd::Contributor& c, int p) {
           skg.U(crowd::latch::kSingleCamGate, 0);   // [0x83929A68] == 0: returns 0 (0x8276E2F4)
           crowd::LatchSnapshot gg;
           gg.node = fm::N, gg.screen_cam = kSingleCam;
-          crowd::latch::ReadSnapshot(skg, gg);
+          ReadListed(skg, gg);
           Check(gg.singles.size() == 1 && gg.singles[0].hidden == crowd::kShScreen, "latch.single_screen_gate_hides");
         }
         {   // the camera was never noted (a latch-only read): the verdict is unknown, the holder is read but stays unread `screen` and is no row
           crowd::LatchSnapshot gu;
           gu.node = fm::N;   // screen_cam left kScreenCamUnknown
-          crowd::latch::ReadSnapshot(sk, gu);
+          ReadListed(sk, gu);
           Check(gu.singles.size() == 1 && gu.singles[0].screen_unknown && gu.singles[0].bind_ok && gu.unread == 1 && gu.unread_by[crowd::kUrScreen] == 1, "latch.single_screen_unknown_unread", "unread " + std::to_string(gu.unread));
         }
         {   // per-reason census: a hole (a refused read inside the holder) is `hole`, the reasons sum to unread
@@ -984,19 +992,19 @@ static void LatchTests(crowd::Contributor& c, int p) {
     Forge none = g_forge;
     none.U(crowd::mgr::kMgrGlobal, 0);
     crowd::LatchSnapshot s2;
-    Check(crowd::latch::ReadSnapshot(none, s2) == crowd::latch::Why::NoManager, "latch.no_manager");
+    Check(ReadListed(none, s2) == crowd::latch::Why::NoManager, "latch.no_manager");
     Forge pend = g_forge;
     pend.U(fm::M + crowd::mgr::kRequestOff, 1);
-    Check(crowd::latch::ReadSnapshot(pend, s2) == crowd::latch::Why::ClassifyPending, "latch.classify_pending");
+    Check(ReadListed(pend, s2) == crowd::latch::Why::ClassifyPending, "latch.classify_pending");
     Forge bad = g_forge;
     bad.fail = true;
-    Check(crowd::latch::ReadSnapshot(bad, s2) == crowd::latch::Why::Unreadable, "latch.unreadable");
+    Check(ReadListed(bad, s2) == crowd::latch::Why::Unreadable, "latch.unreadable");
     {   // ---- S103 D8: run 27 (8196 of 10596 reads declined `unreadable`): a refused read in an OPTIONAL part is a hole of that part, never a declined frame; a refused read in the lists is a decline that names its stage
       Forge fl = g_forge;
       ForgeFloor(fl, 10.f);
       crowd::LatchSnapshot base;
       base.node = fm::N;
-      crowd::latch::ReadSnapshot(fl, base);
+      ReadListed(fl, base);
       const size_t base_members = base.members.size();
       const uint32_t base_unread = base.unread;
       // a node object of ANOTHER class (neither floor group nor holder) whose +64 is not a pointer (a float's bits): the floor loop reads [obj + 64] + 160 and the address is refused
@@ -1007,7 +1015,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       odd.bad.insert(kNotPtr + 160);
       crowd::LatchSnapshot g;
       g.node = fm::N;
-      const crowd::latch::Why w = crowd::latch::ReadSnapshot(odd, g);
+      const crowd::latch::Why w = ReadListed(odd, g);
       Check(w == crowd::latch::Why::None && g.members.size() == base_members && g.unread == base_unread + 1 && g.soft[crowd::latch::kSoftFloor] == 1 && g.soft_addr[crowd::latch::kSoftFloor] == kNotPtr + 160 && !odd.fail,
             "latch.soft_floor_object", "why " + std::to_string(int(w)) + " members " + std::to_string(g.members.size()) + "/" + std::to_string(base_members) + " unread " + std::to_string(g.unread) + " soft " + std::to_string(g.soft[0]));
       // a sign object whose world matrix pointer is refused: THAT prop is a hole, the foam hand and the stands are read
@@ -1015,25 +1023,25 @@ static void LatchTests(crowd::Contributor& c, int p) {
       ForgeProps(pf);
       crowd::LatchSnapshot gp0, gp1;
       gp0.node = fm::N, gp1.node = fm::N;
-      crowd::latch::ReadSnapshot(pf, gp0);
+      ReadListed(pf, gp0);
       pf.bad.insert(0x9C000000u + 0x3000u);   // object 0's matrix (elt + 152 -> mat)
-      const crowd::latch::Why wp = crowd::latch::ReadSnapshot(pf, gp1);
+      const crowd::latch::Why wp = ReadListed(pf, gp1);
       Check(wp == crowd::latch::Why::None && gp0.props.size() == 2 && gp1.props.size() == 1 && gp1.props[0].site == 2 && gp1.soft[crowd::latch::kSoftProps] == 1 && gp1.unread == gp0.unread + 1 && gp1.members.size() == gp0.members.size(),
             "latch.soft_prop_object", "why " + std::to_string(int(wp)) + " props " + std::to_string(gp1.props.size()) + " soft " + std::to_string(gp1.soft[1]) + " unread " + std::to_string(gp1.unread) + "/" + std::to_string(gp0.unread));
       // a refused read in the stands' own lists declines, and says where
       Forge lists = g_forge;
       lists.bad.insert(fm::C);   // the counts pointer's table: [fm::C + 0] is type 0's count
       crowd::LatchSnapshot gl;
-      const crowd::latch::Why wl = crowd::latch::ReadSnapshot(lists, gl);
+      const crowd::latch::Why wl = ReadListed(lists, gl);
       Check(wl == crowd::latch::Why::Unreadable && gl.fail_stage == crowd::latch::kStageLists && gl.fail_addr == fm::C, "latch.hard_stage_named", "why " + std::to_string(int(wl)) + " stage " + std::to_string(gl.fail_stage) + " addr " + std::to_string(gl.fail_addr));
       // the table ring the ENTRY saw is the one read, whatever the word says at the latch (the update side may have flipped it): ring 1's lists are empty here, so reading it would be BadPointer
       Forge flip = g_forge;
       flip.U(crowd::mgr::kRingIndex, 1);
       crowd::LatchSnapshot g0;
-      crowd::latch::ReadSnapshot(g_forge, g0);
+      ReadListed(g_forge, g0);
       crowd::LatchSnapshot gr;
       gr.entry_ring = 0;
-      const crowd::latch::Why wr_ = crowd::latch::ReadSnapshot(flip, gr);
+      const crowd::latch::Why wr_ = ReadListed(flip, gr);
       Check(wr_ == crowd::latch::Why::None && gr.ring_moved && gr.members.size() == g0.members.size(),"latch.entry_ring_used", "why " + std::to_string(int(wr_)) + " moved " + std::to_string(gr.ring_moved) + " members " + std::to_string(gr.members.size()));
     }
   }
@@ -1415,7 +1423,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       {   // ---- S103 SG: the foam hand's mesh = 40999 + h of its type b (sub_8250B1E8 replicated; the forged slots' oracle is written by hand in ForgeHandSlots)
         crowd::LatchSnapshot gh;
         gh.node = fm::N;
-        crowd::latch::ReadSnapshot(fp, gh);
+        ReadListed(fp, gh);
         const bool map = gh.hand_map_ok && gh.hand_types == 4 && gh.hand_types_game == 4 && gh.hand_h[0] == 3 && gh.hand_h[1] == 12 && gh.hand_h[2] == 7 && gh.hand_h[3] == 17;
         Check(map, "latch.hand_map", "types " + std::to_string(gh.hand_types) + " game " + std::to_string(gh.hand_types_game) + " h " + std::to_string(gh.hand_h[0]) + "," + std::to_string(gh.hand_h[1]) + "," +
                                          std::to_string(gh.hand_h[2]) + "," + std::to_string(gh.hand_h[3]) + (gh.hand_map_ok ? "" : " (map not ok)"));
@@ -1474,7 +1482,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
         fr.bad.insert(0x9E400000u + 3580 * 3 + 780);   // slot 3's wrestler id cannot be read
         crowd::LatchSnapshot gr;
         gr.node = fm::N;
-        crowd::latch::ReadSnapshot(fr, gr);
+        ReadListed(fr, gr);
         Check(!gr.hand_map_ok && gr.hand_types == 0 && gr.props.size() == 2 && gr.soft[1] == 0, "latch.hand_map_refused_keeps_props", "ok " + std::to_string(gr.hand_map_ok) + " props " + std::to_string(gr.props.size()) + " soft " + std::to_string(gr.soft[1]));
         // review 3: frozen per generation. The loader's inputs move AFTER it ran (slot 0's wrestler halfword is rewritten): the cached map still answers; a changed picture word (a new generation) recomputes
         crowd::HandMapCache hc;
@@ -1482,11 +1490,11 @@ static void LatchTests(crowd::Contributor& c, int p) {
         crowd::LatchSnapshot z1, z2, z3;
         z1.node = z2.node = z3.node = fm::N;
         z1.hand_cache = z2.hand_cache = z3.hand_cache = &hc;
-        crowd::latch::ReadSnapshot(fz, z1);
+        ReadListed(fz, z1);
         H16(fz, kHandData + 2 * 98, 11);   // slot 0's h 3 -> 11 (the live inputs drift)
-        crowd::latch::ReadSnapshot(fz, z2);
+        ReadListed(fz, z2);
         fz.U(fm::M + 0x19A94, 0x12345678u);   // a new generation (the picture words differ)
-        crowd::latch::ReadSnapshot(fz, z3);
+        ReadListed(fz, z3);
         Check(z1.hand_map_ok && z2.hand_map_ok && z1.hand_h[0] == 3 && z2.hand_h[0] == 3 && z3.hand_map_ok && z3.hand_h[0] == 11, "latch.hand_map_frozen",
               "h0 " + std::to_string(z1.hand_h[0]) + "," + std::to_string(z2.hand_h[0]) + "," + std::to_string(z3.hand_h[0]));
         g_forge = keep;
@@ -1517,7 +1525,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
       {   // S103 D6: the pictures behind the shown props, read through guest_texture.h (registry -> wrapper -> header -> fetch dwords -> tiled, 16-bit swapped blocks) and written as kScCrowdPictures rows
         crowd::LatchSnapshot gp;
         gp.node = fm::N;
-        crowd::latch::ReadSnapshot(fp, gp);
+        ReadListed(fp, gp);
         bool okp = gp.pictures.size() == 2;
         if (okp) {
           const crowd::PictureObs& a = gp.pictures[0];
@@ -1537,10 +1545,10 @@ static void LatchTests(crowd::Contributor& c, int p) {
             fs.U(kSrcTab + 8 * 5, kSignKey), fs.U(kKeyTab + 4 * 5, file_key), fs.U(kKeyTab + 4 * 2, stale);
             crowd::LatchSnapshot w;   // (the warm-up frame: the one-time check happens here)
             w.node = fm::N;
-            crowd::latch::ReadSnapshot(fs, w);
+            ReadListed(fs, w);
             crowd::LatchSnapshot g;
             g.node = fm::N;
-            crowd::latch::ReadSnapshot(fs, g);
+            ReadListed(fs, g);
             R r;
             r.pics = g.pictures.size();
             for (const crowd::PropObs& po : g.props)
@@ -1677,7 +1685,7 @@ static void LatchTests(crowd::Contributor& c, int p) {
           fb.bad.insert(0x9E300000u + 28);   // the sign's header cannot be read
           crowd::LatchSnapshot gb;
           gb.node = fm::N;
-          const crowd::latch::Why wb = crowd::latch::ReadSnapshot(fb, gb);
+          const crowd::latch::Why wb = ReadListed(fb, gb);
           Check(wb == crowd::latch::Why::None && !fb.fail && gb.pictures.size() == 2 && gb.pictures[0].why != 0 && gb.pictures[1].why == 0, "latch.picture_bad_pointer_local", "why " + std::to_string(int(wb)));
           SceneTables tbd;
           live::Counters cbd;

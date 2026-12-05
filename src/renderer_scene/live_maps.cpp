@@ -218,7 +218,8 @@ void LiveMapsHook::RetireModel(CasterModel& m) {
 }
 void LiveMapsHook::SweepGraveyard() {
   SweepStaleProps(prop_casters_, frames_, kPropCasterMaxAge, [&](CasterModel& m) { RetireModel(m); });   // S103 MBC review 3: before the graveyard pass (the buffers wait kGraveFrames there)
-  // S103 CS1B review F2 / F3: the wrestler / guest casters are bounded by LIVENESS, not age: an entry whose model the provider no longer holds (the id was retired; ids are never reused: every editor slider drag makes a new guest id) goes.
+  // S103 CS1B review F2 / F3: the wrestler / guest casters are bounded by LIVENESS, not age: an entry whose model the provider no longer holds (the id was retired) goes. S112 RELEASEFULL: the
+  // front-end reuses a released id, so ModelCache::ReleaseRetired also drops the id here at once (ForgetAsset, wired by FrameHooks); this sweep stays for a retire not yet released.
   // A live wrestler keeps its buffers whatever the switches say.
   if (provider_)
     for (auto it = casters_.begin(); it != casters_.end();) {

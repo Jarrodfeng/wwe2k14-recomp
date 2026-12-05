@@ -91,9 +91,9 @@ int main(int argc, char** argv) {
     float p[12];
     bool all = true;
     const float kx[4] = {561.f, -561.f, 532.9f, -532.9f}, kz[4] = {-560.f, -560.f, 560.f, 560.f};
-    for (uint32_t s = 390; s <= 397; ++s) all = all && PlacedRows(4, s, p) && p[3] == kx[(s - 390) & 3] && p[11] == kz[(s - 390) & 3] && p[0] == 1.f && p[5] == 1.f && p[10] == 1.f && p[7] == 0.f;
-    Check(all, "pure.placed_table", "slots 390-397 of arena 4: the four corners, identity rotation");
-    Check(!PlacedRows(4, 389, p) && !PlacedRows(4, 398, p) && !PlacedRows(29, 390, p), "pure.placed_unknown", "other slot / unmeasured arena = unknown (false), never a guess");
+    for (uint32_t s = 390; s <= 397; ++s) all = all && PlacedRows(s, p) && p[3] == kx[(s - 390) & 3] && p[11] == kz[(s - 390) & 3] && p[0] == 1.f && p[5] == 1.f && p[10] == 1.f && p[7] == 0.f;
+    Check(all, "pure.placed_table", "slots 390-397: the four corners of the game's table 0x820164B0 (every arena), identity rotation");
+    Check(!PlacedRows(389, p) && !PlacedRows(398, p), "pure.placed_unknown", "a slot outside 390-397 is not placed (false), never a guess");
     float c = -1.f;
     Check(ClockAt(2000, 1700, true, c) && c == 300.f && !ClockAt(2000, 1700, false, c) && ClockAt(5, 0xFFFFFFFEu, true, c) && c == 7.f, "pure.clock", "frame - origin, wrap-safe, unknown without an origin");
   }

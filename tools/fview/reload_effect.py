@@ -123,11 +123,18 @@ def main():
     layout_failed = []
     kinds = {'2d': 0, 'cube': 1, 'volume': 2, '3d': 2}
 
+    cam_on = cs.camera_block.opted(effect)   # S112 CAMBLOCK-A: a yBG_ / yProp_ vertex variant reads ViewProj / EyePos from the per-view camera block
+
     def layout_of(v, path, defines, block):
         offsets, size = cs.block_layout(path, defines, block)
+        camera = {}
+        if cam_on and block == 'VertexConstants':
+            offsets, size, camera = cs.camera_block.split_offsets(offsets, size)
         ranges = [[c['register'], c['count'], offsets[c['field']]] for c in v.get('constants', []) if c['field'] in offsets]
+        cam_ranges = [[c['register'], c['count'], camera[c['field']]] for c in v.get('constants', []) if c['field'] in camera]   # the registry's kCam_ rows
         return {'ranges': ranges, 'attributes': [[a['fetch'], a['location'], 1 if a.get('integer') else 0] for a in v.get('attributes', [])],
-                'samplers': [[s['slot'], kinds.get(s.get('kind', '2d'), 0)] for s in v.get('samplers', [])], 'block_bytes': size, 'bools': offsets.get('Bools', 0xFFFF)}
+                'samplers': [[s['slot'], kinds.get(s.get('kind', '2d'), 0)] for s in v.get('samplers', [])], 'block_bytes': size, 'bools': offsets.get('Bools', 0xFFFF),
+                'camera': cam_ranges}
 
     jobs = []  # (ident, path, words-producer)
     vertex_variants = list(spec.get('vertex', []))
@@ -141,7 +148,7 @@ def main():
         layout_jobs.append((ident, lambda v=v, defines=defines: layout_of(v, source_of(v, '.vert'), defines, 'VertexConstants')))
         integer_locations = {a['location'] for a in v.get('attributes', []) if a.get('integer')}
         jobs.append((ident, lambda v=v, defines=defines, integer_locations=integer_locations: cs.compile_text(
-            cs.wrapped_source(source_of(v, '.vert'), 'vert', False, None, integer_locations, defines=defines), defines, 'vert')))
+            cs.wrapped_source(source_of(v, '.vert'), 'vert', False, None, integer_locations, defines=defines, camera=cam_on), defines, 'vert')))
     for v in spec.get('fragment', []):
         ident = f'{effect}_{v["name"]}_fragment'
         if only and ident not in only:
@@ -179,7 +186,8 @@ def main():
     if args.write_layouts:
         for ident, layout in layouts.items():
             with open(os.path.join(args.out, ident + '.json'), 'w', encoding='utf-8', newline='\n') as f:
-                json.dump({'ranges': layout['ranges'], 'attributes': layout['attributes'], 'samplers': layout['samplers'], 'block_bytes': layout['block_bytes'], 'bools': layout['bools']}, f, separators=(',', ':'))
+                json.dump({'ranges': layout['ranges'], 'attributes': layout['attributes'], 'samplers': layout['samplers'], 'block_bytes': layout['block_bytes'], 'bools': layout['bools'],
+                           'camera': layout['camera']}, f, separators=(',', ':'))
     if args.write_layouts:  # a fragment variant whose description says "alpha_test": false has no alpha-test twin: a marker file says so (the viewer's folder loader reads it)
         for v in spec.get('fragment', []):
             ident = f'{effect}_{v["name"]}_fragment'

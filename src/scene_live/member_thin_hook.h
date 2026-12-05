@@ -74,6 +74,10 @@ inline void LogInertOnce() {   // S102 T13 review F6
   REXLOG_INFO("[rdr][crowd] member cut / census requested but INERT: it needs --wwe2k14_rdr_crowd_ours and --wwe2k14_scene_records (no class is drawn from the scene record, nothing could be proven); the game records every member");
 }
 
+// S112 DEADGATES: in the stream-free build the run's mode is always Off (EffectiveMode: wwe2k14_rdr_crowd_ours is a constant false there), so nothing below that
+// reads the cut's gate (g_gate) or its stamp proof (g_stamp) could run; their reporters (the binder, crowd_ours.cpp) are not compiled there either. Those reads
+// are compiled out under #if WWE2K14_STREAM() (tools\scene\gate_reach_lint.py fails one left in).
+#if WWE2K14_STREAM()
 inline void MaybeLogMembers(Mode mode) {
   const uint64_t n = g_counters.runs.load(std::memory_order_relaxed);
   static census_flush::Site cf_site;   // S102 CEN1: a flip phase end prints the census now (census_flush.h)
@@ -91,6 +95,7 @@ inline void MaybeLogMembers(Mode mode) {
       (unsigned long long)g.full_ok.load(), (unsigned long long)g.full_bad.load(), (unsigned long long)g.thin_ok.load(), (unsigned long long)g.thin_hole.load(), (unsigned long long)g.resets.load(),
       (unsigned long long)g.hole_resets.load(), g_gate.latched.load() ? "YES" : "no");
 }
+#endif
 
 // S102 UQ2 (wwe2k14_rdr_record_skip bits 2 / 4): census and the loop-exit tail. Plain per-thread counters, flushed at the next run's start; the line is every 600 armed runs.
 inline thread_local MTally t_mtally;
@@ -119,6 +124,7 @@ inline void MaybeLogMSkip() {
 // The op-21 recorder hook's question (scene_crowd.h, AFTER crowd_live::OnOp21 has read the member's world and class). true = do not record this member's op 21.
 template <class TiledFn, class ReadFn>
 inline bool SkipMemberOp21(uint32_t lr, bool floor_on, TiledFn tiled, uint32_t src, ReadFn read32, uint32_t r4 = 76, uint32_t r6 = 3) {
+#if WWE2K14_STREAM()
   const int site = SiteOfOp21(lr);
   if (site < 0 || !t_dec.op21_armed[site]) return false;
   Query q;
@@ -126,6 +132,10 @@ inline bool SkipMemberOp21(uint32_t lr, bool floor_on, TiledFn tiled, uint32_t s
   q.class_known = cn.known;
   q.palette_ok = cn.known && ((g_palettes[t_read_ring].load(std::memory_order_relaxed) >> (cn.lod * 20 + cn.type)) & 1ull);
   return MemberOp21Step(t_dec, lr, site == kStands || floor_on, t_dec.mode, g_gate.policy, g_gate, NowMs(), q, tiled, src, read32, t_tails, t_mtally, r4, r6);
+#else
+  (void)lr, (void)floor_on, (void)tiled, (void)src, (void)read32, (void)r4, (void)r6;
+  return false;   // S112 DEADGATES: op21_armed needs a Skip run, and every run is Off in this build
+#endif
 }
 inline thread_local bool t_replay = false;   // review F1, as card_thin::t_replay
 inline bool TakeReplay() { const bool r = t_replay; t_replay = false; return r; }
@@ -171,6 +181,7 @@ inline Mode OnCrowdDrawBegin() {   // sub_82519508 entry: the run's mode, decide
   return m;
 }
 inline void OnCrowdDrawRun(uint32_t read_ring) {   // only when the run is observed (the mode is not Off): the ring the draw reads is the palette set the eligibility test uses
+#if WWE2K14_STREAM()
   const Mode m = t_dec.mode;
   if (m == Mode::Off) return;
   t_read_ring = read_ring & 1u;
@@ -178,6 +189,9 @@ inline void OnCrowdDrawRun(uint32_t read_ring) {   // only when the run is obser
   const int64_t now = NowMs();
   t_dec.BeginRun(g_gate.policy, g_counters, g_runs, g_gate, now, g_stamp.Proven(now));
   MaybeLogMembers(m);
+#else
+  (void)read_ring;   // S112 DEADGATES: every run is Off in this build
+#endif
 }
 inline void OnOp14(uint32_t lr) {   // the op-14 recorder: a member run of a site begins at the site's own return address
   const int site = SiteOfOp14(lr);
@@ -197,6 +211,10 @@ inline void OnMemberOp21(int site, const uint32_t words[12], bool class_known, u
 // The op-15 recorder hook (scene_crowd.h): true = do not record this draw. lr = the recorder's return address; tiled = the crowd draw is tiled (MSAA / predicated tiling); floor_on = the floor is ours.
 inline bool IsMemberSite(uint32_t lr) { return SiteOfOp15(lr) >= 0; }
 inline bool DropMember(uint32_t lr, bool tiled, bool floor_on) {
+#if !WWE2K14_STREAM()
+  (void)lr, (void)tiled, (void)floor_on;
+  return false;   // S112 DEADGATES: every run is Off in this build (the Off run's answer below)
+#else
   const int site = SiteOfOp15(lr);
   if (site < 0) return false;
   const Mode m = t_dec.mode;   // S102 T13: the run's mode, taken at OnCrowdDraw
@@ -223,6 +241,7 @@ inline bool DropMember(uint32_t lr, bool tiled, bool floor_on) {
   }
   g_counts.Note(wwe2k14::g_guest_frame.load(std::memory_order_relaxed), site, drop);   // the positive signal and the count the binder checks the record against
   return drop;
+#endif
 }
 
 }  // namespace wwe2k14::member_thin

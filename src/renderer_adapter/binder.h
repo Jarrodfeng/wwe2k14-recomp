@@ -19,6 +19,7 @@
 #include "../renderer/arena_fragments.h"  // S102 R18-B3
 #include "../renderer/texture_alpha.h"  // S102 C4
 #include "pack_once.h"  // S102 T5: PackOnceInto
+#include "camera_pack.h"  // S112 CAMBLOCK-A: PackCameraInto (a yBG_ / yProp_ draw's view camera block)
 #include "geo_size_guard.h"  // S103 IXF: a cached geometry buffer is never smaller than the draw's range
 #include "d3_timers.h"  // S102 K3 rework: the D3 chains' render-thread timers
 #include "../renderer/problem.h"
@@ -37,7 +38,10 @@
 #include "prelight_layered.h"  // S102 lane C1: the pre-light strips' six copies gone: one multiview pass into the cube's six layers
 #include "prelight_compute.h"  // S102 lane L1b: the pre-light cubes written by one compute dispatch
 #include "../renderer/layered_targets.h"  // S102 lane C1: rdr::Layered (ImageRef::pad = the view count)
-#include "../renderer/light_cubes.h"  // S102 lane L1b: rdr::DispatchOp limits, the offline plants
+#include "../renderer/light_cubes.h"  // S102 lane L1b: the light cubes' sizes, the offline plants
+#include "../renderer/shaders/spv/rdr_light_cubes_comp.h"  // S112 RCOMPUTE2: the light cubes' programs are the binder's (prelight_alias.inc PreLightComputeReady)
+#include "../renderer/shaders/spv/rdr_light_dirs_comp.h"  // the direction table (S102 L1b review F7)
+#include "../renderer/shaders/spv/rdr_light_dirs_comp_swap.h"  // its planted twin (the faces swapped)
 #include "frame_cuts.h"  // S102 lane G11: the frame buffer's full-screen self blit and colour + depth restore
 #include "frame_roundtrip.h"  // S102 R18-B1: identity restores (the frame buffer's round trip)
 #include "plan_memo.h"  // S102 R23-P: the planners' input digests, the census (tool only) and the memo
@@ -238,6 +242,9 @@ struct BindStats {
 class Binder {
  public:
   explicit Binder(rdr::Renderer& renderer) : renderer_(renderer) { RegisterPipelineCatalog(); }
+  ~Binder() {   // S112 RCOMPUTE2 review: the light cubes' direction table is the binder's own image (prelight_alias.inc PreLightComputeReady): it goes with the binder, not with the renderer
+    if (pc_table_ != rdr::kNoImage) renderer_.DestroyImage(pc_table_);
+  }
 
   // Lane 276 (SKIP_GAME_WORK_MAP 19.10): with the pipeline store on, the renderer can make a stored pipeline's program again from the hash of its SPIR-V: the
   // shaders programs here are made from are the compiled-in kVariants arrays (our own, static). Nothing is done while the store is off.

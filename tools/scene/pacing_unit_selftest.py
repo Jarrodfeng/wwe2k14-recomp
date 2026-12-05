@@ -14,6 +14,7 @@ PLANTS = [  # (flag, a substring the failure must print)
     ("--plant-stale", "differ from the oracle"),
     ("--plant-barrier", "barrier"),
     ("--plant-specmask", "SpecularCol"),   # S103 SL: pixel-free; the mask without the light fails the table check and the light-change stale check
+    ("--plant-fieldkey", "names a different field"),   # S112 FIELDID: an effect field keyed with another field's id
 ]
 
 

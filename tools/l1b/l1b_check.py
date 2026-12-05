@@ -1,5 +1,7 @@
 r"""S102 lane L1b offline proof, 0 game runs, 0 Surface runs: the pre-light cubes written by ONE compute dispatch (src\renderer_adapter\prelight_compute.h, switch wwe2k14_rdr_prelight_compute; shader
-src\renderer\shaders\rdr_light_cubes.comp; renderer: renderer.cpp LightCubesInit / RecordLightCubes, light_cubes.h).
+src\renderer\shaders\rdr_light_cubes.comp). S112 RCOMPUTE2: the dispatch is a ComputeOp of the renderer's one compute path (renderer_parts\compute_buffers.inc RecordCompute); the binder builds
+it (binder\prelight_alias.inc PreLightComputeReady / PreLightComputeDispatch: its programs, the direction table and the table's KEYED step, which the renderer records only when the table
+does not already hold its key; the census's "direction table was made N time(s)" is Renderer::KeyedComputeRecords).
   py -I tools\l1b\l1b_check.py [--root DIR] [--only census,wiring,unit,selftest,replay,counts,plants,pics,opcount] [--captures bryan,brock]
 
 fview sweeps (--sweep: the picture, the frame the renderer is given: ops / targets / draws / copies, and with FVIEW_SWEEP_CUBE_DUMP the bytes of every layer of every cube bound at fetch slot 13) on the
@@ -166,26 +168,27 @@ def over_bars(res):
 
 WIRING = [
     ('switch table row (PerFrame, default 0)', 'src/renderer_adapter/rdr_switches.h', 'X(PrelightCompute, "wwe2k14_rdr_prelight_compute", PerFrame, 0)'),
-    ('cvar defined', 'src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_prelight_compute, false'),
+    ('cvar defined', 'src/cvars/cvars_4.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_prelight_compute, false'),
     ('the switch is read with the guest frame (BoolSeen)', 'src/renderer_adapter/binder.h', 'rdr_sw::BoolSeen(rdr_sw::kPrelightCompute, prelight_compute::g_fview.load(std::memory_order_relaxed), frame.header.guest_frame)'),
-    ('the cubes get storage usage only when the device can write them', 'src/renderer_adapter/binder.h', 'renderer_.compute_supported() && renderer_.StorageTargetable(desc.format)'),
+    ('the cubes get storage usage only when the device can write them', 'src/renderer_adapter/binder.h', 'PreLightComputeReady() && renderer_.StorageTargetable(desc.format)'),
     ('the planner runs after L1 and before C1', 'src/renderer_adapter/binder.h', 'PreLightComputeBegin(frame, capture, stats);'),
     ('C1 sees this drop set (declines on overlap)', 'src/renderer_adapter/binder.h', 'ctx.others.push_back(pc_plan_.drop.data());'),
     ('the group copies are an op another hook drops (copy alias)', 'src/renderer_adapter/binder.h', 'if (pc_on_ && pc_plan_.drop[p]) return true;'),
     ('the dispatch is issued where the first slot began', 'src/renderer_adapter/binder.h', 'if (pc_on_ && op_index == pc_plan_.first_op) PreLightComputeDispatch(frame, builder);'),
-    ('a live census line every 600 frames', 'src/renderer_adapter/binder.h', 'rdr::Log("%s", pc_planner_.Report().c_str());'),
-    ('F1: the dispatch is persistent by the copies\' rule (lasting / carries state / never read)', 'src/renderer/renderer.cpp', '(!old_rule && ((c.desc.usage & kUsageLasting) || !c.ever_read))'),
-    ('F2: the pipelines are made at startup, compute_supported() is true only once they exist', 'src/renderer/renderer.cpp', 'impl_->lc_state == 1 && !g_force_no_compute'),
-    ('F2: the renderer reads the start-time switch', 'src/renderer/renderer.cpp', 'if (options.light_cube_compute && renderer->impl_->device.caps().compute) renderer->impl_->LightCubesInit();'),
+    ('a live census line every 600 frames', 'src/renderer_adapter/binder.h', 'rdr::Log("%s", PreLightComputeReport().c_str());'),
+    ('F1: the dispatch is persistent by the copies\' rule (lasting / carries state / never read)', 'src/renderer/renderer_parts/compute_buffers.inc', '(!old_rule && ((e.desc.usage & kUsageLasting) || !e.ever_read))'),
+    ('F2: a slot is taken only once the binder\'s programs and table exist (S112 RCOMPUTE2)', 'src/renderer_adapter/binder.h', 'ctx.compute = PreLightComputeReady();'),
+    ('F2: the programs come from the one compute path (S112 RCOMPUTE2)', 'src/renderer_adapter/binder.h', 'renderer_.CreateComputeProgram(kSpv_rdr_light_cubes_comp, sizeof(kSpv_rdr_light_cubes_comp))'),
     ('F3: both axes of the mapping are held to the game\'s', 'src/renderer_adapter/prelight_compute.h', 'if (!axis_ok(xs, xo) || !axis_ok(ys, yo)) return kClipTransform;'),
     ('F4: groups past the tag word are declined', 'src/renderer_adapter/prelight_compute.h', 'i >= kTagGroups && !Planted(Fault::NoIndexCap) ? kTooMany'),
-    ('F5: a dispatch naming a missing image is dropped whole', 'src/renderer/renderer.cpp', 'Problem("light_cube_bad", "op %u: a dispatch of %u cubes names an image that is not there"'),
-    ('F7: the direction table is made again only when K[15] changes', 'src/renderer/renderer.cpp', 'std::memcmp(k15, lc_table_k, sizeof(k15)) != 0'),
-    ('the renderer: a dispatch is a step', 'src/renderer/renderer.cpp', 'steps.push_back({StepKind::Dispatch, op.index, false});'),
-    ('the renderer: the cubes go to GENERAL in ONE barrier flush', 'src/renderer/renderer.cpp', 'Transition(*cube[k], 0, 6, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, true, true);'),
-    ('the renderer: one vkCmdDispatch for the cubes', 'src/renderer/renderer.cpp', 'vkCmdDispatch(cmd, kLightCubeSize / kLightCubeGroups, kLightCubeSize / kLightCubeGroups, n * 6);'),
-    ('the renderer: a cube a dispatch writes is checked for layout when sampled (copy_dest)', 'src/renderer/renderer.cpp', 'images[d.cube[k]].copy_dest = true;'),
-        ('the renderer: the barrier plant', 'src/renderer/renderer.cpp', 'if (plant == 1)   // planted: the barrier between the dispatch and the readers is left out'),
+    ('F5: a step naming a missing image is dropped whole', 'src/renderer/renderer_parts/compute_buffers.inc', 'return "an image that is not there";'),
+    ('F7: the direction table\'s step is keyed on K[15] and the plant (S112 RCOMPUTE2 review: on the value the table was last RECORDED from)', 'src/renderer_adapter/binder.h', 'dirs.content_key = key;'),
+    ('F7: the renderer does not record a keyed step whose image holds its key', 'src/renderer/renderer_parts/compute_buffers.inc', 'held = whole[i] && images[op.images[i].image].content_key == op.content_key;'),
+    ('the renderer: a compute step is a step', 'src/renderer/renderer.cpp', 'steps.push_back({StepKind::Compute, op.index, false});'),
+    ('the renderer: a step\'s images go to GENERAL in ONE barrier flush', 'src/renderer/renderer_parts/compute_buffers.inc', 'Transition(e, 0, e.layers, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, access, written[i] && whole[i], true);'),
+    ('the binder: one step for the cubes', 'src/renderer_adapter/binder.h', 'op.groups[0] = op.groups[1] = rdr::kLightCubeSize / rdr::kLightCubeGroups, op.groups[2] = n * 6;'),
+    ('the renderer: an image a step writes is checked for layout when sampled (copy_dest)', 'src/renderer/renderer.cpp', 'if (ci.write) images[ci.image].copy_dest = true;'),
+    ('the renderer: the barrier plant', 'src/renderer/renderer_parts/compute_buffers.inc', 'g_light_cube_plant.load(std::memory_order_relaxed) == 1'),
     ('the device: storage usage is asked only for a format the device can write', 'src/renderer/renderer.cpp', 'format == Format::RGBA8 && impl_->device.FormatHas(ToVk(format, impl_->device.caps()), VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT'),
 ]
 

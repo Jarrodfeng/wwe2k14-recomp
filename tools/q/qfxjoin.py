@@ -74,10 +74,12 @@ BANK_STAGES = {1: ('vs',), 3: ('ps',), 5: ('vs', 'ps')}
 LANES = {0: (0, 1, 2, 3), 1: (0,), 2: (0,), 3: (0,), 4: (1,), 5: (2,), 6: (3,), 7: (0,), 8: (1,), 9: (2,), 10: (3,), 11: (0, 1, 2)}
 LANE_RANK = {'GAME': 3, 'OURS': 2, '?': 1.5, 'LITERAL': 1}
 
-# (resolver key, our file, the line that opens the function)
+# (resolver key, our file, the line that opens the function). The body's line ends at its `{`: since S112 FIELDID the resolver takes a FieldKey
+# and a one-line by-name door (`bool Resolve(const std::string& name, ...) { return Resolve(FieldKey::Of(name), ...); }`) stands beside it,
+# which this must not open (it has no branches: every field read UNFED). The by-name form stays for the FROZEN commits qfxjoin_selftest reads.
 RESOLVERS = (
-    ('char', 'src/renderer_scene/char_effects.cpp', r'^bool ResolveChar\(const std::string& name'),
-    ('front', 'src/renderer_scene/front_end.cpp', r'^bool Resolve\(const std::string& name'),
+    ('char', 'src/renderer_scene/char_effects.cpp', r'^bool ResolveChar\((?:FieldKey|const std::string&) name(?=[^\n]*\{[ \t\r]*$)'),
+    ('front', 'src/renderer_scene/front_end.cpp', r'^bool Resolve\((?:FieldKey|const std::string&) name(?=[^\n]*\{[ \t\r]*$)'),
 )
 FRONT_PREFIXES = ('yBG_', 'yProp_', 'yDefault')
 

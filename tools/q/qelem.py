@@ -63,7 +63,7 @@ def store_path():
 
 
 def code_stamp():
-    return qcodestamp.stamp('qelem.py', 'qbranches.py', 'qlisting.py', 'qdecomp.py', 'qdecomp_phi.py', 'qreach.py', 'build_fields.py')
+    return qcodestamp.stamp('qelem.py', 'qbranches.py', 'qlisting.py', 'qdecomp.py', 'qdecomp_phi.py', 'qswitch.py', 'qreach.py', 'build_fields.py')
 
 
 def fn(a):

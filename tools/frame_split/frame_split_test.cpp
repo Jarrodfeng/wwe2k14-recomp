@@ -235,6 +235,79 @@ static void TestHooks() {
   Check(t_sums.c.fence == 0 && t_sums.c.walk == 0, "with the switch off the hooks count nothing");
 }
 
+static void TestWaitsAlways() {
+  // S112 ENDFREEZE: the fence and barrier waits are counted into t_waits whether the split is on or off; another thread's waits stay out.
+  for (const bool on : {false, true}) {
+    g_on.store(on);
+    t_sums = ThreadSums{};
+    t_waits = WaitTotals{};
+    FenceBegin();
+    Spin(2);
+    FenceEnd();
+    BarrierBegin();
+    Spin(1);
+    BarrierEnd();
+    const double fence_ms = double(t_waits.fence) / 1e6, barrier_ms = double(t_waits.barrier) / 1e6;
+    Check(fence_ms >= 1.9 && fence_ms < 8.0, on ? "split on: a 2 ms fence wait reaches t_waits" : "split off: a 2 ms fence wait still reaches t_waits");
+    Check(barrier_ms >= 0.9 && barrier_ms < 7.0, on ? "split on: a 1 ms barrier wait reaches t_waits" : "split off: a 1 ms barrier wait still reaches t_waits");
+    Check(on ? (t_sums.c.fence > 0 && t_sums.c.barrier > 0) : (t_sums.c.fence == 0 && t_sums.c.barrier == 0),
+          on ? "split on: the csv sums count them too" : "split off: the csv sums stay 0");
+  }
+  const uint64_t fence_before = t_waits.fence, barrier_before = t_waits.barrier;
+  std::thread other([] {
+    FenceBegin();
+    Spin(2);
+    FenceEnd();
+    BarrierBegin();
+    Spin(1);
+    BarrierEnd();
+  });
+  other.join();
+  Check(t_waits.fence == fence_before && t_waits.barrier == barrier_before, "another thread's waits are not in this thread's t_waits");
+  FenceEnd();
+  BarrierEnd();
+  Check(t_waits.fence == fence_before && t_waits.barrier == barrier_before, "an end with no begin counts nothing");
+  g_on.store(false);
+  t_sums = ThreadSums{};
+  t_waits = WaitTotals{};
+}
+
+static void TestTakeWaits() {
+  // S112 ENDFREEZE review: FrameStats::OnSwap takes the slow-frame line's waits with TakeWaits, which diffs against THIS thread's last take (the snapshot lives in the
+  // thread_local, not in FrameStats): a take with nothing between is 0, our present hooks' wall time (HookTimer) is the third part, and a VdSwap on another thread
+  // takes only that thread's waits and leaves this thread's snapshot alone (before, one FrameStats member diffed whichever thread swapped: a wrapped uint64).
+  t_waits = WaitTotals{};
+  (void)TakeWaits();
+  FenceBegin();
+  Spin(2);
+  FenceEnd();
+  BarrierBegin();
+  Spin(1);
+  BarrierEnd();
+  {
+    HookTimer hook_time;
+    Spin(1);
+  }
+  const WaitsMs a = TakeWaits();
+  Check(a.fence >= 1.9 && a.fence < 8.0 && a.barrier >= 0.9 && a.barrier < 7.0, "a take returns this thread's 2 ms fence and 1 ms barrier wait");
+  Check(a.hooks >= 0.9 && a.hooks < 7.0, "a 1 ms span under a HookTimer reaches the take as our present hooks' time");
+  const WaitsMs b = TakeWaits();
+  Check(b.fence == 0 && b.barrier == 0 && b.hooks == 0, "a second take with no wait between returns 0 (it diffs against its own last take)");
+  WaitsMs other_take;
+  std::thread other([&other_take] {
+    FenceBegin();
+    Spin(3);
+    FenceEnd();
+    other_take = TakeWaits();
+  });
+  other.join();
+  Check(other_take.fence >= 2.9 && other_take.fence < 9.0 && other_take.barrier == 0 && other_take.hooks == 0,
+        "a take on another thread returns that thread's own 3 ms fence wait only");
+  const WaitsMs c = TakeWaits();
+  Check(c.fence == 0 && c.barrier == 0 && c.hooks == 0, "another thread's waits and take leave this thread's next take at 0");
+  t_waits = WaitTotals{};
+}
+
 static void Cost() {
   // The same operations a frame does when the switch is on: 2 clock pairs (walk, scene end) + the walk cut + ~2 fence pairs + 1 barrier pair, Gather, Take, and
   // the seven-cell snprintf. 'off' = the six relaxed loads the hooks do when it is off.
@@ -280,7 +353,7 @@ static void Cost() {
   }
   const double off_ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t1).count() / kN;
   std::printf("cost on: %.0f ns per frame (13 clock reads + Take + 7 cells; this PC, steady_clock; sink %llu)\n", on_ns, (unsigned long long)sink);
-  std::printf("cost off: %.1f ns per frame (the hooks' relaxed loads)\n", off_ns);
+  std::printf("cost off: %.1f ns per frame (the hooks' relaxed loads + the always-on wait clocks, S112 ENDFREEZE: 3 pairs)\n", off_ns);
   Check(on_ns < 20000.0, "the instrument costs under 20 us a frame when on");
 }
 
@@ -291,6 +364,8 @@ int main() {
   TestRunningTicks();
   TestSequence();
   TestHooks();
+  TestWaitsAlways();
+  TestTakeWaits();
   Cost();
   if (g_fail) {
     std::printf("%d check(s) FAILED\n", g_fail);

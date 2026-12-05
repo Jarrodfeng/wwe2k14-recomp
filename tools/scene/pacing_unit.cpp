@@ -3,6 +3,7 @@
 //   pacing_unit --plant-queue    the mailbox queues instead of overwriting      -> must exit 1
 //   pacing_unit --plant-nofree   the lists never free                            -> must exit 1
 //   pacing_unit --plant-stale    the stamp compare ignores the world             -> must exit 1
+//   pacing_unit --plant-fieldkey the effect fields' ids are shifted by one field -> must exit 1 (S112 FIELDID)
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -19,6 +20,7 @@
 
 #include "../../src/renderer_adapter/scene_mailbox.h"
 #include "../../src/renderer_scene/draw_lists.h"
+#include "../../src/renderer_scene/fx_tables.h"   // S112 FIELDID: every generated effect table
 
 using namespace rdr_adapter;
 using namespace rdr_scene;
@@ -384,6 +386,41 @@ static void ListsTests2() {
   }
 }
 
+// S112 FIELDID: every field of every generated effect table (fx_tables.h kTables) is keyed with the id of its OWN name (the oracle: a strcmp against every listed
+// name, not FieldIdOf), through KeysOfFields (front_end.cpp FieldKeysOf) and through KeptBlock::Add; and the name list is one id per name. A key that named another
+// field would put that field's resolver branch into this field's slot (Resolve / ResolveChar choose the branch by the key).
+static void FieldIdTests() {
+  std::printf("[field ids]\n");
+  for (size_t i = 1; i < size_t(FieldId::Count); ++i)
+    CHECK(FieldIdOf(kFieldNames[i]) == FieldId(i), "field name %s is listed twice (id %u answers %u)", kFieldNames[i], unsigned(i), unsigned(FieldIdOf(kFieldNames[i])));
+  static_assert(FieldLit("ViewProj").id == FieldId::ViewProj && FieldLit("DebugPS1").id == FieldId::DebugPS1, "FieldLit: a literal's id at compile time");
+  static_assert(FieldKey::Of("SkyCol") == "SkyCol" && !(FieldKey::Of("SkyCol") == "GroundCol") && !(FieldKey::Of("NotAField") == "SkyCol"), "FieldKey == literal");
+  uint32_t tables = 0, fields = 0, known = 0, wrong = 0;
+  for (const fxt::VariantTable& t : fxt::kTables) {
+    ++tables;
+    const std::vector<FieldKey> keys = KeysOfFields(t.fields, t.field_count);
+    KeptBlock kb;
+    kb.Begin(16);
+    for (uint32_t k = 0; k < t.field_count; ++k) kb.Add(t.fields[k].name, t.fields[k].offset, t.fields[k].vec4s, keys[k]);
+    for (uint32_t k = 0; k < t.field_count; ++k) {
+      const char* name = t.fields[k].name;
+      ++fields;
+      FieldId by_text = FieldId::Unknown;
+      for (size_t i = 1; i < size_t(FieldId::Count); ++i)
+        if (std::strcmp(kFieldNames[i], name) == 0) { by_text = FieldId(i); break; }
+      if (by_text != FieldId::Unknown) ++known;
+      KeptBlock one;
+      one.Add(name, t.fields[k].offset, t.fields[k].vec4s);
+      const KeptField& kf = kb.fields[k];
+      const bool ok = keys[k].id == by_text && kf.key.id == by_text && one.fields[0].key.id == by_text && kf.offset == t.fields[k].offset && kf.vec4s == t.fields[k].vec4s;
+      if (!ok && wrong++ < 5)
+        std::printf("FAIL  %s field %u '%s' (offset %u): its key names '%s', its name is '%s'\n", t.variant, k, name, unsigned(t.fields[k].offset), FieldName(keys[k].id), FieldName(by_text));
+    }
+  }
+  CHECK(wrong == 0, "%u fields of the effect tables were given a key that names a different field (each would take another field's resolver branch into its slot)", wrong);
+  std::printf("  %u tables, %u fields, %u named in the resolvers' list, %u keyed wrong\n", tables, fields, known, wrong);
+}
+
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -392,13 +429,15 @@ int main(int argc, char** argv) {
     else if (a == "--plant-stale") g_plant_stale = true;
     else if (a == "--plant-barrier") g_plant_barrier = true;
     else if (a == "--plant-specmask") g_plant_specmask = true;   // S103 SL: SpecularCol's mask without the light (review B1); pixel-free: since L5 no plain arena draw has a highlight to move
-    else { std::printf("usage: pacing_unit [--plant-queue|--plant-nofree|--plant-stale|--plant-barrier|--plant-specmask]\n"); return 2; }
+    else if (a == "--plant-fieldkey") g_plant_field_key_shift.store(true);   // S112 FIELDID: KeysOfFields gives each field the next field's id
+    else { std::printf("usage: pacing_unit [--plant-queue|--plant-nofree|--plant-stale|--plant-barrier|--plant-specmask|--plant-fieldkey]\n"); return 2; }
   }
   if (g_plant_specmask) PlantFieldMask("SpecularCol", kStMaterial);   // before any block is built
   MailboxVirtual();
   MailboxMixed();
   ListsTests();
   ListsTests2();
+  FieldIdTests();
   std::printf(g_fail ? "pacing_unit: %d FAILED\n" : "pacing_unit: PASS\n", g_fail);
   return g_fail ? 1 : 0;
 }

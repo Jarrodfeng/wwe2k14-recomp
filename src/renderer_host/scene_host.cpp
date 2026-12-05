@@ -403,7 +403,7 @@ void SceneHost::FinishRecordSave() {
     struct Done { std::atomic<int>* w; ~Done() { w->fetch_sub(1); } } done{writers};
     const auto say = [&](const std::string& line) { if (log) log(line.c_str()); else std::fprintf(stderr, "%s\n", line.c_str()); };
     rdr_scene::SceneTables t = *job->record;   // the copy is made here, off the host thread
-    if (!t.crowd_runs.empty()) t = rdr_scene::ExpandCrowdRuns(t);   // (files are written plain: version 1)
+    if (rdr_scene::HasCrowdMarkers(t)) t = rdr_scene::ExpandCrowdRuns(t);   // (files are written plain: version 1; S112 CROWDCULL-REC: the crowd words too)
     t.body_scales = job->scales;
     t.liquid_images.clear(), t.liquid_image_bytes.clear();
     uint32_t images = 0;

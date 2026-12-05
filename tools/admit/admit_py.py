@@ -1,31 +1,23 @@
-r"""The compile queue's Python helper (lane CQW, 2026-11-20; docs\agents\admit_wiring.md, contract docs\research\harness\CQW_contract.md).
+r"""The build share for Python pools (S112 ADMITSTALL; docs\agents\admit.md): how many workers a pool starts, from the memory free WHEN IT STARTS.
 
     sys.path.append(<repo>/tools/admit); import admit_py
-    with admit_py.hold('q.parse_worker', want, timeout_s=300) as n:      # n = how many workers this pool may run (an int; n.why: held / nested / observed / ...)
-        with multiprocessing.Pool(n) as pool: ...
+    with admit_py.hold('cc.tool', want) as n:      # n = how many workers this pool may run (an int; n.why says which rule gave it)
+        with ThreadPoolExecutor(n) as pool: ...
 
-Every use of admit.exe's command line from Python lives in this file. hold() uses the stdin form of `admit hold` (stdin a real pipe, kept open until the
-with block ends). It asks with --min = a quarter of the want (rounded up) and --timeout timeout_s (S111 ADMITWAIT: admit ignores it and WAITS until
-admitted, at most admit.json timeout_s = 30 min, a stuck machine); admit answers `granted M <word>`:
-  held      M workers reserved until the block ends (n.admitted True); a held grant below the minimum is refused (given back): want;
-  narrowed  at the bound, below the minimum but above the floor: M workers reserved (an older admit's `forced` is taken the same way);
-  nested    under an outer hold: its count, accepted even below the minimum, no reservation of its own;
-  observed  the queue's observe mode: the full want, nothing limited;
-  open      admit's error path, nothing held: want.
-(a bare `granted M` from an older admit counts as held.)
-REFUSED (S109 GATE): not admitted within the bound = admit exits 75 (stdout `refused <line>`, the loud line on stderr). hold() prints one line and raises
-Refused, a SystemExit with code 75: the tool stops with exit 75 (a pool's `except Exception` cannot swallow it) and its caller prints the reason. Nothing ran.
-Fall-open rules (the pool runs at exactly `want`, today's count), as tools\admit\Admit.ps1:
-  1. env WWE_BUILD_PARALLEL set (a manual override; nothing sets it automatically): min(want, that), no hold;
-  2. env WWE_NO_ADMIT=1: want, silently; no admit.exe: want, and ONE line per process `[admit] not installed (<path>): this build is not queued`;
-  3. admit's own error (an exit other than 0 / 75, garbage), or admit not answering within ceil(1.1 x admit.json timeout_s) + 30 s (that admit is killed with its
-     tree, also when the caller is stopped): want, with one line on stderr.
-Every answer prints one line saying what it is ("held", "narrowed", "observed: not limited", "nested", "not held: why", "REFUSED").
-exe_path() / admit_exe(): env WWE_ADMIT_EXE when set (tests), else the MAIN checkout's out\tools\admit\admit.exe (git's common dir); admit_exe() None when
-missing. S109 GATE: admit_exe() first compares the exe's source stamp (admit.exe.sha256) with the main checkout's admit.cpp and, on a difference, runs
-build_admit.ps1 -IfStale once per process (its compile admitted by the existing exe in one bounded ask; not admitted or failed = the old exe, said once).
-That rebuild-on-ask stands in for a Python port of the gate; exe_current() is the one content check (status.py uses it).
-Nothing runs at import time (no git call, no admit call): safe to import from an argparse-default module or a multiprocessing worker.
+No queue, no holds, no waiting on other builds (the admission queue it replaces, admit.exe, made pools wait up to 30 min with 0 holders:
+docs\research\s112\ADMITSTALL.md). The same rule as tools\admit\Admit.ps1 Request-BuildParallel, answered at once:
+  1. env WWE_BUILD_PARALLEL = M (a manual override; nothing sets it automatically): min(want, M);
+  2. env WWE_NO_ADMIT=1: want;
+  3. an alone run's live pause (tools\runlock.ps1 -Alone): waits until it ends;
+  4. else min(want, max(1, floor((free - floor) / each))) in physical memory and in commit, the smaller (`each` = the kind's measured per-worker peak,
+     `floor` = what is kept free for everything else: tools\admit\admit.json, or env WWE_ADMIT_CONFIG). `free` is what the PC has free now LESS what
+     the compilers already running still have to reach (live_unreached, S112 ADMITGUARD). Never below 1: a pool always makes progress.
+One line on stderr says the count and the memory it was read from. timeout_s / interactive are accepted for the callers' signatures and not used.
+Known limit: a build that has its answer but has not spawned a compiler yet is invisible to the next ask; a unit whose peak is above its name's kind
+(admit.json live_compilers) is counted at that kind's peak until its real use passes it.
+Test hooks: env WWE_ADMIT_FAKE_MEM = '<physical GB> <commit GB>' stands in for the memory reading, and then the live scan looks only at the process
+names in env WWE_ADMIT_LIVE_NAMES (comma list; none = no scan), never at the PC's real compilers (tools\admit\share_test.py).
+Nothing runs at import time (no git call): safe to import from an argparse-default module or a multiprocessing worker.
 """
 import contextlib
 import json
@@ -33,29 +25,16 @@ import math
 import os
 import subprocess
 import sys
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TABLE = os.path.join(HERE, 'tool_build_parallel.json')
-GRACE_S = 30   # admit gets ceil(1.1 x timeout_s) + this long to answer, then it is killed and the pool runs at its own count
-
-
-class Refused(SystemExit):
-    """S109 GATE: the queue did not admit this pool within its bound (admit exit 75). A SystemExit with code 75: the tool stops loudly, nothing ran.
-    .line = admit's refusal line (what is short, who holds the slots, since when)."""
-
-    def __init__(self, line):
-        super().__init__(75)
-        self.line = line
 
 
 class Grant(int):
-    """The granted worker count (an int). .admitted: True only when admit.exe granted it (False = a fall-open rule gave it); .why: which rule."""
+    """The worker count (an int). .why: which rule gave it ('free memory', 'manual WWE_BUILD_PARALLEL', 'WWE_NO_ADMIT=1', 'unread')."""
 
-    def __new__(cls, n, admitted, why):
+    def __new__(cls, n, why):
         o = int.__new__(cls, n)
-        o.admitted = admitted
         o.why = why
         return o
 
@@ -67,101 +46,139 @@ def _say(msg):
         pass
 
 
-def exe_path():
-    """Where admit.exe should be (it may be missing): env WWE_ADMIT_EXE, else the MAIN checkout's out\\tools\\admit\\admit.exe; None without git."""
-    over = os.environ.get('WWE_ADMIT_EXE')
-    if over:
-        return os.path.abspath(over)
+def share(want, each_phys, each_commit, free_phys, free_commit, floor_phys, floor_commit):
+    """The rule, pure: as many of `want` as fit above the floor in physical memory and in commit, at least one."""
+    n = int(want)
+    if each_phys > 0:
+        n = min(n, math.floor((free_phys - floor_phys) / each_phys + 1e-9))
+    if each_commit > 0:
+        n = min(n, math.floor((free_commit - floor_commit) / each_commit + 1e-9))
+    return max(1, n)   # a build always makes progress: never wait for memory
+
+
+def _live_names(cfg):
+    """{process name without .exe, lower case: its kind} of the compilers the live scan prices (admit.json live_compilers; under WWE_ADMIT_FAKE_MEM only
+    the names in env WWE_ADMIT_LIVE_NAMES, priced at default_kind)."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if os.environ.get('WWE_ADMIT_FAKE_MEM'):
+        dk = str(cfg.get('default_kind', 'cc.tool'))
+        return {x.strip().lower(): dk for x in os.environ.get('WWE_ADMIT_LIVE_NAMES', '').split(',') if x.strip()}
+    m = cfg.get('live_compilers')
+    return {str(k).lower(): str(v) for k, v in m.items()} if isinstance(m, dict) else {}
+
+
+def live_unreached(cfg):
+    """S112 ADMITGUARD: the compilers already running on this PC that have not reached their peak yet -> (count, physical GB still to come, commit GB
+    still to come). One process scan: no files, no holds, no waits. Each process named in live_compilers is priced at its kind's measured per-process peak
+    minus what it uses now (working set / private bytes), floored at 0. Without psutil: (0, 0, 0) (the guard is off; the [admit] line shows no live part)."""
+    names = _live_names(cfg)
+    if not names:
+        return 0, 0.0, 0.0
     try:
-        common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True,
-                                timeout=20).stdout.strip()
+        import psutil
+    except ImportError:
+        return 0, 0.0, 0.0
+    gb = float(1 << 30)
+    n, up, uc = 0, 0.0, 0.0
+    for p in psutil.process_iter(['name']):   # (names only: the memory of the few that match is read below; all of it costs ~0.6 s)
+        nm = (p.info.get('name') or '').lower()
+        if nm.endswith('.exe'):
+            nm = nm[:-4]
+        if nm not in names:
+            continue
+        row = _kind_row(cfg, names[nm]) if isinstance(cfg, dict) else None
+        if not row:
+            continue
+        try:
+            ep, ec = float(row.get('reserve_phys_gb', 0.0)), float(row.get('reserve_commit_gb', 0.0))
+        except (TypeError, ValueError):
+            continue
+        try:
+            mi = p.memory_info()
+        except psutil.NoSuchProcess:
+            continue   # it ended: nothing still to come
+        except psutil.Error:
+            mi = None  # not readable: counted at its whole peak
+        ws = (getattr(mi, 'rss', 0) or 0) / gb if mi is not None else 0.0
+        pv = (getattr(mi, 'private', None) or getattr(mi, 'vms', 0) or 0) / gb if mi is not None else 0.0
+        n += 1
+        up += max(0.0, ep - ws)
+        uc += max(0.0, ec - pv)
+    return n, up, uc
+
+
+def free_gb(cfg=None):
+    """(available physical GB, commit GB left, live compiles, commit GB they still have to reach) of this PC now, the first two LESS what the live
+    compiles still have to reach (live_unreached, S112 ADMITGUARD); None when the memory cannot be read. env WWE_ADMIT_FAKE_MEM stands in for the reading."""
+    mem = _read_mem()
+    if mem is None:
+        return None
+    live = live_unreached(cfg)
+    return mem[0] - live[1], mem[1] - live[2], live[0], live[2]
+
+
+def _read_mem():
+    """(available physical GB, commit GB left) of this PC now; None when it cannot be read. env WWE_ADMIT_FAKE_MEM stands in (the units)."""
+    fake = os.environ.get('WWE_ADMIT_FAKE_MEM')
+    if fake:
+        p = fake.split()
+        return float(p[0]), float(p[1])
+    try:
+        import ctypes
+
+        class _MemStatus(ctypes.Structure):
+            _fields_ = [('dwLength', ctypes.c_uint32), ('dwMemoryLoad', ctypes.c_uint32), ('ullTotalPhys', ctypes.c_uint64),
+                        ('ullAvailPhys', ctypes.c_uint64), ('ullTotalPageFile', ctypes.c_uint64), ('ullAvailPageFile', ctypes.c_uint64),
+                        ('ullTotalVirtual', ctypes.c_uint64), ('ullAvailVirtual', ctypes.c_uint64), ('ullAvailExtendedVirtual', ctypes.c_uint64)]
+
+        m = _MemStatus()
+        m.dwLength = ctypes.sizeof(_MemStatus)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return None
+        gb = float(1 << 30)
+        return m.ullAvailPhys / gb, m.ullAvailPageFile / gb
     except Exception:
         return None
-    if not common:
-        return None
-    return os.path.join(os.path.dirname(os.path.normpath(common)), *'{1} tools admit admit{0}'.format('.exe', 'out').split())
 
 
-def source_of(exe):
-    """The admit.cpp an installed exe is built from: <main>\\out\\tools\\admit\\admit.exe -> <main>\\tools\\admit\\admit.cpp."""
-    main_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(exe))))
-    return os.path.join(main_root, 'tools', 'admit', 'admit.cpp')
-
-
-def exe_current(exe):
-    """S109 GATE: True when the exe's stamp (admit.exe.sha256, written by build_admit.ps1) is the SHA-256 of its source admit.cpp; False when the stamp
-    is missing or differs; None when the source cannot be read (nothing to compare)."""
-    import hashlib
+def _cfg():
     try:
-        with open(source_of(exe), 'rb') as f:
-            want = hashlib.sha256(f.read()).hexdigest()
-    except OSError:
+        with open(os.environ.get('WWE_ADMIT_CONFIG') or os.path.join(HERE, 'admit.json'), encoding='utf-8') as f:
+            c = json.load(f)
+        return c if isinstance(c, dict) else None
+    except Exception:
         return None
-    try:
-        with open(exe + '.sha256', encoding='ascii', errors='replace') as f:
-            return f.read().strip().lower() == want
-    except OSError:
-        return False
 
 
-def _rebuild_if_stale(exe):
-    """Once per process: build_admit.ps1 -IfStale of the exe's own checkout (bounded 300 s). Never raises; the exe in place is used either way."""
-    if 'rebuilt' in _SAID_CACHE:
-        return
-    _SAID_CACHE['rebuilt'] = True
-    script = os.path.join(os.path.dirname(source_of(exe)), 'build_admit.ps1')
-    try:   # GATE review: a pre-GATE build_admit.ps1 ignores -IfStale and compiles at once, never asking the queue: not run (this tree is ahead of main)
-        with open(script, encoding='utf-8', errors='replace') as f:
-            if 'IfStale' not in f.read():
-                _say(f'[admit] admit.exe has no source stamp and {script} predates the rebuild-on-ask (S109 GATE): this ask uses the exe as it is')
-                return
-    except OSError:
-        return
-    try:
-        r = subprocess.run(['pwsh', '-NoProfile', '-File', script, '-IfStale'], capture_output=True, text=True, timeout=300,
-                           creationflags=(0x08000000 if os.name == 'nt' else 0))
-        for ln in (r.stdout + r.stderr).splitlines():
-            if ln.startswith('[admit]') or ln.startswith('built '):
-                _say(ln)
-    except (OSError, subprocess.SubprocessError) as e:
-        _say(f'[admit] admit.exe is older than admit.cpp and its rebuild could not start ({e}): this ask uses the old exe')
-        return
-    if exe_current(exe) is False:
-        _say('[admit] admit.exe is still older than admit.cpp: this ask uses the old exe (session start shows it as STALE)')
-
-
-def admit_exe():
-    p = exe_path()
-    if not p or not os.path.isfile(p):
-        return None
-    if not os.environ.get('WWE_ADMIT_EXE') and exe_current(p) is False:   # tests name their own exe: never rebuilt
-        _rebuild_if_stale(p)
-    return p
-
-
-def _alone_file():
-    """S106 C5: the alone run's pause file (tools\\runlock.ps1 -Alone): env WWE_ALONE_FILE (tests), else <main checkout>\\out\\harness\\runlock\\alone.lock, the
-    main checkout being the folder above out\\tools\\admit\\admit.exe's three levels (found as exe_path() does). None without git."""
-    over = os.environ.get('WWE_ALONE_FILE')
-    if over:
-        return os.path.abspath(over)
-    if 'alone' not in _SAID_CACHE:   # one git call per process (the wait loop asks every second)
-        common = ''
-        try:
-            common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True,
-                                    timeout=20).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass   # no git: no pause file path, the wrapper then behaves as before C5
-        _SAID_CACHE['alone'] =os.path.join(os.path.dirname(os.path.normpath(common)), *'{0} harness runlock alone.lock'.format('out').split()) if common else None
-    return _SAID_CACHE['alone']
+def _kind_row(cfg, kind):
+    kinds = cfg.get('kinds') or {}
+    row = kinds.get(kind) or kinds.get(str(cfg.get('default_kind', 'cc.tool')))
+    return row if isinstance(row, dict) else None
 
 
 _SAID_CACHE = {}
 
 
+def _alone_file():
+    """S106 C5: the alone run's pause file (tools\\runlock.ps1 -Alone): env WWE_ALONE_FILE (tests), else <main checkout>\\out\\harness\\runlock\\alone.lock (the
+    main checkout found through git's common dir, one git call per process). None without git."""
+    over = os.environ.get('WWE_ALONE_FILE')
+    if over:
+        return os.path.abspath(over)
+    if 'alone' not in _SAID_CACHE:
+        common = ''
+        try:
+            common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True,
+                                    timeout=20).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        _SAID_CACHE['alone'] = os.path.join(os.path.dirname(os.path.normpath(common)), *'{0} harness runlock alone.lock'.format('out').split()) if common else None
+    return _SAID_CACHE['alone']
+
+
 def _pause_left():
     """S106 C5: seconds a LIVE alone pause has left (0 = none, expired, or this process's own tree). Liveness is the OS lock on byte 0 (msvcrt, the same
-    primitive as tools\\admit\\lock_interop.py and admit.exe), never the record. A live pause with no readable `until` counts as 900 s."""
+    primitive as tools\\admit\\Admit.ps1's FileStream.Lock), never the record. A live pause with no readable `until` counts as 900 s."""
     path = _alone_file()
     if not path:
         return 0.0
@@ -192,7 +209,7 @@ def _pause_left():
         rec = {}
     if not isinstance(rec, dict):
         rec = {}
-    if rec.get('token') and rec.get('token') in (os.environ.get('WWE2K14_RUNLOCK_TOKEN'), os.environ.get('WWE_ALONE_TOKEN')):   # S106 C5F note 3: WWE_ALONE_TOKEN = the alone run's dedicated token
+    if rec.get('token') and rec.get('token') in (os.environ.get('WWE2K14_RUNLOCK_TOKEN'), os.environ.get('WWE_ALONE_TOKEN')):   # S106 C5F note 3
         return 0.0   # the alone run's own tree
     try:
         until = float(rec.get('until', 0))
@@ -203,49 +220,17 @@ def _pause_left():
     return 900.0
 
 
-_SAID = {'not_installed': False}
-
-
-def _not_installed(path):
-    if not _SAID['not_installed']:   # once per process
-        _SAID['not_installed'] = True
-        _say(f'[admit] not installed ({path or "no git checkout found"}): this build is not queued')
-
-
-def resolve_kind(kind):
-    """The kind names this wiring uses -> the names admit.json has (tool_build_parallel.json kind_alias, the one place; empty today)."""
-    try:
-        with open(TABLE, encoding='utf-8') as f:
-            return str(json.load(f).get('kind_alias', {}).get(kind) or kind)
-    except Exception:
-        return kind
-
-
-def min_of(want):
-    return max(1, int(math.ceil(want / 4.0)))
-
-
-def _kill_tree(p):
-    try:
-        if os.name == 'nt':
-            subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True, timeout=30)
-        else:
-            p.kill()
-    except Exception:
-        pass
-    try:
-        p.wait(timeout=10)
-    except Exception:
-        pass
-
-
-def _cfg_timeout_s():
-    """The queue's own wait cap (admit.json timeout_s, 1800): env WWE_ADMIT_CONFIG when set, else the file beside this one."""
-    try:
-        with open(os.environ.get('WWE_ADMIT_CONFIG') or os.path.join(HERE, 'admit.json'), encoding='utf-8') as f:
-            return float(json.load(f).get('timeout_s', 1800))
-    except Exception:
-        return 1800.0
+def _wait_pause(kind):
+    """An alone run measures with nothing else compiling: a pool that starts during its pause waits for the pause to end (one line says so)."""
+    said = False
+    while True:
+        left = _pause_left()
+        if left <= 0:
+            return
+        if not said:
+            _say(f"[admit] {kind}: an alone run's pause holds compiles off (about {left:.0f} s left); this pool starts when it ends")
+            said = True
+        time.sleep(1.0)
 
 
 def _manual():
@@ -262,126 +247,34 @@ def _manual():
     return None
 
 
-@contextlib.contextmanager
-def hold(kind, want, timeout_s=None, interactive=False):
-    """S111 ADMITCALLERS: a production caller passes NO timeout_s. admit waits until admitted (only admit.json timeout_s, a stuck-machine cap, ends the
-    wait), so no caller's short limit can refuse a pool that only had to queue. timeout_s is the selftest's (WWE_ADMIT_TEST under TEMP): it is sent as
-    --timeout, which admit.exe refuses loudly (exit 2) anywhere else. interactive is dead (kept for the old selftests' signature)."""
+def size(kind, want):
+    """The pool's worker count now (a Grant): the rules of the module docstring, in order."""
     want = max(1, int(want))
     g = _manual()
     if g is not None:
-        yield Grant(min(want, g), False, 'manual WWE_BUILD_PARALLEL')
-        return
+        return Grant(min(want, g), 'manual WWE_BUILD_PARALLEL')
     if os.environ.get('WWE_NO_ADMIT') == '1':
-        yield Grant(want, False, 'WWE_NO_ADMIT=1')
-        return
-    exe = admit_exe()
-    if exe is None:
-        _not_installed(exe_path())
-        yield Grant(want, False, 'not installed')
-        return
-    k = resolve_kind(kind)
-    lo = min_of(want)
-    bound = int(math.ceil(1.1 * _cfg_timeout_s())) + GRACE_S   # admit answers within the queue's cap + its last ask: never kill a wait admit is still allowed (never the caller's T)
-    argv = [exe, 'hold', '--kind', k, '--want', str(want), '--min', str(lo)]
-    if timeout_s is not None:   # selftest only: admit.exe refuses --timeout outside its test mode
-        argv += ['--timeout', str(max(1, int(math.ceil(timeout_s))))]
-    p = None
-    grant = None
-    refused = None
-    why = ''
+        return Grant(want, 'WWE_NO_ADMIT=1')
+    _wait_pause(kind)
+    cfg = _cfg()
+    row = _kind_row(cfg, kind) if cfg else None
+    mem = free_gb(cfg)
+    if row is None or mem is None:
+        _say(f'[admit] {want} at once ({kind}: the free memory or tools\\admit\\admit.json could not be read)')
+        return Grant(want, 'unread')
     try:
-        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None, text=True,
-                             creationflags=(0x08000000 if os.name == 'nt' else 0))   # CREATE_NO_WINDOW
-        box = []
-        th = threading.Thread(target=lambda: box.append(p.stdout.readline()), daemon=True)
-        th.start()
-        try:
-            # S106 C5: admit does not count the time an alone run's pause holds it off so the
-            # wrapper's own bound grows by the paused time too; while a pause is live it never falls through to "not held, run the full count" (unseen compiles).
-            t_start = time.time()
-            paused_total = 0.0
-            last = t_start
-            while True:
-                th.join(max(0.05, min(1.0, t_start + bound + paused_total - time.time())))
-                if not th.is_alive():
-                    break
-                now = time.time()
-                pl = _pause_left()
-                if pl > 0:
-                    paused_total += now - last
-                last = now
-                if now >= t_start + bound + paused_total and pl <= 0:
-                    break
-        except BaseException:   # a stopped caller (Ctrl+C): its admit must not go on to win a grant and hold it
-            _kill_tree(p)
-            raise
-        if th.is_alive():
-            _kill_tree(p)
-            p = None
-            why = f'admit gave no answer in {bound} s and was killed'
-        else:
-            parts = (box[0] if box else '').split()
-            if len(parts) in (2, 3) and parts[0] == 'granted' and parts[1].isdigit() and 1 <= int(parts[1]) <= want:
-                n = int(parts[1])
-                word = parts[2] if len(parts) == 3 else 'held'   # (an older admit prints a bare `granted N`)
-                if word == 'held' and n >= lo:
-                    grant = Grant(n, True, 'held')
-                elif word == 'nested':          # under an outer hold: its count, accepted even below the minimum; no reservation of its own
-                    grant = Grant(n, False, 'nested')
-                elif word == 'observed':        # observe mode: the full want, nothing limited
-                    grant = Grant(n, False, 'observed')
-                elif word in ('narrowed', 'forced'):   # S109 GATE: at the bound, below the minimum but above the floor (an older admit says `forced`)
-                    grant = Grant(n, True, 'narrowed')
-                elif word == 'open':
-                    why = "admit's error path (see its [admit] line above)"
-                else:
-                    why = f'granted {n} {word}, below the minimum {lo}: given back' if word == 'held' else f'an unknown answer {" ".join(parts)!r}'
-            else:
-                rc = None
-                if not parts or parts[0] == 'refused':   # no grant: admit ended (exit 75 = not admitted within its bound) or failed
-                    try:
-                        rc = p.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        rc = None
-                if rc == 75:   # S109 GATE: refused (an older admit prints no `refused` line)
-                    refused = ' '.join(parts[1:]) if parts else "not admitted within the queue's wait cap (exit 75)"
-                why = "not admitted within the queue's wait cap" if rc == 75 else f'exit {rc}, first line {" ".join(parts)!r}'
-    except Exception as e:
-        why = f'{e}'
-    if refused is not None:
-        _end(p)
-        _say(f'[admit] {k} pool of {want}: {refused} (this tool stops: exit 75)')
-        raise Refused(refused)
-    if grant is None:
-        _end(p)
-        _say(f'[admit] {want} at once ({k}: not held: {why})')
-        yield Grant(want, False, 'not held')
-        return
-    _say(f'[admit] {int(grant)} at once ({k}: ' + {'held': f'held, {int(grant)} of {want}, until the pool ends', 'nested': 'nested under an outer hold',
-                                                  'observed': 'observed: not limited',
-                                                  'narrowed': f'narrowed at the wait bound: below the minimum {lo}, {int(grant)} of {want}, until the pool ends'}[grant.why] + ')')
-    try:
-        yield grant
-    finally:
-        _end(p)
+        fp, fc = float(cfg.get('floor_phys_gb', 4.0)), float(cfg.get('floor_commit_gb', 4.0))
+        ep, ec = float(row.get('reserve_phys_gb', 0.0)), float(row.get('reserve_commit_gb', 0.0))
+    except (TypeError, ValueError):
+        _say(f'[admit] {want} at once ({kind}: tools\\admit\\admit.json has a value that is not a number)')
+        return Grant(want, 'unread')
+    n = share(want, ep, ec, mem[0], mem[1], fp, fc)
+    live = f" (after {mem[2]} live compiles' {mem[3]:.1f} GB still to come)" if mem[2] else ''
+    _say(f'[admit] {n} at once ({kind}: {want} asked; {mem[0]:.1f} GB free, commit left {mem[1]:.1f} GB{live}; {ep:.1f} GB each above a {fp:.1f} GB floor; no queue)')
+    return Grant(n, 'free memory')
 
 
-def _end(p):
-    """Release: close admit's stdin (EOF = the slots go back), wait briefly for it to write its history row, kill it (and its tree) if it hangs."""
-    if p is None:
-        return
-    try:
-        if p.stdin:
-            p.stdin.close()
-    except Exception:
-        pass
-    try:
-        p.wait(timeout=15)
-    except Exception:
-        _kill_tree(p)
-    try:
-        if p.stdout:
-            p.stdout.close()
-    except Exception:
-        pass
+@contextlib.contextmanager
+def hold(kind, want, timeout_s=None, interactive=False):
+    """The pool's worker count, as a `with` block (the callers' form since lane CQW). Nothing is held: the block's end releases nothing."""
+    yield size(kind, want)

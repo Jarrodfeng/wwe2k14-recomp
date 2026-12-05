@@ -114,7 +114,8 @@ inline uint32_t TextureFor(PPCContext& ctx, uint8_t* base, uint32_t type, uint32
   Res r = kLow;
   if (!PageSideLayer(Owner(b, has ? &s : nullptr), type, k, r)) return 0;
   side = true;
-  const Pic* p = has ? s.Get(r, k) : nullptr;
+  const PicRef held = SidePic(has ? &s : nullptr, r, k);  // a tag the bound side lacks: the index's (S112 LOGOSTOREKEY)
+  const Pic* p = held.get();
   uint32_t guest = p ? GuestOf(base, *p) : 0;
   Res edge = p ? p->res : kLow;
   if (!guest) guest = Blank(base, kLow), edge = kLow;  // no picture: the blank, fully transparent, as the layer draws

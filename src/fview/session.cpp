@@ -2095,6 +2095,15 @@ std::string Session::CheckLayout(int variant, const VariantLayout& layout) const
         break;
       }
     }
+  if (int(v.camera_count) != int(layout.camera.size())) add("camera ranges " + std::to_string(v.camera_count) + " compiled vs " + std::to_string(layout.camera.size()) + " rebuilt");   // S112 CAMBLOCK-A
+  else
+    for (size_t i = 0; i < layout.camera.size(); ++i) {
+      const rdr::fx::ConstantRange& c = v.camera_ranges[i];
+      if (c.reg != layout.camera[i][0] || c.count != layout.camera[i][1] || c.offset != layout.camera[i][2]) {
+        add("camera range " + std::to_string(i) + " (register/count/offset) differs");
+        break;
+      }
+    }
   return why;
 }
 

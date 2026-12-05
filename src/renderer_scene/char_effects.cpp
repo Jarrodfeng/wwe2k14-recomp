@@ -478,7 +478,8 @@ static bool KeyLightWorld(const CharCtx& c, const float* d, float* o) {
   return true;
 }
 
-bool ResolveChar(const std::string& name, uint32_t vec4s, const CharCtx& c, float* out) {
+// S112 FIELDID: `name` is the field's id; every `name == "X"` below compares ids (X's id is fixed at compile time, field_id.h FieldLit), so each field takes the branch its text took.
+bool ResolveChar(FieldKey name, uint32_t vec4s, const CharCtx& c, float* out) {
   const assets::Material& mt = *c.mat;
   const assets::LightSet& ls = *c.lights;
   const auto set4 = [&](uint32_t k, float a, float b, float cc, float d) {
@@ -637,5 +638,7 @@ bool ResolveChar(const std::string& name, uint32_t vec4s, const CharCtx& c, floa
     return true;
   return false;
 }
+
+bool ResolveChar(const std::string& name, uint32_t vec4s, const CharCtx& c, float* out) { return ResolveChar(FieldKey::Of(name), vec4s, c, out); }   // S112 FIELDID: the by-name door (units, tools)
 
 }  // namespace rdr_scene

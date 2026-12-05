@@ -22,7 +22,7 @@ namespace rdr_scene::startbodies {
 
 #ifdef WWE2K14_HOST_PLANTS
 inline int g_seat_plant = 0;   // test only: 1 a seat's leaving body is never retired (the board before RUMBLEHITCH); 2 a seat arrival is never asked mid-match (the hold-only ask);
-                               // 3 a body still named by another seat is retired anyway
+                               // 3 a body still named by another seat is retired anyway; 4 a seat's body renamed under the same occupant address is not given up (the rule before STREAKMEM)
 #define SEAT_PLANT(n) (::rdr_scene::startbodies::g_seat_plant == (n))
 #else
 #define SEAT_PLANT(n) false
@@ -40,12 +40,14 @@ struct Body {
 class Board {
  public:
   // Game thread: seat `s`'s occupant `ch` is named `b` now. true = asked anew (a body new to this seat since the last arm): scene_start_wait.h NoteAsked re-stamps a held start's decision.
-  // A seat whose occupant changed without a Leave seen first (a slot swap) gives its old body up as Leave does.
+  // A seat whose BODY changed gives its old body up as Leave does: a new occupant without a Leave seen first (a slot swap), or the same occupant address named by another body
+  // (S112 STREAKMEM: a character rebuilt at a freed one's address, a key renamed once its colours latch). The old rule asked for a new address too, so a renamed seat dropped its old body from the
+  // board while the cache kept it resident for good.
   bool Set(size_t s, uint32_t ch, const Body& b) {
     if (s >= kSeats || !ch) return false;
     std::lock_guard<std::mutex> l(mu_);
     Seat& st = seats_[s];
-    if (st.has && st.ch != ch && !(st.body == b)) GiveUpL(s);
+    if (st.has && !(st.body == b) && (st.ch != ch || !SEAT_PLANT(4))) GiveUpL(s);
     const bool grew = !st.has || !st.asked || !(st.body == b);
     st.ch = ch, st.body = b, st.has = true, st.asked = true;
     if (grew) ++seq_;

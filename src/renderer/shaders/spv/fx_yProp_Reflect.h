@@ -2,13 +2,13 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_Reflect_spec_vert[1281];
+extern const uint32_t kFx_yProp_Reflect_spec_vert[1294];
 
-extern const uint32_t kFx_yProp_Reflect_skinned_spec_vert[3700];
+extern const uint32_t kFx_yProp_Reflect_skinned_spec_vert[3713];
 
-extern const uint32_t kFx_yProp_Reflect_spec_screen_convert_vert[1407];
+extern const uint32_t kFx_yProp_Reflect_spec_screen_convert_vert[1420];
 
-extern const uint32_t kFx_yProp_Reflect_skinned_spec_screen_convert_vert[3824];
+extern const uint32_t kFx_yProp_Reflect_skinned_spec_screen_convert_vert[3837];
 
 extern const uint32_t kFx_yProp_Reflect_spec_reflect_frag[874];
 

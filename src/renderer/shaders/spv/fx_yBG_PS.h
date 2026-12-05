@@ -2,9 +2,9 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_PS_no_lm_static_vert[982];
+extern const uint32_t kFx_yBG_PS_no_lm_static_vert[1005];
 
-extern const uint32_t kFx_yBG_PS_vertex_lm_no_lm_static_vert[1129];
+extern const uint32_t kFx_yBG_PS_vertex_lm_no_lm_static_vert[1152];
 
 extern const uint32_t kFx_yBG_PS_no_lm_pickup_no_bias_frag[309];
 

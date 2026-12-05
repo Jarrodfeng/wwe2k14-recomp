@@ -197,6 +197,10 @@ def build(c, uid, max_kb=MAXKB, earlier=True):
     an already-read unit (best in full, the others one line each: qreadbest.sheet_lines), so a re-read sharpens what is stored instead of
     replacing it blind (S111 FOLD had hidden them: 158 high opus readings were re-labelled low by readers who never saw them). A unit never
     read has none, so a fresh reader still reads blind."""
+    import qblind
+    if qblind.on():         # S112 SHEETFIX: q's blind switch (q sheet N --blind, q read pick .. --code-first --blind): no db name, tag or stored reading (qsheetmap.blind_ctx)
+        import qsheetmap
+        c, earlier = qsheetmap.blind_ctx(c), False
     u = c.units.execute('select lo,hi,n_funcs from unit where unit_id=?', (uid,)).fetchone()
     if not u:
         raise SheetError('no unit %s (0..%d)' % (uid, c.n_units - 1))
@@ -423,7 +427,7 @@ def build(c, uid, max_kb=MAXKB, earlier=True):
             ('  systems: ' + ' '.join('%s=%d' % kv for kv in sysc.most_common(6)) if sysc else '')] + conflicts
     if gpu:
         head.append(qsheetgpu.header(gpu, c))
-    rc = qread.open_ro()                 # S111 READBEST: every sheet of an already-read unit carries its stored readings (qreadbest.sheet_lines)
+    rc = None if qblind.on() else qread.open_ro()      # S111 READBEST: every sheet of an already-read unit carries its stored readings (qreadbest.sheet_lines); none blind
     if rc is not None:
         try:
             if getattr(c, 'shapes', None):

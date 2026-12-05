@@ -2,13 +2,13 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_PSM_skinned_vert[3880];
+extern const uint32_t kFx_yProp_PSM_skinned_vert[3903];
 
-extern const uint32_t kFx_yProp_PSM_skinned_shadow_light_vert[4073];
+extern const uint32_t kFx_yProp_PSM_skinned_shadow_light_vert[4096];
 
-extern const uint32_t kFx_yProp_PSM_plain_vert[1461];
+extern const uint32_t kFx_yProp_PSM_plain_vert[1484];
 
-extern const uint32_t kFx_yProp_PSM_shadow_light_vert[1658];
+extern const uint32_t kFx_yProp_PSM_shadow_light_vert[1681];
 
 extern const uint32_t kFx_yProp_PSM_base_frag[376];
 

@@ -35,6 +35,7 @@
 #include "tail_latch.h"  // S102 U1
 #include "crowd_snapshot_core.h"  // S103 D3: the completeness rule of required input bit 10
 #include "latch_period.h"   // S111 CUTCROWD2: record r carries latch r - 1's snapshot, the latch whose scene camera it carries
+#include "crowd_words.h"   // S112 CROWDCULL-REC: the latch's words and member set (the stands and cards of an OURS snapshot)
 
 namespace rdr_scene::live::crowd {
 
@@ -166,7 +167,12 @@ struct LatchSnapshot {
   uint32_t unread_by[kUrCount] = {};
   uint32_t screen_hidden = 0, lod_holders = 0;
   uint32_t forward_vt = 0;   // S103 SN: the first foreign vtable word a `forward` holder showed (0 = none)
-  void Clear() { members.clear(); props.clear(); singles.clear(); pictures.clear(); unread = 0; fail_stage = fail_addr = 0; ring_moved = false; for (auto& s : soft) s = 0; for (auto& s : soft_addr) s = 0; for (auto& p : palettes) p.clear(); for (auto& u : unread_by) u = 0; screen_hidden = lod_holders = forward_vt = 0; hand_types = hand_types_game = 0; hand_map_ok = false; for (auto& v : hand_h) v = 0; for (auto& v : hand_idx) v = 0; }
+  void Clear() { members.clear(); props.clear(); singles.clear(); pictures.clear(); unread = 0; fail_stage = fail_addr = 0; ring_moved = false; for (auto& s : soft) s = 0; for (auto& s : soft_addr) s = 0; for (auto& p : palettes) p.clear(); for (auto& u : unread_by) u = 0; screen_hidden = lod_holders = forward_vt = 0; hand_types = hand_types_game = 0; hand_map_ok = false; for (auto& v : hand_h) v = 0; for (auto& v : hand_idx) v = 0; words.Clear(); set.reset(); }
+  // S112 CROWDCULL-REC (crowd_words.h): out: the stands and cards as the drawn half's words (no MemberObs each) and the member set they index (rebuilt only when its source words change); in: set_cache
+  // (the contributor's kept set; null = built at every read: tools). `members` holds only what the reader lists one by one (the floor seats).
+  words::ClassWords words;
+  words::SetPtr set;
+  words::MemberSetCache* set_cache = nullptr;
 };
 
 class Contributor final : public live::Contributor {
@@ -314,6 +320,9 @@ class Contributor final : public live::Contributor {
   std::mutex mu_;
   std::vector<MemberObs> building_;     // the draw thread's
   std::vector<MemberObs> published_;    // the last complete draw
+  words::ClassWords published_words_;   // S112 CROWDCULL-REC: an OURS snapshot's stands and cards (a walk's snapshot: invalid, its members are in published_)
+  words::SetPtr published_set_;
+  words::MemberSetCache set_cache_;     // dropped by SetArena (another arena) and Reset
   uint32_t building_other_ = 0, published_other_ = 0;
   uint32_t building_unobserved_ = 0, published_unobserved_ = 0;   // S103 D3b F1
   std::vector<PropObs> building_props_, published_props_;          // S103 D3c
@@ -340,18 +349,22 @@ class Contributor final : public live::Contributor {
   std::string pac_cache_;
   int pac_arena_ = -2;
   std::vector<MemberObs> scratch_members_;
+  words::ClassWords scratch_words_;   // S112 CROWDCULL-REC: TakeInputs' words / set (kept storage)
+  words::SetPtr scratch_set_;
   std::array<std::vector<float>, kTypes * kLods> scratch_palettes_;
   IdsStats ids_stats_;
   uint64_t ids_window_start_ = 0;
   // ---- S102 U1 (docs\renderer\SWAP_TAIL.md): the inputs of one Emit, shared by the three paths (Emit, EmitCached, EmitRuns) ----
   using Palettes = std::array<std::vector<float>, kTypes * kLods>;
-  void SnapLocked(bool& skip, bool& count_stale, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other);   // mu_ held
+  void SnapLocked(bool& skip, bool& count_stale, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other, words::ClassWords& words, words::SetPtr& set);   // mu_ held
   // The snapshot for frame f: the latch's (swapped in) or one taken now under mu_. False = stale (nothing to emit; c.stale counted as before).
-  bool TakeInputs(const FrameInfo& f, Counters& c, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other);
+  bool TakeInputs(const FrameInfo& f, Counters& c, std::vector<MemberObs>& members, Palettes& palettes, int& arena, uint32_t& other, words::ClassWords& words, words::SetPtr& set);
   struct InputLatch {
     LatchMark mark;
     bool skip = false, count_stale = false;
     std::vector<MemberObs> members;
+    words::ClassWords words;   // S112 CROWDCULL-REC
+    words::SetPtr set;
     Palettes palettes;
     int arena = -1;
     uint32_t other = 0;

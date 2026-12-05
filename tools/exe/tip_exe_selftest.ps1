@@ -1,7 +1,7 @@
 # S109 WARM: proof of tools\exe\tip_exe.ps1 without a build, a lock, a game or the real admission queue (docs\research\s109\WARM_plan.md "Proof").
 #   pwsh -NoProfile -File tools\exe\tip_exe_selftest.ps1        -> exit 0 only when every row is PASS
 # A fake main checkout (git init under <this tree>\out\tip_selftest), a stub lane_exe (writes a folder whose exe holds the stamp hash, as a real build does), a stub
-# rig build, and admit.exe replaced by tools\admit\wiring_stub_admit.py through WWE_ADMIT_EXE. Each planted twin runs a COPY of the runner with one rule broken
+# rig build, and the build share fixed at 10 by WWE_BUILD_PARALLEL (tools\admit\Admit.ps1's manual override). Each planted twin runs a COPY of the runner with one rule broken
 # and must FAIL the row its rule guards.
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
@@ -69,9 +69,6 @@ if mode == 'refused':
     sys.exit(75)
 print('PASS')
 '@
-$admitCmd = Join-Path $scratch 'stub_admit.cmd'
-$py = (Get-Command py).Source
-Set-Content -LiteralPath $admitCmd -Value "@`"$py`" -I `"$tree\tools\admit\wiring_stub_admit.py`" %*" -Encoding ascii
 
 function New-FakeMain([string]$Dir) {
     [void][IO.Directory]::CreateDirectory($Dir)
@@ -90,7 +87,7 @@ function Get-Head([string]$Dir) { "$(& git -C $Dir rev-parse HEAD)".Trim() }
 
 # One run of a runner (the real one, or a planted copy) on fake main $M. -> @{ Code; Out; Lane (new lane calls); Rig (new rig calls); Secs }
 function Invoke-Tip([string]$Runner, [string]$M, [string[]]$More = @(), [hashtable]$Env = @{}) {
-    $env:WWE_ADMIT_EXE = $admitCmd; $env:STUB_LOG = Join-Path $scratch 'admit.log'; $env:STUB_MODE = 'grant 10'
+    $env:WWE_BUILD_PARALLEL = '10'   # S112 ADMITSTALL: the build share's manual override: the build asks 10 and gets 10, whatever this PC has free
     $env:STUB_LANE_LOG = Join-Path $M 'lane.log'; $env:STUB_RIG_LOG = Join-Path $M 'rig.log'; $env:STUB_MAIN = $M
     $env:STUB_LANE_EXIT = ''; $env:STUB_RIG_EXIT = ''; $env:STUB_LANE_COMMIT = ''; $env:STUB_CHECK_LOG = Join-Path $M 'check.log'; $env:STUB_SYNTAX = ''; $env:STUB_HANDBACK = ''
     foreach ($k in $Env.Keys) { Set-Item "env:$k" $Env[$k] }
@@ -103,7 +100,7 @@ function Invoke-Tip([string]$Runner, [string]$M, [string[]]$More = @(), [hashtab
     $lane = @(Get-Content -LiteralPath $env:STUB_LANE_LOG -ErrorAction SilentlyContinue)
     $rig = @(Get-Content -LiteralPath $env:STUB_RIG_LOG -ErrorAction SilentlyContinue)
     $chk = @(Get-Content -LiteralPath $env:STUB_CHECK_LOG -ErrorAction SilentlyContinue)
-    foreach ($k in 'WWE_ADMIT_EXE', 'STUB_LOG', 'STUB_MODE', 'STUB_LANE_LOG', 'STUB_RIG_LOG', 'STUB_MAIN', 'STUB_LANE_EXIT', 'STUB_RIG_EXIT', 'STUB_LANE_COMMIT', 'STUB_CHECK_LOG', 'STUB_SYNTAX', 'STUB_HANDBACK') { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+    foreach ($k in 'WWE_BUILD_PARALLEL', 'STUB_LANE_LOG', 'STUB_RIG_LOG', 'STUB_MAIN', 'STUB_LANE_EXIT', 'STUB_RIG_EXIT', 'STUB_LANE_COMMIT', 'STUB_CHECK_LOG', 'STUB_SYNTAX', 'STUB_HANDBACK') { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
     return @{ Code = $c; Out = $o; Lane = @($lane | Select-Object -Skip $l0); Rig = $rig.Count - $r0; Check = @($chk | Select-Object -Skip $k0); Secs = $t.Elapsed.TotalSeconds }
 }
 function Get-Ptr([string]$M, [string]$File = 'tip.json') { Read-TipPointer (Join-Path $M "out\exe\$File") }
@@ -129,7 +126,7 @@ $r = Invoke-Tip $tip $M
 $p = Get-Ptr $M
 Check 'first run: one build, exit 0, TIP_EXE = the pointer exe' ($r.Code -eq 0 -and $r.Lane.Count -eq 1 -and $p -and $r.Out -cmatch "TIP_EXE $([regex]::Escape($p.exe))") "$($r.Code) lane=$($r.Lane.Count) $($r.Out)"
 Check '  ... the folder is tip-<c9 of HEAD>, the pointer names HEAD' ($p -and (Split-Path $p.folder -Leaf) -eq "tip-$((Get-Head $M).Substring(0, 9))" -and $p.commit -eq (Get-Head $M))
-Check '  ... the build was admitted and asked for 10 jobs (granted 10)' ($r.Lane.Count -eq 1 -and $r.Lane[0] -match 'jobs=10 lockwait=$')
+Check '  ... the build ran the 10 jobs the build share gave it (WWE_BUILD_PARALLEL 10)' ($r.Lane.Count -eq 1 -and $r.Lane[0] -match 'jobs=10 lockwait=$')
 Check '  ... the rig was built (none before)' ($r.Rig -eq 1)
 $first = $p.exe
 
@@ -158,11 +155,8 @@ $p = Get-Ptr $M
 Check 'src commit: a new folder, the pointer moved, the old folder kept, the rig rebuilt' ($r.Code -eq 0 -and $r.Lane.Count -eq 1 -and $p.exe -ne $first -and (Test-Path $first) -and $p.commit -eq (Get-Head $M) -and $r.Rig -eq 1) "$($r.Out)"
 $second = $p.exe
 
-# ---- 4. not admitted, lock not free, build failed (foreground only: the runner is told, nothing waits)
+# ---- 4. lock not free, build failed (foreground only: the runner is told, nothing waits; S112 ADMITSTALL: the build share never refuses, so no "not admitted" case)
 Commit-In $M 'src\a.cpp' 'src 3'
-$r = Invoke-Tip $tip $M @() @{ STUB_MODE = 'refused' }
-Check 'foreground, not admitted: exit 75 (the caller is told), nothing built, pointer unchanged, no TIP_EXE' ($r.Code -eq 75 -and $r.Lane.Count -eq 0 -and $r.Out -cnotmatch 'TIP_EXE ' -and (Get-Ptr $M).exe -eq $second) "$($r.Code) $($r.Out)"
-Check '  ... tip.log says it' ([IO.File]::ReadAllText((Join-Path $M 'out\exe\tip.log')) -match 'REFUSED: not admitted')
 $r = Invoke-Tip $tip $M @() @{ STUB_LANE_EXIT = '4' }
 Check 'foreground, lock not free: exit 4, lane_exe waits its own default' ($r.Code -eq 4 -and $r.Lane[0] -match 'lockwait=$') "$($r.Code) $($r.Lane)"
 $r = Invoke-Tip $tip $M @() @{ STUB_LANE_EXIT = '5' }

@@ -122,6 +122,26 @@ inline int PutInList(PackState& st, int index, Superstar s) {
   st.stars.push_back(std::move(s));
   return int(st.stars.size()) - 1;
 }
+// S112 SUPERDELETE (star_delete.h: the one rule of REMOVE and DELETE, docs\research\s112\SUPERDELETE.md). `recycle` moves one file (UTF-8 path) where
+// a mistake can be undone: the Recycle Bin on the PC; on the phone it deletes the file for good (S112 DELETEREAL, DeleteForGood). true = done.
+using RecycleFn = std::function<bool(const std::string& path, std::string& err)>;
+struct RemoveResult {
+  bool removed = false;           // he left the list (SavePack wrote it)
+  std::string err;                // why not (removed false), or what failed after he left it (a file DELETE could not move)
+  std::vector<std::string> gone;  // DELETE: the files moved
+};
+// REMOVE (delete_files false): LoadPack, his entry out (by his key; with none, by his seat), SavePack: the launchers' code before S112. DELETE: the
+// same under build.lock (refused while a build holds it), then his own files (OwnSourceFiles' rule) to `recycle`.
+RemoveResult RemoveSuperstar(const std::string& mods_dir, const std::string& key, int slot, bool delete_files, const RecycleFn& recycle);
+// The importer window's two steps around its own REMOVE. OwnSourceFiles: entry `who` of `st`'s own files: under <mods>\superstars\sources\, named by
+// him and by no other entry; false + why while a build holds build.lock or a library folder is a problem. RecycleOwnFiles, after the list is
+// written: each to `recycle` under build.lock (a file outside sources\ refused); "" or why.
+bool OwnSourceFiles(const std::string& mods_dir, const PackState& st, size_t who, std::vector<std::string>& files, std::string& why);
+std::string RecycleOwnFiles(const std::string& mods_dir, const std::vector<std::string>& files, const RecycleFn& recycle, std::vector<std::string>* gone);
+// The phone's recycle (S112 DELETEREAL: the launcher's DELETE and the viewer's Plat().recycle): the file deleted for good (a folder or a missing
+// file refused).
+RecycleFn DeleteForGood();
+inline int g_delete_plant = 0;  // test only (tools\importer\star_delete_cases.h): 1 = another entry's file not kept, 2 = no sources\ check, 3 = DeleteForGood moves instead
 // The DLC the game gets, as everywhere below (Session 101): dlc_dir = the player's DLC folder, "" when USE MY DLC is off; dlc_off = the
 // launcher's switched-off pack ids ("3,5"). The same view the launchers give the game (--wwe2k14_dlc_dir / --wwe2k14_dlc_off).
 //

@@ -2,21 +2,21 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_BumpMapLM_base_vert[1264];
+extern const uint32_t kFx_yBG_BumpMapLM_base_vert[1277];
 
-extern const uint32_t kFx_yBG_BumpMapLM_shadow_vert[1367];
+extern const uint32_t kFx_yBG_BumpMapLM_shadow_vert[1380];
 
-extern const uint32_t kFx_yBG_BumpMapLM_spec_fade_vert[1336];
+extern const uint32_t kFx_yBG_BumpMapLM_spec_fade_vert[1349];
 
-extern const uint32_t kFx_yBG_BumpMapLM_vertex_lm_vert[1343];
+extern const uint32_t kFx_yBG_BumpMapLM_vertex_lm_vert[1356];
 
-extern const uint32_t kFx_yBG_BumpMapLM_shadow_spec_fade_vert[1439];
+extern const uint32_t kFx_yBG_BumpMapLM_shadow_spec_fade_vert[1452];
 
-extern const uint32_t kFx_yBG_BumpMapLM_shadow_vertex_lm_vert[1446];
+extern const uint32_t kFx_yBG_BumpMapLM_shadow_vertex_lm_vert[1459];
 
-extern const uint32_t kFx_yBG_BumpMapLM_spec_fade_vertex_lm_vert[1411];
+extern const uint32_t kFx_yBG_BumpMapLM_spec_fade_vertex_lm_vert[1424];
 
-extern const uint32_t kFx_yBG_BumpMapLM_shadow_spec_fade_vertex_lm_vert[1514];
+extern const uint32_t kFx_yBG_BumpMapLM_shadow_spec_fade_vertex_lm_vert[1527];
 
 extern const uint32_t kFx_yBG_BumpMapLM_base_frag[1216];
 

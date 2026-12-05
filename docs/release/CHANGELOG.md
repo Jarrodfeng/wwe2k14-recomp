@@ -1,5 +1,81 @@
 # Changelog
 
+## v0.5.3
+
+**v0.5.3: the crowd on the graphics card, logo limits gone in every creation mode, no more "virus detected" on phones, REMOVE or DELETE for imported superstars, and a long list of memory, freeze and 120 fps fixes.**
+
+Your reports since v0.5.2, including the two fixes from the small v0.5.2.1 hotfix. Each entry says how I checked it, and where it says "not seen in game yet" I mean it. If something still looks wrong, please send it with Report a problem.
+
+### New
+
+- **The crowd runs on the graphics card.**
+  The crowd was one of the biggest CPU costs in a match. Posing every fan and sorting them into draws now happens on the GPU: the fans are
+  posed once per group (detail level, type, colours) instead of once each, and the GPU picks which fans to draw with the game's own rules
+  and draws them in one go. Same crowd, same look, crowd density included. Checked on my PC on RAW at full density and at 70 %, through both
+  entrances, the match and the finish, and on my phone: 285 s of a match at 60 fps with no hitches.
+- **No more logo limits in Create an Arena and Create a Championship.**
+  v0.5.2 lifted the 256x256 logo limit for created superstars; arenas and championships had the same limit (two big or eight small logos,
+  never both). Now: any number, mixed freely. An arena or a title within the old limits saves exactly as before; the extra logos are kept in
+  a small file of mine. Built from the game's code, not seen in game yet.
+- **The Universe logo pickers and the Superstar Threads crowd signs reach all 100 logo slots** (they stopped at 20). Built from the game's
+  code, not seen in game yet.
+- **REMOVE or DELETE for imported superstars.**
+  REMOVE takes a superstar out of the game and keeps his files as a backup, as before. DELETE also clears his own files from the mods folder,
+  to the Recycle Bin on PC or the app's removed folder on phones; a file another superstar still uses is kept. In the PC launcher, the phone
+  launcher and the Superstar Importer. Checked in the importer's tests, not clicked in a running launcher yet.
+
+### Fixed
+
+- **Defend the Streak (and other long sessions) no longer run out of memory.**
+  What you saw: after a long run the game could crash out of memory with RAM to spare. Cause: every wrestler, arena or weapon set the game
+  swapped out stayed half in memory. Fix: a released model frees all its data and its slot is reused. Built from the game's code, not seen in
+  a long run yet.
+- **Created superstars could swap their extra logos** (a fault in v0.5.2's logo lift).
+  What you saw: two superstars wearing the same two big logos, each with a different third one, both showed the same third logo. Cause: the
+  extra logos were numbered by position, so the two superstars shared one file. Fix: every extra logo gets a number of its own. A superstar
+  that already lost a logo to this keeps the other's until you re-apply it in the Paint Tool.
+- **Victory freeze frame: the stage wall screens looped the game's own picture.**
+  Cause: my renderer decided a screen's movie had stopped when no new frame came for 90 frames; the game keeps it while the movie is
+  paused. Fix: the walls follow the game's own movie state. Checked in game on RAW.
+- **The front-row floor crowd flickered brighter and darker every frame in entrances** (CM Punk's and others).
+  What you saw: at our 60 fps entrances (and the 120 setting) the floor crowd's front row blinked bright and dark every frame. Cause: the
+  stage light rigs are authored for the console's 30 fps; at 60 the game's own rig code stepped one frame at a time and swept the floor
+  light pools back and forth every frame, which the console never shows. Fix: the entrance light rigs run at the console's 30 fps cadence
+  while the camera and wrestlers stay at 60. Checked in game: Punk's floor pools now hold steady (they swept about 2,450 times before).
+- **120 fps: the big screen's live picture stepped twice per frame.** At the 120 fps setting the screen's live picture now advances once per
+  game frame, as at 60. Checked offline.
+- **An alternate attire built from a template was invisible in matches** (first in the v0.5.2.1 hotfix).
+- **Fewer short freezes in Royal Rumbles on lower-end PCs:** a memory check that made dozens of allocations while holding the game's memory
+  locks, and a crowd file read again every time, are gone.
+- **Faster starts when your game files are a disc image (.iso):** about 10 seconds of one CPU core saved per start.
+
+### Faster
+
+- **A lighter load every frame:** a leftover CPU crowd animation nothing drew is gone; shader settings looked up by number instead of by name
+  (about 6,000 name checks a frame); arena setup once a frame instead of six times; entrance lighting updates only the parts that change
+  (about 1 MB less a frame); arena screen videos convert their colours on the graphics card.
+- **Groundwork for reusing unchanged draws:** the camera moved out of every arena object's draw data into one shared block, a small saving now
+  and the base for a bigger one later.
+- **One compute path on the graphics card** for the crowd, the screen videos, the arena lighting and the phone texture conversion.
+
+### Reports
+
+- **Freeze reports say what the game was waiting on.**
+
+### Android
+
+- **"Virus detected" on vivo, OPPO, realme and other phones with Avast-based security.**
+  What you saw: the phone's security app called the game a trojan and offered to uninstall it (since v0.5.0). Cause: the combination of
+  permissions, internet + installing apps + access to all your files, is what those scanners flag. Fix: the app no longer asks for access
+  to all your files. Your saves and mods now live in the app's own folder, which you open as **WWE 2K14** in your phone's file picker.
+  The first time you start v0.5.3 a screen explains this and asks you to pick your old Downloads/WWE 2K14 folder once; everything is copied
+  and checked, and the old folder is left as it was (START FRESH skips it, and SAVES can still copy it later). Checked on my phone: the copy
+  and the game files through Android's file access. Whether the scanners stop flagging it is up to them once they see the new APK.
+- **Phones without BC texture support (many Mali and older Adreno):** textures stay compressed (ASTC 4x4) instead of being expanded, a quarter
+  of the memory and bandwidth, converted on the graphics card as they load. Not seen on such a phone yet.
+- **Black screen from boot on Mali phones with older drivers (r38 to r44)** (first in the v0.5.2.1 hotfix).
+- **Everything above applies on phones too.**
+
 ## v0.5.2.1
 
 **v0.5.2.1: a hotfix for the two big reports on v0.5.2: the black screen on Mali phones, and invisible alternate attires.**

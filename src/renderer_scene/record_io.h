@@ -31,6 +31,7 @@ struct Quad2D; struct ArenaWorld; struct RingRows; struct RingNodeRows; struct C
 struct PostParamsRow; struct ModelRuntimeRow; struct InputStampRow; struct ParamOverrideRow; struct LightObjectRow; struct OwnedStamp;
 struct BoneTag; struct PropsLight; struct ChangeColourRow; struct BodyScaleRow; struct LiquidImageRow;   // S108 SHOT: rows_snapshot.h
 struct ClothPart; struct ClothVertex;   // S112 TASSELS: cloth_rows.h
+struct CrowdClassWords; struct CrowdSetRow;   // S112 CROWDCULL-REC: rows_crowd_words.h
 namespace weapons { struct WeaponCall; struct WeaponSlot; }
 inline constexpr uint32_t kQuad2DNotTaken = 0xFFFFFFFFu;   // S103 L2a: SceneTables::quad2d_holes when no live 2D contributor took the frame (moved from scene_record.h, S106 G4-C)
 
@@ -137,6 +138,11 @@ struct SceneTables {
   // contributor made with wwe2k14_rdr_crowd_run_markers carries them; a reader that wants the plain list calls ExpandCrowdRuns / ExpandedForReading (ParseRecord does).
   std::vector<CrowdRun> crowd_runs;
   std::vector<CrowdMember> crowd_members;
+  // S112 CROWDCULL-REC (rows_crowd_words.h, sections 42-44, version 3 records): the stands and cards as the game's per-type words (flag + group word a member) and the member set they index,
+  // shared (a new set only when the game's record / scale words change, never copied per frame); empty = none. The marker path (EmitRuns) writes them; a reader that wants the plain list expands them with the runs.
+  std::vector<CrowdClassWords> crowd_words;
+  std::vector<uint32_t> crowd_word_pool;
+  std::shared_ptr<const std::vector<CrowdSetRow>> crowd_set;
   // S103 lane C: per-model light sets / the stage's live parts (scene_record.h ids 38 / 39); empty = none recorded. c_errors counts sections dropped for an unknown layout
   // and (S111 FXSKIP) rows of an unknown kind skipped (sections 38, 39, 45, 46, 47: the rest of the section is read).
   uint32_t c_errors = 0;
@@ -266,6 +272,11 @@ inline Mat4 IdentityMat4() {
 // S102 T19: why the crowd run markers are not usable ("" = fine): runs index the members in order and cover them all, assets / bones inside their tables, `at` inside the objects
 // and nondecreasing, known kinds, counts above 0. (The bone range is checked against `bones`, the asset against `assets`.)
 std::string CrowdRunsProblem(const SceneTables& t);
+// S112 CROWDCULL-REC: the same test of a run list that is not the table's own (the words' merged runs, rows_crowd_words.h MergedRuns).
+std::string CrowdRunsProblemOf(const SceneTables& t, const std::vector<CrowdRun>& runs, const std::vector<CrowdMember>& members);
+// S112 CROWDCULL-REC: the table carries crowd markers (run markers or the words tables): the plain list needs ExpandCrowdRuns / ExpandedForReading. "" when the words tables are usable.
+bool HasCrowdMarkers(const SceneTables& t);
+std::string CrowdWordsProblem(const SceneTables& t);
 // S102 T19: the plain list: a copy of `t` with every marker replaced by its members' Objects at the run's `at` (engine_objects grows by zeros in step), the member ids interned into the
 // copy's strings; crowd_runs / crowd_members of the copy are empty. A table with no markers returns an equal copy. Not for the game's thread (it allocates a whole table).
 SceneTables ExpandCrowdRuns(const SceneTables& t);

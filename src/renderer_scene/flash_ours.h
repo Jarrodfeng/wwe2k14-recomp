@@ -62,7 +62,7 @@ static_assert(sizeof(FlashVertex) == 40, "flash vertex layout");
 struct FlashStats {
   uint64_t decisions = 0, replaced = 0;
   uint64_t kept[uint8_t(rdr_adapter::KeepWhy::Count)] = {};
-  uint64_t bad_vertices = 0, bad_indices = 0, bad_part = 0, bad_content = 0, bad_size = 0, bad_view = 0, bad_asset = 0;
+  uint64_t bad_vertices = 0, bad_indices = 0, bad_part = 0, bad_content = 0, bad_size = 0, bad_view = 0;
   uint64_t size_unchecked = 0, no_slot0 = 0, objects = 0;
   uint64_t verified_full = 0, verified_ends = 0;
 };

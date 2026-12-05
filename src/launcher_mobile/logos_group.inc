@@ -382,7 +382,7 @@
   // can be written (not while it moves or is out of reach). A line that worked, or whose file is gone, leaves the queue.
   void LogoKeepOriginals() {
     std::error_code ec;
-    if (!fs::exists(LogoKeepPath(), ec) || FolderChanging() || uf_.state == "lost") return;
+    if (!fs::exists(LogoKeepPath(), ec) || FolderChanging()) return;
     std::vector<std::string> left;
     {
       std::ifstream in(LogoKeepPath());

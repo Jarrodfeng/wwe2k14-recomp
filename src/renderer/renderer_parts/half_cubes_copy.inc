@@ -101,7 +101,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
     ps_open = ps_count < ps_cap;
     if (ps_open) vkCmdBeginQuery(cmd, ps_pool, ps_count++, 0), ps_names.push_back(name);
   };
-  const uint32_t const_offsets[2] = {uint32_t(ring_base), uint32_t(ring_base)};
+  const uint32_t const_offsets[3] = {uint32_t(ring_base), uint32_t(ring_base), uint32_t(ring_base)};   // (S112 CAMBLOCK-A: set 0 has three dynamic blocks)
   const int plant = half_trans::g_plant.load(std::memory_order_relaxed);
   float push[16] = {};
   push[0] = plant == 1 ? 1.0f : 0.0f;  // plant 1: the composite's plain bilinear upsample
@@ -130,7 +130,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
       VkRect2D scissor{{0, 0}, {prep.hw, prep.hh}};
       vkCmdSetViewport(cmd, 0, 1, &viewport);
       vkCmdSetScissor(cmd, 0, 1, &scissor);
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, const_offsets);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, const_offsets);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &set, 0, nullptr);
       vkCmdDraw(cmd, 3, 1, 0, 0);
       query_end();
@@ -195,7 +195,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
         scissor.offset = {std::max(0, int32_t(float(dyn.scissor.x) * half_factor_x)), std::max(0, int32_t(float(dyn.scissor.y) * half_factor_y))};
         scissor.extent = {uint32_t(std::ceil(float(dyn.scissor.width) * half_factor_x)), uint32_t(std::ceil(float(dyn.scissor.height) * half_factor_y))};
         vkCmdSetScissor(cmd, 0, 1, &scissor);
-        vkCmdSetDepthBias(cmd, dyn.depth_bias_constant, dyn.depth_bias_clamp, dyn.depth_bias_slope);
+        vkCmdSetDepthBias(cmd, dyn.depth_bias_constant, dyn.depth_bias_clamp, dyn.depth_bias_slope * std::max(half_factor_x, half_factor_y));   // S112 R100STATE: the slope term per host pixel of this half-size pass
         vkCmdSetBlendConstants(cmd, dyn.blend_constants);
         vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, dyn.stencil_compare_mask);
         vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, dyn.stencil_write_mask);
@@ -203,8 +203,9 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
         vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(dyn.system), dyn.system);
         ++pc.dynamic_sets, ++pc.push_constants;
       }
-      const uint32_t offsets[2] = {uint32_t(ring_base + draw.vs_constants), uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants)};
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
+      const uint32_t offsets[3] = {uint32_t(ring_base + draw.vs_constants), uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants),
+                                   uint32_t(ring_base + draw.cam_constants)};   // S112 CAMBLOCK-A
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, offsets);
       ++pc.descriptor_binds;
       if (draw.textures != bound_textures) {
         VkDescriptorSet tex = GetTextureSet(frame, draw.textures, slot);
@@ -233,8 +234,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
           vkCmdBindIndexBuffer(cmd, buffer, draw.index.offset + (frame_owned ? geometry_base : 0), draw.index_32bit ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
           ++pc.index_binds;
         }
-        vkCmdDrawIndexed(cmd, draw.count, draw.instances, draw.first, draw.base_vertex, 0);
-        ++pc.indexed_draws, pc.indices += uint64_t(draw.count) * draw.instances;
+        IssueIndexed(cmd, draw, draw.base_vertex, pc);   // S112 RCOMPUTE: plain or indirect
       } else {
         vkCmdDraw(cmd, draw.count, draw.instances, draw.first, 0);
         ++pc.draws, pc.vertices += uint64_t(draw.count) * draw.instances;
@@ -270,7 +270,7 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
     vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, const_offsets);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, const_offsets);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &set, 0, nullptr);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     query_end();
@@ -278,126 +278,6 @@ void Renderer::Impl::RecordHalfTail(VkCommandBuffer cmd, const Frame& frame, con
     pc.pipeline_binds += 1, pc.descriptor_binds += 2, pc.dynamic_sets += 1, ++pc.push_constants, ++pc.draws, pc.vertices += 3;
   }
   if (options.counts) counts_cur.passes += 3;
-}
-
-// ---- S102 lane L1b (light_cubes.h, docs\renderer\PRELIGHT_DIRECT.md section 9): the light cubes written by one compute dispatch ----------------------------------------------------------------------
-// Made at startup (Renderer::Create, only when RendererOptions::light_cube_compute asks: the start-time value of the switch), never at the first dispatch: a refusal then is known to the binder BEFORE it drops the
-// slots' ops (review F2: compute_supported() is false until the pipelines exist), and the first entrance does not pay the compile. lc_state 0 untried, 1 ready, 2 failed.
-bool Renderer::Impl::LightCubesInit() {
-  if (lc_state != 0) return lc_state == 1;
-  lc_state = 2;
-  if (g_light_cube_plant.load(std::memory_order_relaxed) == 3) return false;   // planted (review F2): the init fails: every group must be declined, the cubes equal the stream's
-  const auto t0 = std::chrono::steady_clock::now();
-  VkDevice dev = device.device();
-  if (!device.FormatHas(VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return false;
-  VkDescriptorSetLayoutBinding bindings[7] = {};
-  bindings[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
-  for (uint32_t b = 1; b <= uint32_t(kMaxLightCubes) + 1; ++b) bindings[b] = {b, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};   // 1..5 the cubes, 6 the direction table
-  VkDescriptorSetLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-  layout_info.bindingCount = 7;
-  layout_info.pBindings = bindings;
-  if (vkCreateDescriptorSetLayout(dev, &layout_info, nullptr, &lc_set_layout) != VK_SUCCESS) return false;
-  VkPipelineLayoutCreateInfo pl_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-  pl_info.setLayoutCount = 1;
-  pl_info.pSetLayouts = &lc_set_layout;
-  if (vkCreatePipelineLayout(dev, &pl_info, nullptr, &lc_layout) != VK_SUCCESS) return false;
-  const auto make = [&](const uint32_t* words, size_t bytes, VkShaderModule& module, VkPipeline& pipeline) {
-    VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    mi.codeSize = bytes, mi.pCode = words;
-    if (vkCreateShaderModule(dev, &mi, nullptr, &module) != VK_SUCCESS) return false;
-    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, module, "main", nullptr};
-    ci.layout = lc_layout;
-    return vkCreateComputePipelines(dev, pipeline_cache, 1, &ci, nullptr, &pipeline) == VK_SUCCESS;
-  };
-  VkShaderModule unused_swap_module = VK_NULL_HANDLE;
-  if (!make(kSpv_rdr_light_cubes_comp, sizeof(kSpv_rdr_light_cubes_comp), lc_module, lc_pipeline)) return false;
-  if (!make(kSpv_rdr_light_dirs_comp, sizeof(kSpv_rdr_light_dirs_comp), lc_dirs_module, lc_dirs_pipeline)) return false;
-  if (!make(kSpv_rdr_light_dirs_comp_swap, sizeof(kSpv_rdr_light_dirs_comp_swap), unused_swap_module, lc_dirs_pipeline_swap)) return false;
-  vkDestroyShaderModule(dev, unused_swap_module, nullptr);   // (a pipeline keeps what it needs)
-  const uint32_t n = uint32_t(slots.size());
-  VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, n}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, n * (uint32_t(kMaxLightCubes) + 1)}};
-  VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-  pool_info.maxSets = n, pool_info.poolSizeCount = 2, pool_info.pPoolSizes = sizes;
-  if (vkCreateDescriptorPool(dev, &pool_info, nullptr, &lc_pool) != VK_SUCCESS) return false;
-  std::vector<VkDescriptorSetLayout> layouts_(n, lc_set_layout);
-  lc_sets.assign(n, VK_NULL_HANDLE);
-  VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-  alloc.descriptorPool = lc_pool, alloc.descriptorSetCount = n, alloc.pSetLayouts = layouts_.data();
-  if (vkAllocateDescriptorSets(dev, &alloc, lc_sets.data()) != VK_SUCCESS) return false;
-  for (uint32_t s = 0; s < n; ++s) {   // the constants binding never changes: the ring, a dynamic offset per frame (five blocks of 18 vec4)
-    VkDescriptorBufferInfo info{ring, 0, uint64_t(kMaxLightCubes) * kLightCubeVec4 * 16};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = lc_sets[s], write.dstBinding = 0, write.descriptorCount = 1, write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, write.pBufferInfo = &info;
-    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
-  }
-  // The direction table (review F7): 64x64 x 6 RGBA32F, written by rdr_light_dirs.comp when the texel -> grid mapping changes, read by every dispatch. A cube-compatible image so its sampled view is legal.
-  ImageDesc table;
-  table.width = table.height = uint16_t(kLightCubeSize), table.format = Format::RGBA32F, table.kind = ImageKind::Cube, table.usage = uint8_t(kUsageStorage | kUsageSampled);
-  lc_table = self->CreateImage(table);
-  if (lc_table == kNoImage) return false;
-  lc_state = 1;
-  Log("[rdr][light_cubes] compute pipelines made at startup in %.2f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-  return true;
-}
-
-void Renderer::Impl::RecordLightCubes(VkCommandBuffer cmd, const DispatchOp& op, uint32_t slot_index, VkDeviceSize ring_base) {
-  const uint32_t n = std::min<uint32_t>(op.cube_count, uint32_t(kMaxLightCubes));
-  if (!n || lc_state != 1 || slot_index >= lc_sets.size()) {
-    if (n) Problem("light_cubes_unavailable", "the compute pipeline is not made (%u cubes asked)", n);
-    return;
-  }
-  ImageEntry* cube[kMaxLightCubes] = {};
-  for (uint32_t k = 0; k < n; ++k) {
-    const ImageId id = op.cube[k];
-    if (id == kNoImage || id >= images.high_water() || !images[id].live) { Problem("light_cube_bad", "cube %u is not an image", k); return; }
-    ImageEntry& e = images[id];
-    if (e.desc.format != Format::RGBA8 || e.width != kLightCubeSize || e.height != kLightCubeSize || e.layers != 6 || e.desc.mips != 1 || !(e.vk_usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
-      Problem("light_cube_bad", "cube %u: format %d, %ux%u, %u layers, %u mips, storage %d (a light cube is 64x64 RGBA8 x 6 with storage usage)", k, int(e.desc.format), e.width, e.height, e.layers, unsigned(e.desc.mips), int(!!(e.vk_usage & VK_IMAGE_USAGE_STORAGE_BIT)));
-      return;
-    }
-    cube[k] = &e;
-  }
-  const int plant = g_light_cube_plant.load(std::memory_order_relaxed);
-  ImageEntry& table = images[lc_table];
-  // the descriptors of this frame slot: the five cubes (bindings past the cube count repeat the last cube: every statically used binding must be valid) and the table
-  VkDescriptorImageInfo infos[kMaxLightCubes + 1];
-  VkWriteDescriptorSet writes[kMaxLightCubes + 1];
-  for (uint32_t b = 0; b <= uint32_t(kMaxLightCubes); ++b) {
-    ImageEntry& target = b < uint32_t(kMaxLightCubes) ? *cube[std::min(b, n - 1)] : table;
-    infos[b] = {VK_NULL_HANDLE, TargetView(target, 0, 0, 6), VK_IMAGE_LAYOUT_GENERAL};
-    writes[b] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    writes[b].dstSet = lc_sets[slot_index], writes[b].dstBinding = 1 + b, writes[b].descriptorCount = 1, writes[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, writes[b].pImageInfo = &infos[b];
-  }
-  vkUpdateDescriptorSets(device.device(), uint32_t(kMaxLightCubes) + 1, writes, 0, nullptr);
-  const uint32_t offset = uint32_t(ring_base + op.constants);
-  // The direction table is made when the texel -> grid mapping (cube 0's K[15], read from this frame's constants) differs from the one it was made with (or the planted face axis changed), not every frame.
-  float k15[4];
-  std::memcpy(k15, ring_memory.mapped + ring_base + op.constants + 15 * 16, sizeof(k15));
-  const bool swap = plant == 2;
-  const bool regen = !lc_table_valid || std::memcmp(k15, lc_table_k, sizeof(k15)) != 0 || swap != lc_table_swap;
-  if (regen) {
-    Transition(table, 0, 6, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, true, true);
-    FlushBarriers(cmd);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, swap ? lc_dirs_pipeline_swap : lc_dirs_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, lc_layout, 0, 1, &lc_sets[slot_index], 1, &offset);
-    vkCmdDispatch(cmd, kLightCubeSize / kLightCubeGroups, kLightCubeSize / kLightCubeGroups, 6);
-    if (options.counts) ++counts_cur.total.dispatches, ++counts_cur.total.pipeline_binds, ++counts_cur.total.descriptor_binds;
-    std::memcpy(lc_table_k, k15, sizeof(k15));
-    lc_table_valid = true, lc_table_swap = swap;
-    ++lc_table_builds;
-  }
-  // ONE barrier flush for the cubes (every layer of every cube to GENERAL for the shader's writes; their old contents are never read: the dispatch writes every texel) and the table's write -> read
-  Transition(table, 0, 6, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, false, true);
-  for (uint32_t k = 0; k < n; ++k) Transition(*cube[k], 0, 6, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, true, true);
-  FlushBarriers(cmd);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, lc_pipeline);
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, lc_layout, 0, 1, &lc_sets[slot_index], 1, &offset);
-  vkCmdDispatch(cmd, kLightCubeSize / kLightCubeGroups, kLightCubeSize / kLightCubeGroups, n * 6);
-  if (options.counts) ++counts_cur.total.dispatches, ++counts_cur.total.pipeline_binds, ++counts_cur.total.descriptor_binds;
-  if (plant == 1)   // planted: the barrier between the dispatch and the readers is left out (the state says the cubes are readable already): only validation sees it
-    for (uint32_t k = 0; k < n; ++k)
-      for (SubresourceState& s : cube[k]->states) s.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, s.stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, s.access = VK_ACCESS_SHADER_READ_BIT;
 }
 
 void Renderer::Impl::RecordCopy(VkCommandBuffer cmd, const CopyOp& copy) {

@@ -148,6 +148,30 @@ int main(int argc, char** argv) {
     Check(pages() == 2 + 8, "page_per_caller ON: every caller sends (the old byte cost: 8 uploads for 8 callers)");
     for (int id : set1) fe.UpdatePage(id, 0, 0x15, 4, 4, A.data());   // the guard's kept copy was cleared by the per-caller sends: this one re-sends once
     Check(pages() == 2 + 8 + 1, "after per-caller sends the next key change is ONE upload again");
+    if (plant != 2) {   // S112 LMPAGE: UpdatePageRects sends only the changed parts; the image keeps the rest (read back from the GPU)
+      std::vector<uint8_t> C = A;
+      for (int y = 1; y < 3; ++y)
+        for (int x = 0; x < 2; ++x)
+          for (int k = 0; k < 4; ++k) C[size_t((y * 4 + x) * 4 + k)] = uint8_t(0x90 + y * 4 + x);
+      C[size_t((3 * 4 + 3) * 4)] = 0xEE;
+      const rdr::Rect rr[2] = {rdr::Rect{0, 1, 2, 2}, rdr::Rect{3, 3, 1, 1}};
+      const uint64_t n0 = pages(), b0 = fe.texture_update_bytes(TexTag::Page), h0 = fe.page_skips_hash();
+      Check(!fe.UpdatePageRects(set1[0], 0, 0x99, 0x16, 4, 4, C.data(), rr, 2) && pages() == n0, "rects from a key the image does not hold: refused, nothing sent (the caller sends the whole page)");
+      bool ok = true;
+      for (int id : set1) ok = fe.UpdatePageRects(id, 0, 0x15, 0x16, 4, 4, C.data(), rr, 2) && ok;
+      Check(ok && pages() == n0 + 1 && fe.texture_update_bytes(TexTag::Page) - b0 == 5 * 4, "rects: ONE send of the 5 changed texels for the whole set (8 callers)");
+      rdr::FrameBuilder fb;
+      fb.Begin(1);
+      renderer->RenderFrame(fb.Finish());   // applies the staged uploads
+      renderer->WaitIdle();
+      std::vector<uint8_t> got;
+      uint32_t gw = 0, gh = 0;
+      const bool read = renderer->ReadImage(rdr::ImageRef{rdr::ImageId(fe.TextureImage(set1[0], 0)), 0, 0, 0}, got, gw, gh);
+      Check(read && gw == 4 && gh == 4 && got == C, "rects: the GPU image holds the whole new page (the rects written, the rest kept)");
+      for (int id : set1) fe.UpdatePage(id, 0, 0x17, 4, 4, C.data());
+      Check(pages() == n0 + 1 && fe.page_skips_hash() == h0 + 1, "after rects the kept copy is exact: the same bytes under a new key send nothing");
+      for (int id : set1) fe.UpdatePage(id, 0, 0x15, 4, 4, A.data());   // back to k1 / A for the rest of the test
+    }
     const uint64_t k1 = 0x15;
     // --- AddModelSharing from a page-group owner is refused (assert); from a plain owner it works ---
     {

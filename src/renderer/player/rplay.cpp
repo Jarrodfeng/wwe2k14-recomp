@@ -1121,26 +1121,36 @@ static uint64_t ProblemTotal(const char* name) {
 }
 
 // S102 L1b review F1 / F5: a synthetic frame (no capture): ONE dispatch into a cube that has the lasting usage and that nothing reads. The rule of a copy into a lasting destination: the step is persistent, so a
-// redraw (DisplayOnly) records NO dispatch, a PersistentOnly frame records it, a Full frame records it. A dispatch naming an image that is not there (kNoImage) is dropped whole with a Problem (never indexed).
+// redraw (DisplayOnly) records NO dispatch, a PersistentOnly frame records it, a Full frame records it. A step naming an image that is not there (kNoImage) is dropped whole with a Problem (never indexed).
+// S112 RCOMPUTE2: the step is the binder's own form, a ComputeOp of rdr_light_cubes.comp on the renderer's general compute (five cube bindings, the direction table read at binding 14).
 // Prints PASS / FAIL lines; exit 0 only when every line passes. `--light-cube-plant 4` is the first version's rule: the DisplayOnly line must FAIL.
 static int LightCubeSelfTest(Renderer& renderer) {
   int fails = 0;
   const auto say = [&](bool ok, const char* text, unsigned a, unsigned b) { std::printf("%s  %s (%u, expected %u)\n", ok ? "PASS" : "FAIL", text, a, b), fails += ok ? 0 : 1; };
-  if (!renderer.compute_supported()) {
-    std::printf("FAIL  the renderer cannot dispatch (compute_supported false)\n");
+  const uint16_t program = renderer.compute_supported() ? renderer.CreateComputeProgram(kSpv_rdr_light_cubes_comp, sizeof(kSpv_rdr_light_cubes_comp)) : kNoComputeProgram;
+  if (program == kNoComputeProgram) {
+    std::printf("FAIL  the renderer cannot dispatch (compute_supported false, or the light cubes' program was refused)\n");
     return 1;
   }
   ImageDesc desc;
   desc.width = desc.height = 64, desc.format = Format::RGBA8, desc.kind = ImageKind::Cube, desc.usage = uint8_t(kUsageSampled | kUsageStorage | kUsageLasting);
   const ImageId cube = renderer.CreateImage(desc);
+  ImageDesc table_desc;   // the direction table (the binder's: 64x64 x 6 RGBA32F); never written here: a new image starts cleared
+  table_desc.width = table_desc.height = 64, table_desc.format = Format::RGBA32F, table_desc.kind = ImageKind::Cube, table_desc.usage = uint8_t(kUsageSampled | kUsageStorage);
+  const ImageId table = renderer.CreateImage(table_desc);
   FrameBuilder builder;
   const auto frame_of = [&](uint32_t count, ImageId second) {
     builder.Begin(1);
     float zeros[kMaxLightCubes * kLightCubeVec4 * 4] = {};
-    DispatchOp d{};
-    d.cube[0] = cube, d.cube[1] = second, d.cube_count = count;
-    d.constants = builder.PushConstants(zeros, sizeof(zeros));
-    builder.Dispatch(d);
+    const ImageId named[2] = {cube, second};
+    ComputeOp op{};
+    op.program = program;
+    for (uint32_t k = 0; k < uint32_t(kMaxLightCubes); ++k) op.images[k] = ComputeImage{named[std::min<uint32_t>(k, count - 1)], 2};
+    op.images[kMaxLightCubes] = ComputeImage{table, 0};
+    op.image_count = uint8_t(kMaxLightCubes + 1);
+    op.constants = builder.PushConstants(zeros, sizeof(zeros));
+    op.groups[0] = op.groups[1] = kLightCubeSize / kLightCubeGroups, op.groups[2] = count * 6;
+    builder.Compute(op);
     return builder.Finish();
   };
   const auto dispatches = [&](const Frame& f, RenderMode mode) {
@@ -1149,24 +1159,26 @@ static int LightCubeSelfTest(Renderer& renderer) {
     return renderer.LastFrameCounts().total.dispatches;
   };
   const Frame one = frame_of(1, kNoImage);
-  dispatches(one, RenderMode::Full);   // the first frame also makes the direction table
+  dispatches(one, RenderMode::Full);   // (the first frame also clears the new images)
   say(dispatches(one, RenderMode::Full) == 1, "Full: one dispatch", dispatches(one, RenderMode::Full), 1);
   const uint32_t display = dispatches(one, RenderMode::DisplayOnly);
   say(display == 0, "DisplayOnly: no dispatch (the cube is lasting: its writer is persistent, a redraw does not repeat it)", display, 0);
   const uint32_t persistent = dispatches(one, RenderMode::PersistentOnly);
   say(persistent == 1, "PersistentOnly: the dispatch runs (a frame that is not shown still writes the cube)", persistent, 1);
   g_problem_nonfatal.store(true);
-  const uint64_t before = ProblemTotal("light_cube_bad");
+  const uint64_t before = ProblemTotal("compute_bad");
   const Frame bad = frame_of(2, kNoImage);
   const uint32_t refused = dispatches(bad, RenderMode::Full);
   g_problem_nonfatal.store(false);
-  say(refused == 0, "a dispatch naming kNoImage is dropped whole (no dispatch, no out-of-range index)", refused, 0);
-  say(ProblemTotal("light_cube_bad") == before + 1, "the refusal is a counted Problem (light_cube_bad)", unsigned(ProblemTotal("light_cube_bad") - before), 1);
+  say(refused == 0, "a step naming kNoImage is dropped whole (no dispatch, no out-of-range index)", refused, 0);
+  say(ProblemTotal("compute_bad") == before + 1, "the refusal is a counted Problem (compute_bad)", unsigned(ProblemTotal("compute_bad") - before), 1);
   std::printf("[rplay][lc_selftest] %s\n", fails ? "FAIL" : "PASS");
   return fails ? 1 : 0;
 }
 
 #include "stencil_selftest.inc"   // S102 R24-C review F1: StencilSelfTest (synthetic stencil scenes)
+#include "yuv_selftest.inc"   // S112 MOVIEYUV review: YuvSelfTest (the screens' GPU YUV conversion against YuvaToRgba)
+#include "bcastc_selftest.inc"   // S112 BCASTCGPU: BcAstcSelfTest (the GPU BC -> ASTC 4x4 transcode against bc_astc.h)
 
 int main(int argc, char** argv) {
   RendererOptions options;
@@ -1381,6 +1393,10 @@ int main(int argc, char** argv) {
     }
     else if (arg == "--stencil-selftest") g_stencil_selftest = true;   // S102 R24-C review F1: synthetic stencil scenes, Full / DisplayOnly / PersistentOnly, judged by pixel
     else if (arg == "--light-cube-selftest") g_lc_selftest = true;   // S102 L1b review F1 / F5: a synthetic frame with a dispatch, rendered Full / DisplayOnly / PersistentOnly
+    else if (arg == "--yuv-selftest") g_yuv_selftest = true;   // S112 MOVIEYUV review: Renderer::UpdateImageYuv against YuvaToRgba, byte for byte (yuv_selftest.inc)
+    else if (arg == "--yuv-plant" && i + 1 < argc) g_yuv_plant = std::atoi(argv[++i]);   // S112 MOVIEYUV review twin: 1 = the green factors exchanged (the A line must fail)
+    else if (arg == "--bcastc-selftest") g_bcastc_selftest = true;   // S112 BCASTCGPU: rdr_bc_astc.comp against bc_astc.h Convert, byte for byte (bcastc_selftest.inc)
+    else if (arg == "--bcastc-plant" && i + 1 < argc) g_bcastc_plant = std::atoi(argv[++i]);   // S112 BCASTCGPU twin: 1 = the shader's weights in reversed texel order (a comparison must fail)
     else if (arg == "--no-compute") rdr::g_force_no_compute.store(true);   // S102 L1b: the renderer says it cannot dispatch
     else if (arg == "--light-cube-plant" && i + 1 < argc) rdr::g_light_cube_plant.store(std::atoi(argv[++i]));   // S102 L1b plants: 1 the dispatch -> reader barrier left out, 2 the face-swapped shader
     else if (arg == "--prelight-compute-fault" && i + 1 < argc) {   // S102 L1b: planted twins (comma list)
@@ -1571,7 +1587,6 @@ int main(int argc, char** argv) {
     }
   }
   rdr_adapter::g_shadow_render_scale = options.render_scale;  // S101 lane 123
-  options.light_cube_compute = rdr_adapter::prelight_compute::g_fview.load() || rdr_adapter::prelight_compute::g_storage_always.load() || g_lc_selftest;   // S102 L1b review F2
   options.multiview = rdr_adapter::prelight_layered::g_fview.load();   // S102 C1 review F2
   options.occlusion_precise = rdr::g_frame_trace.load() != nullptr;  // S102 G11 (F1): the precise queries only when a trace file is open
   if (!g_arms.empty()) rdr::g_arms_on.store(true);  // S102 G10 (review F1)
@@ -1598,6 +1613,8 @@ int main(int argc, char** argv) {
   promotion.render_scale = options.render_scale;  // S101 lane PO
   rdr::PresentFetchPlants(*renderer);  // S102 R24-A (TEST ONLY: a plant flag or nothing)
   if (g_lc_selftest) return LightCubeSelfTest(*renderer);   // S102 L1b
+  if (g_yuv_selftest) return YuvSelfTest(*renderer);   // S112 MOVIEYUV review
+  if (g_bcastc_selftest) return BcAstcSelfTest(*renderer);   // S112 BCASTCGPU
   if (g_stencil_selftest) return StencilSelfTest(*renderer);   // S102 R24-C
   if (g_stage_selftest > 0) return rdr::StageSelfTest(*renderer, g_stage_split, g_stage_selftest);   // S102 R21-B
   if (!capture_dir.empty()) return RunCapture(*renderer, capture_dir, frames, out_path, list_bound, gallery_dir, isolate, promotion);

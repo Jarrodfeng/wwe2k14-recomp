@@ -2,29 +2,29 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_Default_base_vert[1171];
+extern const uint32_t kFx_yProp_Default_base_vert[1194];
 
-extern const uint32_t kFx_yProp_Default_skinned_vert[3596];
+extern const uint32_t kFx_yProp_Default_skinned_vert[3619];
 
-extern const uint32_t kFx_yProp_Default_spec_vert[1281];
+extern const uint32_t kFx_yProp_Default_spec_vert[1294];
 
-extern const uint32_t kFx_yProp_Default_screen_convert_vert[1297];
+extern const uint32_t kFx_yProp_Default_screen_convert_vert[1320];
 
-extern const uint32_t kFx_yProp_Default_noise_vert[1244];
+extern const uint32_t kFx_yProp_Default_noise_vert[1267];
 
-extern const uint32_t kFx_yProp_Default_skinned_spec_vert[3700];
+extern const uint32_t kFx_yProp_Default_skinned_spec_vert[3713];
 
-extern const uint32_t kFx_yProp_Default_skinned_screen_convert_vert[3720];
+extern const uint32_t kFx_yProp_Default_skinned_screen_convert_vert[3743];
 
-extern const uint32_t kFx_yProp_Default_skinned_noise_vert[3663];
+extern const uint32_t kFx_yProp_Default_skinned_noise_vert[3686];
 
-extern const uint32_t kFx_yProp_Default_spec_screen_convert_vert[1407];
+extern const uint32_t kFx_yProp_Default_spec_screen_convert_vert[1420];
 
-extern const uint32_t kFx_yProp_Default_screen_convert_noise_vert[1370];
+extern const uint32_t kFx_yProp_Default_screen_convert_noise_vert[1393];
 
-extern const uint32_t kFx_yProp_Default_skinned_spec_screen_convert_vert[3824];
+extern const uint32_t kFx_yProp_Default_skinned_spec_screen_convert_vert[3837];
 
-extern const uint32_t kFx_yProp_Default_skinned_screen_convert_noise_vert[3787];
+extern const uint32_t kFx_yProp_Default_skinned_screen_convert_noise_vert[3810];
 
 extern const uint32_t kFx_yProp_Default_base_frag[272];
 

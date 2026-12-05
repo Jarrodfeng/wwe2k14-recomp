@@ -152,6 +152,7 @@ bool ReloadEffect(Session& session, const std::string& effect, const fs::path& f
     pairs(l->Get("ranges"), 3, [&](const JsonValue& r) { layout.ranges.push_back({int(r.array[0].number), int(r.array[1].number), int(r.array[2].number)}); });
     pairs(l->Get("attributes"), 3, [&](const JsonValue& r) { layout.attributes.push_back({int(r.array[0].number), int(r.array[1].number), int(r.array[2].number)}); });
     pairs(l->Get("samplers"), 2, [&](const JsonValue& r) { layout.samplers.push_back({int(r.array[0].number), int(r.array[1].number)}); });
+    pairs(l->Get("camera"), 3, [&](const JsonValue& r) { layout.camera.push_back({int(r.array[0].number), int(r.array[1].number), int(r.array[2].number)}); });   // S112 CAMBLOCK-A
     layout.block_bytes = int(l->Num("block_bytes", -1));
     layout.bools = int(l->Num("bools", 0xFFFF));
     const std::string why = session.CheckLayout(v, layout);

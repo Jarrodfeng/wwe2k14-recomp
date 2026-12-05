@@ -684,6 +684,8 @@ inline bool PropAttach(const motion::Motion& mo, double f, bool right_hand, floa
   // zero key inside a hand motion is the hand's own origin and is drawn)
   const double qq[4] = {q[0], q[1], q[2], q[3]};
   const motion::M3 R = motion::MFromQuat(qq);
+  // o: [L fitted] on Ricardo's hands (run 6821), the viewer only (the live build poses props from the game's own palette); not an image constant (S112 R100PLACE:
+  // no f32 6.55 / 0.105 in the image); where the game puts a hand prop's root is [U].
   const double S[3] = {1, -1, -1}, o[3] = {-1.48, right_hand ? -0.105 : 0.105, 6.55};
   for (int r = 0; r < 3; ++r) {
     for (int c = 0; c < 3; ++c) out[r * 4 + c] = float(S[r] * R[size_t(r * 3 + c)]);
@@ -724,6 +726,7 @@ inline const char* ZoneName(int z) {
   return n[z < 0 || z > 4 ? 0 : z];
 }
 inline int ZoneAt(double x, double z, const std::vector<ZoneRect>& rects) {
+  // OWN DESIGN (S112 R100PLACE): the viewer's timeline labels; 330.8 = the 318.8 canvas + 12, and the 20 / 700 margins below too: the game names no zones.
   if (std::fabs(x) <= 330.8 && std::fabs(z) <= 330.8) return kZoneRing;
   int best = -1;
   for (const ZoneRect& r : rects) {

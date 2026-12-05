@@ -276,7 +276,8 @@ REXCVAR_DEFINE_BOOL(wwe2k14_music_mix_into_game, true, "wwe2k14",  // S101 2026-
 //@ src/native_mem_probe.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_native_mem_probe, true, "wwe2k14",
                     "Session 100 (strip-360 D2): the game's free-memory probes (sub_8225EB58 / sub_8225ED80) find the largest block by binary "
-                    "search (same answer, ~13 allocation tries instead of ~440 failing ones); off: the original linear search");
+                    "search (same answer, ~13 allocation tries instead of ~440 failing ones); S112 MEMPROBE: the ranged one (every "
+                    "character build) reads its answer from the physical heap's page table, no allocation; off: the original linear search");
 
 //@ src/nf/component_find_by_tag.h | - | (defined(__x86_64__) || defined(_M_X64))
 #if (defined(__x86_64__) || defined(_M_X64))

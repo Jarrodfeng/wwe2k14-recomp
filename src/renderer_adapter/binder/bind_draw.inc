@@ -459,6 +459,7 @@
                       : replaced ? builder.PushConstants(replace_block_, replace_block_bytes_)  // S101 lane 41: the block TryReplace packed once (the hook's rows applied)
                                : ov ? PackConstantsOverridden(vertex, frame.constant_banks[draw.vs_bank], bools, builder, ovx, false)  // lane 164
                                : PackConstants(vertex, frame.constant_banks.Ref(draw.vs_bank), bools, builder);
+    if (!own_draw && vertex.camera) op.cam_constants = PackCameraInto(vertex, frame.constant_banks.Ref(draw.vs_bank), builder, rdr::fx::kCameraBlockBytes);   // S112 CAMBLOCK-A: the program reads ViewProj / EyePos from its view block (the game's own rows; the stream, replace and thin paths alike)
     if (own_draw && replaced->own.blend_count && !velocity_mode_) BlendRanges(vertex, draw, builder, op, nullptr, replaced->own.blend, replaced->own.blend_count);  // lane 159 (S2): the own block's ranges, salted key
     if (!own_draw && (!particle_merged || particle_fault_ == particles::Fault::TweenRuns)) BlendRanges(vertex, draw, builder, op, thin_tpl ? &thin_tpl->blend_base : nullptr);  // S101 lane 67: a merged draw is never interpolated (the plant gives it a key); lane 122: a thin draw takes the template's key
     if (thin_frame_on_ && !thin_tpl && !velocity_mode_ && !stats.isolate) ThinAfter(frame, draw, replaced_slot, vs, ps, textures, state);  // lane 122: learn / prove / unpin the keyed draw (full path only)

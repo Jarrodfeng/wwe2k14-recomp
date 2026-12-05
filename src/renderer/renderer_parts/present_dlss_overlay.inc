@@ -190,7 +190,7 @@ bool Renderer::Impl::RecordPresent(VkCommandBuffer cmd, const PresentOp& present
   }
   // S114 MALIDIAG: the picture's draw is one lambda, so the boot picture check's twin (present_probe.inc RecordProbeTwin) records exactly this draw into a pass of
   // its own. `note`: the format-caps count (once, for the real pass).
-  const uint32_t offsets[2] = {uint32_t(constants_offset), uint32_t(constants_offset)};
+  const uint32_t offsets[3] = {uint32_t(constants_offset), uint32_t(constants_offset), uint32_t(constants_offset)};   // (S112 CAMBLOCK-A: set 0 has three dynamic blocks)
   const auto draw_picture = [&](bool note) {
     if (pipeline) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     if (pipeline) { dyn::Applied dl; dyn::Counts dn; DynApply(cmd, dl, state, present_class, dn); if (note) DynNote(dn, present_class); }   // S111 DYNSTATE
@@ -203,7 +203,7 @@ bool Renderer::Impl::RecordPresent(VkCommandBuffer cmd, const PresentOp& present
     vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
     vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
     vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, offsets);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &set, 0, nullptr);
     if (pipeline) vkCmdDraw(cmd, 3, 1, 0, 0);
   };
@@ -356,8 +356,8 @@ bool Renderer::Impl::RecordDlss(VkCommandBuffer cmd, FrameSlot& slot, VkDeviceSi
   VkRect2D scissor{{0, 0}, {w, h}};
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
-  const uint32_t offsets[2] = {uint32_t(constants_offset), uint32_t(constants_offset)};
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 2, offsets);
+  const uint32_t offsets[3] = {uint32_t(constants_offset), uint32_t(constants_offset), uint32_t(constants_offset)};   // (S112 CAMBLOCK-A: set 0 has three dynamic blocks)
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &constants_set, 3, offsets);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &set, 0, nullptr);
   vkCmdDraw(cmd, 3, 1, 0, 0);
   vkCmdEndRenderPass(cmd);

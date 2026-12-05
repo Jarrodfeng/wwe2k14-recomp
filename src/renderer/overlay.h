@@ -85,6 +85,10 @@ inline std::atomic<uint64_t> g_render_thread_ns_total{0};
 inline std::atomic<uint64_t> g_render_thread_passes{0};
 inline std::atomic<uint32_t> g_present_gap_max_us{0};  // S102 R25-C2: the largest present gap (us) seen since the frames csv last took it (NotePresent raises it, the row writer takes and clears it): a 2-present row keeps its larger gap
 inline std::atomic<uint64_t> g_record_thread_ns_total{0};  // S102 R21-B review F2: rdr_record's CPU (wwe2k14_rdr_stage_split); render_thread_ms stays the bind stage alone
+// S112 ENDFREEZE review: what our renderer made, whole-run totals, for the slow-frame line's "made by our renderer" in owner mode (frame_stats.h FrameStats::OnSwap; the
+// SDK's frame_events pipelines / images / shaders / texture loads count the SDK's renderer, which draws nothing there). Pipelines built on demand inside a Render
+// (GetPipeline: out_pipe_n), images created (Renderer::CreateImage), image uploads (subresources) and their bytes (ApplyUploads: out_up_images / out_up_bytes).
+inline std::atomic<uint64_t> g_pipelines_built_total{0}, g_images_made_total{0}, g_image_uploads_total{0}, g_image_upload_bytes_total{0};
 
 struct OverlayVertex {  // the layout of Dear ImGui's ImDrawVert and the SDK's ImmediateVertex
   float x, y;           // in the list's coordinate space (0..width, 0..height: the window, top-left origin)

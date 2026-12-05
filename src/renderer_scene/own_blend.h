@@ -77,6 +77,7 @@ inline uint32_t OwnBlendRanges(const rdr::fx::Variant& vertex, int variant_index
       for (uint16_t o : lookups) lookup = lookup || (o >= range.offset && o < range.offset + bytes);
     if (!lookup) ranges[count++] = {range.offset, bytes};
   }
+  if (vertex.camera && count < 16) ranges[count++] = {0, rdr::fx::kCameraBlockBytes, rdr::kBlendCamera};   // S112 CAMBLOCK-A: ViewProj + EyePos, in the view's camera block (DrawOp::cam_constants)
   return count;
 }
 

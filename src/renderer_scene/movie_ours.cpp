@@ -1,6 +1,7 @@
 // MovieOurs (Session 101, lane 131; docs\renderer\MOVIE_OURS.md). Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause.
 #include "movie_ours.h"
 #include "rows_quad2d.h"   // S106 G4-2
+#include "yuv_rgba.h"      // S112 R100MOVIE: rf::c::kMovieMatrix, the one movie matrix
 
 #include <cstdio>
 #include <cstring>
@@ -27,10 +28,12 @@ struct Matrix {
   float row[3][4];
 };
 
-// The game's own coefficients (the ySprite yuv shader, docs\renderer\effects\ySprite.md; harness-proven against the original): BT.601, limited range.
-//   r = 1.164 Y + 1.596 Cr - 0.87075     g = 1.164 Y - 0.391 Cb - 0.813 Cr + 0.52925     b = 1.164 Y + 2.018 Cb - 1.08175
-// (the green offset is the game's three constants summed: -0.07275 + 0.1955 + 0.4065).
-constexpr Matrix kBt601 = {{{1.164f, 0.0f, 1.596f, -0.87075f}, {1.164f, -0.391f, -0.813f, 0.52925f}, {1.164f, 2.018f, 0.0f, -1.08175f}}};
+// The game's own coefficients: the one movie matrix (rf::c::kMovieMatrix in yuv_rgba.h, the literal constants of the game's movie pixel shaders), BT.601 limited range.
+Matrix GameMatrix() {
+  Matrix m;
+  std::memcpy(m.row, rf::c::kMovieMatrix, sizeof m.row);
+  return m;
+}
 
 // BT.709 limited range (the plant): the same video scaling (255/219, 255/224) on the 709 weights.
 Matrix Bt709() {
@@ -143,7 +146,7 @@ bool MovieOurs::Replace(const rdr_adapter::ReplaceIn& in, rdr_adapter::ReplaceOu
   vs_[4] = v[0][0], vs_[5] = v[0][1], vs_[6] = v[1][0], vs_[7] = v[2][1];
   vs_[8] = v[0][3], vs_[9] = v[0][4], vs_[10] = v[1][3], vs_[11] = v[2][4];
   if (faults_.uv_flip_v) std::swap(vs_[9], vs_[11]);
-  const Matrix m = faults_.bt601_vs_709 ? Bt709() : kBt601;
+  const Matrix m = faults_.bt601_vs_709 ? Bt709() : GameMatrix();
   std::memcpy(fs_, color, 16);
   std::memcpy(fs_ + 4, m.row[0], 16);
   std::memcpy(fs_ + 8, m.row[1], 16);

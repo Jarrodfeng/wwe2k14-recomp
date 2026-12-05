@@ -238,6 +238,8 @@ struct Spot {
   std::string note;          // where the numbers came from
 };
 
+// kCanvasTop / kCanvasHalf: the canvas of the ring files (the ring set is the same in all 49 ring arenas, ring.md B1). kCornerInset, kRingsideZ, the stage spot's 150
+// and the ringside floor box in Resolve: OWN DESIGN (S112 R100PLACE): the viewer's named spots; the game places wrestlers by their motions and has no such spots.
 constexpr float kCanvasTop = 111.f, kCanvasHalf = 318.8f, kCornerInset = 240.f, kRingsideZ = -496.f;
 constexpr float kPi = 3.14159265358979f;
 

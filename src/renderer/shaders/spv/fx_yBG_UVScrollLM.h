@@ -2,29 +2,29 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_UVScrollLM_base_vert[1191];
+extern const uint32_t kFx_yBG_UVScrollLM_base_vert[1214];
 
-extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_vert[1288];
+extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_vert[1311];
 
-extern const uint32_t kFx_yBG_UVScrollLM_layer2_vert[1242];
+extern const uint32_t kFx_yBG_UVScrollLM_layer2_vert[1265];
 
-extern const uint32_t kFx_yBG_UVScrollLM_layer3_vert[1312];
+extern const uint32_t kFx_yBG_UVScrollLM_layer3_vert[1335];
 
-extern const uint32_t kFx_yBG_UVScrollLM_layer4_vert[1363];
+extern const uint32_t kFx_yBG_UVScrollLM_layer4_vert[1386];
 
-extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer2_vert[1339];
+extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer2_vert[1362];
 
-extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer3_vert[1409];
+extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer3_vert[1432];
 
-extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer4_vert[1460];
+extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer4_vert[1483];
 
-extern const uint32_t kFx_yBG_UVScrollLM_layer2_planar_uv_vert[1260];
+extern const uint32_t kFx_yBG_UVScrollLM_layer2_planar_uv_vert[1283];
 
-extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer2_planar_uv_vert[1357];
+extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer2_planar_uv_vert[1380];
 
-extern const uint32_t kFx_yBG_UVScrollLM_layer2_planar_uv_planar_yz_vert[1280];
+extern const uint32_t kFx_yBG_UVScrollLM_layer2_planar_uv_planar_yz_vert[1303];
 
-extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer2_planar_uv_planar_yz_vert[1377];
+extern const uint32_t kFx_yBG_UVScrollLM_vertex_lm_layer2_planar_uv_planar_yz_vert[1400];
 
 extern const uint32_t kFx_yBG_UVScrollLM_base_frag[332];
 

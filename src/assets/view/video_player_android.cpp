@@ -3,11 +3,12 @@
 // are the ones the phone's tron export wrote (src\tron_export.h, NDK encoder) or the player's own mod videos.
 //   The phone's one decode routine (src\tron_video_android.h ndk_video::Decoder, S114 TRONBLACK: the game's tron shim decodes through it
 //   too, so the TRONS card shows what the game will play): extractor -> decoder into its own memory -> tight I420 by the layout the
-//   decoder describes (8-bit and 10-bit) -> RGBA here (BT.601 limited range, as the export's PNGs). Before it this player read an 8-bit
+//   decoder describes (8-bit and 10-bit) -> RGBA here (the game's movie matrix, yuv_rgba.h YuvaToRgba, as the export's PNGs). Before it this player read an 8-bit
 //   AImageReader surface, which a 10-bit file never reaches.
 // Same rules as the PC backend: one decoder guarded by a mutex; a picture is chosen by time stamp only (the last frame with pts <= t), so
 // a seek and a forward read give the same picture; a request less than 2 s ahead of the current picture decodes forward, anything else
 // seeks to the previous key frame (the export writes one a second) and decodes forward from there.
+#include "../../renderer_scene/yuv_rgba.h"  // S112 R100MOVIE: YuvaToRgba, the game's movie matrix (the one converter)
 #include "../../thread_name.h"  // S102 H1
 #include "../../tron_video_android.h"  // S114 TRONBLACK: ndk_video::Decoder, the phone's one decode routine (the game's tron shim uses it)
 #include "video_player.h"
@@ -32,8 +33,6 @@ void Log(const char* fmt, const char* path, const char* what) {
   std::fprintf(stderr, fmt, path, what);
   std::fprintf(stderr, "\n");
 }
-
-inline uint8_t Clamp8(int v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
 
 }  // namespace
 
@@ -98,34 +97,14 @@ struct VideoPlayer::Impl {
   static bool Convert(const wwe2k14::ndk_video::Frame& f, VideoFrame& out) {
     const int w = int(f.w), h = int(f.h), cw = (w + 1) / 2;
     if (w <= 0 || h <= 0 || f.y.size() < size_t(w) * h || f.u.size() < size_t(cw) * ((h + 1) / 2) || f.v.size() < f.u.size()) return false;
+    // S112 R100MOVIE: the game's movie matrix through the one converter (U = Cb, V = Cr); before it a textbook BT.601 here (0.392 / 2.017, 255-based offsets) sat up to two levels off the game.
+    rdr_scene::rf::c::YuvPlanes p;
+    p.w = uint32_t(w), p.h = uint32_t(h);
+    p.y = f.y.data(), p.y_pitch = uint32_t(w);
+    p.cb = f.u.data(), p.cb_pitch = uint32_t(cw);
+    p.cr = f.v.data(), p.cr_pitch = uint32_t(cw);
+    if (!rdr_scene::rf::c::YuvaToRgba(p, out.rgba)) return false;
     out.w = w, out.h = h;
-    out.rgba.resize(size_t(w) * h * 4);
-    // BT.601 limited range in 16.16 fixed point (the export's WritePng: 1.164, 1.596, 0.392, 0.813, 2.017), row by row: the luma term
-    // from a table, the three chroma terms once per chroma sample (two pixels share one).
-    static const struct Lut {
-      int y[256], rv[256], gu[256], gv[256], bu[256];
-      Lut() {
-        for (int i = 0; i < 256; ++i)
-          y[i] = (i - 16) * 76284 + 32768, rv[i] = 104595 * (i - 128), gu[i] = -25690 * (i - 128), gv[i] = -53281 * (i - 128),
-          bu[i] = 132186 * (i - 128);
-      }
-    } L;
-    for (int y = 0; y < h; ++y) {
-      const uint8_t* yr = &f.y[size_t(y) * w];
-      const uint8_t* ur = &f.u[size_t(y / 2) * cw];
-      const uint8_t* vr = &f.v[size_t(y / 2) * cw];
-      uint8_t* d = &out.rgba[size_t(y) * w * 4];
-      int r = 0, g = 0, b = 0, last_cx = -1;
-      for (int x = 0; x < w; ++x, d += 4) {
-        const int cx = x >> 1;
-        if (cx != last_cx) {
-          const int U = ur[cx], V = vr[cx];
-          r = L.rv[V], g = L.gu[U] + L.gv[V], b = L.bu[U], last_cx = cx;
-        }
-        const int Y = L.y[yr[x]];
-        d[0] = Clamp8((Y + r) >> 16), d[1] = Clamp8((Y + g) >> 16), d[2] = Clamp8((Y + b) >> 16), d[3] = 255;
-      }
-    }
     return true;
   }
 

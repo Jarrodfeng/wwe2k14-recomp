@@ -741,9 +741,36 @@ def cmake_content_unchanged_since(main_dir, t, rel='CMakeLists.txt'):
         return False
 
 
+def _refresh_stale(main_dir, builds):
+    """S112 (main session; the second landing stalled the same day on 'build.ninja is older than VERSION / CMakeLists.txt (reconfigure)' after a version bump):
+    the main COVERAGE build, when its build.ninja is merely OLDER than an input main itself holds, is re-configured here (tools\coverage\configure.ps1, a few
+    seconds), instead of every landing stopping for a manual reconfigure (the off / on builds are refreshed by every tools\build.ps1 run). A CONTENT difference between this tree and main is not
+    touched (that is a real NEEDS-MAIN: main must merge first)."""
+    for b in builds:
+        d = os.path.join(main_dir, BUILD_DIRS[b])
+        ninja = os.path.join(d, 'build.ninja')
+        if not os.path.isfile(ninja):
+            continue
+        stale = any(os.path.isfile(os.path.join(main_dir, f)) and os.path.getmtime(ninja) < os.path.getmtime(os.path.join(main_dir, f))
+                    and not cmake_content_unchanged_since(main_dir, os.path.getmtime(ninja), f) for f in _cfg.REAL_INPUTS)
+        if not stale:
+            continue
+        if b != 'cov':
+            continue   # the off / on builds are re-configured by every tools\build.ps1 run; only the coverage build has nothing that refreshes it
+        try:
+            # the coverage build's own configure script (it sets the environment: a bare `cmake DIR` here lost CMAKE_MAKE_PROGRAM, S112)
+            r = subprocess.run(['pwsh', '-NoProfile', '-File', os.path.join(main_dir, 'tools', 'coverage', 'configure.ps1')], capture_output=True, text=True,
+                               timeout=300, cwd=main_dir)
+            print('note: %s build.ninja was older than its inputs: re-configured with tools\\coverage\\configure.ps1 (%s)' % (b, 'ok' if r.returncode == 0 else 'FAILED exit %d' % r.returncode))
+        except Exception as e:   # noqa: BLE001 - the verdict below still names the stale build
+            print('note: %s build.ninja is stale and could not be regenerated here (%s)' % (b, e))
+
+
 def cmake_state(root, main_dir, builds):
     """Why the main checkout's configured builds may not describe this tree: any file configure reads (syntax_cfg.REAL_INPUTS) differs from main's in CONTENT (line ends ignored, S111 NEEDSMAIN),
-    or a build.ninja is older than ANY of them in main (S106 GSN note 3: it used to test CMakeLists.txt's mtime only; a newer VERSION / preset / keep_stream list / rexglue.cmake is the same stale build)."""
+    or a build.ninja is older than ANY of them in main (S106 GSN note 3: it used to test CMakeLists.txt's mtime only; a newer VERSION / preset / keep_stream list / rexglue.cmake is the same stale build).
+    S112: a merely-older build.ninja is regenerated first (_refresh_stale)."""
+    _refresh_stale(main_dir, builds)
     why = []
     for f in _cfg.REAL_INPUTS:   # S106 GSMAINF N6: every file configure reads (not just CMakeLists.txt / CMakePresets.json)
         if _content(os.path.join(root, f)) != _content(os.path.join(main_dir, f)):

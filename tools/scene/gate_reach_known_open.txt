@@ -1,0 +1,3 @@
+# S112 GATELINT: gates tools\scene\gate_reach_lint.py finds read in a build variant that compiles none of their reporters, known and not yet fixed.
+# One `<gate> <variant> <reason>` per line. A listed pair is printed as KNOWN OPEN; one that no longer fails FAILS the lint (remove its line).
+# (empty since S112 DEADGATES: the crowd skip, card cut and member cut gates' reads are compiled out of the player build)

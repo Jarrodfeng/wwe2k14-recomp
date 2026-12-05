@@ -1,0 +1,35 @@
+#version 450
+// S112 RCOMPUTE: the compute unit's program (tools\renderer\compute_unit.cpp; the ONE compute layout of renderer_parts\compute_buffers.inc). One workgroup of 64:
+// member i < n is kept when i % keep == 0; the kept members' cell offsets go into the instance buffer in ascending i (a count of the kept members below i, in shared
+// memory), and ONE VkDrawIndexedIndirectCommand {index_count, kept, 0, 0, 0} into the argument buffer. Built by tools\renderer\compile_shaders.py.
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 0) uniform Constants {
+  uvec4 p;     // n (<= 64), keep, index_count, -
+  vec4 cell;   // a cell's NDC width, height, the columns, -
+} c;
+layout(std430, set = 0, binding = 1) writeonly buffer Instances { vec2 offset[]; } inst;
+layout(std430, set = 0, binding = 2) writeonly buffer Args { uint word[]; } args;
+
+shared uint kept_flag[64];
+
+void main() {
+  uint i = gl_LocalInvocationID.x;
+  bool kept = i < c.p.x && (i % c.p.y) == 0u;
+  kept_flag[i] = kept ? 1u : 0u;
+  memoryBarrierShared();
+  barrier();
+  uint slot = 0u;
+  for (uint k = 0u; k < i; ++k) slot += kept_flag[k];
+  if (kept) {
+    uint columns = uint(c.cell.z);
+    inst.offset[slot] = vec2(float(i % columns) * c.cell.x, float(i / columns) * c.cell.y);
+  }
+  if (i == 63u) {
+    args.word[0] = c.p.z;
+    args.word[1] = slot + kept_flag[63];
+    args.word[2] = 0u;
+    args.word[3] = 0u;
+    args.word[4] = 0u;
+  }
+}

@@ -29,6 +29,7 @@ static census_flush::Site g_cf_half, g_cf_fetch, g_cf_lean, g_cf_barrier, g_cf_o
 #include <unordered_map>
 #include <unordered_set>
 
+#include "bc_astc.h"    // S112 BCASTC: BC1 / BC2 / BC3 -> ASTC 4x4 where the device samples ASTC but not BC. S112 BCASTCGPU: here only Convertible / ConvertedBytes and rdr_bc_astc.comp's tables (the encode runs on the GPU)
 #include "bc_decode.h"  // S102 U1
 #include "device.h"
 #include "dyn_state_vk.h"  // S111 DYNSTATE: draw state set per draw where the device can (the pipeline key holds the rest)
@@ -55,12 +56,12 @@ static census_flush::Site g_cf_half, g_cf_fetch, g_cf_lean, g_cf_barrier, g_cf_o
 #include "depth_nostencil.h"  // S102 R24-C: stencil liveness + the stencil census
 #include "layered_targets.h"  // S102 C1: one render pass into several layers (multiview)
 #include "light_cubes.h"  // S102 L1b: the light cubes written by one compute dispatch
+#include "compute_ops.h"  // S112 RCOMPUTE: general compute over storage buffers (ComputeOp), the indirect draw
 #include "group_stamps.h"  // S102 R24-F: GPU stamps at the change of draw group inside a colour / frame pass
 #include "breadcrumbs.h"  // S102 D1: the last frames' steps and the GPU marker words, dumped on a lost device
 #include "render_lean.h"  // S102 RT1: texture sets kept across frames (wwe2k14_rdr_render_lean bit 1)
-#include "shaders/spv/rdr_light_cubes_comp.h"  // S102 L1b
-#include "shaders/spv/rdr_light_dirs_comp.h"  // S102 L1b review F7: the direction table
-#include "shaders/spv/rdr_light_dirs_comp_swap.h"  // S102 L1b (the planted twin)
+#include "shaders/spv/rdr_yuv_rgba_comp.h"  // S112 MOVIEYUV: movie planes -> RGBA on the GPU
+#include "shaders/spv/rdr_bc_astc_comp.h"  // S112 BCASTCGPU: BC1 / BC2 / BC3 blocks -> ASTC 4x4 on the GPU
 namespace rdr { constexpr uint8_t kBlitTag = 0xFE; }  // S102 G2: a stamp class of its own for the cap's blit (summed into output AND reported apart)
 #include "vk_api.h"
 
@@ -90,12 +91,15 @@ constexpr uint64_t kMaxStagedBytes = 256ull << 20;
 #include "renderer_parts/setup_api.inc"  // split: setup_api
 #include "renderer_parts/lifetime_buffers.inc"  // split: lifetime_buffers
 #include "renderer_parts/uploads.inc"  // split: uploads
+#include "renderer_parts/yuv_convert.inc"  // S112 MOVIEYUV: UpdateImageYuv, the movie frames' GPU conversion
+#include "renderer_parts/bc_astc_gpu.inc"  // S112 BCASTCGPU: the BC -> ASTC 4x4 transcode on the GPU (RecordBcAstc)
 #include "renderer_parts/passes_pipelines.inc"  // split: passes_pipelines
 #include "renderer_parts/pipeline_store.inc"  // split: pipeline_store
 #include "renderer_parts/texture_sets_barriers.inc"  // split: texture_sets_barriers
 #include "renderer_parts/compile.inc"  // split: compile
 #include "renderer_parts/record_pass.inc"  // split: record_pass
 #include "renderer_parts/half_cubes_copy.inc"  // split: half_cubes_copy
+#include "renderer_parts/compute_buffers.inc"  // S112 RCOMPUTE: compute over storage buffers, the buffer barriers, the indirect draw
 #include "renderer_parts/present_dlss_overlay.inc"  // split: present_dlss_overlay
 #include "renderer_parts/render.inc"  // split: render
 #include "renderer_parts/gpu_time.inc"  // split: gpu_time

@@ -150,7 +150,10 @@ function Publish-ReleaseAndroid($Plan, [string]$NotesFile, [string]$Sha, [string
         return @{ Ok = $false; Why = "gh release create $($Plan.Tag) failed (the PC release is out). By hand: gh release create $($Plan.Tag) $($Plan.Apk) --repo $($Plan.Repo) --target main --title $($Plan.Tag) --notes-file $NotesFile --prerelease" }
     }
     $leaf = Split-Path -Leaf $Plan.Apk
-    $digest = "$(& $Gh release view $Plan.Tag --repo $Plan.Repo --json assets --jq ".assets[] | select(.name == `"$leaf`") | .digest")".Trim()
+    # S112 v0.5.2.1: the jq filter was built inside "$(...)" with nested `" quotes, and gh got it split in two ("accepts at most 1 arg(s), received 2"):
+    # the digest read came back empty and the check failed on a correct upload. The filter is one plain string now, as release.ps1's own PC check does it.
+    $jq = '.assets[] | select(.name == "' + $leaf + '") | .digest'
+    $digest = ((& $Gh release view "$($Plan.Tag)" --repo "$($Plan.Repo)" --json assets --jq $jq) | Out-String).Trim()
     if ($digest -ne "sha256:$($Sha.ToLower())") { return @{ Ok = $false; Why = "GitHub's digest '$digest' of $leaf is not our SHA-256 $Sha" } }
     return @{ Ok = $true; Why = '' }
 }

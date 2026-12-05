@@ -375,7 +375,7 @@ void Renderer::DestroyImage(ImageId image) {
   im.destroy_queue.push_back(item);
 }
 
-BufferId Renderer::CreateBuffer(size_t bytes, const void* initial) {
+BufferId Renderer::CreateBuffer(size_t bytes, const void* initial, uint8_t usage) {
   Impl& im = *impl_;
   const uint32_t id = im.buffers.Add();
   if (!id) {
@@ -387,6 +387,7 @@ BufferId Renderer::CreateBuffer(size_t bytes, const void* initial) {
   VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
   info.size = bytes;
   info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  if (usage) info.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT | ((usage & kBufUsageStorage) ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0) | ((usage & kBufUsageIndirect) ? VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT : 0);   // S112 RCOMPUTE
   vkCreateBuffer(dev, &info, nullptr, &entry.buffer);
   VkMemoryRequirements needs{};
   vkGetBufferMemoryRequirements(dev, entry.buffer, &needs);
@@ -402,6 +403,10 @@ BufferId Renderer::CreateBuffer(size_t bytes, const void* initial) {
   vkBindBufferMemory(dev, entry.buffer, entry.memory.memory, entry.memory.offset);
   entry.bytes = bytes;
   entry.live = true;
+  // S112 RCOMPUTE: tracked from its first GPU access (a reused table entry starts clean). The switch is on BEFORE the initial upload is queued, so that upload's barriers
+  // already reach the indirect / compute readers (compute_buffers.inc UploadStagesExtra).
+  entry.usage = usage, entry.w_stage = entry.r_stages = entry.vis_stages = 0, entry.w_access = entry.vis_access = 0;
+  if (usage) im.cp_any_tracked.store(true, std::memory_order_relaxed);
   if (initial && entry.memory.mapped) std::memcpy(entry.memory.mapped, initial, bytes);  // a new buffer: the GPU cannot be using it yet
   else if (initial) UpdateBuffer(BufferId(id), 0, initial, bytes);
   return BufferId(id);

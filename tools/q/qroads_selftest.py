@@ -76,9 +76,11 @@ else:
     l2 = [ln.strip() for ln in o2.splitlines() if ln.strip().startswith('roads:')]
     ck('q look sub_822A5380 and q look sub_822A5E08 print different roads lines',
        l1 and l2 and l1[0] != l2[0] and 'match' in l1[0] and 'editor:create_arena' in l2[0] and 'editor' not in l1[0], (l1, l2))
+    # the default view shows only the newest claim rows (a cap); the unit's newer editor claims push its match rows out, so {roads: match} is asked of --all
     rc3, o3 = q('read', 'unit', 'sub_822A5380')
+    rc3a, o3a = q('read', 'unit', 'sub_822A5380', '--all')
     ck('q read unit prints a roads line and the claim rows carry {roads: ...}', rc3 == 0 and any(ln.strip().startswith('roads:') for ln in o3.splitlines())
-       and '{roads: match}' in o3, o3[:600])
+       and '{roads: ' in o3 and rc3a == 0 and '{roads: match}' in o3a, o3[:600])
     rc4, o4 = q('roads', 'sub_822A5380')
     ck('q roads sub_822A5380 names the entry that reaches it', rc4 == 0 and 'sub_822A5380 (live_paint)' in o4, o4)
     rc5, o5 = q('roads', '--table')

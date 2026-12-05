@@ -1,0 +1,28 @@
+#version 450
+// S112 RCOMPUTE2: the compute unit's image programs (tools\renderer\compute_unit.cpp): a ComputeOp's storage images (api.h ComputeImage; bindings 9..14 of the renderer's one
+// compute layout, renderer_parts\compute_buffers.inc). Our own code. Two programs from this text (tools\renderer\compile_shaders.py), so each declares only what it touches
+// (the synchronisation validation reads a binding's accesses from the shader, not from the branch taken):
+//   plain     = the write step: image A (binding 9) gets the pattern on every texel of every layer (channel values 0 or 1 only: exact in any 8-bit unorm rounding);
+//   COPY_STEP = the copy step: image B (binding 10) = image A's texel (binding 9, read) with red and blue exchanged.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#ifndef COPY_STEP
+layout(set = 0, binding = 9, rgba8) uniform writeonly image2DArray a;
+
+vec4 Pattern(ivec3 at) {
+  return vec4(float((at.x + at.y + at.z) & 1), float(at.x & 1), float((at.y >> 1) & 1), 1.0);
+}
+
+void main() {
+  const ivec3 at = ivec3(ivec2(gl_GlobalInvocationID.xy), int(gl_WorkGroupID.z));
+  imageStore(a, at, Pattern(at));
+}
+#else
+layout(set = 0, binding = 9, rgba8) uniform readonly image2DArray a;
+layout(set = 0, binding = 10, rgba8) uniform writeonly image2DArray b;
+
+void main() {
+  const ivec3 at = ivec3(ivec2(gl_GlobalInvocationID.xy), int(gl_WorkGroupID.z));
+  imageStore(b, at, imageLoad(a, at).bgra);
+}
+#endif

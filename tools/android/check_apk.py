@@ -10,6 +10,8 @@ Checks (exit 1 and one FAIL line each when wrong):
     one fails to install as an update;
   - versionName is android\\VERSION;
   - the native libraries the activities load are in lib/arm64-v8a (Session 98: libviewer.so for ViewerActivity too);
+  - (S112 APPFOLDER) no storage permission (MANAGE_EXTERNAL_STORAGE, READ / WRITE_EXTERNAL_STORAGE) and no requestLegacyExternalStorage,
+    read from the manifest and from `aapt2 dump badging`: All files access got the APK flagged by six virus scanners (android-v0.5.0);
   - the signing key's SHA-256 is tools\\android\\signing_fingerprint.txt: an APK from another key fails to install as an update,
     and the only way out for a player is to uninstall. --no-signature skips this one (an unsigned APK).
 """
@@ -28,6 +30,10 @@ LAST_SHIPPED_CODE = 502
 ACTIVITIES = ('LauncherActivity', 'GameActivity', 'TouchEditActivity', 'ViewerActivity')  # Session 98: + the Arena Viewer
 # Session 98 (Arena Viewer phone port, stage C): the native libraries every APK must carry (each activity's getLibraries()).
 LIBRARIES = ('libc++_shared.so', 'librexruntime.so', 'libmain.so', 'liblauncher.so', 'libviewer.so')
+# S112 APPFOLDER (docs\research\s112\APPFOLDER.md): the permissions that got android-v0.5.0 flagged by six virus scanners; the player's files
+# live in the app's own folder (UserFolder.java) and FilesProvider shows them in the Files app, so no APK carries these.
+STORAGE_PERMISSIONS = ('android.permission.MANAGE_EXTERNAL_STORAGE', 'android.permission.READ_EXTERNAL_STORAGE',
+                       'android.permission.WRITE_EXTERNAL_STORAGE')
 # android.content.pm.ActivityInfo CONFIG_* (the values aapt writes for the manifest's names).
 CONFIG_BITS = {
     'mcc': 0x1, 'mnc': 0x2, 'locale': 0x4, 'touchscreen': 0x8, 'keyboard': 0x10, 'keyboardHidden': 0x20, 'navigation': 0x40,
@@ -87,6 +93,27 @@ def known_fingerprint() -> str:
     return ''
 
 
+def storage_fails(elements) -> list:
+    """S112 APPFOLDER: pure part. A storage permission or requestLegacyExternalStorage in the parsed manifest = one fail each."""
+    fails = []
+    for e, a in elements:
+        if e == 'uses-permission' and str_value(a.get('name', '')) in STORAGE_PERMISSIONS:
+            fails.append(f'the manifest asks for {str_value(a["name"])} (scanners flag it; the files live in the app folder)')
+        if e == 'application' and int_value(a.get('requestLegacyExternalStorage', '')) not in (None, 0):
+            fails.append('android:requestLegacyExternalStorage is on')
+    return fails
+
+
+def badging_storage_fails(text: str) -> list:
+    """S112 APPFOLDER: pure part. `aapt2 dump badging` lines `uses-permission: name='...'` naming a storage permission = one fail each
+    (badging also lists the permissions Android implies for an old targetSdk: a second reading of the same rule)."""
+    fails = []
+    for m in re.finditer(r"^uses-permission(?:-sdk-23)?: name='([^']+)'", text, re.M):
+        if m.group(1) in STORAGE_PERMISSIONS:
+            fails.append(f'aapt2 dump badging lists {m.group(1)}')
+    return fails
+
+
 def check_manifest(text: str, version: str, release: bool = False) -> list:
     fails = []
     elements = parse_manifest(text)
@@ -115,6 +142,7 @@ def check_manifest(text: str, version: str, release: bool = False) -> list:
         missing = [n for n, b in CONFIG_BITS.items() if not bits & b]
         if missing:
             fails.append(f'{activity}: configChanges lacks {"|".join(missing)}')
+    fails += storage_fails(elements)
     return fails
 
 
@@ -230,6 +258,8 @@ def main() -> int:
     version = Path(args.version_file).read_text(encoding='ascii').strip()
     fails = check_manifest(dump.stdout, version, args.release)
     fails += check_libraries(args.apk)
+    badging = subprocess.run([str(tools / 'aapt2.exe'), 'dump', 'badging', args.apk], capture_output=True, text=True)   # S112 APPFOLDER
+    fails += [f'aapt2 dump badging failed: {badging.stderr.strip()[:300]}'] if badging.returncode else badging_storage_fails(badging.stdout)
     fails += check_shader_list(args.apk, ROOT / 'db' / 'shaders' / 'shader_list.txt')   # S110 ANDROIDREADY
     if args.release:
         fails += check_release_version(args.apk, (ROOT / 'VERSION').read_text(encoding='ascii').splitlines()[0])
@@ -242,7 +272,7 @@ def main() -> int:
     if not fails:
         with zipfile.ZipFile(args.apk) as z:
             kind = 'dev (+dev)' if b'+dev\0' in z.read('lib/arm64-v8a/libmain.so') else 'release (no +dev)'
-        print(f'check_apk: ok ({version}, versionCode {version_code(version)}, configChanges and hasFragileUserData as asked, '
+        print(f'check_apk: ok ({version}, versionCode {version_code(version)}, configChanges and hasFragileUserData as asked, no storage permission, '
               f'{len(LIBRARIES)} native libraries present, {SHADER_LIST} as in the tree, libmain {kind})')
     return 1 if fails else 0
 

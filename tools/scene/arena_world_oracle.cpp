@@ -4,7 +4,7 @@
 // animated arena draw its engine object, family, VS c76..c78 (12 float bits) and c186 (float bits). This program decides, with the SHIPPED pure functions
 // (src\scene_live\arena_world.h: PlacedRows, RowsFromMatrix, ClockAt, FindEntry) and the player's own motion file (pac entry 30001 through assets::stage_key::EvalMotion),
 // which draws the new record field WOULD source: the value the field would hold equals the stream draw's register within float tolerance.
-//   placed   : the draw's rows are PlacedRows(arena, s) of some slot s in 390..397                    -> regs 76,77,78
+//   placed   : the draw's rows are PlacedRows(s) of some slot s in 390..397 (one table, every arena) -> regs 76,77,78
 //   animated : c186 equals the stage clock (frame - origin; x2 for the 2x group, the beam cones)         -> reg 186
 //   moving   : the act m(N) whose first key position equals the draw's translation, evaluated at t = clock - OFF -> regs 76,77,78
 // origin and OFF are constants of the capture's route that the oracle FITS from the first frames (the live writer gets the origin from the CStage::MotionSetup hook and OFF
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
     if (d.family == "placed") {
       for (uint32_t s = kFirstPlaced; s <= kLastPlaced && !have; ++s) {
         float r[12];
-        if (PlacedRows(arena, s, r) && RowsEqual(r, d.rows)) {
+        if (PlacedRows(s, r) && RowsEqual(r, d.rows)) {
           std::memcpy(w.world, r, sizeof r);
           have = true;
         }

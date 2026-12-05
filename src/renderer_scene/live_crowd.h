@@ -7,8 +7,8 @@
 //  - the BODIES are the player's own arena meshes by name (assets::crowd_body, game space), one front-end model per class (LOD group x person type), materials / light set /
 //    stage light map from the file by name (the front-end's generic material binding); the classes share their pictures (one stage light map, one picture per type);
 //  - the KEPT SET is the record's own member list (the writer lists the members the game draws: nothing is added, nothing guessed; a hidden flag is honoured);
-//  - the POSE is the record's palette of the class (CrowdRun / Object::bones_*), applied to the stored body ONCE per (LOD group, type, palette) per frame at Stage::Maps (the card
-//    bake and the member draws reuse it); a member with no palette is drawn at its stored pose and counted;
+//  - the POSE is the record's palette of the class (CrowdRun / Object::bones_*), applied to the stored body ONCE per (LOD group, type, palette) per frame ON THE GPU (S112 CROWDSKIN:
+//    crowd_pose_pass.h, its dispatches recorded at Stage::Maps; the card bake and the member draws read the posed buffer); a member with no palette is drawn at its stored pose and counted;
 //  - the PLACEMENT is the record's 12 floats per member: ONE instanced draw per (class, mesh) through the yAudienceInst twin (FrontEnd::DrawInstanced): tens of draws, not
 //    one per member. Records with run markers are read from the runs directly;
 //  - the FAR CARDS: the record lists each card (asset "card:TT", the type's palette); our own bake renders the type's near body, posed with that palette, from the game's
@@ -115,12 +115,18 @@ struct LiveCrowdCounts {
   uint32_t light_fallbacks = 0;                     // S103 L4: instanced draws lit with the loader's sets instead of the record's (no provider, no record, set absent, set-count mismatch)
   uint32_t misses = 0;                              // classes not resident yet (queued): the frame is the game's
   uint32_t hard_failures = 0;                       // classes whose body cannot be loaded (cached: not retried)
-  uint32_t verts_posed = 0;                         // vertices skinned on the CPU this frame (each (LOD, type, palette) once)
-  uint32_t pose_us = 0;                             // microseconds of that CPU pose
+  uint32_t verts_posed = 0;                         // S112 CROWDSKIN: vertices posed on the GPU this frame (each (LOD, type, palette) once: crowd_pose_pass.h)
+  uint32_t pose_dispatches = 0;                     // S112 CROWDSKIN: the pose pass's compute dispatches this frame (its jobs packed by the constants block)
   uint32_t bad_bones = 0;                           // vertex bone references past the palette this frame (LiveCrowd::BadBonesByClass)
+  uint32_t pairs_unmapped = 0;                      // S112 CROWDSKIN2: skin pairs the game weighs (not 0) whose node the loader did not bind, over this frame's poses (BodyClass::unmapped: dropped)
   uint32_t hidden_listed = 0;                       // record crowd objects with the hidden flag (not drawn unless fault_ignore_hidden)
   uint32_t foreign = 0;                             // S103 D2: Crowd-class objects whose asset is not a crowd body (not skipped: another applier draws them)
   uint32_t run_members = 0;                         // members read straight from the record's run markers
+  // S112 CROWDCULL-GPU (crowd_cull_pass.h): the words' members placed on the GPU. The CPU never sees them one by one: they are not in members_drawn / cards_drawn / records_crowd.
+  uint32_t gpu_buckets = 0;                         // (row, bucket) groups handed to the cull pass
+  uint32_t gpu_slots = 0;                           // the members of those rows (the most the buckets can draw)
+  uint32_t gpu_draws = 0;                           // indirect draws issued from the pass's records
+  uint32_t gpu_dispatches = 0;                      // the pass's dispatches (one per Record)
   // S103 D4:
   uint32_t props_listed = 0, props_drawn = 0, props_hidden = 0, props_skipped = 0, props_in_place = 0;   // kScCrowdProps rows (drawn = instances issued)
   uint32_t props_file_picture = 0;                  // S103 FHB: props drawn with a FILE picture (a foam hand the record carried no picture row for: the audience set's entry 42000 + h - 1)

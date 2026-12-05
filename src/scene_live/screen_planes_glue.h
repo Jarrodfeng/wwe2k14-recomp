@@ -222,6 +222,7 @@ inline void Register() {
     else REXLOG_INFO("[scene][screens] screen binding: {}{}", msg, spec.empty() ? "" : (" from --wwe2k14_rdr_screen_bind '" + spec + "'"));
   }
   scr::Store().stage_live = +[]() -> bool { return rdr_scene::live::stagefx::StageFx().StageLive(); };   // review C1
+  scr::Store().titan_read = &ReadBase;   // S112 FREEZETRON: the latch rows (ScreensFnImpl -> PlaneStore::Rows, inside StageFxContributor::Take beside idle_(read_)) ask the game's titan state, not the flush age
   rdr_scene::rf::c::SetScreenSizeFn(+[](uint32_t key, uint32_t& w, uint32_t& h) -> bool { return scr::Store().binding.ExpectedSize(key, w, h); });   // review B1
   rdr_scene::live::stagefx::StageFx().SetScreenGate(+[](uint32_t key) -> bool { return rdr_scene::live::arena::ScreenShown(uint16_t(key)); },
                                                     +[](uint32_t key) -> bool { return scr::Store().binding.ChannelOf(key) >= 0; },

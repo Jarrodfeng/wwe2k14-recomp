@@ -4,6 +4,7 @@ A unit can hold many readings (unit_read rows). The one a map shows (q read show
 qclaimview, the `read:` line of a sheet, the system of a unit) is the BEST one, never merely the newest. Rank, strongest first:
   1. tier: a probe's explicit judgment wins. A reading with verdict confirmed / partly, or one from a correction / refutation batch
      (batch or model names `refut`, `correct`, `verdict`, `probe`) is tier 1; a reading a probe REFUTED is tier -1; all others tier 0.
+  1b. deep (S112): a medium / high reading of the code (deep) outranks any shallow one of the same tier.
   2. confidence: high > medium > low
   3. model: opus > sonnet > haiku > anything else (a classifier is below a reader)
   4. newest (when_, then id)
@@ -63,7 +64,12 @@ def rank_key(r):
     t = tier(r)
     if is_role(r) and t >= 0:
         t = -0.5
-    return (t, CONF_RANK.get(r.get('confidence'), 0), model_rank(r.get('model')), r.get('when_') or '', r.get('id') or 0)
+    # S112 RENDER100 deep pass (main session): a reading of the CODE (deep: its sheet carried the decomps) outranks a shallow one of the same tier whatever
+    # confidence the shallow one claimed, when the deep one is medium or high: the shallow S111 readings said "high" from fact sheets, and the deep
+    # re-reads that honestly say "medium" were never shown (blind audits graded the shallow ones PARTLY). A low deep reading does not shadow anything.
+    conf = CONF_RANK.get(r.get('confidence'), 0)
+    deep = 1 if (r.get('deep') and conf >= CONF_RANK['medium']) else 0
+    return (t, deep, conf, model_rank(r.get('model')), r.get('when_') or '', r.get('id') or 0)
 
 
 def _select(c):

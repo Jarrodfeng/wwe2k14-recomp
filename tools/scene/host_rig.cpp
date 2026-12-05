@@ -113,6 +113,7 @@ struct TickInfo {
   bool seen = false, half = false;
   uint32_t matched = 0;
   uint64_t keyed = 0, pairs = 0, moving = 0, floats = 0, bad_floats = 0, bad_outside = 0;
+  uint64_t cam_floats = 0, cam_moving = 0;   // S112 CAMBLOCK-A: of those, the floats of ranges in a view camera block (BlendRange::block kBlendCamera)
   double max_err = 0;
   std::vector<uint8_t> half_rgba;
   uint32_t hw = 0, hh = 0;
@@ -627,21 +628,23 @@ int main(int argc, char** argv) {
           for (uint32_t r = 0; r < d.blend_count; ++r) {
             const rdr::BlendRange& rg = built.blend_ranges[d.blend_first + r];
             const rdr::BlendRange& rb = kept.ranges[before.blend_first + r];
-            if (rg.bytes != rb.bytes || rg.offset != rb.offset) continue;
-            if (size_t(before.vs_constants) + rb.offset + rb.bytes > kept.constants.size() || size_t(d.vs_constants) + rg.offset + rg.bytes > built.constants.count || built.constants.count != half->constants.count) continue;
+            if (rg.bytes != rb.bytes || rg.offset != rb.offset || rg.block != rb.block) continue;
+            const uint32_t bb = rdr::BlendBase(before, rb), bd = rdr::BlendBase(d, rg);   // S112 CAMBLOCK-A: the vertex block or the view's camera block
+            if (size_t(bb) + rb.offset + rb.bytes > kept.constants.size() || size_t(bd) + rg.offset + rg.bytes > built.constants.count || built.constants.count != half->constants.count) continue;
             for (uint32_t c = 0; c < rg.bytes / 4; ++c) {
               float from, to, got;
-              std::memcpy(&from, kept.constants.data() + before.vs_constants + rb.offset + 4 * c, 4);
-              std::memcpy(&to, built.constants.data + d.vs_constants + rg.offset + 4 * c, 4);
-              std::memcpy(&got, half->constants.data + d.vs_constants + rg.offset + 4 * c, 4);
+              std::memcpy(&from, kept.constants.data() + bb + rb.offset + 4 * c, 4);
+              std::memcpy(&to, built.constants.data + bd + rg.offset + 4 * c, 4);
+              std::memcpy(&got, half->constants.data + bd + rg.offset + 4 * c, 4);
               const float want = from + (to - from) * 0.5f;
               const double err = std::fabs(double(got) - double(want));
               info.max_err = std::max(info.max_err, err);
               ++info.floats;
               if (from != to) ++info.moving;
+              if (rg.block == rdr::kBlendCamera) info.cam_floats += 1, info.cam_moving += from != to ? 1 : 0;
               if (!(err <= 1e-6 * (1.0 + std::fabs(double(want))))) ++info.bad_floats;
             }
-            for (uint32_t b = 0; b < rg.bytes; ++b) covered[d.vs_constants + rg.offset + b] = 1;
+            for (uint32_t b = 0; b < rg.bytes; ++b) covered[bd + rg.offset + b] = 1;
           }
         }
         if (half->constants.count == built.constants.count)
@@ -740,6 +743,18 @@ int main(int argc, char** argv) {
     if (drawn && host.LastSource() == sh::Source::Draw3D) {   // S103 SCX (SCG.md): the stage screens' grab is the PREVIOUS draw's scene (the game's own timing, a gap keeps it): draw this record once more, same guest frame, so the grab is this record's own scene = the mirror's seed rule (DrawToPng)
       seen0 = host.counters().rows_seen, drawn0 = host.counters().rows_drawn;
       for (unsigned k = 0; k < sh::kDrop2DCount; ++k) dropped0[k] = host.counters().rows_dropped[k];
+      // S112 CAMBLOCK-A review: --tween measures the tick that drew THIS record after the previous one (the post above). The re-post is the same record again: its
+      // halfway frame mixes the record with itself (nothing moves), so its on_tick facts would make the check blind; they are dropped (the kept tick still follows it, as the host's does).
+      const TickInfo measured = info;
+      if (tween && pass == 1) {   // the picture this tick presented LAST at its own post (first_<n>.png: the swap twin's evidence; the re-post presents the record again over it)
+        std::vector<uint8_t> first;
+        uint32_t fw = 0, fh = 0;
+        if (host.ReadPresent(first, fw, fh)) {
+          char fn[64];
+          std::snprintf(fn, sizeof fn, "first_%llu.png", (unsigned long long)n);
+          scene_png::WritePngRgb((std::filesystem::path(out) / fn).string(), first, fw, fh);
+        }
+      }
       sh::Msg m;
       m.guest_frame = rec->header.guest_frame;
       info = TickInfo{};
@@ -748,6 +763,7 @@ int main(int argc, char** argv) {
       host.Post(std::move(m));
       ++posted;
       if (!wait_tick("the grab re-post")) return 3;
+      if (tween) info = measured;
     }
     prev = rec;
     if (real && pass == 0) { ++real_frames; if (tries > 1) ++real_pend_frames, real_pend_posts += uint64_t(tries - 1); real_worst_posts = std::max<uint64_t>(real_worst_posts, uint64_t(tries)); }   // PN4F: posts beyond the first = the host drew a frame with pictures still arriving (rows `pending`)
@@ -837,6 +853,7 @@ int main(int argc, char** argv) {
         const double d_hc = info.half ? MeanAbs(info.half_rgba, rgba) : -1;
         std::printf("tween tick %llu: half %d matched %u keyed %llu pairs %llu floats %llu moving_floats %llu bad_floats %llu bad_outside %llu max_err %.3g | d_prev_cur %.4f d_prev_half %.4f d_half_cur %.4f moving_px %llu\n", (unsigned long long)n, info.half ? 1 : 0,
                     info.matched, (unsigned long long)info.keyed, (unsigned long long)info.pairs, (unsigned long long)info.floats, (unsigned long long)info.moving, (unsigned long long)info.bad_floats, (unsigned long long)info.bad_outside, info.max_err, d_pc, d_ph, d_hc, (unsigned long long)mv);
+        std::printf("tween tick %llu camera: floats %llu moving %llu\n", (unsigned long long)n, (unsigned long long)info.cam_floats, (unsigned long long)info.cam_moving);   // S112 CAMBLOCK-A
         if (info.half && !info.half_rgba.empty()) {
           char hn[64];
           std::snprintf(hn, sizeof hn, "half_%llu.png", (unsigned long long)n);

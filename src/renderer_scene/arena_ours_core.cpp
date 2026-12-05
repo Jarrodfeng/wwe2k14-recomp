@@ -210,12 +210,8 @@ int ArenaCore::ArenaOfRecord(const SceneTables& t) {
     rdr::LeanAdd(rdr::kLcShadowRun);
   }
   int found = -1;
-  for (const AssetRef& a : t.assets) {
-    const std::string pac(t.Str(a.pac));
-    const size_t p = pac.rfind("bg");
-    int n = 0;
-    if (p != std::string::npos && std::sscanf(pac.c_str() + p, "bg%d", &n) == 1) { found = n; break; }
-  }
+  for (const AssetRef& a : t.assets)   // R100NAMES: the first asset whose pac IS an arena pac (record_ids.h ArenaOfAssetPac), not one that only contains "bg" + digits
+    if (const int n = ArenaOfAssetPac(t.Str(a.pac)); n >= 0) { found = n; break; }
   if (lean) t.arena_memo.v.store(found, std::memory_order_relaxed), g_arena_last.store(found, std::memory_order_relaxed);
   return found;
 }
@@ -427,27 +423,9 @@ ArenaCore::Decision ArenaCore::Decide(const rdr_adapter::ReplaceIn& in, const ch
   auto it = joins_.find(o->object);
   if (it == joins_.end()) {
     Join j;
-    const char* asset = in.frame ? in.frame->String(o->asset) : "";
-    int declared_arena = -1, declared_slot = -1;
-    if (asset && *asset && std::sscanf(asset, "%*[^:]:%d", &declared_slot) == 1) {
-      const char* bg = std::strstr(asset, "bg");
-      if (!bg || std::sscanf(bg, "bg%d", &declared_arena) != 1) declared_arena = -1;
-    }
-    if (declared_slot >= 0) {  // 1. declared
-      if (declared_arena >= 0 && declared_arena != arena_id_) {
-        j.foreign = true;  // another arena's pac: a prop from elsewhere
-        ++stats_.foreign;
-      } else if (declared_slot >= 400) {
-        j.foreign = true;
-        ++stats_.foreign;
-      } else if (FindMesh(declared_slot, part) < 0) {
-        j.slot = -2;
-        ++stats_.unjoined;
-      } else {
-        j.slot = declared_slot, j.declared = true;
-        ++stats_.joined_declared;
-      }
-    } else {  // 2. by content
+    // R100NAMES review: the join is by CONTENT only. The "declared" route that parsed the origin's `asset` string ("pac:entry", names.h DrawOrigin) is removed: no
+    // producer of a DrawOrigin ever fills `asset` (names_draw.h TakeDrawOriginInto sets class, sites, object and part; the binder's copies keep its 0), so it never ran.
+    {
       const auto cit = by_part_count_.find(Key(uint32_t(part), in.vertex_count));
       std::vector<int> cands;
       if (cit != by_part_count_.end())
@@ -505,8 +483,7 @@ ArenaCore::Decision ArenaCore::Decide(const rdr_adapter::ReplaceIn& in, const ch
     }
     if (j.foreign) foreign_.insert(o->object);
     it = joins_.emplace(o->object, j).first;
-    d.by_content = !j.declared && j.slot >= 0;
-    d.declared = j.declared;
+    d.by_content = j.slot >= 0;
     d.interchangeable = j.interchangeable;
   }
   if (it->second.foreign) return keep(KeepWhy::NotOurs, "no stage mesh");
@@ -770,10 +747,10 @@ void ArenaCore::FillIndices(const StageMesh& mesh, std::vector<uint32_t>& out) c
 std::string ArenaCore::Report() const {
   char buf[1100];   // (lane 142: longer line)
   std::snprintf(buf, sizeof buf,
-                "objects joined %llu (by content %llu, declared %llu), unjoined %llu, ambiguous %llu, not stage %llu (counted again on every soft retry); draw checks failed: part %llu, vertices %llu, indices %llu, class %llu, "
+                "objects joined %llu by content, ambiguous %llu, not stage %llu (counted again on every soft retry); draw checks failed: part %llu, vertices %llu, indices %llu, class %llu, "
                 "content %llu, size %llu (size unchecked %llu); record gaps: slot missing %llu, twin missing %llu, world differs %llu (%zu slots); joins dropped %llu; picture stays the stream's (draw ours): no file %llu, no image %llu, view %llu, size %llu, put %llu, kept for uv %llu",
-                (unsigned long long)(stats_.joined_content + stats_.joined_declared), (unsigned long long)stats_.joined_content, (unsigned long long)stats_.joined_declared,
-                (unsigned long long)stats_.unjoined, (unsigned long long)stats_.ambiguous, (unsigned long long)stats_.foreign, (unsigned long long)stats_.bad_part,
+                (unsigned long long)stats_.joined_content,
+                (unsigned long long)stats_.ambiguous, (unsigned long long)stats_.foreign, (unsigned long long)stats_.bad_part,
                 (unsigned long long)stats_.bad_vertices, (unsigned long long)stats_.bad_indices, (unsigned long long)stats_.bad_class, (unsigned long long)stats_.bad_content,
                 (unsigned long long)stats_.bad_size, (unsigned long long)stats_.size_unchecked, (unsigned long long)stats_.gap_slot, (unsigned long long)stats_.gap_twin,
                 (unsigned long long)stats_.gap_world, world_gap_slots_.size(), (unsigned long long)stats_.joins_dropped,

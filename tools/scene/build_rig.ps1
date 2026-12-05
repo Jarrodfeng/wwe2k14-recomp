@@ -142,3 +142,39 @@ $uobjs = @($objs | Where-Object { $_ -notmatch 'frame_rig\.cpp\.o$' }) + $up
 & clang++ -fuse-ld=lld -g @uobjs -o (Join-Path $outDir 'ups_page_unit.exe') @libs
 if ($LASTEXITCODE -ne 0) { throw 'ups_page_unit link failed' }
 Write-Host "built $(Join-Path $outDir 'ups_page_unit.exe')"
+
+# S112 RCOMPUTE: the renderer's general compute (tools\renderer\compute_unit.cpp): ComputeOp + storage / indirect buffers + DrawOp::indirect + the buffer barriers on a headless renderer, the same objects, its own main
+$cu = Join-Path $obj 'tools_renderer_compute_unit.cpp.o'
+& $cxx0 @cxxRest -O1 -g -std=c++20 -c @defs -Wno-unused-command-line-argument @incRel 'tools\renderer\compute_unit.cpp' -o ($cu.Substring($repoLen))
+if ($LASTEXITCODE -ne 0) { throw 'compute_unit compile failed' }
+$cuobjs = @($objs | Where-Object { $_ -notmatch 'frame_rig\.cpp\.o$' }) + $cu
+& clang++ -fuse-ld=lld -g @cuobjs -o (Join-Path $outDir 'compute_unit.exe') @libs
+if ($LASTEXITCODE -ne 0) { throw 'compute_unit link failed' }
+Write-Host "built $(Join-Path $outDir 'compute_unit.exe')"
+
+# S112 CROWDSKIN: the crowd's GPU pose (src\renderer_scene\crowd_pose_pass.h + rdr_crowd_pose.comp) against the CPU rule it replaced (tools\renderer\crowd_pose_unit.cpp) on a headless renderer, the same objects, its own main
+$crowdPoseObj = Join-Path $obj 'tools_renderer_crowd_pose_unit.cpp.o'
+& $cxx0 @cxxRest -O1 -g -std=c++20 -c @defs -Wno-unused-command-line-argument @incRel 'tools\renderer\crowd_pose_unit.cpp' -o ($crowdPoseObj.Substring($repoLen))
+if ($LASTEXITCODE -ne 0) { throw 'crowd_pose_unit compile failed' }
+$crowdPoseObjs = @($objs | Where-Object { $_ -notmatch 'frame_rig\.cpp\.o$' }) + $crowdPoseObj
+& clang++ -fuse-ld=lld -g @crowdPoseObjs -o (Join-Path $outDir 'crowd_pose_unit.exe') @libs
+if ($LASTEXITCODE -ne 0) { throw 'crowd_pose_unit link failed' }
+Write-Host "built $(Join-Path $outDir 'crowd_pose_unit.exe')"
+
+# S112 RELEASEFULL: a released front-end model frees its CPU side and its slot is reused (tools\scene\model_slot_unit.cpp): the REAL FrontEnd + rf::ModelCache, the same objects, its own main
+$msu = Join-Path $obj 'tools_scene_model_slot_unit.cpp.o'
+& $cxx0 @cxxRest -O1 -g -std=c++20 -c @defs -Wno-unused-command-line-argument @incRel 'tools\scene\model_slot_unit.cpp' -o ($msu.Substring($repoLen))
+if ($LASTEXITCODE -ne 0) { throw 'model_slot_unit compile failed' }
+$msobjs = @($objs | Where-Object { $_ -notmatch 'frame_rig\.cpp\.o$' }) + $msu
+& clang++ -fuse-ld=lld -g @msobjs -o (Join-Path $outDir 'model_slot_unit.exe') @libs
+if ($LASTEXITCODE -ne 0) { throw 'model_slot_unit link failed' }
+Write-Host "built $(Join-Path $outDir 'model_slot_unit.exe')"
+
+# S112 CROWDCULL-GPU: the crowd cull pass (src\renderer_scene\crowd_cull_pass.h + rdr_crowd_cull.comp) against the CPU list (crowd_words::ForEachDrawn) on a headless renderer (tools\renderer\crowd_cull_unit.cpp), the same objects, its own main
+$crowdCullObj = Join-Path $obj 'tools_renderer_crowd_cull_unit.cpp.o'
+& $cxx0 @cxxRest -O1 -g -std=c++20 -c @defs -Wno-unused-command-line-argument @incRel 'tools\renderer\crowd_cull_unit.cpp' -o ($crowdCullObj.Substring($repoLen))
+if ($LASTEXITCODE -ne 0) { throw 'crowd_cull_unit compile failed' }
+$crowdCullObjs = @($objs | Where-Object { $_ -notmatch 'frame_rig\.cpp\.o$' }) + $crowdCullObj
+& clang++ -fuse-ld=lld -g @crowdCullObjs -o (Join-Path $outDir 'crowd_cull_unit.exe') @libs
+if ($LASTEXITCODE -ne 0) { throw 'crowd_cull_unit link failed' }
+Write-Host "built $(Join-Path $outDir 'crowd_cull_unit.exe')"

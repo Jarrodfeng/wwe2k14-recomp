@@ -4,6 +4,7 @@
 #include "rows_caster.h"
 #include "rows_circle.h"
 #include "rows_crowd.h"
+#include "rows_crowd_words.h"   // S112 CROWDCULL-REC: sections 42-44
 #include "rows_inputs.h"
 #include "rows_lights.h"
 #include "rows_liquid.h"

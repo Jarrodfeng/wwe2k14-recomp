@@ -175,7 +175,7 @@ bool ApplyCrowd(BuildCtx& ctx) {
   const SceneTables& t = ctx.t;
   if (!WantFamily(ctx, Family::Crowd)) return true;
   ClassReport& rep = ReportFor(ctx, Family::Crowd);
-  bool any = !t.crowd_runs.empty() || !t.crowd_props.empty() || !t.crowd_singles.empty();   // S103 D4: signs / foam hands, single people
+  bool any = HasCrowdMarkers(t) || !t.crowd_props.empty() || !t.crowd_singles.empty();   // S103 D4: signs / foam hands, single people
   for (size_t i = 0; i < t.objects.size() && !any; ++i) any = t.objects[i].klass == rdr_adapter::DrawClass::Crowd;
   if (!any) return true;
   CrowdHook& hook = HookFor(ctx.models.front_end(), !ctx.models.load_on_miss());

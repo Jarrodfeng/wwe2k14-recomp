@@ -8,7 +8,8 @@
 namespace rdr {
 
 struct DeviceOptions {
-  int validation = 0;      // 0 off; 1 core + synchronisation; 2 also best practices
+  int validation = 0;      // 0 off; 1 core + synchronisation; 2 also best practices (the synchronisation part does NOT see shader accesses unless validation_shader_accesses)
+  bool validation_shader_accesses = false;   // S112 RCOMPUTE review: synchronisation validation also sees the shaders' descriptor accesses (a dispatch's storage-buffer writes, sampled reads): the layer's syncval_shader_accesses_heuristic, through VK_EXT_layer_settings. Offline tools only
   bool windowed = false;   // false: headless, no surface or swapchain extensions
   int gpu_index = -1;      // -1: pick the best
   std::string gpu_name;    // S102 U1: the launcher's graphics card choice (--wwe2k14_gpu): the first device whose name contains this (any case) that clears the floor; none: the best, logged

@@ -92,8 +92,9 @@ class FrameBuilder {
     clears_.clear();
     draws_.clear();
     copies_.clear();
+    tick_copy_ = ~0u;   // S112 CROWDBAND
     presents_.clear();
-    dispatches_.clear();   // S102 L1b
+    computes_.clear();     // S112 RCOMPUTE
     states_.Clear(fast, plant);
     dynamics_.Clear(fast, plant);
     samplers_.Clear(fast, plant);
@@ -127,8 +128,10 @@ class FrameBuilder {
     if (draw < draws_.size()) draws_[draw].blend_key_low = draws_[draw].blend_key_high = 0;
   }
   void Copy(const CopyOp& op) { Push(OpKind::Copy, copies_, op); }
+  // S112 CROWDBAND: the copy just made keeps this tick's picture for the next tick (Frame::tick_copy): a halfway frame skips it.
+  void MarkTickCopy() { tick_copy_ = copies_.empty() ? ~0u : uint32_t(copies_.size() - 1); }
   void Present(const PresentOp& op) { Push(OpKind::Present, presents_, op); }
-  void Dispatch(const DispatchOp& op) { Push(OpKind::Dispatch, dispatches_, op); }   // S102 L1b
+  void Compute(const ComputeOp& op) { Push(OpKind::Compute, computes_, op); }   // S112 RCOMPUTE (api.h ComputeOp; S112 RCOMPUTE2: also the light cubes')
 
   uint32_t State(const DrawState& value) { return states_.Add(value); }
   uint32_t Dynamic(const DynamicState& value) { return dynamics_.Add(value); }
@@ -203,7 +206,7 @@ class FrameBuilder {
     frame.draws = MakeSpan(draws_);
     frame.copies = MakeSpan(copies_);
     frame.presents = MakeSpan(presents_);
-    frame.dispatches = MakeSpan(dispatches_);   // S102 L1b
+    frame.computes = MakeSpan(computes_);       // S112 RCOMPUTE
     frame.states = MakeSpan(states_.items);
     frame.dynamics = MakeSpan(dynamics_.items);
     frame.samplers = MakeSpan(samplers_.items);
@@ -219,6 +222,7 @@ class FrameBuilder {
     frame.arena_fragments = arena_fragments_;  // S102 R18-B3
     frame.group_min_run = group_min_run_;      // S102 R24-F: only a frame whose draws all carry a group (an equal count) is cut into segments
     if (group_min_run_ && draw_groups_.size() == draws_.size()) frame.draw_groups = MakeSpan(draw_groups_);
+    frame.tick_copy = tick_copy_;   // S112 CROWDBAND
     return frame;
   }
 
@@ -232,6 +236,7 @@ class FrameBuilder {
   bool present_fetch_ = false;  // S102 R24-A
   uint8_t group_min_run_ = 0, group_cur_ = kGrpOther;   // S102 R24-F
   std::vector<uint8_t> draw_groups_;
+  uint32_t tick_copy_ = ~0u;   // S112 CROWDBAND: MarkTickCopy
   // S102 T4: two ways to de-duplicate, chosen per frame in Begin (g_fb_fast). Ids are insertion order and equality is an exact memcmp in both, so
   // the output is the same either way; only the cost differs. Legacy: byte-wise FNV into a node-based multimap freed every frame. Fast: a
   // word-wise hash into an open-addressing table whose storage stays across frames (Clear bumps a generation).
@@ -386,7 +391,7 @@ class FrameBuilder {
   std::vector<DrawOp> draws_;
   std::vector<CopyOp> copies_;
   std::vector<PresentOp> presents_;
-  std::vector<DispatchOp> dispatches_;   // S102 L1b
+  std::vector<ComputeOp> computes_;      // S112 RCOMPUTE
   Dedup<DrawState> states_;
   Dedup<DynamicState> dynamics_;
   Dedup<SamplerDesc> samplers_;

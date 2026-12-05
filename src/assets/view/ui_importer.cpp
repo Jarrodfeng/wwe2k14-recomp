@@ -250,7 +250,7 @@ struct ImporterPanel::Impl {
 
   std::string msg;  // the last thing to tell the player (footer / form)
   bool msg_bad = false;
-  bool confirm_remove = false, scroll_list = false;
+  bool confirm_remove = false, confirm_delete = false, scroll_list = false;  // (S112 SUPERDELETE: confirm_delete)
   char base_filter[32] = {}, ent_filter[32] = {};
   kinetic::WindowScroll finger_scroll;  // S112 SCROLLFEEL: the columns' finger drag and fling (TouchScroll)
 
@@ -627,7 +627,9 @@ struct ImporterPanel::Impl {
       Say("Slot " + std::to_string(draft.slot) + " held another superstar before: a save that met him keeps his ratings and moves for this one (a new save does not).", true);
     return true;
   }
-  void RemoveSel() {
+  // S112 SUPERDELETE: delete_files = DELETE: this REMOVE, then his own files (src\importer\star_delete.h: the files in superstars\sources\ only he
+  // names) to the platform's recycle (Plat().recycle: the Recycle Bin / on the phone deleted for good, S112 DELETEREAL)
+  void RemoveSel(bool delete_files = false) {
     if (Building() || bulk_running) return Say("Wait for the build to finish", true);
     if (list_sel < 0 || list_sel >= int(pack.stars.size())) return;
     const int slot = pack.stars[size_t(list_sel)].slot;  // (review: by slot - the list may have changed under the index)
@@ -643,6 +645,12 @@ struct ImporterPanel::Impl {
     else if (list_sel == row && row < Used() && pack.stars[size_t(row)].key.empty() && pack.stars[size_t(row)].slot < 0)
       it = pack.stars.begin() + row;
     if (it == pack.stars.end()) return NewDraft(), Say(n + " was already removed.");
+    std::vector<std::string> files;
+    if (delete_files) {
+      std::string why;
+      if (!assets::mods_lookup::Plat().recycle) return Say(n + " was not deleted: no Recycle Bin on this platform", true);  // (review: before he leaves the list)
+      if (!importer::OwnSourceFiles(host->mods_dir, pack, size_t(it - pack.stars.begin()), files, why)) return Say(n + " was not deleted: " + why, true);
+    }
     pack.stars.erase(it);
     {  // S105 IMP review L2: a slot a build held is retired in memory before the write, so a failed write cannot hand it out first (M1: an unbuilt one is not)
       const std::vector<int> bs = importer::BuiltPackSlots(host->mods_dir);
@@ -654,6 +662,16 @@ struct ImporterPanel::Impl {
     SavePackNow(err);
     NewDraft();
     exec("{\"cmd\":\"importer_preview\",\"clear\":true}");
+    if (delete_files && err.empty()) {
+      namespace ml = assets::mods_lookup;
+      std::vector<std::string> gone;
+      const importer::RecycleFn recycle =
+          ml::Plat().recycle ? importer::RecycleFn([](const std::string& f, std::string& e) { return ml::Plat().recycle(fs::u8path(f), e); }) : importer::RecycleFn();
+      const std::string w = importer::RecycleOwnFiles(host->mods_dir, files, recycle, &gone);
+      if (!w.empty()) return Say(n + " removed, but " + w, true);
+      return Say(n + " deleted" + (gone.empty() ? std::string(" (no file of his was left in the mods folder)") : ": " + ml::RecycleDone(std::to_string(gone.size()) + " file(s)")) +
+                 ". BUILD INTO GAME to take it out of the game too.");
+    }
     Say(err.empty() ? n + " removed. BUILD INTO GAME to take it out of the game too." : "Removed here; the list could not be written: " + err, !err.empty());
   }
   void SetEnabled(bool on) {
@@ -1043,15 +1061,17 @@ struct ImporterPanel::Impl {
       ImGui::EndTable();
     }
     ImGui::PopStyleColor();
-    const float bw3 = std::floor((inner - 16 * d) / 3);
-    if (SlantButton(cx, "NEW", ImVec2(bw3, 32 * d), false, !bulk_running && !Building())) cx.queued->push_back([this] {
+    const float bw4 = std::floor((inner - 24 * d) / 4);  // (S112 SUPERDELETE: DELETE beside REMOVE)
+    if (SlantButton(cx, "NEW", ImVec2(bw4, 32 * d), false, !bulk_running && !Building())) cx.queued->push_back([this] {
       NewDraft(), cropping = false, bulk_open = false;
       exec("{\"cmd\":\"importer_preview\",\"clear\":true}");
     });
     ImGui::SameLine(0, 8 * d);
-    if (SlantButton(cx, "REMOVE", ImVec2(bw3, 32 * d), false, list_sel >= 0 && !bulk_running && !Building())) confirm_remove = true;
+    if (SlantButton(cx, "REMOVE", ImVec2(bw4, 32 * d), false, list_sel >= 0 && !bulk_running && !Building())) confirm_remove = true;
     ImGui::SameLine(0, 8 * d);
-    if (SlantButton(cx, "IMPORT MANY", ImVec2(bw3, 32 * d), false, !bulk_running && !Building())) cx.queued->push_back([this] { PickMany(true); });
+    if (SlantButton(cx, "DELETE", ImVec2(bw4, 32 * d), false, list_sel >= 0 && !bulk_running && !Building())) confirm_delete = true;
+    ImGui::SameLine(0, 8 * d);
+    if (SlantButton(cx, "IMPORT MANY", ImVec2(bw4, 32 * d), false, !bulk_running && !Building())) cx.queued->push_back([this] { PickMany(true); });
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("A zip full of pac files, or several files at once");
     if (scroll_list) ImGui::SetScrollHereY(1.f), scroll_list = false;  // (test hook: the list and its buttons in view)
     if (confirm_remove) {
@@ -1062,6 +1082,21 @@ struct ImporterPanel::Impl {
       if (list_sel >= 0 && list_sel < int(pack.stars.size())) ImGui::Text("Remove %s from the pack?", pack.stars[size_t(list_sel)].name.c_str());
       ImGui::TextDisabled("BUILD INTO GAME afterwards takes him out of the game too.");
       if (ImGui::Button("Remove", ImVec2(120 * d, 0))) { cx.queued->push_back([this] { RemoveSel(); }); ImGui::CloseCurrentPopup(); }
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel", ImVec2(120 * d, 0))) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
+    if (confirm_delete) {  // S112 SUPERDELETE
+      ImGui::OpenPopup("##delete");
+      confirm_delete = false;
+    }
+    if (ImGui::BeginPopupModal("##delete", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+      if (list_sel >= 0 && list_sel < int(pack.stars.size())) ImGui::Text("Delete %s?", pack.stars[size_t(list_sel)].name.c_str());
+      const std::string where = assets::mods_lookup::Plat().recycle_deletes ? std::string("are deleted for good (this cannot be undone)")
+                                                                            : "go to " + assets::mods_lookup::Plat().recycle_name;
+      ImGui::TextDisabled("He leaves the pack as with REMOVE, and the files copied for him into the mods folder (superstars\\sources) %s.", where.c_str());
+      ImGui::TextDisabled("BUILD INTO GAME afterwards takes him out of the game too.");
+      if (ImGui::Button("Delete", ImVec2(120 * d, 0))) { cx.queued->push_back([this] { RemoveSel(true); }); ImGui::CloseCurrentPopup(); }
       ImGui::SameLine();
       if (ImGui::Button("Cancel", ImVec2(120 * d, 0))) ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
@@ -1501,6 +1536,7 @@ struct ImporterPanel::Impl {
     if (c.has("add")) SaveDraft();
     if (c.has("select")) Edit(int(c.num("select", -1)));
     if (c.has("remove")) RemoveSel();
+    if (c.has("delete")) RemoveSel(true);  // S112 SUPERDELETE
     if (c.has("scroll_list")) scroll_list = true;
     if (c.has("bulk_add") && bulk_open && !Building()) {
       bulk_running = true, bulk_next = 0, bulk_added = 0;

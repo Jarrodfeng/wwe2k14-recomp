@@ -198,13 +198,6 @@ void ForEachRosterEntry(const Bytes& b, const char* want_dir, const char* want_n
 constexpr uint32_t kCacheMagic = 0x32585555u;   // "UUX2"
 constexpr uint32_t kCacheVersion = 5;          // bump when the hash, the walk or the entry layout changes
 
-bool CacheKey(const std::filesystem::path& file, uint64_t& size, uint64_t& time) {
-  std::error_code ec;
-  size = std::filesystem::file_size(file, ec);
-  if (ec) return false;
-  time = uint64_t(std::filesystem::last_write_time(file, ec).time_since_epoch().count());
-  return !ec;
-}
 std::filesystem::path CachePath(const std::string& dir, uint8_t pac) {
   std::string name = UiPacPath(pac);
   name = name.substr(name.find_last_of('\\') + 1);
@@ -348,7 +341,7 @@ bool BuildPacIndex(const UiIndexOptions& options, uint8_t pac_index, std::vector
   g_names_only = pac_index >= options.names_only_from;   // lane 126 (before the cache is read: the cache file name carries it)
   struct ResetFilter { ~ResetFilter() { g_names_only = false; } } reset_filter;
   uint64_t size = 0, time = 0;
-  const bool cacheable = !options.cache_dir.empty() && !files.is_image() && CacheKey(std::filesystem::path(options.game_root) / rel, size, time);
+  const bool cacheable = !options.cache_dir.empty() && UiPacCacheKey(options.game_root, rel, size, time);   // S112 MENUSTALL: a disc-image root is keyed on the image (it was never cached)
   if (cacheable && ReadCache(options.cache_dir, pac_index, size, time, out)) {
     if (from_cache) *from_cache = true;
     return true;

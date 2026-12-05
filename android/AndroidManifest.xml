@@ -25,13 +25,10 @@
     <!-- Session 81: the launcher's self-update hands the downloaded APK to Android's installer (the player still taps
          Install; the first time they allow installs from this app). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- S113 ANDSTORE (UserFolder.java): the player's files (saves, mods, DLC, the game folder, photos) in a folder they can reach:
-         Download/WWE 2K14 or one they pick on the launcher's SAVES page. The game opens files by path, so that folder needs All files
-         access on Android 11+ (asked only when the player chooses a shared folder) and the storage permission on Android 9 / 10.
-         Without it the app's own folder keeps working as before. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- S112 APPFOLDER (docs/research/s112/APPFOLDER.md): no storage permission. 0.5.0 - 0.5.2 asked for All files access
+         (MANAGE_EXTERNAL_STORAGE; READ / WRITE_EXTERNAL_STORAGE on Android 9 / 10) for a shared files folder, and six virus scanners
+         flagged the APK. The player's files live in the app's own folder (UserFolder.java); FilesProvider shows them in the Files app;
+         tools/android/check_apk.py fails an APK that asks for any of them. -->
     <!-- Session 98: BUILD TRON PREVIEWS keeps going in the background (TronExportService, a foreground service in the game's
          process: mediaProcessing on Android 15+, dataSync before). S101 (2026-11-13, Jarrod: phones flag the notification
          permission as sensitive; not worth it for building tron preview caches): no POST_NOTIFICATIONS, never asked for, no
@@ -50,7 +47,6 @@
         android:hasCode="true"
         android:allowBackup="false"
         android:hasFragileUserData="true"
-        android:requestLegacyExternalStorage="true"
         android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true">
 
@@ -118,5 +114,19 @@
             android:authorities="io.github.jarrodfeng.wwe2k14.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- S112 APPFOLDER: the player's files (saves, mods, DLC, game folder, screenshots, logos) as "WWE 2K14" in Android's Files app
+             and every system file picker (FilesProvider.java). Its own process: the launcher ends its process when a game runs. -->
+        <provider
+            android:name=".FilesProvider"
+            android:authorities="io.github.jarrodfeng.wwe2k14.documents"
+            android:process=":files"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

@@ -25,7 +25,8 @@ void AddressModes(const Quad2D& row, uint8_t& u, uint8_t& v, uint8_t* cls) {
     if (cls) *cls = (row.have & kQhAddress) ? 2 : 3;
     return;
   }
-  // The ONE code table: sampler_table::AddrFromCode (sub_82C23D78: 7 -> 2, 3 and unknown write nothing) and VkAddress (the Xenos mode -> VkSamplerAddressMode; 4 = clamp to border, colour [U]: transparent black).
+  // The ONE code table: sampler_table::AddrFromCode (sub_82C23D78: 7 -> 2, 3 and unknown write nothing) and VkAddress (the Xenos mode -> VkSamplerAddressMode; 4 = clamp to border, colour transparent black:
+  // the game's border state is never set (setter sub_82CAAF60 reached only through the device table, default 0 = k_ABGR_Black) [C: docs\research\s112\R100STATE.md item 4]).
   const int code = row.address > 255u ? -1 : int(row.address);
   sampler_table::Addr a = sampler_table::AddrFromCode(code);
   if (code == 7 && Q2D_PLANT(62)) a = sampler_table::AddrFromCode(0);   // (plant code7_wrap: 7 tiles)
@@ -33,7 +34,7 @@ void AddressModes(const Quad2D& row, uint8_t& u, uint8_t& v, uint8_t* cls) {
   if (a.set) {
     u = sampler_table::VkAddress(a.u), v = sampler_table::VkAddress(a.v);
     c = (u == 0 || v == 0) ? 0 : (u == 1 || v == 1) ? 1 : 2;
-    if (u == 3) c = 4;   // clamp to border: transparent black [U: the game's border colour], counted apart in the census
+    if (u == 3) c = 4;   // clamp to border: transparent black (the game's border colour [C: R100STATE item 4]), counted apart in the census
   }
   if (cls) *cls = c;
 }

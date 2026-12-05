@@ -30,7 +30,13 @@ earlier reading (purpose, confidence, system, because, missing) for context; qre
 The gates (tools\harness\pilot_gate.py): `batch_tool pilot-verdict` refuses while a unit of the pilot batches is open / pending, `batch_tool final-audit PAGE` while a
 member unit of the page is; `batch_tool next` (tools\harness\batch_next.py) picks a top-up folder tuNN for the open units of every stored batch and withholds the
 pilot's audit prompt until it is read.
-Selftest (planted twins): py -I tools\q\qreadtopup_selftest.py
+S112 TOPUPNOTREAD: a reading that names a function it did NOT read (`sub_X (not read)` in purpose / because / missing, qnotread.of_reading) is open whatever its
+`listing needed` says (RENDER100: 56 of the r100correct units said `listing needed: no` beside such names); those functions go on its sheet marked `named not read`,
+with the same round rules (open_names: a later round sends only names no top-up gave, stuck when none is new). The cut / biggest fallback stays for a flagged reading.
+S112 TOPUPBOUND (qreadbound.py): a unit's top-up covers only its own MEMBERS (and orphan functions, in no unit): a name that is a member of another unit never
+keeps this unit open (open_names, unit_state); the sheet lists it after the block as "read in unit N" (N has a deep reading: cite it) or as an outer name, and
+`q topup` prints the outer names of the selection for the coverage report.
+Selftest (planted twins): py -I tools\q\qreadtopup_selftest.py; the not-read selection: py -I tools\q\qnotread_selftest.py; the bound: py -I tools\q\qreadbound_selftest.py
 """
 import json
 import os
@@ -103,21 +109,32 @@ def issued_funcs(c):
         return {}
 
 
+def open_names(latest, bound=True):
+    """the functions a reading leaves open: what missing: names when it says `listing needed: yes` (named), then what it says it did not read (qnotread);
+    bound (S112 TOPUPBOUND, qreadbound.own): only members of the reading's own unit and orphans; bound=False: every name (qreadbound.elsewhere takes the rest)"""
+    import qnotread
+    import qreadbound
+    out = list(named(latest.get('missing'))) if latest.get('listing_needed', 1) else []
+    out = out + [a for a in qnotread.of_reading(latest) if a not in out]
+    return qreadbound.own(out, latest.get('unit_id')) if bound else out
+
+
 def new_named(latest, given):
-    """the functions the reading's missing: names that no top-up in given [(issued_at, {addr})] issued before it gave"""
+    """the open functions of the reading (open_names) that no top-up in given [(issued_at, {addr})] issued before it gave"""
     last = latest.get('when_') or ''
     gv = set()
     for t, fs in given or []:
         if t < last:
             gv |= fs
-    return [a for a in named(latest.get('missing')) if a not in gv]
+    return [a for a in open_names(latest) if a not in gv]
 
 
 def unit_state(rows, tops, live=None, given=None):
     """-> 'clear' / 'pending' / 'open' / 'stuck' of one unit (module doc). rows: its readings in id order; tops: its top-up issue times; live: those whose sheet is
     still on disk, None = all; given: [(issued_at, {addr})] the functions each top-up gave (issued_funcs). A top-up issued in the same second as the flagged reading
     belongs to it (issued for it)"""
-    if not rows or not rows[-1].get('listing_needed'):
+    import qreadbound
+    if not rows or not (rows[-1].get('listing_needed') or qreadbound.notread(rows[-1])):
         return 'clear'
     last = rows[-1].get('when_') or ''
     if PLANT == 'counts_as_read':
@@ -147,7 +164,7 @@ def blocking(c, units, stuck=False):
             out[u] = (st, dict(rs[u][-1], topup_dir=max(live)[1]))
         elif st == 'stuck':
             if stuck:
-                out[u] = (st, dict(rs[u][-1], named=named(rs[u][-1].get('missing'))))
+                out[u] = (st, dict(rs[u][-1], named=open_names(rs[u][-1])))
         elif st != 'clear':
             out[u] = (st, rs[u][-1])
     return out
@@ -191,7 +208,8 @@ def gate_text(blk, what):
     if stk:
         parts.append('stuck (every function the reading names was already given in full by a top-up; a settle probe takes it): %s'
                      % ', '.join('%d [%s]' % (u, ' '.join('sub_%08X' % a for a in blk[u][1].get('named') or []) or 'names none') for u in stk))
-    return '%s: %d unit(s) say `listing needed: yes` and are not read at full listing yet; %s; store the answers with --deep.' % (what, len(blk), '; '.join(parts))
+    return ('%s: %d unit(s) say `listing needed: yes` or name a function they did not read, and are not read at full listing yet; %s; store the answers with --deep.'
+            % (what, len(blk), '; '.join(parts)))
 
 
 # ---------------------------------------------------------------------------------------------------------------- selection
@@ -277,11 +295,16 @@ def functions(c, uid, latest, unit_of, biggest):
     """-> [(addr, why)] the functions of the unit's top-up sheet. unit_of(addr) -> unit or None; biggest(uid) -> addr or None"""
     # S112 main session: a function an earlier top-up of this unit already gave in full is not given again, and the cut / biggest fallback is for the
     # FIRST top-up only (music 12818's 2nd-4th rounds re-sent its biggest function sub_82AEC4D8 each time: a 141 KB sheet for one new function).
+    # S112 TOPUPNOTREAD: a function the reading says it did not read (and missing: does not name) is marked `named not read`; a reading that says
+    # `listing needed: no` gets only those (no cut / biggest fallback: it asked for no listing)
     given = issued_funcs(c).get(uid, [])
     nm = new_named(latest, given)
-    out = [(a, 'named in missing:') for a in nm]
-    if given:
+    flagged = latest.get('listing_needed', 1)
+    miss = set(named(latest.get('missing'))) if flagged else set()
+    out = [(a, 'named in missing:' if a in miss else 'named not read') for a in nm]
+    if given or not flagged:
         return out
+    nm = [a for a in nm if a in miss]
     if not any(unit_of(a) == uid for a in nm):
         cut = trimmed(c, uid, latest.get('when_'))
         out += [(a, 'cut on the earlier sheet') for a in cut if a not in nm]
@@ -293,8 +316,8 @@ def functions(c, uid, latest, unit_of, biggest):
 
 
 # ---------------------------------------------------------------------------------------------------------------- the sheet
-def compose(uid, latest, blocks):
-    """blocks [(addr, size, why, [lines])] -> the top-up sheet text"""
+def compose(uid, latest, blocks, others=None):
+    """blocks [(addr, size, why, [lines])] -> the top-up sheet text; others: qreadbound.elsewhere of the reading's names (listed after the earlier reading)"""
     out = [HEAD % uid]
     out.append('deep read (TOP-UP, the full q decomp of %d function(s): %s):' % (len(blocks), ', '.join('sub_%08X (%s)' % (a, why) for a, _s, why, _l in blocks)))
     for a, size, _why, lines in blocks:
@@ -305,7 +328,15 @@ def compose(uid, latest, blocks):
                % (qreadissued.CF_FACTS, uid, latest.get('when_') or '?', latest.get('batch') or '-', latest.get('model') or '?'))
     for k in ('purpose', 'confidence', 'system', 'because', 'missing'):
         out.append('  %s: %s' % (k, re.sub(r'\s+', ' ', str(latest.get(k) or '')).strip()))
-    return '\n'.join(out) + '\n'
+    import qreadbound
+    ln = qreadbound.sheet_line(others)
+    if ln:
+        out.append(ln)
+    import qcallgloss
+    import qsubthis
+    import qretgloss      # S112 RETGLOSS: what a constant-return callee returns and when
+    import qindexfold      # S112 INDEXFOLD: shifted indexed addresses folded (in_r3+8576 + 4*in_r4)
+    return qindexfold.fold(qcallgloss.gloss(qretgloss.annotate(qsubthis.annotate('\n'.join(out) + '\n'))))      # S112 ALLOCGLOSS: the allocator pair glossed; SUBTHIS: where a slot's this points
 
 
 class Index:
@@ -339,13 +370,15 @@ class Index:
 
 def write(c, sel, outdir, index=None, db=None, record=True):
     """sel [(unit, latest reading)] -> [(unit, bytes, [addr])]; sheets, batch.txt, batch_list_NN; the issue recorded (deep_issued, deep_issued_func, topup_issued)"""
+    import qreadbound
     index = index or Index()
     os.makedirs(outdir, exist_ok=True)
     res = []
+    deep = qreadbound.deep_units(c) if sel else set()
     for u, latest in sel:
         fs = functions(c, u, latest, index.unit_of, index.biggest)
         blocks = [(a, index.size(a), why, index.block(a)) for a, why in fs]
-        text = compose(u, latest, blocks)
+        text = compose(u, latest, blocks, qreadbound.elsewhere(open_names(latest, bound=False), u, deep))
         with open(os.path.join(outdir, '%d.txt' % u), 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(text)
         res.append((u, len(text.encode('utf-8')), [a for a, _w in fs]))
@@ -409,9 +442,15 @@ def main(argv):
             sel |= batch_units(c, [x for x in s.split(',') if x])
         blk = blocking(c, sel, stuck=True)
         todo = to_top_up(c, sel)
-        print('top-up: %d of %d selected units say `listing needed: yes` and are not read at full listing (%d open, %d pending: a top-up issued, unread; %d stuck)'
+        print('top-up: %d of %d selected units say `listing needed: yes` or name a function `(not read)`, and are not read at full listing (%d open, %d pending: a top-up issued, unread; %d stuck)'
               % (len(blk), len(sel), sum(1 for s, _r in blk.values() if s == 'open'), sum(1 for s, _r in blk.values() if s == 'pending'),
                  sum(1 for s, _r in blk.values() if s == 'stuck')))
+        import qreadbound
+        deep = qreadbound.deep_units(c)
+
+        def other(r, u):
+            e = qreadbound.elsewhere(open_names(r, bound=False), u, deep)
+            return ('  | other units: %s' % ' '.join('sub_%08X [%s]' % (a, 'read in %d' % n if k == 'read' else 'outer, unit %d' % n) for a, n, k in e)) if e else ''
         idx = None
         for u, (st, r) in sorted(blk.items()):
             if st == 'stuck':
@@ -419,14 +458,16 @@ def main(argv):
             if idx is None:
                 idx = Index()
             fs = functions(c, u, r, idx.unit_of, idx.biggest)
-            print('  unit %d  %s  (batch %s, %s)  functions: %s  | missing: %s' % (u, st, r.get('batch'), r.get('when_'), ' '.join('sub_%08X [%s]' % (x, w) for x, w in fs) or '-',
-                                                                             re.sub(r'\s+', ' ', r.get('missing') or '')[:160]))
+            print('  unit %d  %s  (batch %s, %s)  functions: %s  | missing: %s%s' % (u, st, r.get('batch'), r.get('when_'), ' '.join('sub_%08X [%s]' % (x, w) for x, w in fs) or '-',
+                                                                               re.sub(r'\s+', ' ', r.get('missing') or '')[:160], other(r, u)))
         stk = [(u, r) for u, (st, r) in sorted(blk.items()) if st == 'stuck']
         if stk:
             print('stuck (never re-issued: every function the reading names was already given in full by a top-up; for a settle probe): %d' % len(stk))
             for u, r in stk:
-                print('  unit %d  stuck  (batch %s, %s)  named: %s  | missing: %s' % (u, r.get('batch'), r.get('when_'), ' '.join('sub_%08X' % a for a in r.get('named') or []) or '-',
-                                                                                  re.sub(r'\s+', ' ', r.get('missing') or '')[:160]))
+                print('  unit %d  stuck  (batch %s, %s)  named: %s  | missing: %s%s' % (u, r.get('batch'), r.get('when_'), ' '.join('sub_%08X' % a for a in r.get('named') or []) or '-',
+                                                                                    re.sub(r'\s+', ' ', r.get('missing') or '')[:160], other(r, u)))
+        for ln in qreadbound.report(c, sel, deep):
+            print(ln)
         if not outs:
             print('top-up: no --out: nothing written')
             return 0

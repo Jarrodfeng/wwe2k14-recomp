@@ -15,7 +15,8 @@
 namespace rdr {
 
 struct RendererOptions {
-  int validation = 0;             // 0 off; 1 core + synchronisation; 2 also best practices
+  int validation = 0;             // 0 off; 1 core + synchronisation; 2 also best practices (the synchronisation part does NOT see shader accesses unless validation_shader_accesses)
+  bool validation_shader_accesses = false;   // S112 RCOMPUTE review: synchronisation validation also sees the shaders' descriptor accesses (device.h DeviceOptions); offline units only (tools\renderer\compute_unit.cpp)
   int gpu_index = -1;
   bool instrument_stats = false;  // S102 G10 (review F11): rplay --draw-census 2 only: the device enables pipelineStatisticsQuery; the game never sets it
   NativeWindow window;            // window.window null: headless
@@ -27,7 +28,6 @@ struct RendererOptions {
   std::string streamline_dir;
   bool present_sgsr = false;      // settings parity S10a: an upscaling present through SGSR 1 (rdr_present_sgsr.frag), else bilinear
   float sgsr_sharpness = 2.0f;    // SGSR's edge sharpness (the reference default)
-  bool light_cube_compute = false;    // S102 L1b review F2: the start-time value of wwe2k14_rdr_prelight_compute: the light cubes' compute pipelines are made at startup (compute_supported() is true only then)
   bool multiview = false;             // S102 C1 review F2: the start-time value of wwe2k14_rdr_prelight_layered (DeviceOptions::multiview)
   bool robust_buffers = false;  // S102 D1 (--wwe2k14_rdr_robust_buffers, StartOnly): the device enables robustBufferAccess (DeviceOptions::robust_buffers)
   bool exclusive_fullscreen = false;  // S102 G2b (--wwe2k14_rdr_exclusive_fullscreen, StartOnly, Windows): the window swapchain asks for VK_EXT_full_screen_exclusive at the panel's own mode (exclusive_policy.h)
@@ -82,6 +82,18 @@ bool VertexFormatIsInteger(uint16_t vk_format);
 // S102 lane KO: NoPasses (test only, wwe2k14_rdr_ko_draw_none): no pass and no copy is recorded, uploads and the present still run.
 enum class RenderMode : uint8_t { Full, PersistentOnly, DisplayOnly, NoPasses };
 
+// S112 MOVIEYUV: a movie frame's decoded planes (8 bits each: Y, the blue difference Cb and the red difference Cr at half size both ways, an optional alpha plane at full size)
+// and the conversion's three rows (a, b, c, offset) over (Y, Cb, Cr) read as 0..1. UpdateImageYuv stages the planes as they are and turns them to RGBA on the GPU (rdr_yuv_rgba.comp)
+// into a live, unscaled, 1-level RGBA8 image of exactly w x h; the bytes equal the CPU reference's (src\renderer_scene\yuv_rgba.h YuvaToRgba).
+struct YuvImageSource {
+  uint32_t w = 0, h = 0;
+  const uint8_t* y = nullptr;  uint32_t y_pitch = 0;    // bytes per row (>= w)
+  const uint8_t* cb = nullptr; uint32_t cb_pitch = 0;   // (w + 1) / 2 x (h + 1) / 2
+  const uint8_t* cr = nullptr; uint32_t cr_pitch = 0;
+  const uint8_t* a = nullptr;  uint32_t a_pitch = 0;    // optional: null = opaque
+  float matrix[3][4] = {};
+};
+
 class Renderer {
  public:
   static std::unique_ptr<Renderer> Create(const RendererOptions& options, std::string& error);
@@ -89,10 +101,16 @@ class Renderer {
 
   ImageId CreateImage(const ImageDesc& desc);
   // `data` is tightly packed for that mip and layer, in the image's own format.
-  void UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const void* data, size_t bytes);
+  // S112 LMPAGE: with `rects` (rect_count > 0) only those parts of the level are written and the rest is KEPT; `data` then holds the rects' texels one rect after another, each tightly packed
+  // (bytes = the sum of width x height x the texel size). Plain-format, unscaled colour images only (refused with a Problem line otherwise); the rects lie inside the level and do not overlap.
+  void UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const void* data, size_t bytes, const Rect* rects = nullptr, uint32_t rect_count = 0);
+  // S112 MOVIEYUV: a movie frame as its planes (YuvImageSource above); any thread, like UpdateImage. Returns the bytes staged (0 = refused, a Problem line names why).
+  size_t UpdateImageYuv(ImageId image, const YuvImageSource& source);
   void DestroyImage(ImageId image);
 
-  BufferId CreateBuffer(size_t bytes, const void* initial);
+  // S112 RCOMPUTE: `usage` = kBufUsageStorage / kBufUsageIndirect bits (api.h): a ComputeOp may bind it / a DrawOp::indirect may name it. Such a buffer is TRACKED (the renderer puts
+  // the barrier between a compute write and the next read) and stays vertex / index usable. 0 = the plain vertex / index buffer, as before.
+  BufferId CreateBuffer(size_t bytes, const void* initial, uint8_t usage = 0);
   // S103 PVR: `producer` only labels the copy in the [rdr][gpu][uploads] line (0 other, 1 posed model vertices, 2 cloth / CPU-skinned pieces; rdr::BufferProducer).
   void UpdateBuffer(BufferId buffer, size_t offset, const void* data, size_t bytes, uint8_t producer = 0);
   void DestroyBuffer(BufferId buffer);
@@ -109,6 +127,14 @@ class Renderer {
 
   uint16_t AddProgram(const ProgramDesc& desc);
   uint16_t AddVertexLayout(const VertexLayoutDesc& desc);
+  // S112 RCOMPUTE (renderer_parts\compute_buffers.inc): a compute program for ComputeOp::program, from SPIR-V whose set 0 follows the ONE compute layout (api.h ComputeOp). Any thread;
+  // made at once; the same SPIR-V words again return the same id (S112 CROWDSKIN2: one table slot per program, however often it is asked for). kNoComputeProgram (logged) when the
+  // device's queue cannot dispatch or the table (compute_ops.h kMaxComputePrograms) is full.
+  uint16_t CreateComputeProgram(const uint32_t* spirv, size_t bytes);
+  // S112 BCASTCGPU (tests only: rplay --bcastc-selftest): a BC1 / BC2 / BC3 level (`bytes` of blocks, w x h texels) staged for the GPU transcode exactly as an ASTC image's level is
+  // (UpdateImage), but the next Render copies its ASTC 4x4 blocks into `out` (CreateHostBuffer, at least ConvertedBytes(w, h)) instead of an image; read it after the Render and WaitIdle.
+  // `plant` 1 = the shader's planted twin (weights in reversed texel order). False (nothing staged) when the transcode cannot run here (no compute queue, or its program or tables failed).
+  bool StageBcAstcForTest(Format format, const void* data, size_t bytes, uint32_t w, uint32_t h, BufferId out, int plant = 0);
 
   void RenderFrame(const Frame& frame, RenderMode mode = RenderMode::Full);
 
@@ -143,13 +169,18 @@ class Renderer {
   bool multiview_supported() const;
   // S102 C1 (review of G14): the format can be rendered to AND sampled on this device (a light cube is given target usage only then: the strip it replaces was a target of this format).
   bool ColourTargetable(Format format) const;
-  // S102 L1b (light_cubes.h): the frame's queue can run a compute dispatch (false under rdr::g_force_no_compute), and the format can be written by a compute shader AND sampled (8-bit RGBA only).
+  // S102 L1b (light_cubes.h): the frame's queue can run a compute dispatch (false under rdr::g_force_no_compute). S112 RCOMPUTE2: a caller's programs come from CreateComputeProgram,
+  // which says when one cannot be made. StorageTargetable: the format can be written by a compute shader AND sampled (8-bit RGBA only: the light cubes' rule).
   bool compute_supported() const;
+  // S112 RCOMPUTE2 review: the keyed compute steps recorded so far (ComputeOp::content_key: a keyed step whose images already hold its key is not recorded). Any thread.
+  uint64_t KeyedComputeRecords() const;
   // S103 PS1 (offline tools only; the game never calls it): the raw Vulkan handles (dispatchable, so plain pointers), for a tool that runs a compute pass of its own on the renderer's device and
   // queue while the renderer is idle (call WaitIdle first): frame_rig's picture compare, tools\scene\rig_metrics_gpu.h. No state is read or changed.
   struct RawVk { void* instance = nullptr; void* physical = nullptr; void* device = nullptr; void* queue = nullptr; uint32_t queue_family = 0; };
   RawVk RawVulkan() const;
   bool StorageTargetable(Format format) const;
+  // S112 RCOMPUTE2: CreateImage's own format test for `usage` (sampled, plus target / storage as asked), asked before making an image (the light cubes' direction table, RGBA32F storage).
+  bool FormatUsable(Format format, uint8_t usage) const;
   // S101 lane22: the GPU time of the last rendered frame's command buffer in ns (top to bottom of pipe), waiting for it if need be; 0 when
   // gpu_timestamps is off, the queue has no valid timestamp bits, or no frame was rendered.
   uint64_t LastGpuNs();

@@ -52,7 +52,7 @@ def seats_jobs():
     import seats_selftest as ss
     lists = [('seats_unit', 'seats_core.h', ss.PLANTS), ('alias_unit', 'seat_alias_core.h', ss.ALIAS_PLANTS),
              ('alias_unit', 'seat_card.h', ss.CARD_PLANTS), ('alias_unit', 'seat_bind_core.h', ss.REFFORM_PLANTS),
-             ('alias_plan_unit', 'seat_alias_plan.h', ss.PLAN_PLANTS)]
+             ('alias_plan_unit', 'seat_alias_plan.h', ss.PLAN_PLANTS), ('ev_prep_unit', 'seat_ev_prep.h', ss.PREP_PLANTS)]
     by_unit = {}
     for unit, hdr, plants in lists:
         by_unit.setdefault(unit, []).append((hdr, plants))

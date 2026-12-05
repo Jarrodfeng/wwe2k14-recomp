@@ -1,4 +1,5 @@
-// S103 MBC review 3: the prop caster cache (LiveMapsHook::prop_casters_) is keyed by front-end model id, and ids are never reused, so entries of finished entrances / matches would pile up (a GPU vertex + index buffer each).
+// S103 MBC review 3: the prop caster cache (LiveMapsHook::prop_casters_) is keyed by front-end model id; an entry no frame asks for would pile up (a GPU vertex + index buffer each). S112 RELEASEFULL:
+// a released id is reused by the front-end and dropped from the cache at its release (ModelCache::ReleaseRetired -> LiveMapsHook::ForgetAsset); this age rule bounds the entries still live.
 // Rule: an entry not used for more than `max_age` frames is retired and erased. Pure (the unit tools\weapons\mapb_test.cpp runs the same code on a mock entry type). No game or SDK includes.
 #pragma once
 #include <cstdint>

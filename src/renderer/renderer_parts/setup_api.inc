@@ -6,6 +6,7 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
   scale = opts.render_scale;
   DeviceOptions device_options;
   device_options.validation = opts.validation;
+  device_options.validation_shader_accesses = opts.validation_shader_accesses;   // S112 RCOMPUTE review
   windowed = opts.window.window != nullptr;
   device_options.windowed = windowed;
   device_options.gpu_index = opts.gpu_index;
@@ -31,8 +32,13 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
   {
     // S102 U1: said once, because the missing BC formats are the cause of the Mali-G615 black title card (docs\renderer\TITLE_CARD_MALI.md).
     const bool native = device.FormatHas(VK_FORMAT_BC3_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
-    Log("[rdr] block-compressed textures (BC1-BC5): %s; bc_decode %u -> %s", native ? "the device samples them" : "the device CANNOT sample them", unsigned(bc_mode),
-        bc_mode == 2 ? "decoded on the CPU always (diagnosis)" : (bc_mode == 1 && !native) ? "decoded on the CPU at upload" : (!native ? "REFUSED (off: the v0.3.2 behaviour)" : "sampled as they are"));
+    // S112 BCASTC: where the device samples ASTC 4x4 (with linear filtering, like the RGBA8 it replaces), BC1 / BC2 / BC3 are made in ASTC 4x4. S112 BCASTCGPU: transcoded on the
+    // GPU (bc_astc_gpu.inc), so the frame's queue must dispatch too (Renderer::Create clears it again when the program cannot be made).
+    bc_astc = device.caps().astc_ldr && device.caps().compute && device.FormatHas(VK_FORMAT_ASTC_4x4_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+    const bool decoding = bc_mode == 2 || (bc_mode == 1 && !native);
+    Log("[rdr] block-compressed textures (BC1-BC5): %s; bc_decode %u -> %s%s", native ? "the device samples them" : "the device CANNOT sample them", unsigned(bc_mode),
+        bc_mode == 2 ? "decoded on the CPU always (diagnosis)" : (bc_mode == 1 && !native) ? "decoded on the CPU at upload" : (!native ? "REFUSED (off: the v0.3.2 behaviour)" : "sampled as they are"),
+        !decoding ? "" : bc_astc ? " (BC1-BC3 as ASTC 4x4, BC4 / BC5 as R8 / RG8)" : " (as RGBA8 / R8 / RG8: the device samples no ASTC 4x4 either)");
   }
   for (uint32_t f = 1; f < uint32_t(Format::Count); ++f) {
     const VkFormat format = ToVk(Format(f), device.caps());
@@ -61,12 +67,13 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
   }
   vkBindBufferMemory(dev, ring, ring_memory.memory, ring_memory.offset);
 
-  // One universal layout: set 0 the two constant blocks, set 1 the textures.
-  VkDescriptorSetLayoutBinding constant_bindings[2] = {};
+  // One universal layout: set 0 the three constant blocks, set 1 the textures.
+  VkDescriptorSetLayoutBinding constant_bindings[3] = {};
   constant_bindings[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
   constant_bindings[1] = {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};  // S10b: velocity draws read the previous tick's vertex constants here
+  constant_bindings[2] = {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};  // S112 CAMBLOCK-A: the draw's view camera block (DrawOp::cam_constants)
   VkDescriptorSetLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-  layout_info.bindingCount = 2;
+  layout_info.bindingCount = 3;
   layout_info.pBindings = constant_bindings;
   vkCreateDescriptorSetLayout(dev, &layout_info, nullptr, &constants_layout);
   // Every texture slot is its own binding (binding = slot), so a shader declares each one as the kind it samples and nothing aliases.
@@ -85,7 +92,7 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
   pipeline_layout_info.pPushConstantRanges = &system_constants;
   vkCreatePipelineLayout(dev, &pipeline_layout_info, nullptr, &pipeline_layout);
 
-  VkDescriptorPoolSize constant_size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2};
+  VkDescriptorPoolSize constant_size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 3};
   VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
   pool_info.maxSets = 1;
   pool_info.poolSizeCount = 1;
@@ -96,9 +103,9 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
   set_alloc.descriptorSetCount = 1;
   set_alloc.pSetLayouts = &constants_layout;
   vkAllocateDescriptorSets(dev, &set_alloc, &constants_set);
-  VkDescriptorBufferInfo buffer_infos[2] = {{ring, 0, kConstantRange}, {ring, 0, kConstantRange}};
-  VkWriteDescriptorSet writes[2] = {};
-  for (uint32_t i = 0; i < 2; ++i) {
+  VkDescriptorBufferInfo buffer_infos[3] = {{ring, 0, kConstantRange}, {ring, 0, kConstantRange}, {ring, 0, kConstantRange}};
+  VkWriteDescriptorSet writes[3] = {};
+  for (uint32_t i = 0; i < 3; ++i) {
     writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[i].dstSet = constants_set;
     writes[i].dstBinding = i;
@@ -106,7 +113,7 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
     writes[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     writes[i].pBufferInfo = &buffer_infos[i];
   }
-  vkUpdateDescriptorSets(dev, 2, writes, 0, nullptr);
+  vkUpdateDescriptorSets(dev, 3, writes, 0, nullptr);
 
   std::vector<uint8_t> cache_blob;  // lane 276: the driver's cache from the last session (header-checked), else empty
   StoreInit(opts, cache_blob);
@@ -174,7 +181,8 @@ void Renderer::Impl::Shutdown() {
   vkDeviceWaitIdle(dev);
   for (FrameSlot& s : slots) CollectGpuTime(s);  // lane 269: the last frames
   LogGpuWindow("last window");
-  Log("[rdr][render] bc decoded %llu images, %.1f MB in all (%llu levels) at shutdown", (unsigned long long)bc_images.load(), double(bc_decoded_bytes.load()) / 1048576.0, (unsigned long long)bc_decoded_levels.load());  // S102 U1
+  Log("[rdr][render] bc decoded %llu images, %.1f MB in all (%llu levels) at shutdown; %llu of them as ASTC 4x4 (%.1f MB)", (unsigned long long)bc_images.load(), double(bc_decoded_bytes.load()) / 1048576.0,
+      (unsigned long long)bc_decoded_levels.load(), (unsigned long long)bc_astc_images.load(), double(bc_astc_bytes.load()) / 1048576.0);  // S102 U1, S112 BCASTC
   StoreSave(true);  // lane 276 (joins the save worker first)
   StoreJoin();
   StoreSummary("at shutdown");
@@ -242,15 +250,9 @@ void Renderer::Impl::Shutdown() {
     for (const ImageUpload& upload : batch.images) vkDestroyBuffer(dev, upload.staging, nullptr);
     for (const BufferUpload& upload : batch.buffers) vkDestroyBuffer(dev, upload.staging, nullptr);
   }
-  if (lc_pipeline) vkDestroyPipeline(dev, lc_pipeline, nullptr);   // S102 L1b
-  if (lc_state == 1) Log("[rdr][light_cubes] the direction table was made %llu time(s) in this run", static_cast<unsigned long long>(lc_table_builds));   // S102 L1b review F7
-  if (lc_dirs_pipeline) vkDestroyPipeline(dev, lc_dirs_pipeline, nullptr);
-  if (lc_dirs_pipeline_swap) vkDestroyPipeline(dev, lc_dirs_pipeline_swap, nullptr);
-  if (lc_module) vkDestroyShaderModule(dev, lc_module, nullptr);
-  if (lc_dirs_module) vkDestroyShaderModule(dev, lc_dirs_module, nullptr);
-  if (lc_pool) vkDestroyDescriptorPool(dev, lc_pool, nullptr);
-  if (lc_layout) vkDestroyPipelineLayout(dev, lc_layout, nullptr);
-  if (lc_set_layout) vkDestroyDescriptorSetLayout(dev, lc_set_layout, nullptr);
+  YuvShutdown();   // S112 MOVIEYUV
+  BcAstcShutdown();   // S112 BCASTCGPU
+  ComputeShutdown(dev);   // S112 RCOMPUTE
   vkDestroyBuffer(dev, ring, nullptr);
   vkDestroyPipelineCache(dev, pipeline_cache, nullptr);
   vkDestroyDescriptorPool(dev, constants_pool, nullptr);
@@ -325,7 +327,11 @@ std::unique_ptr<Renderer> Renderer::Create(const RendererOptions& options, std::
   overlay.fragment_bytes = sizeof(kSpv_rdr_overlay_frag);
   renderer->impl_->overlay_program = renderer->AddProgram(overlay);
   renderer->impl_->self = renderer.get();  // S10b
-  if (options.light_cube_compute && renderer->impl_->device.caps().compute) renderer->impl_->LightCubesInit();   // S102 L1b review F2: at startup, not at the first dispatch
+  if (renderer->impl_->device.caps().compute) renderer->impl_->YuvInit();   // S112 MOVIEYUV review: the movie conversion's program at startup, not at the first tron's frame
+  if (renderer->impl_->bc_astc && !renderer->impl_->BcAstcInit()) {   // S112 BCASTCGPU: the transcode's program and tables at startup; without them BC1-BC3 decode to RGBA8 (no CPU encode)
+    renderer->impl_->bc_astc = false;
+    Log("[rdr][bc_astc] the GPU transcode could not be made (compute program or tables): BC1-BC3 textures decode to RGBA8 on the CPU instead");
+  }
   ProgramDesc dlss_motion;  // S10b: DLSS's motion vectors
   dlss_motion.name = "rdr_dlss_motion";
   dlss_motion.vertex_spirv = kSpv_rdr_fullscreen_vert;
@@ -387,13 +393,21 @@ void Renderer::SetOverlay(std::shared_ptr<const OverlayList> list) { impl_->over
 ImageId Renderer::dlss_output() const { return impl_->dlss_count ? impl_->dlss_out : kNoImage; }
 bool Renderer::dlss_in_last_present() const { return impl_->dlss_count && impl_->dlss_had_history; }
 bool Renderer::ColourTargetable(Format format) const { return impl_->device.FormatHas(ToVk(format, impl_->device.caps()), VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT); }   // S102 C1
-bool Renderer::compute_supported() const { return impl_->device.caps().compute && impl_->lc_state == 1 && !g_force_no_compute.load(std::memory_order_relaxed); }   // review F2: true only once the pipelines exist   // S102 L1b
+bool Renderer::compute_supported() const { return impl_->device.caps().compute && !g_force_no_compute.load(std::memory_order_relaxed); }   // S102 L1b (S112 RCOMPUTE2: the light cubes' programs are the binder's, from CreateComputeProgram)
+uint64_t Renderer::KeyedComputeRecords() const { return impl_->cp_keyed_records.load(std::memory_order_relaxed); }   // S112 RCOMPUTE2 review
 Renderer::RawVk Renderer::RawVulkan() const {   // S103 PS1 (tools only): see renderer.h
   const Device& d = impl_->device;
   return RawVk{d.instance(), d.physical(), d.device(), d.queue(), d.queue_family()};
 }
 bool Renderer::StorageTargetable(Format format) const {   // S102 L1b: the format a compute shader can write AND the readers sample: only 8-bit RGBA (storage support is core for it; BGRA is optional and declined)
   return format == Format::RGBA8 && impl_->device.FormatHas(ToVk(format, impl_->device.caps()), VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+}
+bool Renderer::FormatUsable(Format format, uint8_t usage) const {   // S112 RCOMPUTE2: CreateImage's test (sampled, plus target / storage as `usage` asks), before an image is made
+  VkFormatFeatureFlags needs = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+  if (usage & kUsageTarget) needs |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+  if (usage & kUsageStorage) needs |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+  const VkFormat vk = ToVk(format, impl_->device.caps());
+  return vk != VK_FORMAT_UNDEFINED && impl_->device.FormatHas(vk, needs);
 }
 bool Renderer::multiview_supported() const { return impl_->device.caps().multiview && !g_force_no_multiview.load(std::memory_order_relaxed); }   // S102 C1
 
@@ -419,8 +433,12 @@ ImageId Renderer::CreateImage(const ImageDesc& desc) {
     const VkFormat native = ToVk(desc.format, im.device.caps());
     if (im.bc_mode == 2 || !im.device.FormatHas(native, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
       entry.decode_from = desc.format;
-      entry.desc.format = bc::Substitute(desc.format);
+      // S112 BCASTC: BC1 / BC2 / BC3 in ASTC 4x4 where the device samples it (8 bits a texel), transcoded on the GPU (S112 BCASTCGPU, bc_astc_gpu.inc). RGBA8 only on a device with
+      // neither BC nor ASTC, or no compute queue (no family in docs\research\gpu_matrix_s93.md: the PC's pretend phone, and bc_decode 2 on a PC); BC4 / BC5 stay R8 / RG8.
+      const bool astc = im.bc_astc && bc::astc::Convertible(desc.format);
+      entry.desc.format = astc ? Format::ASTC_4x4 : bc::Substitute(desc.format);
       im.bc_images.fetch_add(1, std::memory_order_relaxed);
+      if (astc) im.bc_astc_images.fetch_add(1, std::memory_order_relaxed);
     }
   }
   entry.format = ToVk(entry.desc.format, im.device.caps());
@@ -489,25 +507,68 @@ ImageId Renderer::CreateImage(const ImageDesc& desc) {
   entry.copy_dest = false;
   entry.carries_state = false;
   entry.ever_read = false;
+  entry.content_key = 0;   // S112 RCOMPUTE2 review (a recycled id holds no key)
   entry.live = true;
   {
     std::lock_guard<std::mutex> lock(im.upload_mutex);
     im.new_images.push_back(ImageId(id));
   }
+  rdr::g_images_made_total.fetch_add(1, std::memory_order_relaxed);   // S112 ENDFREEZE review: the slow-frame line's "made by our renderer" (overlay.h)
   return ImageId(id);
 }
 
-void Renderer::UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const void* data, size_t bytes) {
+void Renderer::UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const void* data, size_t bytes, const Rect* rects, uint32_t rect_count) {
   Impl& im = *impl_;
   // S102 U1: a decoded BC image takes its level as the game's blocks and stages the plain texels, decoded straight into the staging memory (bc_decode.h).
   Format decode_from = Format::Undefined;
   uint32_t dec_w = 0, dec_h = 0;
   size_t src_bytes = bytes;
+  bool to_astc = false;   // S112 BCASTC: the image was made in ASTC 4x4. S112 BCASTCGPU: the level is staged as the game's BC blocks and transcoded on the GPU (bc_astc_gpu.inc RecordBcAstc)
+  uint32_t bc_have = 0;   // S112 BCASTCGPU: the whole BC blocks the source holds (fewer than the level's: the rest become transparent black, as the CPU encoder made them)
   if (image != kNoImage && im.images[image].decode_from != Format::Undefined) {
     const ImageEntry& e = im.images[image];
     decode_from = e.decode_from;
     dec_w = std::max(1u, uint32_t(e.desc.width) >> mip), dec_h = std::max(1u, uint32_t(e.desc.height) >> mip);
-    bytes = bc::DecodedBytes(decode_from, dec_w, dec_h);
+    to_astc = e.desc.format == Format::ASTC_4x4;
+    if (to_astc) {   // the blocks as they are (at least one block's room: a staging buffer is never empty)
+      bc_have = uint32_t(std::min(src_bytes, bc::EncodedBytes(decode_from, dec_w, dec_h)) / bc::BlockBytes(decode_from));
+      bytes = std::max<size_t>(16, size_t(bc_have) * bc::BlockBytes(decode_from));
+    } else {
+      bytes = bc::DecodedBytes(decode_from, dec_w, dec_h);
+    }
+  }
+  // S112 LMPAGE (docs\research\s112\LMPAGE.md): rects = parts of the level written in place; the rest of the image is kept (ApplyUploads' change to copy-destination does not discard for them).
+  // One copy region per rect, the staged bytes one rect after another. Refused (nothing staged, a Problem line) for a block-compressed / decoded, depth or scaled image, a rect outside the level, or
+  // bytes that are not a whole number of texels.
+  std::vector<VkBufferImageCopy> parts;
+  if (rect_count) {
+    bool ok = image != kNoImage && rects && decode_from == Format::Undefined;
+    uint32_t lw = 0, lh = 0;
+    if (ok) {
+      const ImageEntry& e = im.images[image];
+      lw = std::max(1u, uint32_t(e.desc.width) >> mip), lh = std::max(1u, uint32_t(e.desc.height) >> mip);
+      ok = !e.depth && e.width == uint32_t(e.desc.width) && e.height == uint32_t(e.desc.height);
+    }
+    uint64_t texels = 0;
+    for (uint32_t i = 0; ok && i < rect_count; ++i) texels += uint64_t(rects[i].width) * rects[i].height;
+    const uint64_t texel = texels ? uint64_t(bytes) / texels : 0;
+    ok = ok && texel > 0 && texel * texels == uint64_t(bytes);
+    VkDeviceSize at = 0;
+    for (uint32_t i = 0; ok && i < rect_count; ++i) {
+      const Rect& r = rects[i];
+      ok = r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0 && uint64_t(r.x) + r.width <= lw && uint64_t(r.y) + r.height <= lh;
+      VkBufferImageCopy c{};
+      c.bufferOffset = at;
+      c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1};
+      c.imageOffset = {r.x, r.y, 0};
+      c.imageExtent = {r.width, r.height, 1};
+      parts.push_back(c);
+      at += VkDeviceSize(texel) * r.width * r.height;
+    }
+    if (!ok) {
+      Problem("image_rects_refused", "image %u mip %u: %u rect(s), %zu bytes: not a plain unscaled colour image, a rect outside the level, or not whole texels", unsigned(image), mip, rect_count, bytes);
+      return;
+    }
   }
   im.WaitForStagingRoom();
   VkDevice dev = im.device.device();
@@ -538,11 +599,26 @@ void Renderer::UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const vo
   if (pool_class) rdr::LeanAdd(rdr::kLcStageMiss);
   }
   upload.pool_class = uint8_t(pool_class);
+  upload.rects = std::move(parts);   // S112 LMPAGE
   if (decode_from != Format::Undefined) {
-    if (!bc::Decode(decode_from, static_cast<const uint8_t*>(data), src_bytes, dec_w, dec_h, static_cast<uint8_t*>(upload.memory.mapped)))
+    uint8_t* const staged = static_cast<uint8_t*>(upload.memory.mapped);
+    const size_t level_bytes = to_astc ? bc::astc::ConvertedBytes(dec_w, dec_h) : bytes;   // what lands in the image
+    bool complete = true;
+    if (to_astc) {   // S112 BCASTCGPU: no per-block work here: ApplyUploads' RecordBcAstc transcodes the staged blocks on the GPU before the level's copy
+      if (bc_have) std::memcpy(staged, data, size_t(bc_have) * bc::BlockBytes(decode_from));
+      upload.bc_from = decode_from, upload.bc_blocks = uint32_t(level_bytes / 16), upload.bc_have = bc_have;
+      complete = bc_have >= upload.bc_blocks;
+    } else {
+      complete = bc::Decode(decode_from, static_cast<const uint8_t*>(data), src_bytes, dec_w, dec_h, staged);
+    }
+    if (!complete)
       Problem("bc_decode_short", "format %d level %u: %zu bytes of %zu", int(decode_from), mip, src_bytes, bc::EncodedBytes(decode_from, dec_w, dec_h));
-    if (im.bc_decoded_levels.fetch_add(1, std::memory_order_relaxed) == 0) Log("[rdr] bc: the first block-compressed level decoded on the CPU (%ux%u, format %d)", dec_w, dec_h, int(decode_from));
-    im.bc_decoded_bytes.fetch_add(bytes, std::memory_order_relaxed);
+    if (im.bc_decoded_levels.fetch_add(1, std::memory_order_relaxed) == 0) {
+      if (to_astc) Log("[rdr] bc: the first block-compressed level staged for the GPU transcode to ASTC 4x4 (%ux%u, format %d)", dec_w, dec_h, int(decode_from));
+      else Log("[rdr] bc: the first block-compressed level decoded on the CPU (%ux%u, format %d)", dec_w, dec_h, int(decode_from));
+    }
+    im.bc_decoded_bytes.fetch_add(level_bytes, std::memory_order_relaxed);
+    if (to_astc) im.bc_astc_bytes.fetch_add(level_bytes, std::memory_order_relaxed);
   } else {
     std::memcpy(upload.memory.mapped, data, bytes);
   }

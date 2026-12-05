@@ -1,0 +1,12 @@
+name = "exam"
+module = "qexam"
+errors = ["qexam.ExamError"]
+
+[[usage]]
+text = '''  exam make NAME --system PREFIX --n N [--seed S] | seal NAME FILE | lock NAME [--dir P] | ask NAME | answer NAME FILE | grade NAME [--failed FILE] | reask NAME
+                               the sealed exam of the mapping definition of done: code-only sheets for a writer who never sees the library, keys
+                               sealed, answers from the library alone (WWE_Q_LIBRARY_ONLY=1 / the lock window: q refuses code verbs, tools/q/qlibonly.py),
+                               graded mechanically; a failed question names its unit + function (tools/q/qexam.py)'''
+
+[[route]]
+text = '''- does the library know a system (the sealed exam: code-written questions, library-only answers, graded by tool): exam make|seal|ask|answer|grade NAME'''

@@ -20,6 +20,8 @@ PLANTS = {
     'arena_ignored': 'bind.arena_table',   # S111 TRONKEY: the latch never hands the binding the arena (a created arena keeps the shipped key -> channel table)
     'tron_by_key': 'screens.tron_by_channel',   # S111 TRONLIVE: "a tron plays" from the shipped keys 804 / 807 instead of the tron's channel
     'look_by_remap': 'screens.look_phase',   # S112 STAGEBLACK: the screens' look from the light remap (set 500 left by the entrance) instead of the match phase word
+    'titan_unread': 'screens.paused_movie_holds',   # S112 FREEZETRON: the latch never reads the game's titan state (the walls take the grab on the freeze frame)
+    'titan_ignored': 'screens.released_movie_grab',   # S112 FREEZETRON: every bound channel counts as shown whatever its titan state (a released movie keeps its row)
 }
 
 
@@ -78,6 +80,7 @@ def main():
         ('src/renderer_scene/rf_screens.cpp', 'holes += 1', "N1: a look whose screen set is missing while the other look's exists is a hole, never open"),
         ('src/scene_live/stage_fx_contrib.h', 's800_required_tron', 'N4: the census counts 800 required because a tron is live'),
         ('src/renderer_scene/rf_screens.cpp', 'IdleNow(', 'S110 MINITRON: a shown screen with no sized row is idle at once (the grab in a match), no frame debounce'),
+        ('src/scene_live/screen_planes_glue.h', 'titan_read = &ReadBase', "S112 FREEZETRON: the latch rows read the game's titan state (sub_8276A928's test), not the flush age"),
     ]
     for rel, needle, what in need:
         if needle not in text(rel):

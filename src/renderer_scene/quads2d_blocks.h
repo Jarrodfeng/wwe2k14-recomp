@@ -12,6 +12,7 @@
 #include "quads2d_corner.h"
 #include "quads2d_plants.h"
 #include "rows_quad2d.h"
+#include "yuv_rgba.h"   // S112 R100MOVIE: rf::c::kMovieMatrix, the one movie matrix
 
 namespace rdr_scene::q2d {
 
@@ -42,9 +43,8 @@ struct Blocks {
 
 
 
-// The game's own conversion, BT.601 limited range (the ySprite yuv shader, docs\renderer\effects\ySprite.md; the same numbers as MovieOurs, proven against the stream there): three rows over (Y, Cb, Cr),
-// each (a, b, c, offset). The green offset is the game's three constants summed.
-inline constexpr float kBt601[3][4] = {{1.164f, 0.0f, 1.596f, -0.87075f}, {1.164f, -0.391f, -0.813f, 0.52925f}, {1.164f, 2.018f, 0.0f, -1.08175f}};
+// The game's own conversion: the one movie matrix (rf::c::kMovieMatrix, yuv_rgba.h; the same rows MovieOurs uses), three rows over (Y, Cb, Cr), each (a, b, c, offset).
+inline constexpr const float (&kBt601)[3][4] = rf::c::kMovieMatrix;
 
 inline bool Finite(const float* f, int n) {
   for (int i = 0; i < n; ++i)

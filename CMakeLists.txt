@@ -48,6 +48,7 @@ set(WWE2K14_SOURCES
     src/dev_build.cpp  # S103 L33F: IsDevBuild() / VersionString() for every TU (it gets the WWE2K14_VERSION define below; no other TU does)
     src/blood_keep.cpp  # S108 EXEB-B1: GBF-1 (the blood-keeping game fix), a unit of its own so a change to it does not recompile main.cpp; both builds, Android too
     src/floor_blood_gen.cpp  # S111 BLOODMOD: the permanent blood mod's hook on the floor-splat pool's constructor (sub_82697888), a unit of its own; both builds, Android too
+    src/recorder_hiz_drop.cpp  # S112 RECSKIP: the recorder's unread state 360 (HiZ control bit 3) is not recorded or replayed, a unit of its own; its hook compiles in the stream-free build only, Android too
     src/job_dispatch_fix.cpp  # S108 EXEB-B1: --wwe2k14_job_reset_first (Session 71), a unit of its own; both builds, Android too
     src/start_settings.cpp  # S103 SPB: ApplyStartSettings, the settings both start paths apply (KEPT with and without the stream; tools/scene/start_parity_lint.py)
     # S101 lane 292 (the music picker's VIEW, docs/systems/music.md): the ImGui dialog, the owner-mode texture uploader and the Android touch hook; the cover + menu-font decoders (own STATIC stb_image like crowd_body.cpp). Same list for the phone.

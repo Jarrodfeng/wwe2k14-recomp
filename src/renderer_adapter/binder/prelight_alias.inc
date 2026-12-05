@@ -108,7 +108,7 @@
   bool pa_twin_available(int ps) { return PreLightTwin(ps) >= 0; }
   std::vector<uint8_t> pa_og_scratch_;
   // ---- S102 lane L1b (prelight_compute.h, docs/renderer/PRELIGHT_DIRECT.md section 9): the pre-light cubes written by ONE compute dispatch ------------------------------------------------------------------
-  // Switch: wwe2k14_rdr_prelight_compute (PerFrame; fview / rplay --prelight-compute), read in PreLightComputeBegin with the guest frame. A taken slot's 8 ops are not recorded (G4's mechanism); one DispatchOp, issued
+  // Switch: wwe2k14_rdr_prelight_compute (PerFrame; fview / rplay --prelight-compute), read in PreLightComputeBegin with the guest frame. A taken slot's 8 ops are not recorded (G4's mechanism); one compute step (rdr::ComputeOp), issued
   // where the first taken slot began, writes all the taken cubes from the slots' own draw constants. The readers are untouched: they sample the cubes as they always did.
   prelight_compute::Planner pc_planner_;
   prelight_compute::Plan pc_plan_;
@@ -119,6 +119,33 @@
   std::unordered_set<uint32_t> pc_storage_ids_;     // capture image ids of light cubes made with storage usage
   std::unordered_set<uint64_t> pc_mesh_ok_;         // geometry keys of meshes the shader's model was checked against (checked once per key)
   std::vector<uint8_t> pc_vb_, pc_ib_, pc_og_scratch_;
+  // S112 RCOMPUTE2: the light cubes run on the renderer's one compute path (rdr::ComputeOp with storage images). The programs (the cubes, the direction table and its planted face-swapped
+  // twin) and the direction table (64x64 x 6 RGBA32F; review F7: written again only when the texel -> grid mapping K[15] of the first cube, or the planted face swap, changes: a keyed
+  // step, PreLightComputeDispatch) are the binder's, made at the first ask: before any image is given storage usage (images.inc) and before any slot is taken (PreLightComputeBegin), so
+  // a refusal is known before an op is dropped (review F2). The table is lasting: a later frame reads it, so its step runs once per game frame (the copies' rule). It goes with the binder.
+  int pc_ready_ = 0;   // 0 untried, 1 ready, 2 refused
+  uint16_t pc_prog_cubes_ = rdr::kNoComputeProgram, pc_prog_dirs_ = rdr::kNoComputeProgram, pc_prog_dirs_swap_ = rdr::kNoComputeProgram;
+  rdr::ImageId pc_table_ = rdr::kNoImage;
+  bool PreLightComputeReady() {
+    if (pc_ready_ != 0) return pc_ready_ == 1;
+    pc_ready_ = 2;
+    if (!renderer_.compute_supported() || rdr::g_light_cube_plant.load(std::memory_order_relaxed) == 3) return false;   // plant 3 (review F2): refused: every group must be declined, the cubes equal the stream's
+    if (!renderer_.FormatUsable(rdr::Format::RGBA32F, uint8_t(rdr::kUsageStorage | rdr::kUsageSampled))) return false;
+    pc_prog_cubes_ = renderer_.CreateComputeProgram(kSpv_rdr_light_cubes_comp, sizeof(kSpv_rdr_light_cubes_comp));
+    pc_prog_dirs_ = renderer_.CreateComputeProgram(kSpv_rdr_light_dirs_comp, sizeof(kSpv_rdr_light_dirs_comp));
+    pc_prog_dirs_swap_ = renderer_.CreateComputeProgram(kSpv_rdr_light_dirs_comp_swap, sizeof(kSpv_rdr_light_dirs_comp_swap));
+    if (pc_prog_cubes_ == rdr::kNoComputeProgram || pc_prog_dirs_ == rdr::kNoComputeProgram || pc_prog_dirs_swap_ == rdr::kNoComputeProgram) return false;
+    rdr::ImageDesc table;   // a cube-compatible image, so its sampled view is legal
+    table.width = table.height = uint16_t(rdr::kLightCubeSize), table.format = rdr::Format::RGBA32F, table.kind = rdr::ImageKind::Cube;
+    table.usage = uint8_t(rdr::kUsageStorage | rdr::kUsageSampled | rdr::kUsageLasting);
+    pc_table_ = renderer_.CreateImage(table);
+    if (pc_table_ == rdr::kNoImage) return false;
+    renderer_.SetImageClass(pc_table_, rdr::kGpuPrelight);   // the table's step counts in the pre-light row, as the cubes' does
+    pc_ready_ = 1;
+    rdr::Log("[rdr][light_cubes] compute programs %u / %u / %u and the direction table (image %u) made on the renderer's general compute", unsigned(pc_prog_cubes_), unsigned(pc_prog_dirs_),
+             unsigned(pc_prog_dirs_swap_), unsigned(pc_table_));
+    return true;
+  }
   template <class Source>
   void PreLightComputeBegin(const LoadedFrame& frame, const Source& capture, const BindStats& stats) {
     pc_on_ = false;
@@ -129,7 +156,7 @@
     prelight_compute::Ctx ctx;
     ctx.enabled = true;
     ctx.plan_ok = !(stats.isolate || velocity_mode_ || persist_only_bind || frame_part_open || prev_open || !frame.ops.count);
-    ctx.compute = renderer_.compute_supported();
+    ctx.compute = PreLightComputeReady();   // S112 RCOMPUTE2: the renderer dispatches AND the binder's programs and direction table are made (review F2: known before a slot is taken)
     ctx.guest_frame = frame.header.guest_frame;
     ctx.record = [this](uint32_t id) -> const ImageRecord* {
       const auto found = rec_index_.find(id);
@@ -194,20 +221,44 @@
     ++pc_planner_.census.plan_runs;
     pc_on_ = pc_plan_.count > 0;
   }
-  // The dispatch: the taken cubes (the renderer's images) and their constants, five blocks of PreLightK (kLightCubeVec4 vec4 each; unused blocks zero), pushed into the frame's constants (256-aligned).
+  // The dispatch: the taken cubes (the renderer's images, written whole) and their constants, five blocks of PreLightK (kLightCubeVec4 vec4 each; unused blocks zero), pushed into the
+  // frame's constants (256-aligned), as ONE rdr::ComputeOp of rdr_light_cubes.comp (S112 RCOMPUTE2: the renderer's general compute). Ahead of it, a step of rdr_light_dirs.comp that writes
+  // the direction table from the same constants, KEYED on cube 0's K[15] (the texel -> grid mapping) and the planted face swap (rdr::ComputeOp::content_key): the renderer records it only
+  // when the table does not hold that key from a step it RECORDED, so the table is made once and again only when K[15] or the plant changes (review F7), and a frame built but never
+  // recorded (frame_ring_full) cannot leave it stale (S112 RCOMPUTE2 review: the binder no longer keeps a "changed this frame" edge of its own).
   void PreLightComputeDispatch(const LoadedFrame& frame, rdr::FrameBuilder& builder) {
     (void)frame;
-    rdr::DispatchOp d{};
+    if (!PreLightComputeReady()) return;   // (never: Begin takes no slot unless it is ready)
+    rdr::ComputeOp op{};
     float blocks[rdr::kMaxLightCubes * rdr::kLightCubeVec4 * 4] = {};
+    uint32_t n = 0;
     for (size_t i = 0; i < pc_plan_.groups.size() && i < size_t(rdr::kMaxLightCubes); ++i) {
-      d.cube[i] = Map(pc_plan_.groups[i].cube);
+      op.images[n++] = rdr::ComputeImage{Map(pc_plan_.groups[i].cube), 2};
       std::memcpy(blocks + i * rdr::kLightCubeVec4 * 4, pc_plan_.groups[i].k, sizeof(pc_plan_.groups[i].k));
-      ++d.cube_count;
     }
-    d.constants = builder.PushConstants(blocks, sizeof(blocks));
-    builder.Dispatch(d);
+    if (!n) return;
+    for (uint32_t k = n; k < uint32_t(rdr::kMaxLightCubes); ++k) op.images[k] = op.images[n - 1];   // the shader's five cube bindings: past the cube count, the last cube again (every statically used binding is valid)
+    op.images[rdr::kMaxLightCubes] = rdr::ComputeImage{pc_table_, 0};   // binding 14: the direction table, read
+    op.image_count = uint8_t(rdr::kMaxLightCubes + 1);
+    op.program = pc_prog_cubes_;
+    op.constants = builder.PushConstants(blocks, sizeof(blocks));
+    op.groups[0] = op.groups[1] = rdr::kLightCubeSize / rdr::kLightCubeGroups, op.groups[2] = n * 6;
+    const uint8_t* k15 = reinterpret_cast<const uint8_t*>(blocks + 15 * 4);   // cube 0's K[15], its bits
+    const bool swap = rdr::g_light_cube_plant.load(std::memory_order_relaxed) == 2;   // plant 2: the face-swapped table (the cube hashes must differ)
+    uint64_t key = 1469598103934665603ull;   // the table's key: K[15]'s 16 bytes and the plant (FNV-1a, 64 bits; never 0, which is "unkeyed")
+    for (size_t b = 0; b < 4 * sizeof(float); ++b) key = (key ^ k15[b]) * 1099511628211ull;
+    key = ((key ^ (swap ? 2u : 1u)) * 1099511628211ull) | 1u;
+    rdr::ComputeOp dirs{};
+    dirs.program = swap ? pc_prog_dirs_swap_ : pc_prog_dirs_;
+    dirs.images[0] = rdr::ComputeImage{pc_table_, 2};
+    dirs.image_count = 1;
+    dirs.constants = op.constants;
+    dirs.content_key = key;
+    dirs.groups[0] = dirs.groups[1] = rdr::kLightCubeSize / rdr::kLightCubeGroups, dirs.groups[2] = 6;
+    builder.Compute(dirs);
+    builder.Compute(op);
     ++pc_planner_.census.dispatches;
-    pc_planner_.census.cubes_written += d.cube_count;
+    pc_planner_.census.cubes_written += n;
   }
   // ---- S102 lane C1 (prelight_layered.h, docs/renderer/PRELIGHT_DIRECT.md section 7): the pre-light strips' six copies gone ------------------------------------------------------------------------
   // Switch: wwe2k14_rdr_prelight_layered (PerFrame; fview / rplay --prelight-layered), read in PreLightBegin with the guest frame. A taken group = SetTargets(strip), one pre-light draw, six copies (strip tile j ->
@@ -576,7 +627,7 @@
       pa_window_ = 0;
     }
     if (pc_enabled_ && (++pc_window_ >= 600 || census_flush::Due(g_cf_pc))) {   // S102 L1b (common.md "every lever logs a live census line"; relaxed counters, text built here only)
-      rdr::Log("%s", pc_planner_.Report().c_str());
+      rdr::Log("%s", PreLightComputeReport().c_str());
       pc_window_ = 0;
     }
     if (pl_enabled_ && (++pl_window_ >= 600 || census_flush::Due(g_cf_pl))) {   // S102 C1 (common.md "every lever logs a live census line")

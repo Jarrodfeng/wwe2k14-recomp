@@ -361,6 +361,7 @@ inline void (*g_vdswap_hook)(uint64_t frame) = nullptr;
 inline void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped_void unk2, mapped_void unk3,
                            mapped_void unk4, mapped_u32 frontbuffer_ptr, mapped_u32 texture_format_ptr,
                            mapped_u32 color_space_ptr, mapped_u32 width, mapped_u32 height) {
+  const uint64_t hook_t0 = frame_split::NowNs();   // S112 ENDFREEZE: this hook's wall time before OnSwap (the det barrier below; off in a player build)
   // Session 15 (determinism): with det_frames (SDK patch 0010), every frame ends at a barrier: the other guest
   // threads and the command processor settle first, so the frame's state (and the per-frame hashes below) does not
   // depend on host timing.
@@ -373,7 +374,9 @@ inline void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped
   } else if (rex::det::Enabled()) {
     rex::det::FrameBarrier();
   }
+  frame_split::t_waits.hooks += frame_split::NowNs() - hook_t0;
   g_frame_stats.OnSwap();
+  frame_split::HookTimer hook_time;   // S112 ENDFREEZE: the rest of this hook (VdSwap_entry included) is the NEXT frame's: OnSwap has just taken this one
   FlightOnSwap(g_guest_frame);  // no-op unless --wwe2k14_flight_recorder (its forced-hang/crash tests run here)
   rex::perf::timeline::Record("vdswap", uint32_t(g_guest_frame.load()));
   g_input_script.OnFrame(g_guest_frame);

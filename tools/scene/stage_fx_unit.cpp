@@ -635,15 +635,16 @@ int main(int argc, char** argv) {
     noa.a = nullptr;
     Check(rf::c::YuvaToRgba(noa, o3) && o3[3] == 255 && o3[4 * 5 + 3] == 255, "yuv.opaque_without_alpha");
   }
-  {   // the feed: keyed by the screen key; screens 800 and 801 show the same decoded frame (content id 11): ONE conversion, shared; 802 shows another
+  {   // the feed: keyed by the screen key; screens 800 and 801 show the same decoded frame (content id 11): the same id, so the front end uploads it ONCE and the GPU converts it (S112 MOVIEYUV); 802 shows another
     FakePlanes src;
     rf::c::YuvScreenFeed feed(&src);
-    uint32_t w = 0, h = 0;
-    const uint8_t *r800 = nullptr, *r801 = nullptr, *r802 = nullptr;
-    const bool a = feed.Picture(800, 5, w, h, r800), b = feed.Picture(801, 5, w, h, r801), c = feed.Picture(802, 5, w, h, r802);
-    Check(a && b && c && w == 4 && h == 2 && r800 && r801 && r802, "feed.pictures", "a " + std::to_string(int(a)) + std::to_string(int(b)) + std::to_string(int(c)));
-    Check(feed.converted() == 2 && feed.shared() == 1 && r800 == r801 && r800 != r802, "feed.shared", "converted " + std::to_string(feed.converted()) + " shared " + std::to_string(feed.shared()));
-    Check(r800 && r802 && std::memcmp(r800, r802, 4 * 2 * 4) == 0, "feed.same_pixels");
+    rf::c::YuvPlanes p800, p801, p802;
+    uint64_t i800 = 0, i801 = 0, i802 = 0;
+    const bool a = feed.Planes(800, 5, p800, i800), b = feed.Planes(801, 5, p801, i801), c = feed.Planes(802, 5, p802, i802);
+    Check(a && b && c && p800.w == 4 && p800.h == 2 && p800.y && p801.y && p802.y, "feed.pictures", "a " + std::to_string(int(a)) + std::to_string(int(b)) + std::to_string(int(c)));
+    Check(i800 == i801 && i800 != i802 && feed.handed() == 3, "feed.shared", "ids " + std::to_string(i800) + " " + std::to_string(i801) + " " + std::to_string(i802) + " handed " + std::to_string(feed.handed()));
+    std::vector<uint8_t> r800, r802;
+    Check(a && c && rf::c::YuvaToRgba(p800, r800) && rf::c::YuvaToRgba(p802, r802) && r800 == r802, "feed.same_pixels");
   }
 
   std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "OK", g_checks, g_fail);

@@ -2,13 +2,13 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yBG_Reflect_base_vert[1154];
+extern const uint32_t kFx_yBG_Reflect_base_vert[1167];
 
-extern const uint32_t kFx_yBG_Reflect_shadow_vert[1319];
+extern const uint32_t kFx_yBG_Reflect_shadow_vert[1332];
 
-extern const uint32_t kFx_yBG_Reflect_vertex_lm_vert[1298];
+extern const uint32_t kFx_yBG_Reflect_vertex_lm_vert[1311];
 
-extern const uint32_t kFx_yBG_Reflect_shadow_vertex_lm_vert[1459];
+extern const uint32_t kFx_yBG_Reflect_shadow_vertex_lm_vert[1472];
 
 extern const uint32_t kFx_yBG_Reflect_base_frag[906];
 

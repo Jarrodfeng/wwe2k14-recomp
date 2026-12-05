@@ -89,6 +89,8 @@ def suite(plant=None):
     import qreadoutline
     qreadtopup.PLANT = plant
     qreadtopup.CODE = (0x82000000, 0x82FFFFFF)      # the planted code range of named(): the real index is not opened
+    import qreadbound
+    qreadbound.UNIT_OF = FakeIndex().unit_of        # S112 TOPUPBOUND: the planted unit membership (the real units.s1.db is not opened)
     fails = []
 
     def check(ok, what, detail=''):
@@ -143,8 +145,9 @@ def suite(plant=None):
             f10 = qreadtopup.functions(c, 10, dict(sel)[10] if 10 in dict(sel) else {'missing': ''}, fx.unit_of, fx.biggest)
             f11 = qreadtopup.functions(c, 11, dict(sel).get(11, {'missing': '', 'when_': '2026-12-01 10:00:00'}), fx.unit_of, fx.biggest)
             f13 = qreadtopup.functions(c, 13, dict(sel).get(13, {'missing': 'what sub_82FFFF00 returns', 'when_': '2026-12-01 10:00:00'}), fx.unit_of, fx.biggest)
-            check([a for a, _w in f10] == [0x82000100, 0x82FFFF00] and [a for a, _w in f11] == [0x82000300] and [a for a, _w in f13] == [0x82FFFF00, 0x82000500],
-                  'B functions: the named ones (one is the unit\'s own: no more); none named: the cut one; only a foreign one named: plus the biggest (no cut recorded)', (f10, f11, f13))
+            check([a for a, _w in f10] == [0x82000100] and [a for a, _w in f11] == [0x82000300] and [a for a, _w in f13] == [0x82000500],
+                  'B functions: the named ones of the unit\'s own (unit 99\'s sub_82FFFF00 is not given: TOPUPBOUND); none named: the cut one; only a foreign one named: '
+                  'the biggest (no cut recorded)', (f10, f11, f13))
             # C. the sheet
             out = os.path.join(d, 'tu_manual')
             res = qreadtopup.write(c, sel, out, index=fx, db=db)
@@ -313,6 +316,7 @@ def suite(plant=None):
         check('no listing rows could be read' in qreadoutline.add_outlines(sheet, rows_of=lambda fs: {}), 'E outline: a function with no rows says so (the sheet is kept)')
     finally:
         qreadtopup.PLANT = None
+        qreadbound.UNIT_OF = None
         shutil.rmtree(d, ignore_errors=True)
     return fails
 

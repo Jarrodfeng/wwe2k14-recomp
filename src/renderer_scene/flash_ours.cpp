@@ -374,15 +374,6 @@ bool FlashOurs::Replace(const rdr_adapter::ReplaceIn& in, rdr_adapter::ReplaceOu
   if (!uploaded_ || !mesh_ || in.vs < 0 || size_t(in.vs) >= std::size(kVariants)) return keep(KeepWhy::NotReady);
   const rdr_adapter::DrawOrigin* o = in.origin;
   if (!o || o->klass != rdr_adapter::DrawClass::ModelPart || o->pass_site != kFlashPassSite) return keep(KeepWhy::NotOurs);
-  // The game names the object's file when its loader does ("pac:entry[:mesh]", names.h): an entry other than 31000 is not the flash.
-  if (in.frame && o->asset) {
-    const char* asset = in.frame->String(o->asset);
-    int entry = -1;
-    if (asset && *asset && std::sscanf(asset, "%*[^:]:%d", &entry) == 1 && entry != 31000) {
-      ++stats_.bad_asset;
-      return keep(KeepWhy::NotOurs);
-    }
-  }
   if (objects_.emplace(o->object, true).second) ++stats_.objects;
   const assets::flash_gs::FlashMesh& m = *mesh_;
   if (o->part != 0) return fail(stats_.bad_part, "part");

@@ -65,6 +65,13 @@ REXCVAR_DEFINE_BOOL(wwe2k14_fix_camera_cut, true, "wwe2k14",
                     "last, as the console does. Even frames and matches are never changed. See "
                     "src/camera_cut_hold.h");
 
+//@ src/rig_cadence_glue.h | - | -
+REXCVAR_DEFINE_BOOL(wwe2k14_fix_rig_cadence, true, "wwe2k14",
+                    "S112 FRONTROW: in a scene the game runs at 30 fps shown at 60 / 120 (entrances), the motion light rig "
+                    "(floor pools, light sets) runs at the console's 30 fps cadence: its task every second update with its "
+                    "players stepped 2, skipped in between (CM Punk's pools no longer flicker the floor crowd). Matches are "
+                    "never changed. See src/rig_cadence_glue.h");
+
 //@ src/cas_launch.h | - | -
 REXCVAR_DEFINE_STRING(wwe2k14_cas_flow_dump, "", "wwe2k14",
                       "S110 CASENTRY (dev): once the Create a Superstar editor holds its flow table (menu holder slot 1), write its raw "

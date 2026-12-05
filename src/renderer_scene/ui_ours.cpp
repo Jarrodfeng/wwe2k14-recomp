@@ -8,6 +8,7 @@
 
 #include "quads2d_rig.h"   // S103 I2: the sprite key table of --quads-2d-rows
 #include "arena_ours_core.h"   // ArenaCore::ArenaOfRecord (lane 126: the record's arena, the one rule the arena hook uses)
+#include "record_ids.h"        // R100NAMES: ArenaOfAssetPac
 #include "../renderer/render_lean.h"   // S102 RT1
 
 namespace rdr_scene {
@@ -171,10 +172,8 @@ void UiOurs::SetRecord(std::shared_ptr<const SceneTables> record) {
   // Every bgNN pac the record's assets name (a stage can load more than one: the WM30 entrance's two lightmap pages live in two of them), at most 4, the first = ArenaOfRecord.
   std::vector<int> all{arena};
   for (const AssetRef& a : record->assets) {
-    const std::string pac(record->Str(a.pac));
-    const size_t p = pac.rfind("bg");
-    int n = 0;
-    if (p != std::string::npos && std::sscanf(pac.c_str() + p, "bg%d", &n) == 1 && n >= 0 && size_t(n) <= kUiMaxArena && std::find(all.begin(), all.end(), n) == all.end() && all.size() < 4) all.push_back(n);
+    const int n = ArenaOfAssetPac(record->Str(a.pac));   // R100NAMES: an arena pac by its whole name
+    if (n >= 0 && size_t(n) <= kUiMaxArena && std::find(all.begin(), all.end(), n) == all.end() && all.size() < 4) all.push_back(n);
   }
   std::lock_guard<std::mutex> lock(deep_mu_);
   record_arenas_ = std::move(all);

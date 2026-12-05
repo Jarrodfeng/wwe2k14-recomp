@@ -2,13 +2,13 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_BumpMapLM_lightmap_vert[1231];
+extern const uint32_t kFx_yProp_BumpMapLM_lightmap_vert[1248];
 
-extern const uint32_t kFx_yProp_BumpMapLM_skinned_lightmap_vert[3666];
+extern const uint32_t kFx_yProp_BumpMapLM_skinned_lightmap_vert[3683];
 
-extern const uint32_t kFx_yProp_BumpMapLM_spec_fade_lightmap_vert[1289];
+extern const uint32_t kFx_yProp_BumpMapLM_spec_fade_lightmap_vert[1306];
 
-extern const uint32_t kFx_yProp_BumpMapLM_skinned_spec_fade_lightmap_vert[3724];
+extern const uint32_t kFx_yProp_BumpMapLM_skinned_spec_fade_lightmap_vert[3741];
 
 extern const uint32_t kFx_yProp_BumpMapLM_spec_map_lightmap_frag[1364];
 

@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "../../src/renderer_scene/rows_crowd_words.h"   // S112 CROWDCULL-REC: section ids 42-44
 #include <map>
 #include <set>
 #include <string>
@@ -79,6 +80,7 @@ static void SectionIds() {
       {"kScCasterNodes", kScCasterNodes}, {"kScCasterExtras", kScCasterExtras}, {"kScCasterMats", kScCasterMats}, {"kScSphereOcc", kScSphereOcc}, {"kScOwnedPasses", kScOwnedPasses},
       {"kScPostParams", kScPostParams}, {"kScModelRuntime", kScModelRuntime}, {"kScInputStamps", kScInputStamps}, {"kScLightObjects", kScLightObjects}, {"kScParamOverrides", kScParamOverrides},
       {"kScModelLights", kScModelLights}, {"kScStageFx", kScStageFx}, {"kScCrowdRuns", kScCrowdRuns}, {"kScCrowdMembers", kScCrowdMembers}, {"kScStageLook", kScStageLook},
+      {"kScCrowdClassWords", kScCrowdClassWords}, {"kScCrowdWordPool", kScCrowdWordPool}, {"kScCrowdMemberSet", kScCrowdMemberSet},   // S112 CROWDCULL-REC (42-44)
       {"kScCrowdProps", kScCrowdProps}, {"kScCrowdSingles", kScCrowdSingles}, {"kScCrowdPictures", kScCrowdPictures}, {"kScPlaneEyes", kScPlaneEyes}, {"kScPartClocks", kScPartClocks},
       {"kScLiquidMaps", kScLiquidMaps}, {"kScLiquidItems", kScLiquidItems}, {"kScLiquidPictures", kScLiquidPictures},   // S103 SWF (lane E's range 49-53)
       {"kScParticleBatches", kScParticleBatches}, {"kScParticles", kScParticles}, {"kScParticleStatus", kScParticleStatus}, {"kScParticleScreen", kScParticleScreen}, {"kScQuads2D", kScQuads2D},
@@ -89,7 +91,8 @@ static void SectionIds() {
     if (id == 40 || id == 41) return "T19";
     if (id >= 29 && id <= 34) return "A";
     if (id >= 35 && id <= 37) return "B";
-    if ((id >= 38 && id <= 39) || (id >= 42 && id <= 45)) return "C";
+    if (id >= 42 && id <= 44) return "CROWDCULL";   // S112 CROWDCULL-REC: lane C's unused 42-44 (FRAME_CONTRACT.md 8)
+    if ((id >= 38 && id <= 39) || id == 45) return "C";
     if (id >= 46 && id <= 48) return "D";
     if (id >= 49 && id <= 53) return "E";
     if (id >= 54 && id <= 57) return "F";

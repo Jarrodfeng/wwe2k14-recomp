@@ -222,6 +222,7 @@ $build = Join-Path $R 'out\release\build'
 . "$R\tools\runlock.ps1"
 . "$PSScriptRoot\..\harness\thread_share.ps1"
 . "$PSScriptRoot\..\admit\Admit.ps1"
+. "$PSScriptRoot\parallel_builds.ps1"
 $sdkCmake = (Select-String -Path "$R\out\build\win-amd64-release\CMakeCache.txt" -Pattern '^rexglue_DIR:PATH=(.*)$').Matches[0].Groups[1].Value
 if ($GuestProfdata) { "profile: guest code$(if (-not $GuestProfileNarrow) { ' and our sources' }) from $GuestProfdata (clean build)" }
 $lock = Enter-RunLock -Name "make_release $Version"
@@ -232,13 +233,51 @@ try {
     cmake --preset win-amd64-release -B $build -DWWE2K14_RELEASE=ON "-DWWE2K14_VERSION_SUFFIX=$suffix" "-Drexglue_DIR=$sdkCmake" @baseCfg *>&1 | Out-File $log
     if ($LASTEXITCODE) { Fail "configure failed (see $log)" }
     Test-ConfiguredFlags $build 'base'
-    # S112 RELEASEONE: each build asks the compile queue for all the threads (the exclusive hold) and runs what memory admits (was a fixed 16); the hold ends
-    # with that build (the viewer build below takes its own)
-    try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version" -Kind cc.game_src } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
-    cmake --build $build -j $jobs *>&1 | Out-File $log -Append
-    if ($LASTEXITCODE) { Fail "build failed (see $log)" }
+    $wide = $V3Exe -and -not $V3Narrow
+    $builds = @(@{ Name = 'wwe2k14.exe'; Exe = 'cmake'; Argv = @('--build', $build); Log = $log })
+    if ($wide) {
+        # Session 102 W1: the wide build, a second build folder with its own configure (our sources AND the generated guest code at x86-64-v3,
+        # -ffp-contract=off in both). Only the game exe target is built; the DLLs, launcher and viewer are the base build's (the SDK stays SSE4.1).
+        # S112 RELEASEPAR: configured before either build starts, so the two build side by side below; its own log.
+        $buildV3 = Join-Path $R 'out\release\build_v3'
+        $logV3 = Join-Path $R "logs\release_build_${Version}_v3.log"
+        if ((-not $Incremental -or $forceClean) -and (Test-Path $buildV3)) { Remove-Item -Recurse -Force $buildV3 }
+        cmake --preset win-amd64-release -B $buildV3 -DWWE2K14_RELEASE=ON "-DWWE2K14_VERSION_SUFFIX=$suffix" "-Drexglue_DIR=$sdkCmake" `
+            @wideCfg *>&1 | Out-File $logV3
+        if ($LASTEXITCODE) { Fail "wwe2k14_v3.exe configure failed (see $logV3)" }
+        Test-ConfiguredFlags $buildV3 'v3'
+        $builds += @{ Name = 'wwe2k14_v3.exe'; Exe = 'cmake'; Argv = @('--build', $buildV3, '--target', 'wwe2k14'); Log = $logV3 }
+    }
+    # S112 RELEASEONE: the compile queue is asked for all the threads (the exclusive hold) and the builds run what memory admits; the hold ends with
+    # the builds (the viewer build below takes its own). S112 RELEASEPAR: ONE ask for both exes; the grant is split between them
+    # (tools\release\parallel_builds.ps1 Get-ParallelBuildSplit, a unit kept back for the second main.cpp) and they build at the same time, each into
+    # its own log. A failure in either stops the other and fails the release naming that build's log. A grant too small to split: one after the other.
+    try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version$(if ($wide) { ' (both exes)' })" -Kind cc.game_src } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
+    $split = Get-ParallelBuildSplit -Granted $jobs -Builds $builds.Count
+    # S112 RELEASEPAR review finding 4 (main session's call): side by side pays only where one file (src\main.cpp, ~84 s) is the critical path, i.e. an
+    # incremental build; a clean build is compile-count bound (~1500 s of work per exe) and two half-width builds are slower than two full ones in series.
+    $clean = (-not $Incremental) -or $forceClean
+    if ($clean -and $builds.Count -gt 1) { $split = $null; "build: one after the other (a clean build is bound by compile count, not by main.cpp)" }
+    $sets = [System.Collections.Generic.List[object]]::new()
+    if ($split) {
+        for ($i = 0; $i -lt $builds.Count; $i++) { $builds[$i].Argv += @('-j', $split[$i]) }
+        $sets.Add($builds)
+        if ($builds.Count -gt 1) { "build: side by side, -j $($split -join ' + ') of the $jobs granted" }
+    } else {
+        foreach ($b in $builds) { $b.Argv += @('-j', $jobs); $sets.Add(@($b)) }
+        if (-not $clean) { "build: one after the other, -j $jobs each (a grant of $jobs is too small to split)" }
+    }
+    foreach ($set in $sets) {
+        $res = Invoke-ParallelBuilds -Builds $set
+        foreach ($x in $res.Results) { "build: $($x.Name) $($x.State) in $($x.Seconds) s (log $($x.Log))" }
+        if ($res.Failed) {
+            $stopped = @($res.Results | Where-Object State -eq 'stopped' | ForEach-Object Name)
+            Fail "$($res.Failed.Name) build failed, exit $($res.Failed.Code) (see $($res.Failed.Log))$(if ($stopped.Count) { "; stopped: $($stopped -join ', ')" })"
+        }
+    }
     Release-BuildParallel
-    $staleBase = if ($GuestProfdata) { Get-ProfileStaleCount $log } else { 0 }   # review 8: the log also holds the wide build, counted apart below
+    $staleBase = if ($GuestProfdata) { Get-ProfileStaleCount $log } else { 0 }   # review 8: counted before the viewer build appends to the same log
+    $staleV3 = if ($GuestProfdata -and $wide) { Get-ProfileStaleCount $logV3 } else { 0 }
     foreach ($dll in Get-ChildItem "$env:REXSDK\bin\rex*.dll") { Copy-Item $dll.FullName (Join-Path $build $dll.Name) -Force }
     # Session 98 (Jarrod: "Obviously we'll need to add those to the PC build"): the Arena Viewer / Superstar Importer. Our own code; it reads the player's files at run time.
     pwsh -NoProfile -File "$R\tools\assets\build_viewer.ps1" *>&1 | Out-File $log -Append
@@ -253,25 +292,14 @@ try {
         Copy-Item (Join-Path $build 'v3\exe\wwe2k14_v3.exe') (Join-Path $build 'wwe2k14_v3.exe') -Force
         # Its own map, kept here and never zipped: a crash line's wwe2k14_v3.exe+0x... offset means nothing against wwe2k14.map.
         Copy-Item (Join-Path $build 'v3\exe\wwe2k14_v3.map') (Join-Path $build 'wwe2k14_v3.map') -Force
-    } elseif ($V3Exe) {
-        # Session 102 W1: the wide build, a second build folder with its own configure (our sources AND the generated guest code at x86-64-v3,
-        # -ffp-contract=off in both). Only the game exe target is built; the DLLs, launcher and viewer are the ones above (the SDK stays SSE4.1).
-        $buildV3 = Join-Path $R 'out\release\build_v3'
-        if ((-not $Incremental -or $forceClean) -and (Test-Path $buildV3)) { Remove-Item -Recurse -Force $buildV3 }
-        cmake --preset win-amd64-release -B $buildV3 -DWWE2K14_RELEASE=ON "-DWWE2K14_VERSION_SUFFIX=$suffix" "-Drexglue_DIR=$sdkCmake" `
-            @wideCfg *>&1 | Out-File $log -Append
-        if ($LASTEXITCODE) { Fail "wwe2k14_v3.exe configure failed (see $log)" }
-        Test-ConfiguredFlags $buildV3 'v3'
-        try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version v3" -Kind cc.game_src } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
-        cmake --build $buildV3 --target wwe2k14 -j $jobs *>&1 | Out-File $log -Append
-        if ($LASTEXITCODE) { Fail "wwe2k14_v3.exe build failed (see $log)" }
-        Release-BuildParallel
+        if ($GuestProfdata) { $staleV3 = (Get-ProfileStaleCount $log) - $staleBase }   # the narrow build appends to the base build's log
+    } elseif ($wide) {
+        # the wide exe, built above beside the base one
         Copy-Item (Join-Path $buildV3 'wwe2k14.exe') (Join-Path $build 'wwe2k14_v3.exe') -Force
         # Its own map, kept here and never zipped: a crash line's wwe2k14_v3.exe+0x... offset means nothing against wwe2k14.map.
         Copy-Item (Join-Path $buildV3 'wwe2k14.map') (Join-Path $build 'wwe2k14_v3.map') -Force
     }
     if ($GuestProfdata) {  # review G: how much of the profile the compiler found out of date
-        $staleV3 = (Get-ProfileStaleCount $log) - $staleBase
         foreach ($pair in @(@('wwe2k14.exe', $staleBase), @('wwe2k14_v3.exe', $staleV3))) {
             "profile: $($pair[1]) translation unit(s) of $($pair[0]) report an out-of-date profile (limit $MaxStaleProfileTUs each)"
             if ($pair[1] -gt $MaxStaleProfileTUs) { Fail "the profile is stale for $($pair[1]) translation units of $($pair[0]) (> $MaxStaleProfileTUs): train again (tools\release\pgo_guest_train.txt)" }

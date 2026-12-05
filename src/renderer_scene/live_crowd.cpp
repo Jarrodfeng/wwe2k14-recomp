@@ -1,6 +1,8 @@
 // The crowd from the scene record alone: see live_crowd.h.
 #include "live_crowd.h"
 #include "rows_crowd.h"   // S106 G4-2
+#include "rows_crowd_words.h"   // S112 CROWDCULL-REC: the stands / cards as the game's words
+#include "crowd_cull_pass.h"    // S112 CROWDCULL-GPU: the words' members placed on the GPU (ComputeOp + indirect draws)
 #include "rows_pictures.h"
 #include "rows_stage_look.h"
 #include "../assets/car_sel.h"   // S103 CAR fix 5
@@ -34,6 +36,8 @@
 #include "crowd_card_quad.h"                     // S111 CARDCULL: the far card's quad and its cull (one source with tools\scene\cardcull_unit.cpp)
 #include "sampler_table.h"                       // S103 CB1: AnisoWanted (the atlas is used at 1x only)
 #include "../assets/model_create_scale.h"        // S111 MATLIVE review: kCrowdCreateScale (the crowd's model-create scale)
+#include "crowd_pose_pass.h"                     // S112 CROWDSKIN: the pose on the GPU (ComputeOp), once per (LOD group, type, palette)
+#include "../assets/vertex_decode.h"             // S112 CROWDSKIN2: GamePairWeight (the loader's own keep test, to find the node it bound for each file pair)
 
 namespace rdr_scene::live {
 static LightsFn g_lights_fn = nullptr;   // S103 L4
@@ -48,22 +52,20 @@ constexpr float kBodyScale = assets::create_scale::kCrowdCreateScale;  // the lo
 constexpr uint32_t kCardPictureSize = 64;
 constexpr uint32_t kNoPalette = 0xFFFFFFFFu;
 
-struct StoredVertex {
-  float pos[3], normal[3], uv[2];
-  uint16_t bones[4];
-  float weights[4];
-};
-
-// One body class: a (LOD group, person type) body of an arena as a front-end model, and the stored vertices its pose is made from.
+// One body class: a (LOD group, person type) body of an arena as a front-end model, and where its stored vertices sit in the GPU pose pass's source buffer (S112 CROWDSKIN, crowd_pose_pass.h).
 struct BodyClass {
   bool ok = false, failed = false;
   std::string why;
   int model = -1;
-  std::vector<std::vector<StoredVertex>> meshes;  // per kept mesh, in the model's own order (FrontEnd::AddModel's `src`)
+  uint32_t src_first = crowd_pose::kNone;          // S112 CROWDSKIN: the class's first stored vertex in the pose pass's source buffer (every kept mesh, the model's order)
+  uint32_t vertices = 0;                           // the kept meshes' vertices together
+  std::vector<uint32_t> mesh_first, mesh_count;    // per kept mesh, in the model's own order (FrontEnd::AddModel's `src`): its first vertex (counted from src_first) and its vertex count
+  std::vector<uint32_t> refs_from;                 // crowd_pose::RefsFrom: the weighted node references at or past each node (the bad-bone census with no CPU pose)
   uint32_t nodes = 0;   // the body FILE's skeleton node count (assets::Model::bones; 0 = unknown): census only since S103 SN
-  uint32_t slots = 0;   // S103 SN: 1 + the highest palette slot any kept vertex uses with a weight (PoseBody's index); 0 = none / unknown
-  uint32_t identity_bad = 0;   // S103 SN (CENSUS ONLY, measured on bg04: every body has hundreds): used raw slots whose file palette map (Mesh::palette_nodes) is not slot -> node == slot. Not a refusal: the loader already turned each raw slot into the NODE index (Vertex::bones), and PoseBody indexes the node-ordered palette by it (the stands draw the same bodies that way with 0 bad bones)
+  uint32_t slots = 0;   // S103 SN: 1 + the highest palette slot any kept vertex uses with a weight (the pose's palette index); 0 = none / unknown
+  uint32_t identity_bad = 0;   // S103 SN (CENSUS ONLY, measured on bg04: every body has hundreds): used raw slots whose file palette map (Mesh::palette_nodes) is not slot -> node == slot. Not a refusal: the loader already turned each raw slot into the NODE index (Vertex::bones), and the pose indexes the node-ordered palette by it (the stands draw the same bodies that way with 0 bad bones)
   bool identity_known = false;   // the file gave the raw slots + the map for at least one kept mesh
+  uint32_t unmapped = 0;         // S112 CROWDSKIN2 (census): file skin pairs the game weighs (|w| > 1e-6) whose node the loader did not bind (it dropped the pair for its own weight test): the term is left out
 };
 
 // What a record's asset names: "pac\bg\bgNN.pac" + entry "20000 + 40 * LOD + type" (a body) or "card:TT" (a far card).
@@ -113,44 +115,8 @@ void WorldRows(const Mat4& w, float* out) {
     for (int k = 0; k < 4; ++k) out[4 * r + k] = w.m[k * 4 + r];
 }
 
-// A stored body posed by a palette (`nodes` matrices of 16 floats, row vectors): the weights rule of assets::crowd_body::PoseBody. palette = null: the stored pose.
-// Returns the vertex bone references that point past the palette (they add nothing; counted so a wrong palette size shows).
-uint32_t PoseBody(const std::vector<StoredVertex>& stored, const float* palette, size_t nodes, std::vector<InstVertex>& out) {
-  out.resize(stored.size());
-  uint32_t bad = 0;
-  for (size_t i = 0; i < stored.size(); ++i) {
-    const StoredVertex& v = stored[i];
-    InstVertex& o = out[i];
-    std::memcpy(o.uv, v.uv, sizeof o.uv);
-    float p[3] = {0, 0, 0}, n[3] = {0, 0, 0}, wsum = 0;
-    if (palette)
-      for (int j = 0; j < 4; ++j) {
-        const float w = v.weights[j];
-        if (!(w > 0.f)) continue;
-        if (v.bones[j] >= nodes) { ++bad; continue; }
-        const float* t = palette + size_t(v.bones[j]) * 16;
-        for (int c = 0; c < 3; ++c) {
-          p[c] += w * (v.pos[0] * t[c] + v.pos[1] * t[4 + c] + v.pos[2] * t[8 + c] + t[12 + c]);
-          n[c] += w * (v.normal[0] * t[c] + v.normal[1] * t[4 + c] + v.normal[2] * t[8 + c]);
-        }
-        wsum += w;
-      }
-    if (wsum > 0.f) {
-      for (int c = 0; c < 3; ++c) o.pos[c] = p[c] / wsum, o.normal[c] = n[c] / wsum;
-    } else {
-      std::memcpy(o.pos, v.pos, sizeof o.pos);
-      std::memcpy(o.normal, v.normal, sizeof o.normal);
-    }
-  }
-  return bad;
-}
-
-struct PoseTimer {   // the CPU pose of this frame (LiveCrowdCounts::pose_us)
-  std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-  uint32_t* us;
-  explicit PoseTimer(uint32_t* us_) : us(us_) {}
-  ~PoseTimer() { *us += uint32_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count()); }
-};
+// S112 CROWDSKIN: the CPU pose (PoseBody, PoseTimer) is gone: crowd_pose_pass.h poses each (class, palette) once a frame on the GPU by the same rule (tools\renderer\crowd_pose_unit.cpp
+// keeps the CPU rule as its reference).
 
 // S103 D4: half -> float (the prop uv is stored as two halves, prop_host_vertex.h)
 float HalfToFloat(uint16_t h) {
@@ -315,9 +281,9 @@ std::string LiveCrowdCounts::Text() const {
   char b[900];
   std::snprintf(b, sizeof b,
                 "crowd: record %u (runs %u); members drawn %u (floor %u, stored pose %u) skipped %u; cards drawn %u skipped %u; classes %u, bakes %u; draws %u; refused %u; misses %u; hard failures %u; hidden %u; "
-                "CPU pose %u verts %u us, bad bones %u%s%s%s%s",
+                "GPU pose %u verts in %u dispatches, bad bones %u, unmapped pairs %u%s%s%s%s",
                 records_crowd, run_members, members_drawn, floor_drawn, stored_pose, members_skipped, cards_drawn, cards_skipped, classes_drawn, bakes, draws, refused, misses, hard_failures,
-                hidden_listed, verts_posed, pose_us, bad_bones, skip_why.empty() ? "" : "; skipped: ", skip_why.c_str(), refusal.empty() ? "" : "; refusal: ", refusal.c_str());
+                hidden_listed, verts_posed, pose_dispatches, bad_bones, pairs_unmapped, skip_why.empty() ? "" : "; skipped: ", skip_why.c_str(), refusal.empty() ? "" : "; refusal: ", refusal.c_str());
   char p[260];   // S103 D4
   std::snprintf(p, sizeof p, "; props %u (drawn %u, hidden %u, skipped %u, in place %u, neutral picture %u), singles %u (node mismatch %u, nodes != file skeleton %u, file slot map != identity %u); light fallbacks %u", props_listed, props_drawn, props_hidden, props_skipped, props_in_place, props_neutral_picture, singles_listed, singles_node_mismatch, singles_nodes_differ, singles_slot_map_nonidentity, light_fallbacks);
   std::string fp;   // S103 FHB
@@ -326,25 +292,35 @@ std::string LiveCrowdCounts::Text() const {
   std::snprintf(sg, sizeof sg, "; sign_pictures file %u guest %u grey %u; hand_pictures file %u guest %u grey %u", sign_pic[0], sign_pic[1], sign_pic[2], hand_pic[0], hand_pic[1], hand_pic[2]);
   char bk[96];   // S103 CB1
   std::snprintf(bk, sizeof bk, "; bake passes %u, same inputs %u", bake_passes, bakes_same_inputs);
-  return std::string(b) + p + fp + sg + bk + (bodies.empty() ? std::string() : "; bodies [" + bodies + "]");
+  char gc[128];   // S112 CROWDCULL-GPU
+  std::snprintf(gc, sizeof gc, "; gpu cull buckets %u (slots %u), indirect draws %u, dispatches %u", gpu_buckets, gpu_slots, gpu_draws, gpu_dispatches);
+  return std::string(b) + p + fp + sg + bk + gc + (bodies.empty() ? std::string() : "; bodies [" + bodies + "]");
 }
 
 namespace {
-struct PoseSlot {   // one posed body (every mesh): a (LOD group, type, palette) of this frame
+struct PoseSlot {   // one posed body (every mesh): a (LOD group, type, palette) of this frame, one job of the GPU pose pass (S112 CROWDSKIN)
   uint32_t lod = 0, type = 0, first = 0, count = 0;
-  std::vector<std::vector<InstVertex>> meshes;
+  uint32_t job = crowd_pose::kNone;   // crowd_pose::Pass's job (kNone = refused)
+  uint64_t key = 0;                   // the pose's inputs hashed (class, palette range, palette rows): the card atlas's dry draw mixes it for the posed vertices
 };
+constexpr uint32_t kNoGpu = 0xFFFFFFFFu;   // S112 CROWDCULL-GPU: a group the CPU list fills (no cull-pass bucket / record)
 struct Group {      // the members of one posed body
   uint32_t lod = 0, type = 0, first = 0, count = 0;
   std::vector<float> worlds;   // 12 floats a member
   uint32_t floor = 0;
   int pose = -1;
+  // S112 CROWDCULL-GPU (crowd_cull_pass.h): a bucket of the cull pass instead of `worlds`: the record's CrowdClassWords row, the bucket (the LOD group), its slots (the row's member
+  // count: the most it can draw), the first of its indirect records (one per mesh of the class's model)
+  uint32_t gpu_row = kNoGpu, gpu_bucket = 0, gpu_cap = 0, gpu_rec = kNoGpu;
 };
 struct CardGroup {
   uint32_t first = kNoPalette, count = 0;
   std::vector<float> worlds;
   int pose = -1;
   bool baked = false;
+  uint32_t gpu_row = kNoGpu, gpu_cap = 0, gpu_rec = kNoGpu;   // S112 CROWDCULL-GPU: the type's card bucket of the cull pass (as Group's)
+  uint32_t Members() const { return gpu_row != kNoGpu ? gpu_cap : uint32_t(worlds.size() / 12); }   // (a bucket: its slots, the most it can draw)
+  void Drop() { worlds.clear(), gpu_row = kNoGpu, gpu_cap = 0, gpu_rec = kNoGpu; }
 };
 }  // namespace
 
@@ -432,6 +408,7 @@ struct LiveCrowd::Impl {
   std::array<CardGroup, kTypes> card_groups;
   std::vector<PoseSlot> pose_pool;
   size_t pose_used = 0;
+  crowd_pose::Pass pose{renderer};   // S112 CROWDSKIN: the frame's poses on the GPU (one job per (class, palette)) and the arena's stored vertices
 
   // S103 L4: the light sets of each front-end model this crowd made, as built (the loader's), the set its meshes use, and this frame's evaluation from the record (once per model and frame).
   struct LitModel { std::vector<assets::LightSet> base; int used = -1; };
@@ -450,8 +427,11 @@ struct LiveCrowd::Impl {
   }
   static uint64_t LightsSig(const SceneTables& t) {
     if (g_plant_lights_key_old) return 0;   // planted twin (live_crowd.h; set by the rig only): the old cache key, the record's address + frame alone
+    // S112 SMALLREPEATS (8a): the light rows enter by the record's own key (SceneTables::LightsKey: hashed once per record, kept on its memo, reset when a table is refilled or copied; the live
+    // path's rf_c_core.cpp rests on it too), not hashed again on every LightsOf call; the stage-look rows (a few 128-byte rows) are mixed per call as before
     uint64_t h = 1469598103934665603ull;
-    h = HashBytes(h, t.lights.data(), t.lights.size() * sizeof(Light));
+    const uint64_t lights_key = t.LightsKey();
+    h = HashBytes(h, &lights_key, sizeof lights_key);
     h = HashBytes(h, t.stage_look.data(), t.stage_look.size() * sizeof(StageLookRow));
     return h;
   }
@@ -484,6 +464,7 @@ struct LiveCrowd::Impl {
       if (c.model >= 0) fe.ReleaseModel(c.model);
       c = BodyClass{};
     }
+    pose.Release();   // S112 CROWDSKIN: the classes' stored vertices on the GPU go with them
     if (card_model >= 0) fe.ReleaseModel(card_model);
     card_model = -1;
     for (auto& kv : prop_classes)   // S103 D4
@@ -513,7 +494,7 @@ struct LiveCrowd::Impl {
   // way, so the posed vertex lists line up with the model's meshes.
   void Build(BodyClass& c, uint32_t lod, uint32_t type, assets::Model& body) {
     c.nodes = uint32_t(body.bones.size());
-    c.slots = c.identity_bad = 0, c.identity_known = false;   // S103 SN
+    c.slots = c.identity_bad = c.unmapped = 0, c.identity_known = false;   // S103 SN
     assets::Model clean;
     clean.label = "live crowd lod " + std::to_string(lod) + " type " + std::to_string(type);
     clean.materials = body.materials, clean.textures = body.textures, clean.light_sets = body.light_sets;
@@ -522,23 +503,47 @@ struct LiveCrowd::Impl {
     // The file stores the audience's material under the generic class name; the game draws it with the audience effect (yAudience: the world rows from the member, the
     // lights and the stage light map by the world position). Named here by what the draw IS, not read from a stream draw.
     for (assets::Material& m : clean.materials) m.shader = "yAudience";
+    std::vector<crowd_pose::SourceVertex> stored;   // S112 CROWDSKIN: every kept mesh's stored vertices, one run (uploaded once to the pose pass below)
     for (assets::Mesh& me : body.meshes) {
       if (me.vertices.empty() || me.indices.size() < 3) continue;
       bool bad = false;
       for (uint32_t ix : me.indices) bad = bad || ix >= me.vertices.size();
       if (bad || me.part.rfind("crowd flash", 0) == 0) continue;
-      std::vector<StoredVertex> sv(me.vertices.size());
+      const size_t at = stored.size();
+      stored.resize(at + me.vertices.size());
+      crowd_pose::SourceVertex* sv = stored.data() + at;
+      // S112 CROWDSKIN2: the weights are the GAME's, made from the file's own pairs (crowd_pose::GamePairs: the last pair 1 minus the others, a 255 slot byte drops its term,
+      // nothing renormalised); the loader's renormalised Vertex::weights are used only by a mesh with no file pairs (a rigid body).
+      const bool file_pairs = me.src_skin_pairs != 0 && !me.palette_nodes.empty() && me.src_skin_slots.size() == me.vertices.size() * 4 && me.src_skin_weights.size() == me.src_skin_slots.size();
       for (size_t i = 0; i < me.vertices.size(); ++i) {
         const assets::Vertex& v = me.vertices[i];
         for (int k = 0; k < 3; ++k) sv[i].pos[k] = v.pos[k] * kBodyScale;
         std::memcpy(sv[i].normal, v.normal, sizeof sv[i].normal);
         std::memcpy(sv[i].uv, v.uv0, sizeof sv[i].uv);
-        std::memcpy(sv[i].bones, v.bones, sizeof sv[i].bones);
-        std::memcpy(sv[i].weights, v.weights, sizeof sv[i].weights);
+        if (!file_pairs) {
+          std::memcpy(sv[i].bones, v.bones, sizeof sv[i].bones);
+          std::memcpy(sv[i].weights, v.weights, sizeof sv[i].weights);
+          continue;
+        }
+        const uint8_t* slot = &me.src_skin_slots[i * 4];
+        const float* file_w = &me.src_skin_weights[i * 4];
+        const uint32_t pairs = std::min(me.src_skin_pairs, 4u);
+        // each pair the loader bound keeps the node it bound (Vertex::bones, filled in pair order by jboy.h LoadJboy's keep test: a named slot, GamePairWeight > 0)
+        uint16_t node[4] = {crowd_pose::kNoNode, crowd_pose::kNoNode, crowd_pose::kNoNode, crowd_pose::kNoNode}, any[4] = {0, 0, 0, 0};
+        int nb = 0;
+        for (uint32_t j = 0; j < pairs; ++j) {
+          const bool named = slot[j] != 255 && slot[j] < me.palette_nodes.size() && me.palette_nodes[slot[j]] != 0xFFFF;
+          if (named && assets::vdecode::GamePairWeight(me.src_skin_pairs, file_w[j]) > 0.f && nb < 4) node[j] = v.bones[nb++];
+        }
+        crowd_pose::GamePairs(pairs, slot, file_w, node, sv[i]);
+        crowd_pose::SourceVertex game;   // census: the terms the game weighs that no bound node stands for
+        crowd_pose::GamePairs(pairs, slot, file_w, any, game);
+        for (uint32_t j = 0; j < pairs; ++j)
+          if (node[j] == crowd_pose::kNoNode && game.bones[j] != crowd_pose::kNoNode && std::fabs(game.weights[j]) > 1e-6f) ++c.unmapped;
       }
-      for (const StoredVertex& v : sv)   // S103 SN: the palette slots PoseBody reads (a weighted reference)
+      for (size_t i = 0; i < me.vertices.size(); ++i)   // S103 SN: the palette slots the pose reads (a reference that moves the vertex: a node and a weight other than 0)
         for (int j = 0; j < 4; ++j)
-          if (v.weights[j] > 0.f) c.slots = std::max(c.slots, uint32_t(v.bones[j]) + 1u);
+          if (sv[i].bones[j] != crowd_pose::kNoNode && sv[i].weights[j] != 0.f) c.slots = std::max(c.slots, uint32_t(sv[i].bones[j]) + 1u);
       if (!me.palette_nodes.empty() && me.src_skin_slots.size() == me.vertices.size() * 4 && me.src_skin_weights.size() == me.src_skin_slots.size()) {   // the file's own slot -> node map, on the raw slots the vertices use
         c.identity_known = true;
         for (size_t i = 0; i < me.src_skin_slots.size(); ++i) {
@@ -547,7 +552,7 @@ struct LiveCrowd::Impl {
           if (slot >= me.palette_nodes.size() || me.palette_nodes[slot] != slot) ++c.identity_bad;
         }
       }
-      c.meshes.push_back(std::move(sv));
+      c.mesh_first.push_back(uint32_t(at)), c.mesh_count.push_back(uint32_t(me.vertices.size()));
       me.skinned = false, me.placement = -1;
       clean.meshes.push_back(std::move(me));
     }
@@ -560,6 +565,12 @@ struct LiveCrowd::Impl {
     RegPage(c.model, clean.stage_lightmap);   // S103 B4F
     fe.SetHookOwned(c.model);
     if (const std::string why = fe.InstancedRefusal(c.model); !why.empty()) { c.failed = true, c.ok = false, c.why = "DrawInstanced would refuse: " + why; return; }   // S103 D2: a hole at Build time
+    // S112 CROWDSKIN: the stored vertices go to the GPU once; the pose pass poses them every frame. No CPU fallback: no pass = a counted hard failure, cached (rf_crowd.cpp ApplyCrowd
+    // then attaches no crowd: the stream-free build draws the frame with empty stands, the stream build keeps the game's frame)
+    crowd_pose::RefsFrom(stored, c.refs_from);
+    c.vertices = uint32_t(stored.size());
+    c.src_first = pose.AddSource(stored);
+    if (c.src_first == crowd_pose::kNone) { c.failed = true, c.ok = false, c.why = "no GPU pose (the renderer has no compute program for it, or no source buffer)"; return; }
     if (lod == 0 && !have_tmpl) {   // S103 D4: the audience material the props are drawn with
       tmpl.materials = clean.materials, tmpl.textures = clean.textures, tmpl.light_sets = clean.light_sets, tmpl.stage_lightmap = clean.stage_lightmap;
       tmpl.lm_scale[0] = clean.lm_scale[0], tmpl.lm_scale[1] = clean.lm_scale[1], tmpl.lm_gain = clean.lm_gain;
@@ -664,28 +675,45 @@ struct LiveCrowd::Impl {
     if (c.failed) { ++counts.hard_failures; if (counts.skip_why.empty()) counts.skip_why = "body unusable: " + c.why; return nullptr; }
     return &c;
   }
+  // S112 CROWDSKIN: the class if resident, nothing counted (the card bake: Record's pose loop resolved it, and counted its miss, before the pass recorded)
+  BodyClass* Resident(uint32_t lod, uint32_t type) {
+    BodyClass& c = classes[lod * kTypes + type];
+    return c.ok ? &c : nullptr;
+  }
 
-  // The pose of (lod, type, palette) this frame: made once, then reused by every user (the members' draws and the card bake).
+  // The pose of (lod, type, palette) this frame: made once (S112 CROWDSKIN: one job of the GPU pose pass, crowd_pose_pass.h), then read by every user (the members' draws and the card
+  // bake). -1 = refused (the caller counts its figures as skipped): a palette past one dispatch's constants block, or the class has no source on the GPU.
   int Pose(uint32_t lod, uint32_t type, uint32_t first, uint32_t count, const SceneTables& t, BodyClass& body, LiveCrowdCounts& counts) {
     for (size_t i = 0; i < pose_used; ++i) {
       const PoseSlot& p = pose_pool[i];
-      if (p.lod == lod && p.type == type && p.first == first && p.count == count) return int(i);
+      if (p.lod == lod && p.type == type && p.first == first && p.count == count) return p.job == crowd_pose::kNone ? -1 : int(i);
     }
     if (pose_used == pose_pool.size()) pose_pool.emplace_back();
-    PoseSlot& p = pose_pool[pose_used];
+    PoseSlot& p = pose_pool[pose_used++];
     p.lod = lod, p.type = type, p.first = first, p.count = count;
-    p.meshes.resize(body.meshes.size());
     const bool pal = first != kNoPalette && !options.fault_no_palettes;
     const float* palette = pal ? t.bones[first].m : nullptr;
-    PoseTimer timer(&counts.pose_us);
-    uint32_t bad = 0;
-    for (size_t k = 0; k < body.meshes.size(); ++k) {
-      bad += PoseBody(body.meshes[k], palette, pal ? count : 0, p.meshes[k]);
-      counts.verts_posed += uint32_t(body.meshes[k].size());
+    const uint32_t nodes = pal ? std::min(count, body.slots) : 0u;   // the rows a reference can reach: a node >= count adds nothing, no reference that moves a vertex has a node >= slots
+    p.job = pose.Add(body.src_first, body.vertices, palette, nodes);
+    const uint32_t ids[4] = {lod, type, first, count};
+    p.key = HashBytes(HashBytes(1469598103934665603ull, ids, sizeof ids), palette, palette ? size_t(nodes) * 16 * sizeof(float) : 0);
+    if (p.job == crowd_pose::kNone) {
+      if (counts.skip_why.empty()) counts.skip_why = "crowd pose refused (a palette past one dispatch's constants block, or no GPU source)";
+      return -1;
     }
+    counts.verts_posed += body.vertices;
+    const uint32_t bad = pal ? crowd_pose::BadRefs(body.refs_from, count) : 0u;   // the references past the palette the CPU rule counted while it posed
     counts.bad_bones += bad;
     bad_bones_by_class[lod * kTypes + type] += bad;
-    return int(pose_used++);
+    if (pal) counts.pairs_unmapped += body.unmapped;   // S112 CROWDSKIN2 (census)
+    return int(pose_used - 1);
+  }
+  // S112 CROWDSKIN: an instanced draw of a posed class reads the pose pass's buffer (FrontEnd::DrawInstanced's gpu path). False = the pose is not in a dispatch this frame.
+  bool PosedOf(int pose_index, const BodyClass& c, InstancedDraw& d) const {
+    const PoseSlot& p = pose_pool[size_t(pose_index)];
+    if (!pose.Done(p.job)) return false;
+    d.gpu_posed = pose.Posed(), d.gpu_first = pose.First(p.job), d.gpu_mesh_first = &c.mesh_first, d.gpu_mesh_count = &c.mesh_count, d.gpu_key = p.key;
+    return true;
   }
 
   // ---- S103 D4: the signs / foam hands ----
@@ -828,23 +856,98 @@ struct LiveCrowd::Impl {
     return rdr::ImageId(pic_cache.For(key, IsFileKey(key) ? file_rows : t.crowd_pictures, b));   // S103 FHB: a file key is looked up among the file rows
   }
   Group& GroupFor(uint32_t lod, uint32_t type, uint32_t first, uint32_t count) {
-    const auto same = [&](const Group& g) { return g.lod == lod && g.type == type && g.first == first && g.count == count; };
+    // (S112 CROWDCULL-GPU review: never a cull-pass bucket: its rows are the GPU's, a CPU row added to it would not be drawn; a single gathered after the words with the same class and
+    // palette range, the stored pose for both, gets its own group)
+    const auto same = [&](const Group& g) { return g.gpu_row == kNoGpu && g.lod == lod && g.type == type && g.first == first && g.count == count; };
     if (last_group < ngroups && same(groups[last_group])) return groups[last_group];
     for (size_t i = 0; i < ngroups; ++i)
       if (same(groups[i])) return last_group = i, groups[i];
     if (ngroups == groups.size()) groups.emplace_back();
     Group& g = groups[ngroups];
     g.lod = lod, g.type = type, g.first = first, g.count = count, g.floor = 0, g.pose = -1;
+    g.gpu_row = kNoGpu;
     g.worlds.clear();
     last_group = ngroups++;
     return g;
+  }
+  // ---- S112 CROWDCULL-GPU (crowd_cull_pass.h, docs\research\s112\CROWDCULL_GPU.md): the words' members placed by the GPU cull pass ----
+  std::unique_ptr<crowd_cull::Pass> cull;
+  bool cull_planned = false;
+  std::vector<uint32_t> cull_ic;   // scratch: a model's index counts
+  // The CPU list stays for what needs each member on the CPU: a test switch (no_cards / no_members / only_singles / the planted instance and palette faults), or a card group that
+  // already holds cards from objects / runs. The player's CROWD DENSITY does not: the words' members take the stateless rank crowd_density::MemberRank, in the shader (S112 review).
+  bool GpuWordsOk() const {
+    if (options.only_singles || options.no_cards || options.no_members || options.fault_inst_first_world || options.fault_no_palettes) return false;
+    for (const CardGroup& g : card_groups)
+      if (!g.worlds.empty()) return false;
+    return true;
+  }
+  // The words' buckets as groups (a body bucket a group of its own, never merged with a run's group; a card bucket the type's card group), the pass planned. False = nothing
+  // changed: the caller builds the CPU list (a drawn bucket's asset is not a body / card this build draws, or the pass cannot plan).
+  bool GatherWordsGpu(const SceneTables& t, uint64_t epoch, LiveCrowdCounts& counts) {
+    for (const CrowdClassWords& w : t.crowd_words)
+      for (uint32_t b = 0; b < crowd_cull::kBuckets; ++b)
+        if (w.asset[b] != kNoWordAsset && (w.asset[b] >= asset_info.size() || !asset_info[w.asset[b]].valid || asset_info[w.asset[b]].card != (b == kWordsCardLayer))) return false;
+    if (!cull) cull = std::make_unique<crowd_cull::Pass>(renderer);
+    if (!cull->Plan(epoch, t)) return false;
+    cull_planned = true;
+    for (uint32_t j = 0; j < uint32_t(t.crowd_words.size()); ++j) {
+      const CrowdClassWords& w = t.crowd_words[j];
+      for (uint32_t b = 0; b < crowd_cull::kBuckets; ++b) {
+        if (w.asset[b] == kNoWordAsset) continue;   // (the writer names an asset only for a bucket with a drawn member: crowd_words.h AppendRecord)
+        const AssetInfo& info = asset_info[w.asset[b]];
+        const uint32_t pl = info.card ? 0u : b;
+        const bool pal = w.bones_count[pl] && size_t(w.bones_first[pl]) + w.bones_count[pl] <= t.bones.size();
+        ++counts.gpu_buckets, counts.gpu_slots += w.count;
+        if (info.card) {
+          CardGroup& cg = card_groups[info.type];
+          if (cg.first == kNoPalette && pal) cg.first = w.bones_first[pl], cg.count = w.bones_count[pl];
+          cg.gpu_row = j, cg.gpu_cap = w.count, cg.gpu_rec = kNoGpu;
+          continue;
+        }
+        if (!pal) ++counts.stored_pose;   // (a bucket at its stored pose: counted once, not per member)
+        if (ngroups == groups.size()) groups.emplace_back();
+        Group& g = groups[ngroups++];
+        g.lod = info.lod, g.type = info.type, g.first = pal ? w.bones_first[pl] : kNoPalette, g.count = pal ? w.bones_count[pl] : 0, g.floor = 0, g.pose = -1;
+        g.worlds.clear();
+        g.gpu_row = j, g.gpu_bucket = b, g.gpu_cap = w.count, g.gpu_rec = kNoGpu;
+      }
+    }
+    return true;
+  }
+  // After the classes are resolved and posed: one indirect record per (bucket, mesh of its model), then the ONE dispatch. A bucket left without a record draws nothing (named at the draw).
+  void RecordCull(rdr::FrameBuilder& fb, LiveCrowdCounts& counts) {
+    if (!cull_planned) return;
+    cull_planned = false;
+    for (size_t i = 0; i < ngroups; ++i) {
+      Group& g = groups[i];
+      if (g.gpu_row == kNoGpu || g.pose < 0) continue;
+      fe.InstancedIndexCounts(classes[g.lod * kTypes + g.type].model, cull_ic);
+      g.gpu_rec = cull->AddRecords(g.gpu_row, g.gpu_bucket, cull_ic);
+    }
+    if (card_model >= 0) {
+      fe.InstancedIndexCounts(card_model, cull_ic);
+      for (CardGroup& cg : card_groups)
+        if (cg.gpu_row != kNoGpu) cg.gpu_rec = cull->AddRecords(cg.gpu_row, kWordsCardLayer, cull_ic);
+    }
+    if (cull->Record(fb, wwe2k14::start::Quality().crowd_density)) {   // (the density rank in the shader: crowd_density::MemberRank, as the CPU list's words members)
+      ++counts.gpu_dispatches;
+      return;
+    }
+    for (size_t i = 0; i < ngroups; ++i) groups[i].gpu_rec = kNoGpu;
+    for (CardGroup& cg : card_groups) cg.gpu_rec = kNoGpu;
+  }
+  void CullInstances(InstancedDraw& d, uint32_t row, uint32_t bucket, uint32_t rec) const {   // the bucket's rows (vertex binding 1) and its first indirect record
+    d.worlds = nullptr;
+    d.gpu_rows = {cull->Rows(), cull->RowsOffset(row, bucket)};
+    d.gpu_args = cull->Args(), d.gpu_args_offset = cull->ArgsOffset(rec);
   }
 
   // S103 CB1: the card bake of a frame in ONE pass (card_atlas_rule.h). Per type with cards: the same pose / draw the per-type bake makes; with card_atlas bit 2 the draw's inputs are hashed first (a dry
   // DrawInstanced: state, constants, textures, posed vertices) and a picture whose key equals its last bake's is kept. Then ONE SetTargets, one clear (full when no kept picture would be lost, else one
   // rect per baked tile) and per baked tile three draws of the same body: its edge rows into the two gutter rows (viewport moved a row, scissor one row), then the tile itself.
   void RecordAtlasBake(LiveCrowdCounts& counts, const StageCtx& ctx, rdr::FrameBuilder& fb, const float* ortho, const float* eye, const float* identity) {
-    struct Job { uint32_t type; InstancedDraw d; bool black; int pose; };   // (d.posed is set again at draw time: pose_pool may grow while later types are posed)
+    struct Job { uint32_t type; InstancedDraw d; bool black; int pose; };   // (S112 CROWDSKIN: every pose was made, and the pass recorded, before the bake)
     Job jobs[kTypes];
     uint32_t nj = 0;
     const bool skip_same = (options.card_atlas & kCardAtlasSkipSame) != 0;
@@ -854,19 +957,19 @@ struct LiveCrowd::Impl {
     }
     for (uint32_t type = 0; type < kTypes; ++type) {
       CardGroup& cg = card_groups[type];
-      if (cg.worlds.empty()) continue;
-      const uint32_t n = uint32_t(cg.worlds.size() / 12);
-      BodyClass* body = Resolve(0, type, counts);
-      if (!body || card_model < 0) { counts.cards_skipped += n; if (body && counts.skip_why.empty()) counts.skip_why = "no card quad model"; cg.worlds.clear(); continue; }
-      if (!EnsureAtlas()) { counts.cards_skipped += n; if (counts.skip_why.empty()) counts.skip_why = "no card picture image"; cg.worlds.clear(); continue; }
+      if (!cg.Members()) continue;   // (S112 CROWDCULL-GPU: a card bucket of the cull pass, or CPU rows)
+      const uint32_t n = cg.Members();
+      BodyClass* body = Resident(0, type);   // (S112 CROWDSKIN: resolved, and its miss counted, by Record's pose loop)
+      if (!body || card_model < 0) { counts.cards_skipped += n; if (body && counts.skip_why.empty()) counts.skip_why = "no card quad model"; cg.Drop(); continue; }
+      if (!EnsureAtlas()) { counts.cards_skipped += n; if (counts.skip_why.empty()) counts.skip_why = "no card picture image"; cg.Drop(); continue; }
       Job& j = jobs[nj];
       j.type = type, j.black = options.fault_cards_black, j.d = InstancedDraw{}, j.pose = -1;
       if (!j.black) {
-        const bool pal = cg.first != kNoPalette && !options.fault_no_palettes;
-        cg.pose = Pose(0, type, pal ? cg.first : kNoPalette, pal ? cg.count : 0, *record, *body, counts);   // (the members' pose of the same palette is reused)
+        // S112 CROWDSKIN: the pose was made before the pass recorded (Record's pose loop; the members' pose of the same palette is reused)
+        if (cg.pose < 0 || !PosedOf(cg.pose, *body, j.d)) { counts.cards_skipped += n; if (counts.skip_why.empty()) counts.skip_why = "card body not posed"; cg.Drop(); continue; }
         j.pose = cg.pose;
         InstancedDraw& d = j.d;
-        d.no_blend = true, d.model = body->model, d.posed = &pose_pool[size_t(cg.pose)].meshes, d.worlds = identity, d.count = 1, d.view_proj = ortho, d.eye = eye, d.game_space = true, d.lights = LightsOf(body->model, counts);
+        d.no_blend = true, d.model = body->model, d.worlds = identity, d.count = 1, d.view_proj = ortho, d.eye = eye, d.game_space = true, d.lights = LightsOf(body->model, counts);
       }
       uint64_t key = 0;
       if (skip_same && !j.black) {
@@ -941,7 +1044,6 @@ struct LiveCrowd::Impl {
       uint32_t made = 0;
       for (int part = 0; part < 3; ++part) {   // top gutter, bottom gutter, the tile
         InstancedDraw dd = j.d;
-        dd.posed = &pose_pool[size_t(j.pose)].meshes;
         const rdr::Rect& vp = part == 0 ? top_vp : part == 1 ? bot_vp : main_vp;
         dd.viewport_rect = &vp, dd.scissor_rect = part == 0 ? &top_sc : part == 1 ? &bot_sc : &main_sc;
         const uint32_t m = fe.DrawInstanced(dd, bake, fb, st);
@@ -999,6 +1101,12 @@ LiveCrowd::PrefetchResult LiveCrowd::Prefetch(const SceneTables& t) {
     if (uint64_t(run.first_member) + run.count > t.crowd_members.size()) { r.unhandled += run.count; if (r.why.empty()) r.why = "crowd run points past the tables"; continue; }
     classify(run.asset, run.count);
   }
+  if (CrowdWordsProblem(t).empty()) {   // S112 CROWDCULL-GPU: each drawn bucket's asset once (the writer names an asset only for a bucket with a drawn member: crowd_words.h AppendRecord); `handled` counts buckets here
+    for (const CrowdClassWords& w : t.crowd_words)
+      for (uint32_t b = 0; b < crowd_cull::kBuckets; ++b)
+        if (w.asset[b] != kNoWordAsset) classify(w.asset[b], 1);
+  }
+  else if (!t.crowd_words.empty()) { r.unhandled += 1; if (r.why.empty()) r.why = "crowd words point past the tables"; }
   for (const CrowdSingleRow& sg : t.crowd_singles)   // S103 D4: a single person is a member of its body's class
     if (!(sg.flags & kCsfHidden) && !s.options.no_singles) {
       // nothing else draws a single row: a body this build cannot draw is a hole (never "foreign")
@@ -1118,7 +1226,9 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
     s.rank.enabled = wwe2k14::start::Quality().density_track;   // S103 SPB (SP2 M3)
     s.rank.NextFrame(frames_);
     s.ngroups = 0, s.last_group = 0, s.pose_used = 0, s.adopted = 0;
-    for (CardGroup& g : s.card_groups) g.first = kNoPalette, g.count = 0, g.worlds.clear(), g.pose = -1, g.baked = false;
+    s.pose.BeginFrame(fb.Epoch());   // S112 CROWDSKIN (a second Record into the same builder appends its poses)
+    s.cull_planned = false;   // S112 CROWDCULL-GPU
+    for (CardGroup& g : s.card_groups) g.first = kNoPalette, g.count = 0, g.Drop(), g.pose = -1, g.baked = false;
     for (auto& kv : s.prop_worlds) kv.second.clear();   // S103 D4
     s.pic_cache.BeginFrame();   // S103 D6 review 1: looked up again every frame (the bytes may have changed)
     if (!t) return;
@@ -1126,12 +1236,14 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
     // ---- gather: the record's crowd objects and run members into classes ----
     const auto skip = [&](const char* why) { if (counts_.skip_why.empty()) counts_.skip_why = why; };
     bool in_singles = false;   // S103 D4
-    const auto add_member = [&](const AssetInfo& info, bool floor, uint32_t first, uint32_t count, bool palette_ok, const float* rows) {
+    // `fixed_rank` >= 0: the figure's density rank is that (S112 CROWDCULL-GPU review: the words' members never move: crowd_density::MemberRank, the GPU pass's rank); -1 = the tracker's
+    const auto add_member = [&](const AssetInfo& info, bool floor, uint32_t first, uint32_t count, bool palette_ok, const float* rows, int fixed_rank = -1) {
       if (s.options.only_singles && !in_singles) return;   // (the check's mask: the stands are left out, uncounted)
       // S103 SPB (SP2 M3; review M1): the player's CROWD DENSITY. A figure is drawn while its rank (0-99 of its world position: c76.w c77.w c78.w, the translation) is below the percent, as the stream binder does
       // (binder.h CrowdRank: the same tracker, so a waved sign keeps its rank) for the members AND the far cards (the stream's card path culls them too). 100 = every figure (the default: no test, no cost).
       // The decision is crowd_density.h Decide (unit test tools\crowd\crowd_density_test.cpp).
       const auto verdict = crowd_density::Decide(info.card, s.options.no_cards, s.options.no_members, wwe2k14::start::Quality().crowd_density, [&]() {
+        if (fixed_rank >= 0) return fixed_rank;
         uint32_t w3, w7, w11;
         std::memcpy(&w3, rows + 3, 4), std::memcpy(&w7, rows + 7, 4), std::memcpy(&w11, rows + 11, 4);
         return s.rank.Rank(w3, w7, w11);
@@ -1186,6 +1298,22 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
         add_member(info, run.kind == kRunFloor, run.bones_first, run.bones_count, palette_ok, t->crowd_members[run.first_member + k].c);
       }
     }
+    if (!t->crowd_words.empty() && !CrowdWordsProblem(*t).empty()) skip("crowd words point past the tables");
+    else if (!t->crowd_words.empty() && s.GpuWordsOk() && s.GatherWordsGpu(*t, fb.Epoch(), counts_)) {}   // S112 CROWDCULL-GPU: the buckets; the GPU places the members (crowd_cull_pass.h)
+    else   // S112 CROWDCULL-REC: the CPU lists from the game's words (rows_crowd_words.h, the walk's order): a test switch, no compute (Impl::GpuWordsOk); CROWD DENSITY with the same stateless rank as the GPU pass
+      crowd_words::ForEachWordMember(*t, [&](const CrowdClassWords& w, uint32_t k, uint32_t layer, bool card, const float* c) {
+        const uint32_t asset = w.asset[card ? 3 : layer];
+        ++counts_.records_crowd, ++counts_.run_members;
+        if (asset >= s.asset_info.size()) { skip("crowd words name an asset past the table"); return; }
+        const AssetInfo& info = s.asset_info[asset];
+        if (!info.valid) {
+          if (!info.crowd_like) { ++counts_.foreign; return; }
+          skip("words asset is not a crowd body or card"); ++(info.card ? counts_.cards_skipped : counts_.members_skipped); return;
+        }
+        const uint32_t pl = card ? 0u : layer;
+        const bool palette_ok = w.bones_count[pl] && size_t(w.bones_first[pl]) + w.bones_count[pl] <= t->bones.size();
+        add_member(info, false, w.bones_first[pl], w.bones_count[pl], palette_ok, c, int(crowd_density::MemberRank(w.type, k)));   // (the GPU pass's density rank: the same members kept)
+      });
     // ---- S103 D4: the single standing people: one body each, placed by its own row (members of the body's class) ----
     for (const CrowdSingleRow& sg : t->crowd_singles) {
       ++counts_.singles_listed;
@@ -1250,11 +1378,24 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
       BodyClass* body = s.Resolve(g.lod, g.type, counts_);
       if (!body) { counts_.members_skipped += uint32_t(g.worlds.size() / 12); g.pose = -1; continue; }
       g.pose = s.Pose(g.lod, g.type, g.first, g.count, *t, *body, counts_);
+      if (g.pose < 0) counts_.members_skipped += uint32_t(g.worlds.size() / 12);   // S112 CROWDSKIN: a refused pose (Pose names why)
     }
     for (auto& kv : s.prop_worlds) {   // S103 D4: each key's class (built at Prefetch; here only when no Prefetch ran)
       if (kv.second.empty()) continue;
       if (!s.PreparePropClass(kv.first.first, counts_)) { counts_.props_skipped += uint32_t(kv.second.size() / 12); kv.second.clear(); }
     }
+    // S112 CROWDSKIN: the card bake's poses too (a card palette no member uses is posed here), in the order the bake resolved them, so the pass records every pose of the frame before the first
+    // draw that reads it (the bakes below read the class back with Resident: a miss is counted once, here)
+    for (uint32_t type = 0; type < kTypes; ++type) {
+      CardGroup& cg = s.card_groups[type];
+      if (!cg.Members()) continue;   // (S112 CROWDCULL-GPU: or a card bucket of the cull pass)
+      BodyClass* body = s.Resolve(0, type, counts_);
+      if (!body || s.card_model < 0 || s.options.fault_cards_black) continue;
+      const bool pal = cg.first != kNoPalette && !s.options.fault_no_palettes;
+      cg.pose = s.Pose(0, type, pal ? cg.first : kNoPalette, pal ? cg.count : 0, *t, *body, counts_);
+    }
+    counts_.pose_dispatches = s.pose.Record(fb);   // the frame's poses: ONE dispatch per constants block of jobs, before the card bake's pass and the member draws
+    s.RecordCull(fb, counts_);   // S112 CROWDCULL-GPU: the words' buckets: their indirect records and ONE dispatch, before the card bake's pass and every draw that reads them
     // ---- the card bake: our own 64 x 64 picture per type with cards, from the type's near body posed with the card palette, LIT with the frame's crowd set (S103 L4: the game's bake runs skinned_lit_lm_vertex; the far card quad is then drawn UNLIT, the picture is already lit) ----
     float ortho[16] = {2.f / 164.f, 0, 0, 0, 0, -2.f / 250.f, 0, 0, 0, 0, 0.001f, 0, 0, -1.f, 0.5f, 1.f};  // the game's card camera (CROWD_CARDS_PROMOTION_MAP 1.3, lane CC: x 2/164, y -2/250 offset -1, z 0.001 + 0.5)
     if (s.options.fault_cards_back) ortho[0] = -ortho[0], ortho[10] = -ortho[10];   // planted: the camera looks from behind (the back of the person, not mirrored)
@@ -1268,12 +1409,12 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
     }
     for (uint32_t type = 0; type < kTypes; ++type) {
       CardGroup& cg = s.card_groups[type];
-      if (cg.worlds.empty()) continue;
-      const uint32_t n = uint32_t(cg.worlds.size() / 12);
-      BodyClass* body = s.Resolve(0, type, counts_);
-      if (!body || s.card_model < 0) { counts_.cards_skipped += n; if (body && counts_.skip_why.empty()) counts_.skip_why = "no card quad model"; cg.worlds.clear(); continue; }
+      if (!cg.Members()) continue;   // (S112 CROWDCULL-GPU: a card bucket of the cull pass, or CPU rows)
+      const uint32_t n = cg.Members();
+      BodyClass* body = s.Resident(0, type);   // (S112 CROWDSKIN: resolved, and its miss counted, by the pose loop above)
+      if (!body || s.card_model < 0) { counts_.cards_skipped += n; if (body && counts_.skip_why.empty()) counts_.skip_why = "no card quad model"; cg.Drop(); continue; }
       const rdr::ImageId image = s.CardImage(type);
-      if (image == rdr::kNoImage) { counts_.cards_skipped += n; if (counts_.skip_why.empty()) counts_.skip_why = "no card picture image"; cg.worlds.clear(); continue; }
+      if (image == rdr::kNoImage) { counts_.cards_skipped += n; if (counts_.skip_why.empty()) counts_.skip_why = "no card picture image"; cg.Drop(); continue; }
       if (s.card_depth == rdr::kNoImage) {
         rdr::ImageDesc d;
         d.width = d.height = kCardPictureSize;
@@ -1296,10 +1437,9 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
       fb.Clear(clear);
       ++counts_.bakes, ++counts_.bake_passes;
       if (s.options.fault_cards_black) { cg.baked = true; continue; }  // planted: the picture stays cleared (transparent black: the cut-out leaves nothing)
-      const bool pal = cg.first != kNoPalette && !s.options.fault_no_palettes;
-      cg.pose = s.Pose(0, type, pal ? cg.first : kNoPalette, pal ? cg.count : 0, *t, *body, counts_);   // (the members' pose of the same palette is reused)
-      InstancedDraw d;
-      d.no_blend = true, d.model = body->model, d.posed = &s.pose_pool[size_t(cg.pose)].meshes, d.worlds = kIdentity, d.count = 1, d.view_proj = ortho, d.eye = kEye, d.game_space = true, d.lights = s.LightsOf(body->model, counts_);
+      InstancedDraw d;   // S112 CROWDSKIN: the pose was made before the pass recorded (the pose loop above; the members' pose of the same palette is reused)
+      if (cg.pose < 0 || !s.PosedOf(cg.pose, *body, d)) { counts_.cards_skipped += n; if (counts_.skip_why.empty()) counts_.skip_why = "card body not posed"; cg.Drop(); continue; }
+      d.no_blend = true, d.model = body->model, d.worlds = kIdentity, d.count = 1, d.view_proj = ortho, d.eye = kEye, d.game_space = true, d.lights = s.LightsOf(body->model, counts_);
       StageCtx bake = ctx;
       bake.width = bake.height = kCardPictureSize;
       InstancedStats st;
@@ -1317,9 +1457,13 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
   for (size_t i = 0; i < s.ngroups; ++i) {
     Group& g = s.groups[i];
     if (g.pose < 0) continue;   // (counted as skipped at Maps)
-    const uint32_t n = uint32_t(g.worlds.size() / 12);
+    const bool gpu = g.gpu_row != kNoGpu;   // S112 CROWDCULL-GPU: a bucket of the cull pass (its rows, its indirect records), not a CPU list
+    if (gpu && g.gpu_rec == kNoGpu) { if (counts_.skip_why.empty()) counts_.skip_why = "crowd cull pass: no indirect record for a bucket (the constants block is full, or the dispatch was not recorded)"; continue; }
+    const uint32_t n = gpu ? g.gpu_cap : uint32_t(g.worlds.size() / 12);
     InstancedDraw d;
-    d.model = s.classes[g.lod * kTypes + g.type].model, d.posed = &s.pose_pool[size_t(g.pose)].meshes, d.worlds = g.worlds.data(), d.count = n, d.view_proj = ctx.view_proj, d.eye = ctx.eye, d.game_space = true, d.lights = s.LightsOf(d.model, counts_);   // S103 L4
+    if (!s.PosedOf(g.pose, s.classes[g.lod * kTypes + g.type], d)) { counts_.members_skipped += n; if (counts_.skip_why.empty()) counts_.skip_why = "crowd pose not dispatched this frame (the pass's dispatch cap)"; continue; }   // S112 CROWDSKIN
+    d.model = s.classes[g.lod * kTypes + g.type].model, d.worlds = g.worlds.data(), d.count = n, d.view_proj = ctx.view_proj, d.eye = ctx.eye, d.game_space = true, d.lights = s.LightsOf(d.model, counts_);   // S103 L4
+    if (gpu) s.CullInstances(d, g.gpu_row, g.gpu_bucket, g.gpu_rec);
     InstancedStats st;
     d.group = g.floor ? rdr::kGrpCrowdFloor : rdr::kGrpCrowd;   // S103 GSTP
     d.alpha_test = 0;   // S111 CROWDATEST: the stands members and the seated floor people draw with the crowd node's alpha test OFF (sub_82519508 audience_draw_entry), whatever the texture's alpha
@@ -1327,17 +1471,21 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
     counts_.refused += st.meshes_refused, counts_.light_fallbacks += st.light_mismatch;
     if (counts_.refusal.empty()) counts_.refusal = st.first_refusal;
     counts_.draws += made;
-    if (made) counts_.members_drawn += n, counts_.floor_drawn += g.floor, ++counts_.classes_drawn;
+    if (made && gpu) counts_.gpu_draws += made, ++counts_.classes_drawn;   // S112 CROWDCULL-GPU (the members drawn are the GPU's count)
+    else if (made) counts_.members_drawn += n, counts_.floor_drawn += g.floor, ++counts_.classes_drawn;
     else counts_.members_skipped += n, (counts_.skip_why.empty() ? (void)(counts_.skip_why = "DrawInstanced drew nothing for a class: " + st.first_refusal) : (void)0);
   }
   // ---- the far cards: one instanced draw of the quad per type, the type's baked picture as slot 0 ----
   for (uint32_t type = 0; type < kTypes; ++type) {
     CardGroup& cg = s.card_groups[type];
-    const uint32_t n = uint32_t(cg.worlds.size() / 12);
+    const bool gpu = cg.gpu_row != kNoGpu;   // S112 CROWDCULL-GPU: the type's card bucket of the cull pass
+    const uint32_t n = cg.Members();
     if (!n) continue;
     if (s.card_model < 0 || !cg.baked) { counts_.cards_skipped += n; if (counts_.skip_why.empty()) counts_.skip_why = "card picture not baked"; continue; }
+    if (gpu && cg.gpu_rec == kNoGpu) { counts_.cards_skipped += n; if (counts_.skip_why.empty()) counts_.skip_why = "crowd cull pass: no indirect record for a card bucket"; continue; }
     InstancedDraw d;
     d.model = s.card_model, d.posed = s.frame_atlas ? s.AtlasQuad(type) : &s.card_quad, d.worlds = cg.worlds.data(), d.count = n, d.slot0 = s.frame_atlas ? s.atlas_image : s.card_image[type], d.tag_salt = s.frame_atlas ? type + 1u : 0u, d.aniso_override = s.frame_atlas ? 1 : 0;   // S103 CB1: the atlas tile's quad
+    if (gpu) s.CullInstances(d, cg.gpu_row, kWordsCardLayer, cg.gpu_rec);
     d.view_proj = ctx.view_proj, d.eye = ctx.eye, d.game_space = true, d.clamp_slot0 = true;   // (S103 L4: the quad is the UNLIT variant: no light is read; S111 CARDCULL: back faces culled, DrawInstanced's own rule)
     d.plant_two_sided = s.options.fault_cards_two_sided;   // S111 CROWDCULLSRC planted twin (rig fault cards_two_sided): the pre-CARDCULL two-sided card, test only
     d.alpha_test = 1;   // S111 CROWDATEST: the far cards are the one crowd family the game tests (sub_825185B0 audience_draw_blocks turns the test and the blend on for its card loop)
@@ -1347,7 +1495,9 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
     counts_.refused += st.meshes_refused, counts_.light_fallbacks += st.light_mismatch;
     if (counts_.refusal.empty()) counts_.refusal = st.first_refusal;
     counts_.draws += made;
-    if (made) counts_.cards_drawn += n; else counts_.cards_skipped += n;
+    if (made && gpu) counts_.gpu_draws += made;   // S112 CROWDCULL-GPU (the cards drawn are the GPU's count)
+    else if (made) counts_.cards_drawn += n;
+    else counts_.cards_skipped += n;
   }
   // ---- S103 D4: the signs / foam hands: one instanced draw per mesh key, the neutral picture as slot 0 ----
   for (auto& kv : s.prop_worlds) {

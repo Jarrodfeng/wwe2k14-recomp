@@ -3,6 +3,7 @@
 #include "proof_frames.h"
 #include "ring_hash.h"
 #include "../renderer/render_lean.h"   // S102 RT1
+#include "record_ids.h"   // R100NAMES: ArenaOfAssetPac
 
 #include <algorithm>
 #include <array>
@@ -145,12 +146,8 @@ int RingCore::ArenaOfRecord(const SceneTables& t) {
     rdr::LeanAdd(rdr::kLcShadowRun);
   }
   int found = -1;
-  for (const AssetRef& a : t.assets) {
-    const std::string pac(t.Str(a.pac));
-    const size_t p = pac.rfind("bg");
-    int n = 0;
-    if (p != std::string::npos && std::sscanf(pac.c_str() + p, "bg%d", &n) == 1) { found = n; break; }
-  }
+  for (const AssetRef& a : t.assets)   // R100NAMES: the same rule as ArenaCore::ArenaOfRecord (record_ids.h ArenaOfAssetPac)
+    if (const int n = ArenaOfAssetPac(t.Str(a.pac)); n >= 0) { found = n; break; }
   if (lean) t.arena_memo.v.store(found, std::memory_order_relaxed), g_arena_last.store(found, std::memory_order_relaxed);
   return found;
 }

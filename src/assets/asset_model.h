@@ -40,7 +40,20 @@ struct Texture {
   std::vector<uint8_t> data;  // mip 0 first, tightly packed (a cube: face 0's chain comes first, so a reader that ignores `faces` still sees face 0 as a 2D texture)
   bool live = false;          // Session 98 (tron video): the viewer rewrites this texture every video frame (a stage slot)
   uint32_t game_levels = 0;   // S111 MIPLEVELS: the level count the game's loader builds this texture with (0 = not known: the file's own chain is uploaded). Set per directory (TexSet::AddDirLevels); renderer_scene\game_levels.h applies it
+  bool borrowed = false;      // S112 R100POOLS: loaded from a donor arena's directory (asset_load.h kBorrowTextures), not the arena's own 400 / 401 / 402: a name lookup the game makes in its own list misses it
 };
+// S112 STREAKMEM: every field of `t` but its bytes (`data` left empty), for a writer that fills the bytes itself (game_levels.h Relevel). A field added to Texture is copied here too.
+inline Texture ShapeOf(const Texture& t) {
+  Texture o;
+  o.name = t.name;
+  o.format = t.format;
+  o.width = t.width, o.height = t.height, o.mips = t.mips;
+  o.faces = t.faces;
+  o.live = t.live;
+  o.game_levels = t.game_levels;
+  o.borrowed = t.borrowed;
+  return o;
+}
 
 // What a mesh's material needs for a plain look: texture slots are indices into Model::textures, -1 = none.
 // S103 WRK (switch wwe2k14_rdr_wrk, stream-free, default ON): live face wrinkles + id-map tint + the +616 pass mode. The loader reads it: OFF = the wrinkle normal map is not decoded or uploaded.

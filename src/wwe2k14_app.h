@@ -41,10 +41,13 @@
 #include "logo_slots_paint.h"  // S113 LOGOSLOTS-B: the Paint Tool's holder, thumbnails and slot grid at Count() slots (no-ops at 20)
 #include "logo_slots_picker.h"  // S113 LOGOSLOTS-C: the 10-a-page logo picker (vtable 0x82050C50) at Count() slots (20 = the game's own)
 #include "logo_slots_cas.h"  // S113 LOGOSLOTS family D: Create a Superstar's logo loader over Count() slots (20 = the game's own functions)
+#include "logo_slots_pages.h"  // S112 SLOTS100: the Universe logo pickers and the Threads crowd-sign logo pages over Count() slots (20 = the game's own)
 #include "logo_store_ext.h"  // S112 LOGOHOOKS: Create a Superstar logos past 2 high / 10 low in a side store + sidecars
 #include "logo_store_catalog.h"  // S112 LOGOCAP: those logos' layers resolved through the parts catalogue (2 / 10 logo entries) in range
 #include "logo_store_side_preview.h"  // S112 LOGOPREVIEW2: the EDIT LAYERS preview of a selected side logo (one texture, a mid-asm hook)
 #include "logo_store_warn.h"  // S112 LOGOWARN: no 6597 / 6598 logo boxes while the logo store's side is on (logo_store_ext::Enabled())
+#include "title_logo_ext.h"  // S112 LOGOTITLE: Create a Championship logos past 2 high / 8 low (a side + sidecars), no limit boxes
+#include "arena_logo_ext.h"  // S112 ARENALOGO: Create an Arena logos past 2 high / 8 low (one index for every arena), mixed, no limit boxes
 #include "logo_scale.h"  // S113 LOGOSCALE: a Create a Superstar logo / layer may be stretched up to its stored byte (255), not 210; LOGOEDIT: no stretch cap in Create a Logo (no toggle)
 #include "tiling_hooks.h"
 #include "kernel_overrides.h"
@@ -118,6 +121,7 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_liquid_map);
 #include "tron_export.h"    // --wwe2k14_tron_export (Session 17 launcher previews, default off)      // MP4 / MOV / MKV titantrons via Media Foundation (Session 17 item 1B; needs --wwe2k14_mods)
 #include "motion_fix.h"     // --wwe2k14_fix_secondary_motion (Session 27.5: Cena's title at 60 fps, default off)
 #include "camera_cut_hold.h"  // --wwe2k14_fix_camera_cut (S112 CUTGLITCH: no in-between camera at a cut of a 30 fps scene shown at 60)
+#include "rig_cadence_glue.h"  // --wwe2k14_fix_rig_cadence (S112 FRONTROW: the entrance light rig at the console's 30 fps cadence)
 #include "gfx_menu.h"       // GRAPHICS menu in the Options (Session 28)
 #include "jukebox_play.h"   // S112 JUKEPLAY: custom tracks ticked on the jukebox's CUSTOM MUSIC tab play in the menus; PLAY previews them
 #include "music_singleton.h"  // GBF-6 (game bug fix, no toggle): a USER PLAYLIST that ended by itself frees the XMP player singleton
@@ -1133,6 +1137,8 @@ class Wwe2k14App : public rex::ReXApp {
     wwe2k14::mouse_letter_strip::g_strip_source = &wwe2k14::letter_ui::StripsForMouse;  // S112 LETTERTAP: the letter strip's hit areas for the select screen's mouse / touch
     wwe2k14::mouse_letter_strip::g_jump = &wwe2k14::letter_jump::JumpForMouse;  // S112 LETTERTAP: a strip click's jump (the trigger's own OnTrigger, or OnLetter)
     wwe2k14::logo_store_ext::Install(user_data_root());  // S112 LOGOHOOKS: the logo sidecars' folder (superstars\logos) and the guest pictures
+    wwe2k14::title_logo_ext::Install(user_data_root());  // S112 LOGOTITLE: the created titles' logo sidecars (titles\logos, the shared picture pool)
+    wwe2k14::arena_logo_ext::Install(user_data_root());  // S112 ARENALOGO: the created arenas' logo index (arenas\logos, the shared picture pool)
     wwe2k14::letter_jump::Install();  // S110 LETTER: one line saying whether the select screen's letter jump is on
     wwe2k14::roster_abc::Install();  // S110 DLCRANK / S112 ABCTABS: one line saying whether the select lists are alphabetical
     wwe2k14::touch_padvis::Install();  // S114 PADVIS: the menu touch's switch and its mode step (Android only; nothing elsewhere)

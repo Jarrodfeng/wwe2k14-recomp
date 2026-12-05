@@ -202,17 +202,18 @@ void Renderer::Impl::Compile(const Frame& frame) {
         close(i);
         steps.push_back({StepKind::Present, op.index, false});
         break;
-      case OpKind::Dispatch: {   // S102 L1b: a compute dispatch is a step of its own: it ends the open pass (the next draw opens a new one), and the cubes it writes are checked for layout when sampled
-        const DispatchOp& d = frame.dispatches[op.index];
-        bool bad = d.cube_count == 0 || d.cube_count > uint32_t(kMaxLightCubes);   // review F5: a dispatch naming a missing image is dropped whole, never indexed
-        for (uint32_t k = 0; k < d.cube_count && k < uint32_t(kMaxLightCubes) && !bad; ++k) bad = d.cube[k] == kNoImage || d.cube[k] >= image_limit || !images[d.cube[k]].live;
-        if (bad) {
-          Problem("light_cube_bad", "op %u: a dispatch of %u cubes names an image that is not there", i, d.cube_count);
+      case OpKind::Compute: {   // S112 RCOMPUTE (compute_buffers.inc): a step of its own: it ends the open pass (the next draw opens a new one). A ComputeOp naming a missing program, buffer or image is dropped whole, never indexed (S102 L1b review F5)
+        if (const char* why = ComputeOpProblem(frame.computes[op.index])) {
+          Problem("compute_bad", "op %u: a compute step dropped: %s", i, why);
           break;
         }
         close(i);
-        for (uint32_t k = 0; k < d.cube_count; ++k) images[d.cube[k]].copy_dest = true;
-        steps.push_back({StepKind::Dispatch, op.index, false});
+        for (uint32_t k = 0; k < frame.computes[op.index].image_count; ++k) {   // S112 RCOMPUTE2: an image it writes is checked for layout when sampled (as a copy's destination; S102 L1b: the light cubes)
+          const ComputeImage& ci = frame.computes[op.index].images[k];
+          if (ci.write) images[ci.image].copy_dest = true;
+          if (ci.write == 2 && frame.computes[op.index].content_key && g_compute_plant.load(std::memory_order_relaxed) == 7) images[ci.image].content_key = frame.computes[op.index].content_key;   // offline plant 7 (compute_unit twin 8): the key taken when the step is built, not recorded
+        }
+        steps.push_back({StepKind::Compute, op.index, false});
         break;
       }
     }
@@ -289,9 +290,12 @@ void Renderer::Impl::Compile(const Frame& frame) {
       }
       next_use[copy.dest.image] = whole && single(dest) ? kNextOverwrite : kNextRead;
       next_use[copy.source.image] = kNextRead;
-    } else if (step.kind == StepKind::Dispatch) {   // S102 L1b: the dispatch writes every texel of every cube it names
-      const DispatchOp& d = frame.dispatches[step.index];
-      for (uint32_t k = 0; k < d.cube_count && k < uint32_t(kMaxLightCubes); ++k) next_use[d.cube[k]] = kNextOverwrite;
+    } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE2: an image of one mip it writes whole is overwritten (S102 L1b: every texel of every cube); one it reads, or writes in part, is read
+      const ComputeOp& c = frame.computes[step.index];
+      for (uint32_t k = 0; k < c.image_count; ++k)
+        if (c.images[k].write == 2) next_use[c.images[k].image] = images[c.images[k].image].desc.mips == 1 ? kNextOverwrite : kNextRead;
+      for (uint32_t k = 0; k < c.image_count; ++k)
+        if (c.images[k].write != 2) next_use[c.images[k].image] = kNextRead;
     } else {
       next_use[frame.presents[step.index].source.image] = kNextRead;
     }
@@ -349,9 +353,12 @@ void Renderer::Impl::Compile(const Frame& frame) {
       const CopyOp& copy = frame.copies[step.index];
       read(copy.source.image);
       written_stamp[copy.dest.image] = frame_stamp;
-    } else if (step.kind == StepKind::Dispatch) {   // S102 L1b
-      const DispatchOp& d = frame.dispatches[step.index];
-      for (uint32_t k = 0; k < d.cube_count && k < uint32_t(kMaxLightCubes); ++k) written_stamp[d.cube[k]] = frame_stamp;
+    } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE2: the images it reads (or writes in part), then those it writes
+      const ComputeOp& c = frame.computes[step.index];
+      for (uint32_t k = 0; k < c.image_count; ++k)
+        if (c.images[k].write != 2) read(c.images[k].image);
+      for (uint32_t k = 0; k < c.image_count; ++k)
+        if (c.images[k].write) written_stamp[c.images[k].image] = frame_stamp;
     }
   }
 
@@ -365,6 +372,7 @@ void Renderer::Impl::Compile(const Frame& frame) {
   }
   const auto screen_sized = [&](const ImageEntry& entry) { return entry.desc.width == screen_width && entry.desc.height == screen_height; };
   uint32_t persistent_count = 0;
+  cp_needed.clear();   // S112 RCOMPUTE: filled by the persistent passes below (ComputeNoteReads), read by the compute steps before them
   for (size_t s = steps.size(); s-- > 0;) {
     Step& step = steps[s];
     if (step.kind == StepKind::Pass) {
@@ -379,6 +387,7 @@ void Renderer::Impl::Compile(const Frame& frame) {
       for (uint32_t c = 0; c < plan.targets->color_count; ++c) look(plan.targets->color[c].image);
       if (depth != kNoImage) look(depth);
       step.persistent = carries && !on_screen;
+      if (step.persistent && frame.computes.count) ComputeNoteReads(frame, plan);   // S112 RCOMPUTE
       if (step.persistent) {
         for (uint32_t k = 0; k < plan.sampled_count; ++k) state_needed[sampled[plan.first_sampled + k].image] = 1;
         for (uint32_t c = 0; c < plan.targets->color_count; ++c) {
@@ -396,17 +405,8 @@ void Renderer::Impl::Compile(const Frame& frame) {
       step.persistent = !screen_sized(images[copy.source.image]) &&
                         ((dest.desc.usage & kUsageLasting) || dest.carries_state || state_needed[copy.dest.image] || !dest.ever_read);
       if (step.persistent) state_needed[copy.source.image] = 1;
-    } else if (step.kind == StepKind::Dispatch) {   // S102 L1b: as a pass into the same images: it must run once per game frame when a cube carries state from frame to frame (a frame without a bake still reads the last bake)
-      const DispatchOp& d = frame.dispatches[step.index];
-      bool carries = false;
-      // review F1: the copies' own rule (a copy into a lasting destination, one that carries state, one no frame has read yet is persistent; the cubes inherit kUsageLasting from their surface role): the dispatch
-      // writes the same destinations the copies did, so it runs once per game frame in a frame that is never shown, and not again in a redraw (DisplayOnly). Plant 4 = the first version's rule.
-      const bool old_rule = g_light_cube_plant.load(std::memory_order_relaxed) == 4;
-      for (uint32_t k = 0; k < d.cube_count && k < uint32_t(kMaxLightCubes); ++k) {
-        const ImageEntry& c = images[d.cube[k]];
-        carries |= c.carries_state || state_needed[d.cube[k]] || (!old_rule && ((c.desc.usage & kUsageLasting) || !c.ever_read));
-      }
-      step.persistent = carries;
+    } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE: persistent when lasting, a later persistent step reads what it writes, or (S112 RCOMPUTE2) it writes an image by the copies' rule (compute_buffers.inc ComputePersistent)
+      step.persistent = ComputePersistent(frame.computes[step.index]);
     }
     if (step.persistent) ++persistent_count;
   }

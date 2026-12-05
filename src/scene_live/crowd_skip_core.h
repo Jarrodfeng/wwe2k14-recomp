@@ -9,6 +9,9 @@
 // Both are allowed only while ours is proven to be drawing the crowd: the binder says, after each bound frame, whether ours drew it and how many
 // stream draws it had to keep for members ours could not draw (a kept draw needs the game's record AND the skinned ring). Anything else, or
 // silence for kStaleMs (no render thread, a menu, a stalled GPU), and the game's work stays: fallback = the game does everything.
+// S112 CROWDSKIP / DEADGATES: the stream-free (player) build has no binder, so nothing ever reports into g_gate. There every read of it (DrawDecider::Drop,
+// SkipSkin) is compiled out under #if WWE2K14_STREAM(): P2b never drops, P2c is decided without the gate and without the read note (g_reads). The code says
+// what that build does; tools\scene\gate_reach_lint.py fails a gate read left in a build that compiles none of its reporters.
 #pragma once
 
 #include <atomic>
@@ -17,6 +20,8 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
+
+#include "../keep_stream.h"  // WWE2K14_STREAM() (S112 DEADGATES; a macro only, no game or SDK includes)
 
 namespace wwe2k14::crowd_skip {
 
@@ -71,6 +76,7 @@ struct DrawDecider {
   void BeginRun() { kept_trigger = false; }
   // block = a block draw (op-15 return 0x82518578); card = a card draw (0x825130C8). True = do not record it.
   bool Drop(bool block, bool card, bool switch_on, bool scene_crowd_run_open, int64_t now_ms) {
+#if WWE2K14_STREAM()
     if (!switch_on || scene_crowd_run_open || (!block && !card)) return false;
     if (!g_gate.Proven(now_ms)) return false;
     if (card) return g_gate.cards.load(std::memory_order_relaxed);
@@ -79,6 +85,11 @@ struct DrawDecider {
       return false;
     }
     return true;
+#else
+    // S112 DEADGATES: no binder proves ours drew the crowd, so P2b never drops a draw (the gate it would ask is never reported into in this build).
+    (void)block, (void)card, (void)switch_on, (void)scene_crowd_run_open, (void)now_ms;
+    return false;
+#endif
   }
 };
 
@@ -156,18 +167,27 @@ inline bool SkippingNow(int64_t now_ms) {
 }
 
 // P2c: may this skin loop call be skipped? (switch on, ours proven, the group known and not read by anyone else). Counts the loop in the census.
+// stream_free (S112 CROWDSKIP, docs\research\s112\CROWDSKIP.md; crowd_skip.h passes it in a build without the stream): neither the gate nor the read note
+// decides. That build has no binder to report and no stream draw to keep, every frame is ours, and no game draw reaches a picture (owner mode), so the
+// two readers of the ring (the block draw sub_82518340, the floor draw sub_8276EAA0 through the getter sub_82512E80) feed nothing. A buffer in no group still runs.
 template <class Read32>
-inline bool SkipSkin(Read32&& read32, uint32_t manager, uint32_t buffer, bool switch_on, int64_t now_ms) {
+inline bool SkipSkin(Read32&& read32, uint32_t manager, uint32_t buffer, bool switch_on, int64_t now_ms, bool stream_free = false) {
   if (!switch_on) return false;
   g_loops_total.fetch_add(1, std::memory_order_relaxed);
-  if (!g_gate.Proven(now_ms)) return false;
+#if WWE2K14_STREAM()
+  if (!stream_free && !g_gate.Proven(now_ms)) return false;
+#else
+  (void)stream_free;   // S112 DEADGATES: the player build is always stream-free (crowd_skip.h SkipSkinLoop passes it); the gate and the read note are not compiled
+#endif
   if (!t_map.valid || t_map.manager != manager) BuildMap(read32, manager, t_map);
   const uint32_t g = MapLookup(t_map, buffer);
   if (g >= kGroups) {
     g_loops_unknown_group.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
-  if (g_reads.RecentlyRead(g, now_ms)) return false;
+#if WWE2K14_STREAM()
+  if (!stream_free && g_reads.RecentlyRead(g, now_ms)) return false;
+#endif
   g_loops_skipped.fetch_add(1, std::memory_order_relaxed);
   g_last_skip_ms.store(now_ms, std::memory_order_relaxed);
   return true;

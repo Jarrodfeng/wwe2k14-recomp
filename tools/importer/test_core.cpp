@@ -797,11 +797,12 @@ static void TronBandUnits(const std::string& game, const std::string& dlc) {
 #include "screen_text_cases.h"  // S110 SEAT-C: the screens' sentences + MigrationState + SavePack keys_out
 #include "bind_cases.h"         // S110 SEAT3 review: the bind core (src\seat_bind_core.h) against the importer's own cards
 #include "guest_library.h"      // S110 SEAT3-R: `--guests N`: a small library with N library characters, for the game's step 3 run
+#include "star_delete_cases.h"  // S112 SUPERDELETE: `--delete-cases`: REMOVE / DELETE on a temp mods folder (no game files)
 
 int main(int argc, char** argv) {
   std::string game, dlc, mods, source, ref, name = "Mr. Kennedy", short_name = "KENNEDY", stfs_dir, migrate_dir;
   int slot = 397, base = 100, ent = -1, count = 1, tron_slot = 0, tron_from = 0, guests = 0, residents = 3;
-  bool self_only = false, render = false, fit = false, retire = false, library = false, bind = false, attire = false;
+  bool self_only = false, render = false, fit = false, retire = false, library = false, bind = false, attire = false, del = false;
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -830,8 +831,14 @@ int main(int argc, char** argv) {
     else if (a == "--stfs-dir") stfs_dir = next();
     else if (a == "--migrate-copy") migrate_dir = next();  // (review) a copy of a real <mods> folder holding an old pack: migrated in place
     else if (a == "--retire-cases") retire = true;  // S105 IMP (no game files)
+    else if (a == "--delete-cases") del = true;  // S112 SUPERDELETE (no game files)
   }
   if (!mods.empty()) ScreenTextCases(mods);  // S110 SEAT-C (no game files)
+  if (del && !mods.empty()) {
+    StarDeleteCases(mods);
+    std::printf("failures: %d\n", g_fail);
+    return g_fail;
+  }
   if (retire) {
     RetireCasesLib(mods);
     std::printf("failures: %d\n", g_fail);

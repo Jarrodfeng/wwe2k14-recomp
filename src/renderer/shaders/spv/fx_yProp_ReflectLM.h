@@ -2,9 +2,9 @@
 #pragma once
 #include <cstdint>
 
-extern const uint32_t kFx_yProp_ReflectLM_spec_lightmap_vert[1363];
+extern const uint32_t kFx_yProp_ReflectLM_spec_lightmap_vert[1376];
 
-extern const uint32_t kFx_yProp_ReflectLM_skinned_spec_lightmap_vert[3782];
+extern const uint32_t kFx_yProp_ReflectLM_skinned_spec_lightmap_vert[3795];
 
 extern const uint32_t kFx_yProp_ReflectLM_spec_lightmap_reflect_frag[957];
 

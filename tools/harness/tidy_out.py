@@ -34,7 +34,6 @@ ALLOW = [
     ('bench/userdata_frozen', 'tool', 'the frozen test user data mirror every test run copies: tools\\bench\\run_list.ps1 (CLAUDE.md Safety)'),
     ('bench/userdata_frozen.sha256', 'tool', 'its checksum: tools\\bench\\run_list.ps1'),
     ('harness/runlock', 'tool', 'run-lock slots: tools\\runlock.ps1'),
-    ('harness/admit', 'tool', 'compile-queue state: slots, waiters, history.tsv (tools\\admit\\admit.cpp default_state; S106 0C: one folder for every tool)'),
     # Not regenerable without GAME RUNS or paid work (Opus review, 2026-11-15): held whole.
     ('harness/index', 'noregen', 'tools\\q / `q fact` indexes (index.db, fact.db, image.bin): image.bin needs a GAME RUN to remake'),
     ('harness/labelling', 'noregen', 'function-labelling results (labeller output = paid agent work): tools\\labelling'),

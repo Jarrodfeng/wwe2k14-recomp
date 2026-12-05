@@ -35,6 +35,7 @@
 namespace rdr_scene {
 struct SceneTables;   // S103 P7: record_io.h
 struct PartClock;     // S106 G4-2: a pointer only (SceneFrame::part_clocks); rows_part_clock.h defines it
+namespace rf::c { struct YuvPlanes; }   // S112 MOVIEYUV: ScreenPic::planes (yuv_rgba.h defines it)
 
 // S103 L10: how a stage-slot mesh gets the stage light-map page. A bool at an old call site fails to compile (enum class), never silently becomes EntranceLm.
 enum class LmMode { Own, EntranceLm, MatchVertexPage, MatchNoPage };   // Own = the material's own rule; EntranceLm = the LM pixel pair (L5 / entrance); MatchVertexPage = a match yBG_Default mesh of the vertex-LM class (page at vertex slot 16 only); MatchNoPage = the other match yBG_Default meshes (no page)
@@ -247,7 +248,7 @@ struct SceneFrame {
 struct InstVertex { float pos[3], normal[3], uv[2]; };   // 32 bytes (the instanced layout)
 struct InstancedDraw {
   int model = -1;                                        // a front-end model
-  const std::vector<std::vector<InstVertex>>* posed = nullptr;  // required: per kept mesh
+  const std::vector<std::vector<InstVertex>>* posed = nullptr;  // per kept mesh; null when gpu_posed (below) names the vertices
   const float* worlds = nullptr;                         // 12 floats an instance
   uint32_t count = 0;
   uint8_t group = rdr::kGrpOther;                        // S103 GSTP: the GPU group stamps' group of these draws (rdr::GroupId)
@@ -273,6 +274,18 @@ struct InstancedDraw {
   // S111 CROWDCULLSRC: RIG / UNIT ONLY (the planted twins cards_two_sided / props_two_sided): both faces drawn. The game never does: DrawInstanced culls back faces
   // on every crowd draw (docs\systems\crowd.md "Far-card cull").
   bool plant_two_sided = false;
+  // S112 CROWDSKIN (crowd_pose_pass.h): the vertices the crowd's GPU pose pass wrote, instead of `posed`: kept mesh k (the model's own order) is (*gpu_mesh_count)[k] vertices
+  // (32 bytes each, InstVertex's layout) from vertex gpu_first + (*gpu_mesh_first)[k] of buffer gpu_posed, bound as vertex binding 0 with no copy; gpu_key stands for them in input_hash.
+  rdr::BufferId gpu_posed = rdr::kNoBuffer;
+  uint32_t gpu_first = 0;
+  const std::vector<uint32_t>* gpu_mesh_first = nullptr;
+  const std::vector<uint32_t>* gpu_mesh_count = nullptr;
+  uint64_t gpu_key = 0;
+  // S112 CROWDCULL-GPU (crowd_cull_pass.h): the instances are the cull pass's rows (48 bytes each, `worlds`' layout) from gpu_rows, and kept mesh k (the model's own mesh order) is drawn
+  // INDIRECT from the record at gpu_args_offset + 20 k of gpu_args: its instance count is the GPU's (`count` is then the bucket's slots, the most it can draw). `worlds` may be null.
+  rdr::BufferRange gpu_rows;
+  rdr::BufferId gpu_args = rdr::kNoBuffer;
+  uint32_t gpu_args_offset = 0;
 };
 struct InstancedStats { uint32_t draws = 0, instances = 0, meshes_refused = 0, light_mismatch = 0; std::string first_refusal; };
 
@@ -282,6 +295,8 @@ enum class TexTag : uint8_t { Other = 0, Page = 1, Screen = 2, Count };
 // re-sent to each (the old fan-out); no_rejoin = JoinCurrentPage keeps a model in the group it joined first (the old fault: a rebuilt set splits the page into two groups).
 inline bool g_plant_page_per_model = false;
 inline bool g_plant_page_no_rejoin = false;
+// S112 RELEASEFULL planted twin (UNIT ONLY: model_slot_unit --plant keep_cpu): ReleaseModel frees the GPU side only and never reuses the slot (the old leak: the CPU ModelData lived until ~FrontEnd)
+inline bool g_plant_release_keeps_cpu = false;
 // RIG ONLY fallback of the real switch wwe2k14_rdr_page_per_caller (rdr_switches.h, PerFrame, +dev): the rig has no cvars; frame_rig.cpp sets this from its env. The game reads the switch.
 inline bool g_rig_page_per_caller = false;
 // SCU (docs\research\harness\SCU_contract.md; LOOK: the picture follows the game): a stage mesh whose record word +0x8C has bit 0x2 is drawn with back faces culled, its `r` copy with the
@@ -362,7 +377,8 @@ constexpr uint64_t kPosedRestRenders = 600;   // a model with no write or draw f
 inline bool g_plant_screen_reupload = false;
 // One picture of a UpdateScreens batch: the live texture (of the model) that takes it and the RGBA8 pixels (w x h, exactly the texture's own size).
 // `id` = the feed's content id of the pixels (rf_c.h ScreenFeed: equal id + size = equal bytes; never 0 here); `rgba` = the bytes, valid for the call.
-struct ScreenPic { size_t texture = 0; uint32_t w = 0, h = 0; const uint8_t* rgba = nullptr; uint64_t id = 0; };
+// `planes` (S112 MOVIEYUV) = a movie frame's decoded planes instead of `rgba` (valid for the call): staged as they are and converted on the GPU (rdr::Renderer::UpdateImageYuv).
+struct ScreenPic { size_t texture = 0; uint32_t w = 0, h = 0; const uint8_t* rgba = nullptr; uint64_t id = 0; const rf::c::YuvPlanes* planes = nullptr; };
 
 class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame's posed cloth (stage_hook.h)
  public:
@@ -383,6 +399,12 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   void SetUnlit(int model, bool unlit = true);   // S103 L4: this model takes the unlit audience variant (MaterialWants::unlit); call before its first draw
   // S103 B: the skeleton node count of a registered model (0 = unknown / not a character): a palette of another size is not this model's (rf_wrestlers.cpp).
   uint32_t ModelNodeCount(int model) const;
+  // S112 RELEASEFULL: ReleaseModel frees the CPU side too and a later AddModel reuses the slot (oldest released first). ModelLive = registered and not released (every reader of a slot tests it);
+  // the slot counts and the CPU entries a slot still holds (live or not: 0 once released) are read by the unit (tools\scene\model_slot_unit.cpp).
+  bool ModelLive(int model) const;
+  size_t model_slots() const { return models_.size(); }
+  size_t free_model_slots() const { return free_ids_.size(); }
+  size_t ModelHeldEntries(int model) const;
   // S103 W2B: the body entry's own node count, and the (piece id, node) tags of the bones pieces added after it (the spring-hair chains); the record's palette must carry exactly these after the body's rows (rf_wrestlers.cpp).
   uint32_t ModelMainNodeCount(int model) const;
   const std::vector<std::pair<uint32_t, uint32_t>>& ModelExtraTags(int model) const;
@@ -451,6 +473,10 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   // last sent bytes (memcmp against a kept copy); else ONE upload to the shared image. With the +dev switch wwe2k14_rdr_page_per_caller ON every caller sends into the same image (the old byte cost
   // exactly: the Surface flips it within one run). A model not in a group: a plain UpdateTexture (tag Page).
   bool UpdatePage(int model, size_t texture, uint64_t key, uint32_t w, uint32_t h, const uint8_t* rgba);
+  // S112 LMPAGE: the same page sent as the parts that changed. `rgba` is the WHOLE new page (w x h), `rects` the parts of it that differ from the page keyed `from_key`. A model in a group whose
+  // image holds `from_key` (its kept copy whole): ONE upload of the rects (the rest of the image is kept) and the kept copy updated; the image holds `key` already: nothing. false = not done (a private
+  // page texture, the image holds another page, the +dev page_per_caller switch, a rect outside the page): the caller then sends the whole page with UpdatePage.
+  bool UpdatePageRects(int model, size_t texture, uint64_t from_key, uint64_t key, uint32_t w, uint32_t h, const uint8_t* rgba, const rdr::Rect* rects, size_t n);
   // S103 B4F: the GPU image behind a model's texture (0 = none); equal ids = shared (the crowd's classes share their stage page).
   uint64_t TextureImage(int model, size_t texture) const;
 
@@ -502,6 +528,7 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   // a mesh that cannot be drawn instanced (no twin variant, an unsupported input) is counted in `stats` with the first reason, never drawn another way.
   uint32_t DrawInstanced(const InstancedDraw& draw, const StageCtx& ctx, rdr::FrameBuilder& fb, InstancedStats& stats);
   std::string InstancedRefusal(int model);   // S103 D2: "" or the reason DrawInstanced would refuse a mesh of this model (frame-independent checks)
+  void InstancedIndexCounts(int model, std::vector<uint32_t>& out);   // S112 CROWDCULL-GPU: each mesh's index count in the order DrawInstanced walks the meshes (empty = no such model)
 
   // The coverage of everything drawn since the last Reset: per material class name.
   std::vector<EffectCoverage> Coverage() const;
@@ -626,6 +653,7 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   int bgrefl_picked_ = 0, bgrefl_fallbacks_ = 0;   // S103 RFL: yBG_Reflect / ReflectLM materials bound by the technique table / by the counted fallback (apart from TQF's yProp counters)
   int tech_picked_ = 0, tech_fallbacks_ = 0;   // S103 TQF: yProp materials bound by the technique table / by the counted sampler-scoring fallback (printed)
   std::vector<ModelData*> models_;
+  std::deque<int> free_ids_;   // S112 RELEASEFULL: released slots, oldest first (ReleaseModel pushes, AddModelImpl takes)
   std::deque<std::string> names_;
   std::map<uint64_t, uint16_t> programs_;
   std::map<int, uint16_t> layouts_;
@@ -659,7 +687,7 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   uint64_t scr_batches_ = 0, scr_rebind_batches_ = 0, scr_batch_no_ = 0;
   void ResetModelBindings(ModelData& m, int model);   // S103 UPL: a model's texture-slot image changed: bound materials hold the old id (bound reset, rule_bound / rule_pick clear, kept draw lists released; model < 0 = the caller releases those)
   int ScrPrivateEntry(ModelData& m, int model, size_t texture);   // S103 UPL: a pool entry only `texture` shows (a direct write must not touch a shared picture)
-  bool UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32_t h, const uint8_t* rgba, TexTag tag);   // the one-image-per-texture write (the old UpdateTexture body)
+  bool UpdateTextureDirect(int model, size_t texture, uint32_t w, uint32_t h, const uint8_t* rgba, TexTag tag, const rf::c::YuvPlanes* planes = nullptr);   // the one-image-per-texture write (the old UpdateTexture body); planes (S112 MOVIEYUV): a movie frame converted on the GPU, rgba unused
   struct PageShare { rdr::ImageId image = rdr::kNoImage; int refs = 0; uint64_t key = 0; std::vector<uint8_t> sent; uint32_t w = 0, h = 0; };   // sent = the bytes last uploaded (the same-bytes guard)
   std::unordered_map<uint64_t, PageShare> page_shares_;   // group -> its one page image
   uint64_t page_group_current_ = 0, page_group_build_ = 0, page_share_violations_ = 0;
@@ -710,6 +738,8 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   uint64_t char_table_picked_ = 0, char_cube_analytic_ = 0, char_wrinkle_blocked_ = 0, char_mode_unknown_ = 0;   // S103 YCB
   uint64_t char_hole_no_table_ = 0, char_hole_no_row_ = 0, char_hole_draws_ = 0;   // S111 OLDCHAIN: holes per distinct bind by reason (CharHoleOf), and per wrestler draw
   std::map<std::string, EffectCoverage> coverage_;
+  uint64_t coverage_gen_ = 1;   // S112 SMALLREPEATS (8b): bumped by ResetCoverage (the one place coverage_ loses entries); a model's cached entries (ModelData::cov_of) belong to one generation
+  EffectCoverage& CoverageOf(ModelData& m, int material);   // S112 SMALLREPEATS (8b): coverage_[material's shader] (material >= 0), found by name once per model, material and generation
   std::set<std::string> missing_fields_;
   rdr::FrameBuilder builder_;
   DrawLists* draw_lists_ = nullptr;  // S103 lane G (not owned)

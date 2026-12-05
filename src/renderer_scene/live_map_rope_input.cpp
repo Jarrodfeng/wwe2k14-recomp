@@ -5,20 +5,17 @@
 #include "live_map_rope.h"
 #include "record_io.h"
 #include "rows_ring.h"   // S106 G4-2
+#include "record_ids.h"  // R100NAMES: ArenaOfAssetPac
 
 namespace rdr_scene {
 
 void BuildRopeInput(const SceneTables& t, RopeInput& out) {
   out = RopeInput();
-  for (const AssetRef& a : t.assets) {   // the arena: the SAME rule as ArenaCore::ArenaOfRecord (arena_ours_core.cpp; that file cannot be linked into the offline units): the bgNN of the first asset whose pac names one
-    const std::string pac(t.Str(a.pac));
-    const size_t p = pac.rfind("bg");
-    int n = 0;
-    if (p != std::string::npos && std::sscanf(pac.c_str() + p, "bg%d", &n) == 1) {
+  for (const AssetRef& a : t.assets)   // the arena: the SAME rule as ArenaCore::ArenaOfRecord (R100NAMES: both call record_ids.h ArenaOfAssetPac, header-only, so the offline units link it): the first asset whose pac IS an arena pac
+    if (const int n = ArenaOfAssetPac(t.Str(a.pac)); n >= 0) {
       out.arena = n;
       break;
     }
-  }
   // the rows to use: ours (kRrRecomputed) when the record has any rope entry of ours, else the game's own copy (rf_ring.cpp's per-class rule)
   for (const RingRows& e : t.ring_rows)
     if ((e.klass == kRcRopeHi || e.klass == kRcRopeLo) && (e.flags & kRrRecomputed)) out.recomputed = true;

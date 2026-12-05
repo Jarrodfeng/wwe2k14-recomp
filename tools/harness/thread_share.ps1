@@ -2,9 +2,9 @@
 # building the APK in general? ... not using all our cores"). A build's compile count (ninja -j, or the Want it asks the compile queue for) is
 # sized from the run lock: the number of BUILD slots held right now (tools\runlock.ps1 Get-RunLockBuildSlots). All the PC's threads when alone,
 # an even split otherwise. One mechanism: the run lock already counts the builds; this only divides by that count.
-# Memory, not only threads (the review, Jarrod's decision A): the share is only what a build ASKS for. Request-ShareJobs asks the compile queue
-# (tools\admit\Admit.ps1 Request-BuildParallel: admit.exe prices each kind at its measured per-unit peak, tools\admit\admit.json) and the -j is the
-# queue's answer: min(the share, what free memory admits). Every game / SDK build sizes its -j this way.
+# Memory, not only threads (the review, Jarrod's decision A): the share is only what a build ASKS for. Request-ShareJobs asks the build share
+# (tools\admit\Admit.ps1 Request-BuildParallel: as many compiles as fit in the memory free now at each kind's measured per-unit peak, tools\admit\admit.json;
+# S112 ADMITSTALL: no queue, answered at once) and the -j is min(the share, what free memory allows). Every game / SDK build sizes its -j this way.
 #
 #   . "$ProjectRoot\tools\runlock.ps1"; . "$ProjectRoot\tools\harness\thread_share.ps1"; . "$ProjectRoot\tools\admit\Admit.ps1"
 #   $lock = Enter-RunLock -Name X -Mode Build
@@ -39,15 +39,12 @@ function Get-ThreadShareJobs {
     return $jobs
 }
 
-# A game / SDK build's -j (S112 RELEASEONE review, Jarrod's decision A: "min(thread share, what free RAM allows at the measured per-unit peak)"): the compile
-# queue is asked for this build's thread share, capped at the kind's max_slots (admit never grants more, and the queue's minimum is a quarter of the want: an
-# uncapped 32 game units would wait for 8 x 3 GB + the floor free before the build could start). The queue's answer is the -j.
+# A game / SDK build's -j (S112 RELEASEONE review, Jarrod's decision A: "min(thread share, what free RAM allows at the measured per-unit peak)"): the build
+# share (S112 ADMITSTALL: no queue) is asked for this build's thread share, capped at the kind's max_slots; its answer is the -j, given at once.
 # Kinds (admit.json): cc.game_src (our game sources and the generated code of a whole game build: 3 GB, src\main.cpp 6.5 GB rides on the floor), cc.generated
-# (generated code only), cc.sdk (the SDK), cc.tool (the launcher). The caller dot-sources tools\admit\Admit.ps1 and ends the hold with Release-BuildParallel
-# right after its cmake --build (a hold kept over a child build of another kind keeps that child's memory reserved: make_release's viewer build).
-# A refusal (the queue's stuck-machine cap, admit.json timeout_s) THROWS: the build stops, nothing compiled. Fall-open is Request-BuildParallel's:
-# WWE_NO_ADMIT=1 or no admit.exe = the share; WWE_BUILD_PARALLEL=N = min(share, N), no hold.
-# Known limit: Request-BuildParallel's hold ends after 900 s at the latest; a longer build keeps its -j, and other asks then see its real use in free memory.
+# (generated code only), cc.sdk (the SDK), cc.tool (the launcher). The caller dot-sources tools\admit\Admit.ps1; its Release-BuildParallel after the
+# cmake --build releases nothing (kept as the callers' shape). WWE_NO_ADMIT=1 = the share; WWE_BUILD_PARALLEL=N = min(share, N).
+# Known limit: the memory is read once, when the build starts; two builds that start in the same second are each sized as if alone.
 function Request-ShareJobs {
     param($Lock = $null, [string]$Who = '', [string]$Kind = '', [int]$LiveBuilds = -1, [int]$Threads = 0, [switch]$Quiet)
     if (-not $Kind) { throw 'Request-ShareJobs: -Kind is required (an admit.json kind: cc.game_src, cc.generated, cc.sdk, cc.tool)' }

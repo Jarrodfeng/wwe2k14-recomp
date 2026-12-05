@@ -120,6 +120,7 @@
   X(vkCmdSetColorWriteMaskEXT)       \
   X(vkCmdDraw)                       \
   X(vkCmdDrawIndexed)                \
+  X(vkCmdDrawIndexedIndirect)        /* S112 RCOMPUTE: DrawOp::indirect */ \
   X(vkCmdClearAttachments)           \
   X(vkCmdClearColorImage)            \
   X(vkCmdClearDepthStencilImage)     \

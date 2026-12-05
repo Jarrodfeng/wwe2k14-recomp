@@ -139,6 +139,21 @@ inline int Owner(const uint8_t* b, const Side* s) {
 enum class At { Block, Side };
 inline At Where(int owner, Res r, uint32_t k) { return (owner < 0 || owner == int(r)) && k < Cap(r) ? At::Block : At::Side; }
 
+// ---- the store's LAYOUT, where the side files depend on it (S112 LOGOTITLE) ----
+// The caps a side index is checked against (an entry the block would hold is refused) and the folder its index lives in. Every function
+// below that takes one defaults to Create a Superstar's (2 high / 10 low, <root>\superstars\logos); Create a Championship's title block
+// (src\title_logo_ext_core.h) passes its own (2 / 8, <root>\titles\logos). The picture pool (PicPath) is shared by every layout.
+struct Layout {
+  uint32_t cap_high, cap_low;
+  const char* dir;  // the folder under the user data root that holds logos\<hash>.lgx
+};
+inline constexpr Layout kSuperstarLayout{2, 10, "superstars"};
+inline constexpr uint32_t CapOf(const Layout& l, Res r) { return r == kLow ? l.cap_low : l.cap_high; }
+inline At Where(const Layout& l, int owner, Res r, uint32_t k) {
+  return (owner < 0 || owner == int(r)) && k < CapOf(l, r) ? At::Block : At::Side;
+}
+static_assert(CapOf(kSuperstarLayout, kHigh) == Cap(kHigh) && CapOf(kSuperstarLayout, kLow) == Cap(kLow), "the default is the superstar block");
+
 inline bool Used(const uint8_t* b, const Side* s, Res r, uint32_t k) {
   return Where(Owner(b, s), r, k) == At::Block ? BlockUsed(b, r, k) : s && s->Get(r, k);
 }
@@ -331,9 +346,9 @@ inline std::string HashHex(uint64_t h) {
   std::snprintf(b, sizeof b, "%016llX", static_cast<unsigned long long>(h));
   return b;
 }
-inline std::filesystem::path SidecarPath(const std::filesystem::path& root, uint64_t hash) {
+inline std::filesystem::path SidecarPath(const std::filesystem::path& root, uint64_t hash, const Layout& layout = kSuperstarLayout) {
   if (root.empty()) return {};
-  return root / "superstars" / "logos" / (HashHex(hash) + ".lgx");
+  return root / layout.dir / "logos" / (HashHex(hash) + ".lgx");
 }
 inline std::filesystem::path PicPath(const std::filesystem::path& root, uint64_t pic_hash) {
   if (root.empty()) return {};
@@ -360,7 +375,7 @@ inline std::string SerialiseIndex(const Side& s, uint64_t hash) {
 // Refuses (false + why) anything this store did not write for that block: another magic, another hash, a damaged length, an unknown
 // resolution, an index a layer cannot name, an owner entry the block itself would hold (it would hide the block's), a repeated entry.
 // Each picture comes back MISSING (all-0 palette and pixels: LoadSidecar fills it from the pool).
-inline bool ParseIndex(const std::string& bytes, uint64_t hash, Side& out, std::string& why) {
+inline bool ParseIndex(const std::string& bytes, uint64_t hash, Side& out, std::string& why, const Layout& layout = kSuperstarLayout) {
   const auto* d = reinterpret_cast<const uint8_t*>(bytes.data());
   const size_t n = bytes.size();
   if (n < kFileHead || std::memcmp(d, kMagic, 8) != 0) return why = "not a logo sidecar", false;
@@ -379,7 +394,7 @@ inline bool ParseIndex(const std::string& bytes, uint64_t hash, Side& out, std::
     const Res r = Res(e[0]);
     const uint32_t k = Be32(e + 1);
     if (k > kMaxIndex) return why = "index past what a layer names", false;
-    if (Where(s.owner, r, k) == At::Block) return why = "an entry the block holds", false;
+    if (Where(layout, s.owner, r, k) == At::Block) return why = "an entry the block holds", false;
     if (s.Get(r, k)) return why = "repeated entry", false;
     auto p = std::make_shared<Pic>();
     p->res = r, p->sum = Be32(e + 5), p->missing = true;
@@ -415,15 +430,16 @@ inline bool ParsePic(const std::string& bytes, Pic& p, std::string& why) {
 
 // The side saved for a block whose content hash is `hash`. False when there is none (no index, or an index refused: why). True with a
 // non-empty `why` when the index was read but some pictures were not in the pool: those entries stay, MISSING (they draw the blank).
-inline bool LoadSidecar(const std::filesystem::path& root, uint64_t hash, Side& out, std::string& why) {
+inline bool LoadSidecar(const std::filesystem::path& root, uint64_t hash, Side& out, std::string& why,
+                        const Layout& layout = kSuperstarLayout) {
   why.clear();
-  const std::filesystem::path path = SidecarPath(root, hash);
+  const std::filesystem::path path = SidecarPath(root, hash, layout);
   std::error_code ec;
   if (path.empty() || !std::filesystem::exists(path, ec)) return why = "no sidecar", false;
   std::string bytes;
   if (!seat_card::detail::ReadAll(path, bytes)) return why = "cannot read " + seat_card::detail::U8(path), false;
   Side s;
-  if (!ParseIndex(bytes, hash, s, why)) return false;
+  if (!ParseIndex(bytes, hash, s, why, layout)) return false;
   size_t missing = 0;
   std::string first;
   for (auto& kv : s.pics) {
@@ -441,12 +457,14 @@ inline bool LoadSidecar(const std::filesystem::path& root, uint64_t hash, Side& 
 }
 // Writes the side of a block whose content hash is `hash`: each picture the pool lacks (written once: a file of the right size is never
 // rewritten; a MISSING picture writes nothing), then the index. An empty side writes nothing: a block within the console's limits has no file.
-inline bool SaveSidecar(const std::filesystem::path& root, uint64_t hash, const Side& s, std::string& why) {
+inline bool SaveSidecar(const std::filesystem::path& root, uint64_t hash, const Side& s, std::string& why,
+                        const Layout& layout = kSuperstarLayout) {
   if (s.Empty()) return true;
-  const std::filesystem::path path = SidecarPath(root, hash);
+  const std::filesystem::path path = SidecarPath(root, hash, layout);
   if (path.empty()) return why = "no save folder", false;
   std::error_code ec;
   std::filesystem::create_directories(PicPath(root, 0).parent_path(), ec);
+  std::filesystem::create_directories(path.parent_path(), ec);  // a layout's index folder may lie outside the pool's
   std::string err;
   for (const auto& kv : s.pics) {
     const Pic& p = *kv.second;

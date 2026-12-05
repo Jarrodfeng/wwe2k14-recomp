@@ -6,9 +6,10 @@
 //  * Matrix -> rows. The packer cuts VS c76..c78 of a part from node n of [model+200]: it loads the 4x4 (64 bytes) at palette + 64 * (n - 1) and transposes it
 //    with vmrghw / vmrglw before storing 48 bytes [C listing 0x82C0A038-0x82C0A090 of sub_82C04DF0]. Row k of the rows = column k of the matrix as the game keeps it
 //    (row-vector 4x4, translation in m[12..14]): (m[k], m[4+k], m[8+k], m[12+k]). RowsFromMatrix is that.
-//  * Placed slots 390-397 [C]: a pure translation, the same in every frame of three captures of arena 4; (561, 0, -560), (-561, 0, -560), (532.9, 0, 560), (-532.9, 0, 560)
-//    for (slot - 390) & 3 = 0..3. The same table is in src\assets\asset_load.h (matched by S97 on arena 5's probes). Where the game computes it is [U]; it is not a
-//    literal in the arena pac (no float 561 or 532.9 in any of the 464 entries of bg04.pac). Only arenas 4 and 5 are [C]; any other arena is "unknown".
+//  * Placed slots 390-397 [C]: a pure translation; corner q = (slot - 390) & 3 is entry q of the game's image table 0x820164B0 (16 bytes an entry: (561, 0, -560),
+//    (-561, 0, -560), (532.9, 0, 560), (-532.9, 0, 560), w 1). sub_824E8140 hands entry q to sub_826680A8 for corner q and nothing about the arena selects the table, so it
+//    is the same in every arena (S112 R100PLACE; S111 ARENAFIX). Measured equal on arenas 4 and 5 before that. A created arena's corners are its slots 81-88 / 91-94
+//    (asset_load.h LoadArena), not these.
 //  * The clock. VS c186 `Time` of the UV-scrolling surfaces is a counter that advances 1 per guest frame (the 1x group; the beam cones run 2x) and is NOT the host frame
 //    counter: g - c186 = 2203 / 2197 / 2195 on run 7079 / h1 / checkF [C], and all three captures end on c186 = 2040. Its guest source is [U]. The shipped form is
 //    clock = frame - origin with origin = the guest frame the stage was set up in (CStage::MotionSetup exit): a hypothesis the J1 capture decides.
@@ -35,13 +36,11 @@ inline void MatrixFromRows(const float rows[12], float m[16]) {
 }
 
 inline bool IsPlacedSlot(uint32_t slot) { return slot >= kFirstPlaced && slot <= kLastPlaced; }
-// Arenas whose placed table is measured: 4 (three captures, every frame) and 5 (S97 probe run 6728).
-inline bool PlacedArenaKnown(int arena) { return arena == 4 || arena == 5; }
-
-// The placed slots' world rows; false when the slot is not a placed slot or the arena's table is not measured (unknown stays unknown).
-inline bool PlacedRows(int arena, uint32_t slot, float out[12]) {
-  if (!IsPlacedSlot(slot) || !PlacedArenaKnown(arena)) return false;
-  static const float kx[4] = {561.f, -561.f, 532.9f, -532.9f}, kz[4] = {-560.f, -560.f, 560.f, 560.f};
+// The placed slots' world rows: entry (slot - 390) & 3 of the game's corner table 0x820164B0, one table for every arena (S112 R100PLACE dropped the gate to the two
+// measured arenas 4 and 5: the arena never selects the table). False when the slot is not a placed slot.
+inline bool PlacedRows(uint32_t slot, float out[12]) {
+  if (!IsPlacedSlot(slot)) return false;
+  static const float kx[4] = {561.f, -561.f, 532.9f, -532.9f}, kz[4] = {-560.f, -560.f, 560.f, 560.f};   // 0x820164B0 entries 0..3: x at +0, z at +8 (y 0, w 1)
   const uint32_t c = (slot - kFirstPlaced) & 3u;
   const float rows[12] = {1, 0, 0, kx[c], 0, 1, 0, 0, 0, 0, 1, kz[c]};
   std::memcpy(out, rows, sizeof rows);

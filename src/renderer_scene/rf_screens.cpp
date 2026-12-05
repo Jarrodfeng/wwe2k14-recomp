@@ -8,6 +8,7 @@
 #include "rows_stage_fx.h"   // S106 G4-2
 #include <deque>
 #include "rf_c.h"
+#include "screen_feed_yuv.h"   // S112 MOVIEYUV: YuvPlanes, PlanesUsable / PackPlanes / HashPlanes
 #include "screen_idle_rows.h"
 #include "stage_look.h"
 #include "stage_show.h"   // S103 SCF
@@ -72,7 +73,8 @@ bool ApplyScreens(BuildCtx& ctx) {
     struct Pending { FamilyModel::Screen* sc; uint32_t seq; ScreenPic pic; };
     std::vector<Pending> pend;
     std::deque<std::vector<uint8_t>> owned;
-    struct Own { uint64_t id; uint32_t w, h; const uint8_t* ptr; };
+    std::deque<YuvPlanes> ownp;   // S112 MOVIEYUV: the packed planes of a distinct movie frame (pointing into its `owned` buffer)
+    struct Own { uint64_t id; uint32_t w, h; const uint8_t* ptr; const YuvPlanes* planes; };
     std::vector<Own> own;
     const auto flush = [&]() {
       if (pend.empty()) return;
@@ -122,7 +124,10 @@ bool ApplyScreens(BuildCtx& ctx) {
       uint32_t w = 0, h = 0;
       const uint8_t* rgba = nullptr;
       uint64_t pid = 0;
-      if (!feed || !feed->Picture(r.slot /* S103 C2: the screen key */, r.seq, w, h, rgba, pid) || !rgba) {
+      YuvPlanes planes;   // S112 MOVIEYUV: a movie feed hands the decoded planes as they are (the renderer converts them on the GPU, FrontEnd::UpdateScreens); an RGBA test feed answers Picture
+      const bool yuv = feed && feed->Planes(r.slot, r.seq, planes, pid) && PlanesUsable(planes);
+      if (yuv) w = planes.w, h = planes.h;
+      if (!yuv && (!feed || !feed->Picture(r.slot /* S103 C2: the screen key */, r.seq, w, h, rgba, pid) || !rgba)) {
         ++kept;
         if (sc->seq == 0xFFFFFFFFu) ++holes;   // S103 M: a texture that never got its first picture
         if (reason.empty()) reason = feed ? "no new picture from the feed" : "no screen feed";
@@ -135,23 +140,26 @@ bool ApplyScreens(BuildCtx& ctx) {
       }
       if (!pid) {   // a feed with no content id: the id is a hash of the bytes (top bit set: never a feed's id)
         pid = 1469598103934665603ull;
-        for (size_t i = 0, n = size_t(w) * h * 4; i < n; ++i) pid = (pid ^ rgba[i]) * 1099511628211ull;
+        if (yuv) pid = HashPlanes(planes, pid);
+        else for (size_t i = 0, n = size_t(w) * h * 4; i < n; ++i) pid = (pid ^ rgba[i]) * 1099511628211ull;
         pid |= 1ull << 63;
       }
       const uint8_t* mine = nullptr;
+      const YuvPlanes* mine_planes = nullptr;
       for (const Own& ow : own)
-        if (ow.id == pid && ow.w == w && ow.h == h) mine = ow.ptr;
-      if (!mine) {   // the first screen of this picture in the batch: its bytes are copied before the next Picture call can recycle them
-        owned.emplace_back(rgba, rgba + size_t(w) * h * 4);
-        mine = owned.back().data();
-        own.push_back(Own{pid, w, h, mine});
+        if (ow.id == pid && ow.w == w && ow.h == h) mine = ow.ptr, mine_planes = ow.planes;
+      if (!mine && !mine_planes) {   // the first screen of this picture in the batch: its bytes are copied before the next Picture / Planes call can recycle them
+        owned.emplace_back();
+        if (yuv) ownp.push_back(PackPlanes(planes, owned.back())), mine_planes = &ownp.back();
+        else owned.back().assign(rgba, rgba + size_t(w) * h * 4), mine = owned.back().data();
+        own.push_back(Own{pid, w, h, mine, mine_planes});
       }
-      pend.push_back(Pending{sc, r.seq, ScreenPic{sc->texture, w, h, mine, pid}});
+      pend.push_back(Pending{sc, r.seq, ScreenPic{sc->texture, w, h, mine, pid, mine_planes}});
     }
     flush();
     // S103 SCF [C, SCM.md sub_8276AEF8 -> sub_8276A808]: a SHOWN screen with no movie draws the live frame grab, never black. A shown movie-key screen with no SIZED row this frame (no row at all, or an idle row) is marked in the
     // model's idle mask (FrontEnd::SetIdleScreens): the front end binds the one pre-post scene copy it already makes every frame (the 360's on-demand resolve is a dropped 360 habit: no extra copy) in place of its own picture. A spurious
-    // S110 MINITRON: idle = IdleNow(shown, sized row) at once, in every frame, no debounce (the store keeps a row 90 guest frames after a movie's last flush; the old two-frame count restarted on every guest-frame jump and a phone
+    // S110 MINITRON: idle = IdleNow(shown, sized row) at once, in every frame, no debounce (S112 FREEZETRON: the store keeps a row while the game's titan record shows the movie, PlaneStore::TitanShowsMovie; the old two-frame count restarted on every guest-frame jump and a phone
     // dropping ticks never passed it). The ENTRANCE look keeps the measured black (run 38 f5401, S103 SCN: the game's pixels there were (1,1,1); the mechanism is [U] in SCM.md) = the second, still-open path (own probe). OFF only.
     {
       static std::vector<uint8_t> black;

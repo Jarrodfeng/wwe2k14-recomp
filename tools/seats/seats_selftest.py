@@ -153,6 +153,16 @@ CARD_PLANTS = [
     ('file_form_line_added_twice', r'if \(kv\.first == "file_form"\) return void\(kv\.second = std::to_string\(v\)\);', ';'),
 ]
 
+# S112 SEATSTAMP: src/seat_ev_prep.h (the EV file kept by its input stamp): every input in the stamp, every check of the file it keeps
+PREP_PLANTS = [
+    ('prep_code_id_not_required', r'  if \(code_id\.empty\(\)\) return false;', '  ;'),
+    ('prep_pac_size_not_stamped', r'  h = seat_alias::Fnv1a\(reinterpret_cast<const uint8_t\*>\(&size\), sizeof size, h\);', '  (void)size;'),
+    ('prep_pac_time_not_stamped', r'  h = seat_alias::Fnv1a\(reinterpret_cast<const uint8_t\*>\(&ticks\), sizeof ticks, h\);', '  (void)ticks;'),
+    ('prep_seat_not_stamped', r'const int32_t words\[4\] = \{seat, bank, sc::kRefSeat, sc::kRefBank\};', 'const int32_t words[4] = {0, bank, sc::kRefSeat, sc::kRefBank};'),
+    ('prep_ev_stamp_unchecked', r'  if \(std::memcmp\(head, &s\[16\], sizeof head\) != 0\) return false;', '  ;'),
+    ('prep_ev_size_unchecked', r'if \(ec \|\| ev_size != n \|\| n < sb::kEvHeader\) return false;', 'if (ec) return false;'),
+]
+
 
 # the headers of the unit's include chain that live in src and include each other by quotes: a planted copy is only seen by the ones next to it, so the
 # planted run copies them all beside the plant (each include "x.h" then finds the sibling first)
@@ -209,6 +219,7 @@ def main():
     run_unit('alias_unit', 'seat_card.h', CARD_PLANTS, problems, jobs)
     run_unit('alias_unit', 'seat_bind_core.h', REFFORM_PLANTS, problems, jobs)
     run_unit('alias_plan_unit', 'seat_alias_plan.h', PLAN_PLANTS, problems, jobs)
+    run_unit('ev_prep_unit', 'seat_ev_prep.h', PREP_PLANTS, problems, jobs)
     pr.once_line()
     for p in problems:
         print('PROBLEM: ' + p)

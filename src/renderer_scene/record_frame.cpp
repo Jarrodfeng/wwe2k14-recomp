@@ -309,7 +309,10 @@ void ModelCache::RetireOther(const std::string& prefix, const std::string& keep)
 }
 
 void ModelCache::ReleaseRetired() {
-  for (int id : retired_) fe_.ReleaseModel(id), ++retired_total_;
+  for (int id : retired_) {
+    fe_.ReleaseModel(id), ++retired_total_;
+    if (on_release_) on_release_(id);   // S112 RELEASEFULL: the id's holders drop it before the front-end can reuse it (the next AddModel)
+  }
   retired_.clear();
 }
 
@@ -353,11 +356,6 @@ static void MirrorMat(Mat4& m) {
 void BuildCtx::Emit(const Object& o) {
   frame.objects.push_back(o);
   if (convert_live) MirrorMat(frame.objects.back().world);
-}
-
-static bool IsCrowdEntry(const std::string& entry) {
-  int num = 0, type = 0;
-  return std::sscanf(entry.c_str(), "card:%d", &type) == 1 || (std::sscanf(entry.c_str(), "%d", &num) == 1 && num >= 20000 && num < 20200);
 }
 
 bool BuildFrame(const SceneTables& t, ModelCache& models, uint32_t families, uint32_t width, uint32_t height, SceneFrame& out,
@@ -410,23 +408,9 @@ bool BuildFrame(const SceneTables& t, ModelCache& models, uint32_t families, uin
   models.NewFrame();
   models.BeginRecord(t);
   guestmodel::AbsorbRecord(guestmodel::StateIn(models.GuestStateSlot()), t);   // S103 CW-2b (CW2_review bug 6): every record's guest-model bytes are taken here, whether or not an actor asks for them
-  // the assets, parsed once for this record
+  // the assets, parsed once per change of their names (S112 SMALLREPEATS 8c, asset_info_memo.h AssetInfoFor: a live record is new every frame and names the same assets)
   std::vector<AssetInfo>& info = models.InfoScratch();
-  info.assign(t.assets.size(), AssetInfo());
-  for (size_t i = 0; i < t.assets.size(); ++i) {
-    const AssetRef& a = t.assets[i];
-    if (a.kind != uint8_t(AssetKind::Model) || a.pac == 0) continue;
-    const std::string_view pacv = t.Str(a.pac);
-    if (pacv.size() < 12 || pacv.find("bg") == std::string_view::npos) continue;
-    std::string pac(pacv);
-    for (char& c : pac) if (c == '/') c = '\\';
-    int arena = 0;
-    if (std::sscanf(pac.c_str(), "pac\\bg\\bg%d.pac", &arena) != 1) continue;
-    const std::string entry(t.Str(a.entry));
-    int k = 0;
-    if (std::sscanf(entry.c_str(), "slot %d", &k) == 1) { info[i].kind = AssetInfo::ArenaSlot, info[i].arena = arena, info[i].slot = k; }
-    else if (IsCrowdEntry(entry)) { info[i].kind = AssetInfo::Crowd, info[i].arena = arena; }
-  }
+  AssetInfoFor(t, models.AssetNames(), info);
   BuildCtx ctx{t, models, out, families, reports};
   ctx.mode = mode;
   ctx.convert_live = live;

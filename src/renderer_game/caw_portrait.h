@@ -30,6 +30,7 @@
 #include "../scene_live/safe_guest_pages.h"
 #include "../scene_live/wrestler_hook.h"   // GuestRangeReadable, ReadGuest, ReadWord
 #include "caw_portrait_core.h"
+#include "pack_skip.h"   // S112 TILELINEAR: the R4 / R5 / R6 repack untiles this file's sub_82CFA318 hook skips, and the encode hook
 
 REXCVAR_DECLARE(bool, wwe2k14_rdr_caw_portrait);
 
@@ -168,6 +169,7 @@ REX_HOOK_RAW(sub_8341C600) {
 
 // SKIP-ORIGINAL: OnUntile answers the portrait's own untile call (G3: the filter checks its return address); every other call runs the original
 REX_HOOK_RAW(sub_82CFA318) {
+  if (wwe2k14::pack_skip::SkipUntile(uint32_t(ctx.lr))) return;   // S112 TILELINEAR: R4 / R5 / R6 untile memory nothing wrote for an encode nobody draws
   if (uint32_t(ctx.lr) == wwe2k14::caw_portrait::kUntileLr) {
     const wwe2k14::caw_portrait::UntileCall c{uint32_t(ctx.lr), ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32};
     if (wwe2k14::caw_portrait::OnUntile(c)) return;
