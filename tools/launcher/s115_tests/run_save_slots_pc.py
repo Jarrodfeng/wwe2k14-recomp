@@ -63,6 +63,17 @@ if not (0 <= reload.find('paths_ = FindPaths(s);') < reload.find('MigrateSlots()
     problems.append('Reload: FindPaths (the mods folder MigrateRefusal reads), then MigrateSlots, then SetSaveSlot (the slot the move made) is not the order')
 if 'saves_.Busy()' not in body(saves, 'bool SlotsAllowStart(', '\n  }\n'):
     problems.append('SlotsAllowStart starts a game on the slots while an export / import / duplicate runs (one worker per root)')
+# S115 SAVEMOVEFAIL: a failed move that was put back whole never locks the player out; only a half-moved save (MoveUnfinished) refuses
+allow = body(saves, 'bool SlotsAllowStart(', '\n  }\n')
+if '!slots_error_.empty() && slots_half_moved_' not in allow or 'if (!slots_error_.empty()) {' in allow:
+    problems.append('SlotsAllowStart refuses a start after a failed move that was put back whole (only a half-moved save may refuse)')
+if 'MigrateIfNeeded(root, &move_ec)' not in mig or 'MoveUnfinished(root)' not in mig:
+    problems.append('MigrateSlots does not take the refused rename (move_ec) and the half-moved state (MoveUnfinished) from the core')
+if '!slots_error_.empty() && slots_half_moved_' not in body(trons, 'void BuildPreviews() {', '\n  }\n'):
+    problems.append('Build previews refuses after a failed move that was put back whole')
+row = body(saves, 'void RootSaveRow(', '\n  }\n')
+if 'slots_half_moved_' not in row or 'saves_.root_save' not in row or 'ExportRoot(' not in row:
+    problems.append('the SAVES page\'s EXPORT of the Save folder\'s save (RootSaveRow) is not gated on a whole save there (never a half-moved one)')
 if '!save_settings' not in body(saves, 'void SlotPlayed(', '\n  }\n'):
     problems.append('SlotPlayed writes "last played" on a test run (--no-save)')
 if 'saves_.Busy()' not in body(trons, 'void BuildPreviews() {', '\n  }\n'):
@@ -134,6 +145,8 @@ PLANTS = {
     'no slot left after the last DELETE': ('    if (Active(root) == 0) {\n', '    if (false) {\n'),
     'the mods folder moved with the save': ('    if (inside && (rel.empty() || IsSaveItem(rel) || rel == detail::Lower(kTitleId)))\n', '    if (false)\n'),
     'a folder with no game save migrated': ('    game = game || of_game;\n', '    game = true;\n'),
+    # S115 SAVEMOVEFAIL review: EXPORT of the Save folder's save carrying the player's mods (the Mods folder is the Save folder)
+    'the root export takes the mods folder': ('    if (const std::string e = MigrateRefusal(root, mods); !e.empty()) return Done(e, "");\n', ''),
 }
 n = 0
 for name, (old, new) in PLANTS.items():

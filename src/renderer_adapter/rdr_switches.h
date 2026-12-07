@@ -67,7 +67,6 @@
   X(HandoffMemory, "wwe2k14_rdr_handoff_memory", PerFrame, 0)  /* S102 T8: read at record time, carried by the message */              \
   X(SwapOnce, "wwe2k14_rdr_swap_once", PerFrame, 0)  /* S102 SW1: bit mask, the swap thread's every-frame work done once: 1 the scene record's tables recycled, 2 the crowd member ids by the pooled field directly, 4 the overlay paint request only while a dialog is open (swap_once.h) */ \
   X(PlanMemo, "wwe2k14_rdr_plan_memo", PerFrame, 0)  /* S102 R23-P: bit mask, the planners' every-frame work whose answer does not change, removed: 1 post chain read, 2 alias events, 4 props match evidence (plan_memo.h) */ \
-  X(TailRelease, "wwe2k14_rdr_tail_release", PerFrame, 0)  /* S102 U1: our present work after the barrier release (tail_release.h); decided at each present */ \
   X(CrowdIdsOnce, "wwe2k14_rdr_crowd_ids_once", PerFrame, 0)  /* S102 T11: the crowd contributor makes each member id once (cached) and reuses its vectors; same record bytes */ \
   X(SceneStringsOnce, "wwe2k14_rdr_scene_strings_once", PerFrame, 0)  /* S102 T11b: the scene record's repeated strings (crowd member ids, arena slot ids) live in one pool made once; a frame's table starts as a copy of it (string_pool.h) */ \
   X(PagePerCaller, "wwe2k14_rdr_page_per_caller", PerFrame, 0)  /* S103 UP (+dev, TEST ONLY): the stage page is sent once per CALLER into the group's one image (the old per-model byte cost exactly); 0 = once per key change. The Surface flips it within one run */ \

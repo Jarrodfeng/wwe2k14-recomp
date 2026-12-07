@@ -393,7 +393,7 @@ inline void RepickGameExe(Paths& p, const Settings& s) {
 
 // S115 SLOTPC: the paths follow the active slot: user_data = its folder, so every launcher reader of the save (the logo pages and their
 // backups, Settings' "Save found", the wizard, the Arena Viewer's --user-data, the benchmark's copy) reads the save PLAY starts. A folder
-// with no slot (MigrateIfNeeded failed) stays itself, and no start loads it then (App::SlotsAllowStart).
+// with no slot (MigrateIfNeeded failed and put the save back) stays itself, and every start plays it there (S115 SAVEMOVEFAIL).
 inline void SetSaveSlot(Paths& p, const fs::path& root) {
   p.save_root = root;
   p.slot = saveslots::Active(root);

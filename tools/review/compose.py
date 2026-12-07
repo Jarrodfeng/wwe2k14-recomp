@@ -261,7 +261,7 @@ def clip_window_stats(run, name):
                 else:
                     f1 = int(m.group(3))
         ms = [float(r['frame_ms']) for r in csv.DictReader(open(os.path.join(LOGS, f'frames_{n}.csv')))
-              if f0 is not None and f1 is not None and f0 < int(r['frame']) <= f1]
+              if f0 is not None and f1 is not None and f0 < int(r['frame']) <= f1 and r.get('not_game') != '1']   # S115 BGFRAME
     except OSError:
         return None
     if not ms:

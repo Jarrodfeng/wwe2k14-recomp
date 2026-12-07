@@ -142,7 +142,7 @@ inline bool ParseFramesCsv(const std::string& csv, std::vector<Row>& rows, std::
   rows.clear();
   size_t pos = 0;
   std::vector<std::string> head;
-  int c_frame = -1, c_ms = -1, c_game = -1, c_render = -1, c_gpu = -1, c_pres = -1, c_gap = -1;
+  int c_frame = -1, c_ms = -1, c_game = -1, c_render = -1, c_gpu = -1, c_pres = -1, c_gap = -1, c_not_game = -1;
   while (pos < csv.size()) {
     size_t end = csv.find('\n', pos);
     if (end == std::string::npos) end = csv.size();
@@ -162,6 +162,7 @@ inline bool ParseFramesCsv(const std::string& csv, std::vector<Row>& rows, std::
         else if (f[i] == "gpu_ms") c_gpu = at;
         else if (f[i] == "presented") c_pres = at;
         else if (f[i] == "present_gap_ms") c_gap = at;
+        else if (f[i] == "not_game") c_not_game = at;  // S115 BGFRAME
       }
       if (c_frame < 0 || c_ms < 0) {
         error = "the frames file has no frame / frame_ms columns";
@@ -176,7 +177,7 @@ inline bool ParseFramesCsv(const std::string& csv, std::vector<Row>& rows, std::
     r.frame_ms = num(c_ms);
     r.game_cpu_ms = num(c_game), r.render_ms = num(c_render), r.gpu_ms = num(c_gpu), r.gap_ms = num(c_gap);
     r.presented = c_pres >= 0 ? std::atoi(f[size_t(c_pres)].c_str()) : 0;
-    if (r.frame_ms > 0) rows.push_back(r);
+    if (r.frame_ms > 0 && !(c_not_game >= 0 && f[size_t(c_not_game)] == "1")) rows.push_back(r);  // S115 BGFRAME: a row whose length is not the game's is no sample
   }
   if (rows.empty()) {
     error = head.empty() ? "the frames file is empty" : "the frames file has a header but no timed frames";

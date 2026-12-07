@@ -37,7 +37,7 @@ for run in sys.argv[1:]:
             f = int(r['frame'])
         except ValueError:
             continue
-        if not (q - 2300 <= f <= q):
+        if not (q - 2300 <= f <= q) or r.get('not_game') == '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
             continue
         if r['frame_ms']:
             t.append(float(r['frame_ms']))

@@ -27,6 +27,7 @@
 #include "picture_global.h"   // S103 CTX2: the birth hook's creator of a texture key (CAWD site 8)
 #include "wrestler_hook.h"   // ReadWord / ReadGuest (SafeCopy): the game's memory
 #include "lock_stats.h"   // BHF1: run_mu_ cost counters
+#include "tail_latch.h"   // S115 HOOKWAIT: LatchMark
 
 namespace rdr_scene::live::guestmodel {
 
@@ -101,14 +102,26 @@ class GuestModelContributor final : public Contributor {
     if ((frame & 255) == 0) planner_.Prune(frame);
   }
 
-  void Emit(const FrameInfo& f, SceneTables& t, Counters& c) override {
+  // S115 HOOKWAIT: the hook side's reads (pending_, filled by the model-entry hook on the game's threads) taken while those threads are parked at the frame
+  // barrier, so Emit may run after the release (live_scene.h Contributor::Latch): the same models in the same order as the take Emit made itself.
+  bool Latch(const FrameInfo& f) override {
     std::lock_guard<std::mutex> lk(mu_);
+    TakeLocked(f.guest_frame);
+    mark_.Set(f.guest_frame);
+    return true;
+  }
+  // S115 HOOKWAIT review: mu_ is held only for the take (pending_ is the hook side's) and the memo prune, never while the rows are formatted: a deferred Emit runs after the game's release, when the
+  // model-entry hook (Run, a game thread) takes mu_ again. latched_ and the Emit-side memos need no lock of their own: Latch, Emit and Census all run under the scene writer's mutex (live_scene.cpp).
+  void Emit(const FrameInfo& f, SceneTables& t, Counters& c) override {
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      if (!mark_.Use(f.guest_frame, Name())) TakeLocked(f.guest_frame);   // no latch for this frame (a plain EndFrame): the take now; a deferred emit doing so is counted as a violation
+    }
+    std::vector<std::string> lines;   // the census lines this Emit makes (pending_lines_, under mu_, at the end)
     GuestModelTables& g = t.guest_models;
     guest_model::ByteStore::Process().Tick(f.guest_frame);
-    for (auto it = pending_.begin(); it != pending_.end();) {
-      const Item& item = it->second;
-      if (item.frame + 2 < f.guest_frame) { it = pending_.erase(it); continue; }   // the model was not drawn for 2 frames: gone
-      const ModelRead& m = *item.read;
+    for (const auto& kv : latched_) {
+      const ModelRead& m = *kv.second.read;
       if (m.parts_ok) {
         const uint32_t added = guest_model::AppendModelRows(m, g, blobs_, f.guest_frame);
         c.objects += added;
@@ -123,27 +136,31 @@ class GuestModelContributor final : public Contributor {
           const bool new_geom = last_logged_[m.model] != m.hash;
           last_logged_[m.model] = m.hash, last_tex_sig_[m.model] = sig;
           if (new_geom)
-            pending_lines_.push_back("[scene][guest_model] model " + Hex(m.model) + " parts " + std::to_string(m.parts_ok) + " hash " + Hex64(m.hash) + " vtx " + std::to_string(m.vertices) + " idx " + std::to_string(m.indices) +
+            lines.push_back("[scene][guest_model] model " + Hex(m.model) + " parts " + std::to_string(m.parts_ok) + " hash " + Hex64(m.hash) + " vtx " + std::to_string(m.vertices) + " idx " + std::to_string(m.indices) +
                                      (m.parts_unreadable ? " (unreadable parts " + std::to_string(m.parts_unreadable) + ")" : std::string()) + (m.parts_extra_streams ? " (extra streams " + std::to_string(m.parts_extra_streams) + ")" : std::string()) + EffectsText(m));
-          pending_lines_.push_back(TexLine(m));
-          if (m.ov_dump_n && ov_dumped_.size() < kMaxOvDumpLines && ov_dumped_.emplace(m.model, true).second) pending_lines_.push_back(OverrideLine(m));   // CTX2: once per model
+          lines.push_back(TexLine(m));
+          if (m.ov_dump_n && ov_dumped_.size() < kMaxOvDumpLines && ov_dumped_.emplace(m.model, true).second) lines.push_back(OverrideLine(m));   // CTX2: once per model
         }
         // the refused samplers' words (CTEX site 4): only when the refusal set changed, and at most kMaxRefusedLines lines a run (CTF review 6)
         const uint64_t rsig = guest_model::RefusedSig(m.n_refused, m.refused);
         if (added && m.n_refused && last_refused_sig_[m.model] != rsig) {
           last_refused_sig_[m.model] = rsig;
-          for (uint32_t i = 0; i < m.n_refused && refused_lines_printed_ < kMaxRefusedLines; ++i, ++refused_lines_printed_) pending_lines_.push_back(guest_model::RefusedText(m, i));
+          for (uint32_t i = 0; i < m.n_refused && refused_lines_printed_ < kMaxRefusedLines; ++i, ++refused_lines_printed_) lines.push_back(guest_model::RefusedText(m, i));
         }
       }
-      ++it;
     }
     // render-clock: ctl - memo-prune cadence by guest-frame mask (housekeeping of our own caches, never a picture value)
     if ((f.guest_frame & 255) == 0) {   // prune the by-hash / by-model memos
       blobs_.Prune(f.guest_frame);
+      std::lock_guard<std::mutex> lk(mu_);   // (pending_)
       for (auto l = last_logged_.begin(); l != last_logged_.end();) {
         if (!pending_.count(l->first)) last_tex_sig_.erase(l->first), last_refused_sig_.erase(l->first), l = last_logged_.erase(l);
         else ++l;
       }
+    }
+    if (!lines.empty()) {
+      std::lock_guard<std::mutex> lk(mu_);
+      for (std::string& l : lines) pending_lines_.push_back(std::move(l));
     }
   }
   void Census(std::string& out) override {
@@ -175,6 +192,15 @@ class GuestModelContributor final : public Contributor {
   void Submit(const std::shared_ptr<ModelRead>& r, uint64_t frame) {
     std::lock_guard<std::mutex> lk(mu_);
     pending_[r->model] = Item{r, frame};
+  }
+  // S115 HOOKWAIT: the models a record of `frame` writes (mu_ held): a model not drawn for 2 frames is gone, the rest copied in pending_'s order.
+  void TakeLocked(uint64_t frame) {
+    latched_.clear();
+    for (auto it = pending_.begin(); it != pending_.end();) {
+      if (it->second.frame + 2 < frame) { it = pending_.erase(it); continue; }   // the model was not drawn for 2 frames: gone
+      latched_.emplace_back(it->first, it->second);
+      ++it;
+    }
   }
   // S103 WC R3 (the one-time model line): the descriptors' source ("via D" = [m+824] was 0, the data object's [H+20]), D's vtable word when it is not the expected class, and each distinct part effect name ([desc+124]) so a live run names the CAW / weapon effects.
   static std::string EffectsText(const ModelRead& m) {
@@ -236,9 +262,11 @@ class GuestModelContributor final : public Contributor {
                        std::to_string(m.ov_matched) + (m.logo.has ? std::string(", logo7 ") + (m.logo_state[0] == kGtBound ? "bound" : "missing") + " logo4 " + (m.logo_state[1] == kGtBound ? "bound" : "missing") : std::string()) + (m.tex_retry ? ", retrying" : "") + " (model " + Hex(m.model) + " hash " + Hex64(m.hash) + ")";
     return line;
   }
-  std::mutex mu_, run_mu_;   // mu_: pending_ + the Emit-side memos; run_mu_: the planner and the resolver (hook threads); never held together by Emit
+  std::mutex mu_, run_mu_;   // mu_: pending_ (the hook side) and pending_lines_ (Census); run_mu_: the planner and the resolver (hook threads); never held together by Emit
   LockStats run_lock_;
   std::unordered_map<uint32_t, Item> pending_;
+  std::vector<std::pair<uint32_t, Item>> latched_;   // S115 HOOKWAIT: the latch's take of pending_ (written under mu_; read by Emit under the scene writer's mutex)
+  LatchMark mark_;                                   // S115 HOOKWAIT: the take is this frame's (tail_latch.h)
   guest_model::BlobSender blobs_;
   std::unordered_map<uint32_t, uint64_t> last_logged_, last_tex_sig_;
   std::vector<std::string> pending_lines_;

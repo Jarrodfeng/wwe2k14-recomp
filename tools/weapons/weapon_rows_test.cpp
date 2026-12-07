@@ -309,6 +309,24 @@ int main(int argc, char** argv) {
       q.C.Emit(f2, t2, c2);   // closes 600 and 601 (frame 602 has no call yet: CloseBefore through the latch)
       Check(t2.weapon_calls.empty(), "contrib.empty_newest_frame", "frame 601 had no weapon call: the record carries none (frame 600's chair is not left on screen)");
     }
+    {   // S115 HOOKWAIT review: the event props' section-59 rows are the LATCH's. A deferred Emit formats the record after the game's release, while the update thread already makes the next
+      // frame's props (EventProps::OnMake from the MakeWeapon hook): a prop made after the latch is not this record's.
+      Rig e;
+      e.C.tracker.events.OnMake(0xA0007000, 4100, 1);
+      SceneTables t3;
+      t3.header.source = uint8_t(Source::Live);
+      Counters c3;
+      FrameInfo f3;
+      f3.guest_frame = 701;
+      e.C.Latch(f3);
+      e.C.tracker.events.OnMake(0xA0008000, 4101, 2);   // made after the latch
+      e.C.Emit(f3, t3, c3);
+      size_t ev = 0;
+      bool late = false;
+      for (const auto& s : t3.weapon_slots)
+        if (s.flags & W::kSlotFlagEvent) ++ev, late = late || s.main == 0xA0008000u;
+      Check(ev == 1 && !late, "contrib.event_rows_at_latch", "event rows " + std::to_string(ev) + (late ? ", the prop made after the latch IS in the record" : "") + " (want 1: the latch's)");
+    }
     std::string cen;
     r.C.Census(cen);
     Check(cen.find("[scene][weapon_rows] calls 4 objects 2, named but never drawn 0") == 0 && cen.find("other passes 0") != std::string::npos && cen.find("older frames dropped 1 (2 calls)") != std::string::npos, "census.line", cen.substr(0, 100));

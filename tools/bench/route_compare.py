@@ -27,7 +27,7 @@ def load(n: int):
             for k in ("343.bik2", "324.bik2"):
                 if k in p and k not in anch:
                     anch[k] = int(m.group(2))
-    frames = {int(r["frame"]): float(r["frame_ms"]) for r in csv.DictReader(open(f"{L}/frames_{n:03d}.csv"))}
+    frames = {int(r["frame"]): float(r["frame_ms"]) for r in csv.DictReader(open(f"{L}/frames_{n:03d}.csv")) if r.get("not_game") != "1"}   # S115 BGFRAME
     vd, ts = [], []
     try:  # same parsing as fps60.py: t_ns, a / b in hex; gpu_ts b = submission duration
         for r in csv.DictReader(open(f"{L}/timeline_{n:03d}.csv", newline="")):

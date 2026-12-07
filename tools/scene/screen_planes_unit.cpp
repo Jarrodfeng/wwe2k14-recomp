@@ -663,6 +663,20 @@ int main(int argc, char** argv) {
             "stamps: created tron on 808 " + std::to_string((unsigned long long)c808) + " (want 0: 800 required), created panel on 804 without a tron " + std::to_string((unsigned long long)c804) +
                 " (want 804: 800 skipped)");
     }
+    {   // S115 HOOKWAIT review: the gate's inputs (the published look, the shown keys) are the LATCH's. The emit runs after the game's release, while the update thread publishes the next frame's look:
+      // here the look turns unknown and 801 shown between the latch and the emit, which an emit reading them live would take (no stamp). State as c804 above: complete in the match look.
+      rdr_own::S(rdr_own::Pass::Scene3D).input_frame[bit].store(0);
+      FrameInfo f;
+      f.guest_frame = 806;
+      con.Latch(f);
+      s_look = 0, s_show801 = true;   // published after the latch
+      Counters c;
+      SceneTables tt = t;
+      con.Emit(f, tt, c);
+      const uint64_t s806 = rdr_own::S(rdr_own::Pass::Scene3D).input_frame[bit].load();
+      s_look = 1, s_show801 = false;
+      Check(s806 == 805, "screens.gate_at_latch", "stamp " + std::to_string((unsigned long long)s806) + " (want 805, record 806's hook frame: the latch's match look and shown keys, not the ones published after it)");
+    }
     sfx::StageFxContributor nogate;
     nogate.SetReader(ReadThunk);
     nogate.SetScreens(&scr::ScreensFnImpl);

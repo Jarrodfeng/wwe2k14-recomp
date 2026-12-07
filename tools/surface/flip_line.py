@@ -124,7 +124,7 @@ def read_run(step, run=None):
         bl.check_header(rd.fieldnames, csvp.name)
         rows = []
         for r in rd:
-            if not (r.get('frame') and r.get('frame_ms')):
+            if not (r.get('frame') and r.get('frame_ms')) or r.get('not_game') == '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
                 continue
             d = {'frame': int(r['frame']), 't': num(r.get('t_seconds')), 'presented': num(r.get('presented')), 'gap': num(r.get('present_gap_ms'))}
             for c in FRAME_COLS:

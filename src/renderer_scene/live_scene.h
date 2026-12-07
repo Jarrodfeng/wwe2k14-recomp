@@ -110,7 +110,7 @@ Totals GetTotals();
 // Same checks ParseRecord makes on a file (every index inside its table): false with the reason. EndFrame runs it before any sink sees a record.
 bool Validate(const SceneTables& t, std::string& error);
 
-// ---- S102 U1 (docs\renderer\SWAP_TAIL.md): the frame boundary in two halves (the switch wwe2k14_rdr_tail_release, reader.h) ----
+// ---- S102 U1 (docs\renderer\SWAP_TAIL.md): the frame boundary in two halves (frame_tick.h StreamFreePresentCore, --wwe2k14_record_after_release) ----
 // LatchFrame runs where EndFrame ran (the game threads parked at the frame barrier): it counts the frame, asks every contributor to Latch, and
 //  - when every one latched and `allow_defer`: returns with out.emit_deferred = true; EmitLatched(out) builds the record later (after the release);
 //  - otherwise: runs the whole frame now (the contributors that latched use what they took), out.emit_deferred = false.

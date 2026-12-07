@@ -75,6 +75,11 @@ class FrameStatsImpl {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto now = clock::now();
     const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed) + 1;   // S102 K3 review F6: the number is published AFTER the switch refresh and the skips' latch below, so a recording thread that reads frame N reads N's latch
+    // S115 BGFRAME (GitHub #593: a 48.5 s background frame named the worst moment): this frame's length is not the game's (the app out of front, set just above;
+    // a harness pause, set by input_script.h after the swap before, so it lands on the swap whose length carries the pause). Taken here, once: no frame sample
+    // anywhere (the csv's not_game cell is 1; left out of the overlay, dynamic resolution, the perf hint, the slow-frame line, the hitches and the 5 s windows).
+    const bool not_game = g_frame_time_ignore_next.exchange(false, std::memory_order_relaxed);
+    if (not_game) g_frame_not_game.store(frame, std::memory_order_relaxed);  // bookmark.h OnFrame reads it
     ab_flip::AtFrame(frame);  // S102 M7: --wwe2k14_ab_flip (default off): the in-run A/B flips its switches here, so the refresh below logs them at this frame
     rdr_sw::RefreshFromCvars(frame);  // S102 S0-4: the lane switches, read once per guest frame (a change logs "[switch] frame N NAME=VALUE" once)
     scene_frame::SnapshotMode();  // S103 H: the scene mode, once per guest frame, before the number below is published (a run-time cvar change never splits a frame)
@@ -106,7 +111,7 @@ class FrameStatsImpl {
     const double ms = std::chrono::duration<double, std::milli>(now - last_).count();
     const double t = std::chrono::duration<double>(now - start_).count();
     last_ = now;
-    perf_overlay::PushFrame(ms);  // Session 80 (--wwe2k14_perf_overlay)
+    if (!not_game) perf_overlay::PushFrame(ms);  // Session 80 (--wwe2k14_perf_overlay); S115 BGFRAME: not the game's frame
 #if defined(__ANDROID__)
     android_driver::OnFrame();
     android_frame_rate::g_frame_rate.OnFrame(frame);
@@ -169,7 +174,7 @@ class FrameStatsImpl {
       }
     }
     // Session 73 (moved below the GPU read in Session 95): dynamic resolution judges on the GPU time too.
-    if (!g_frame_time_ignore_next.load(std::memory_order_relaxed)) dynres::g_controller.OnFrame(ms, last_gpu_ms_, game_cpu_ms);
+    if (!not_game) dynres::g_controller.OnFrame(ms, last_gpu_ms_, game_cpu_ms);
     // S112 ENDFREEZE: this thread's own waits since its last swap, always counted (frame_split.h TakeWaits): the frame barrier (the game's update threads), the GPU fence
     // waits and our present hooks' wall time. "game CPU" is this thread's CPU only: a long frame with little of it is one of these, or time the line does not name.
     // (S115 HEATCLOCK: taken here, above the performance hint, which reports the frame without its fence wait; the slow-frame line below reads the same values.)
@@ -179,7 +184,7 @@ class FrameStatsImpl {
     // length less the swap thread's wait for our vblank tick, at least the render host's CPU (perf_hint_work.h); before, the whole length (always about the target).
     {
       const double hint_ms = perf_hint::g_perf_hint.Reporting() ? perf_hint_work::g_work.Take(ms, waits.fence, record_thread_ms) : ms;
-      if (!g_frame_time_ignore_next.load(std::memory_order_relaxed)) perf_hint::g_perf_hint.OnFrame(hint_ms, last_gpu_ms_);
+      if (!not_game) perf_hint::g_perf_hint.OnFrame(hint_ms, last_gpu_ms_);
     }
     android_pace::OnFrame();  // Session 93: present pacing's frame rate, the thermal headroom (all off by default)
 #endif
@@ -228,7 +233,7 @@ class FrameStatsImpl {
     const uint64_t presents = events.presents.load(std::memory_order_acquire);
     const uint32_t presented = uint32_t(presents - last_presents_);
     last_presents_ = presents;
-    window_presented_ += presented;
+    if (!not_game) window_presented_ += presented;  // S115 BGFRAME
     if (csv_) {
       for (char& c : scene) c = (c == ',' || c == '\n') ? ';' : c;
       char gpu_text[24] = "", game_text[24] = "", gthread_text[24] = "";
@@ -257,14 +262,14 @@ class FrameStatsImpl {
           else split_text[at++] = ',', split_text[at] = 0;
         }
       }
-      std::fprintf(csv_, "%llu,%.3f,%.3f,%s,%s,%s,%d,%s,%u,%.1f,%.0f,%.2f,%s,%s,%u,%s,%s,%s,%s,%s,%s,%s,%d,%s%s\n",  // S102 D1: device_lost after record_thread_ms (the fs_ split columns stay last)
+      std::fprintf(csv_, "%llu,%.3f,%.3f,%s,%s,%s,%d,%s,%u,%.1f,%.0f,%.2f,%s,%s,%u,%s,%s,%s,%s,%s,%s,%s,%d,%s,%d%s\n",  // S102 D1: device_lost after record_thread_ms; S115 BGFRAME: not_game after present_gap_max_ms (the fs_ split columns stay last)
                    static_cast<unsigned long long>(frame), t, ms, game_text, gthread_text, gpu_text, rows, mhz_text,
                    textures - last_textures_, double(texture_kb - last_texture_kb_) / 1024.0,
                    double(warm_kb - last_warm_kb_) / 1024.0, wait_ms,
-                   wait_ms > 0.05 ? rex::perf::frame_events::kWaitSiteNames[wait_main] : "", scene.c_str(), presented, gap_text, submit_text, work_text, rthread_text, acquire_text, presentcall_text, record_text, lost_now ? 1 : 0, gapmax_text, split_text);
+                   wait_ms > 0.05 ? rex::perf::frame_events::kWaitSiteNames[wait_main] : "", scene.c_str(), presented, gap_text, submit_text, work_text, rthread_text, acquire_text, presentcall_text, record_text, lost_now ? 1 : 0, gapmax_text, not_game ? 1 : 0, split_text);
     }
     const int32_t slow_ms = REXCVAR_GET(wwe2k14_slow_frame_ms);
-    if (slow_ms > 0 && ms >= slow_ms && slow_logged_ < kMaxSlowLines) {
+    if (!not_game && slow_ms > 0 && ms >= slow_ms && slow_logged_ < kMaxSlowLines) {  // S115 BGFRAME: a frame that is not the game's is no slow frame ([life] lines name a background)
       ++slow_logged_;
       std::string gpu_part = shown_gpu_ms >= 0 ? fmt::format("GPU {:.1f} ms", shown_gpu_ms) : std::string("GPU -");
       if (gpu_mhz > 0) gpu_part += fmt::format(" at {} MHz", gpu_mhz);
@@ -282,10 +287,11 @@ class FrameStatsImpl {
       }
       REXLOG_INFO("[wwe2k14][frames] slow frame {}: {:.0f} ms (t={:.1f} s): game CPU {}, GPU thread {}, {}; {}; {} files opened, {} memory probes{}; "
                   "this thread waited: frame barrier {:.1f} ms (the game's update threads), GPU fences {:.1f} ms; in our present hooks {:.1f} ms (wall, their CPU "
-                  "included; the present hook {:.1f}, VdSwap_entry {:.1f}, the rest our per-frame features){}{}{}",
+                  "included; the present hook {:.1f}, VdSwap_entry {:.1f}, the rest our per-frame features); the scene record's build after the game's release {:.1f} ms "
+                  "(its update threads run meanwhile){}{}{}",
                   frame, ms, t, game_cpu_ms >= 0 ? fmt::format("{:.1f} ms", game_cpu_ms) : std::string("-"),
                   gpu_thread_ms >= 0 ? fmt::format("{:.1f} ms", gpu_thread_ms) : std::string("-"), gpu_part, made_part, files - last_files_,
-                  probes - last_probes_, sdk_wait_part, waits.barrier, waits.fence, waits.hooks, waits.hooks_present, waits.hooks_vdswap,
+                  probes - last_probes_, sdk_wait_part, waits.barrier, waits.fence, waits.hooks, waits.hooks_present, waits.hooks_vdswap, waits.after_release,
                   warm_kb != last_warm_kb_ ? fmt::format("; keep-warm {:.0f} MB", (warm_kb - last_warm_kb_) / 1024.0)
                                            : std::string(),
                   last_scene_.empty() ? "" : fmt::format("; {:.1f} s after {}", t - last_scene_t_, last_scene_),
@@ -296,9 +302,10 @@ class FrameStatsImpl {
     last_textures_ = textures, last_texture_kb_ = texture_kb, last_warm_kb_ = warm_kb;
     last_rdr_pipelines_ = rdr_pipelines, last_rdr_images_ = rdr_images, last_rdr_uploads_ = rdr_uploads, last_rdr_upload_bytes_ = rdr_upload_bytes;
 
-    window_ms_.push_back(ms);
+    if (not_game) ++window_left_out_, window_left_out_ms_ += ms;  // S115 BGFRAME: the window's fps is over the game's own frames and time
+    else window_ms_.push_back(ms);
     const int32_t hitch_ms = REXCVAR_GET(wwe2k14_hitch_ms);
-    if (hitch_ms > 0 && ms >= hitch_ms) {
+    if (!not_game && hitch_ms > 0 && ms >= hitch_ms) {
       ++window_hitches_;
       if (++hitches_logged_ <= kMaxHitchLines) {
         REXLOG_INFO("[wwe2k14][frames] hitch: frame {} took {:.0f} ms (t={:.1f} s){}", frame, ms, t,
@@ -316,6 +323,7 @@ class FrameStatsImpl {
       window_ms_.clear();
       window_hitches_ = 0;
       window_presented_ = 0;
+      window_left_out_ = 0, window_left_out_ms_ = 0;  // S115 BGFRAME
       if (csv_) std::fflush(csv_);
     }
   }
@@ -536,12 +544,15 @@ class FrameStatsImpl {
     for (double v : sorted) sum += v;
     const double avg = sum / sorted.size();
     const double p95 = sorted[std::min(sorted.size() - 1, size_t(sorted.size() * 0.95))];
+    // S115 BGFRAME: the game's own time: the window's wall seconds less the left-out frames' lengths (the frames' lengths sum to the window). The phone
+    // report (share_report.h ReadGameLog) reads ", N frames left out" to count the window's frames.
+    const double game_s = std::max(1e-3, window_s - window_left_out_ms_ / 1000.0);
     REXLOG_INFO("[wwe2k14][frames] t={:.0f} s, frames {}-{}: {:.1f} fps, avg {:.1f} ms, p95 {:.1f} ms, "
-                "worst {:.0f} ms, hitches {}",
-                t, window_first_frame_, frame, sorted.size() / window_s, avg, p95, sorted.back(),
-                window_hitches_);
+                "worst {:.0f} ms, hitches {}{}",
+                t, window_first_frame_, frame, sorted.size() / game_s, avg, p95, sorted.back(),
+                window_hitches_, window_left_out_ ? fmt::format(", {} frames left out (not the game's: the app out of front or a harness pause)", window_left_out_) : std::string());
     REXLOG_INFO("[wwe2k14][frames] on screen: {} of {} frames reached a present ({:.0f}%), {:.1f} a second", window_presented_,
-                sorted.size(), 100.0 * window_presented_ / sorted.size(), window_presented_ / window_s);
+                sorted.size(), 100.0 * window_presented_ / sorted.size(), window_presented_ / game_s);
   }
 
   void OpenCsv() {
@@ -561,7 +572,8 @@ class FrameStatsImpl {
       frame_split::g_on.store(split_csv_, std::memory_order_relaxed);  // F6: the hooks' switch is set here and nowhere else: a mid-run cvar flip changes neither
       std::fputs("frame,t_seconds,frame_ms,game_cpu_ms,gpu_thread_cpu_ms,gpu_ms,draw_rows,gpu_mhz,textures,texture_mb,"
                  "warm_mb,gpu_wait_ms,gpu_wait_main,scene,presented,present_gap_ms,rdr_submit_ms,gpu_work_ms,render_thread_ms,acquire_ms,present_call_ms,record_thread_ms,"
-                 "device_lost,present_gap_max_ms",  // S102 R25-C2: present_gap_max_ms after device_lost (the largest present gap among the row's presents). S102 D1: 1 from the first frame the renderer saw its Vulkan device lost (before the fs_ split columns, which must stay last)
+                 "device_lost,present_gap_max_ms"  // S102 R25-C2: present_gap_max_ms after device_lost (the largest present gap among the row's presents). S102 D1: 1 from the first frame the renderer saw its Vulkan device lost (before the fs_ split columns, which must stay last)
+                 ",not_game",  // S115 BGFRAME: 1 = the row's length is not the game's (the app out of front, a harness pause): every reader leaves the row out
                  // S102 R21-B: record_thread_ms before the fs_ columns (they stay last)
                  csv_);
       if (split_csv_) {  // S102 H3: appended AFTER every existing column (the parsers read by name and refuse a split column in front)
@@ -604,6 +616,8 @@ class FrameStatsImpl {
   uint64_t window_first_frame_ = 0;
   std::vector<double> window_ms_;
   uint32_t window_hitches_ = 0;
+  uint32_t window_left_out_ = 0;      // S115 BGFRAME: frames this window that were not the game's
+  double window_left_out_ms_ = 0;     // and their lengths
   uint32_t hitches_logged_ = 0;
   bool other_swapper_logged_ = false;
   // Session 73

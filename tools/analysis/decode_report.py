@@ -57,7 +57,8 @@ def main():
     if os.path.exists(fpath):
         with open(fpath, newline='') as f:
             for row in csv.DictReader(f):
-                frames[int(row['frame'])] = float(row['frame_ms'])
+                if row.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                    frames[int(row['frame'])] = float(row['frame_ms'])
     anch = {}
     per_frame = []
     calls = []

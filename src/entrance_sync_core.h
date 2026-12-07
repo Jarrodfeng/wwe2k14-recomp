@@ -10,7 +10,8 @@
 // The clock owner here is the WALL (music and tron already follow it); the picture follows it by the game's own variable step, its 30 fps mode: each
 // update then advances 2 ticks, and a frame late by less than one vblank costs nothing. Rule: a scene starts at 60 when our lever asks for it, unless an
 // earlier scene of this run fell behind (then it starts at the game's 30: the halve runs). While a scene runs at 60, the time the game's 30 would have
-// absorbed is summed (each frame's lateness, counted up to one extra vblank: a longer stall loses time at 30 as well); once that passes kDriftBoundS
+// absorbed is kept as a level from the entrance's own start on (OnBegin; S115 ENTR30): each frame's lateness, counted up to one extra vblank (a longer
+// stall loses time at 30 as well), an early frame giving back what a late one took, never below 0; once that passes kDriftBoundS
 // the glue writes the halve's seven words (sub_82BB6D50's 60 -> 30 branch, kHalve30 below) at the end of that frame. The run remembers it (later
 // scenes start at 30) only when the device's SUSTAINED rate at 60 is under kHoldBelowFps (SteadyFps: frames up to one vblank late, the first
 // second left out; the main session's decision, 2026-12-07): a phone that holds 60 but drifted through hitches (first-session pipeline builds, a
@@ -77,6 +78,8 @@ struct Clock {
   double steady_wall_s = 0.0, early_wall_s = 0.0;
   double steady_fps_at_switch = 0.0;
   bool held_learned = false;  // this scene's switch set hold30
+  bool began = false;         // S115 ENTR30 review: the entrance's own clock has started (OnBegin); frames before it are not counted
+  uint64_t frames_before = 0;  // presented frames from the scene start to OnBegin (the loading card our start wait holds up)
 };
 
 // The device's sustained rate at 60 so far: the frames after the first second, or (a switch inside the first second) the first second's; hitch
@@ -103,6 +106,10 @@ inline bool OnStart(Clock& c, bool lever, bool follow) {
 // may replace. True = switch now: the caller writes kHalve30 before the end-of-frame code reads the word.
 inline bool OnFrame(Clock& c, double dt_s, double step_s, bool own60, bool follow) {
   if (!c.open) return false;
+  if (!c.began) {
+    ++c.frames_before;
+    return false;
+  }
   if (!(dt_s > 0.0)) dt_s = 0.0;
   ++c.frames;
   c.wall_s += dt_s;
@@ -121,8 +128,13 @@ inline bool OnFrame(Clock& c, double dt_s, double step_s, bool own60, bool follo
       c.early_wall_s += dt_s;
     }
   }
+  // S115 ENTR30 (v0.5.4.1: "entrances stuck on 30fps"): SIGNED, floored at 0. dt is read on the game's render thread (a wake, not the display's
+  // vblank), so a device that holds 60 still shows uneven pairs (say 15.9 / 17.4 ms) around the step; summing only the late halves counted that jitter as drift and switched
+  // every entrance of a 60 fps phone to 30 a few seconds in. An early frame gives back what the late one before it took; nothing is banked below
+  // 0 (running ahead is no credit for later lateness). A device below 60 sums its real deficit, as before.
   const double late = (dt_s < kThirtyS ? dt_s : kThirtyS) - step_s;
-  if (late > 0.0) c.absorbable_s += late;
+  c.absorbable_s += late;
+  if (c.absorbable_s < 0.0) c.absorbable_s = 0.0;
   if (!follow || !own60 || c.absorbable_s <= kDriftBoundS) return false;
   c.at60 = false;
   c.switched = true;
@@ -131,6 +143,14 @@ inline bool OnFrame(Clock& c, double dt_s, double step_s, bool own60, bool follo
   if (c.held_learned) c.hold30 = true;
   c.drift_at_switch_s = drift;
   return true;
+}
+
+// S115 ENTR30 review: the entrance's own clock starts: its part's first update (sub_8232E1E8 -> slot 4 sub_8232E728: the bank's entrance controller,
+// the fade from black, part +124 = 1). The theme, the tron and the choreography run on that controller's cue clock, so the frames before it (from
+// the sequence ctor's halve call, where OnStart runs: the loading card that src\scene_start_wait_hooks.h holds up while our scene loads, often slow)
+// have nothing to fall behind. Once per scene: a later part's start in the same scene does not restart the count.
+inline void OnBegin(Clock& c) {
+  if (c.open) c.began = true;
 }
 
 inline void OnEnd(Clock& c) { c.open = false; }

@@ -54,7 +54,8 @@ def load_run(n):
             scenes[m.group(1)] = dict(f0=int(m.group(2)), f1=int(m.group(3)), busy=float(m.group(5)), gpu=float(m.group(6)))
     frames = {}
     for r in csv.DictReader(open(f'{L}/frames_{n}.csv')):
-        frames[int(r['frame'])] = (float(r['t_seconds']), float(r['frame_ms']))
+        if r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+            frames[int(r['frame'])] = (float(r['t_seconds']), float(r['frame_ms']))
     mark = None
     for line in open(f'{L}/wwe2k14_{n}.log', encoding='utf-8', errors='replace'):
         m = MARK.search(line)

@@ -12,6 +12,13 @@
 
 #include "launcher/save_slots_core.h"
 #include "importer/deflate.h"
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <share.h>
+#include <sys/locking.h>
+#include <sys/stat.h>
+#endif
 
 namespace fs = std::filesystem;
 namespace ss = saveslots;
@@ -333,6 +340,111 @@ int main(int argc, char** argv) {
     fs::rename(C / "superstars", ss::detail::Staging(C, 1, "migrating") / "superstars");
     Check(ss::MigrateIfNeeded(C).empty() && SaveSnap(ss::SlotDir(C, 1)) == before, "migration resumed after a kill: slot 1 byte for byte");
   }
+  // S115 SAVEMOVEFAIL review: the save moved and checked, but slot 1 cannot be put in place (a folder with a file in it is in the way): the
+  // move is undone whole like a refused rename, never left locked behind the record. Planted twin 8: not put back.
+  for (const int plant : {0, 8}) {
+    const fs::path H = w / (plant ? "H8" : "H");
+    MakeSave(H);
+    const auto before = SaveSnap(H);
+    std::vector<ss::detail::FileSum> sums;
+    ss::detail::SaveTree(H, sums);
+    Put(H / "slots" / "01" / "stray.txt", "in the way");
+    ss::detail::WriteJson(H / "slots" / ss::kJournal,
+                          {{"target", 1}, {"name", "My save"}, {"items", ss::detail::RootSaveItems(H)}, {"files", ss::detail::SumsJson(sums)}});
+    ss::detail::g_plant = plant;
+    const std::string e = ss::MigrateIfNeeded(H);
+    ss::detail::g_plant = 0;
+    const bool whole = SaveSnap(H) == before && !ss::MoveUnfinished(H) && !fs::exists(ss::detail::Staging(H, 1, "migrating")) &&
+                       !ss::SlotExists(H, 1) && ss::Active(H) == 0;
+    if (plant) {
+      Check(!whole && ss::MoveUnfinished(H), "planted twin 8 (a slot that cannot be put in place, not put back): the check below would catch it");
+      continue;
+    }
+    Check(!e.empty() && whole, "slot 1 cannot be put in place: the move is undone whole (the save in the root, no record, no staging folder): " + e);
+  }
+#if defined(_WIN32)
+  // S115 SAVEMOVEFAIL (the player's "Acesso negado"): Windows refuses a folder rename while a file inside it is open elsewhere, here after a
+  // killed run had moved the first item: the move is undone WHOLE (every item back in the root, no record, no staging folder), so the
+  // launchers and the game play the root as before slots, and the next start moves it. Planted twin 6: not put back (the old rule).
+  for (const int plant : {0, 6}) {
+    const fs::path F = w / (plant ? "F6" : "F");
+    MakeSave(F);
+    const auto before = SaveSnap(F);
+    const auto items = ss::detail::RootSaveItems(F);
+    std::vector<ss::detail::FileSum> sums;
+    ss::detail::SaveTree(F, sums);
+    fs::create_directories(F / "slots");
+    ss::detail::WriteJson(F / "slots" / ss::kJournal, {{"target", 1}, {"name", "My save"}, {"items", items}, {"files", ss::detail::SumsJson(sums)}});
+    const fs::path stage = ss::detail::Staging(F, 1, "migrating");
+    fs::create_directories(stage);
+    fs::rename(F / items.front(), stage / items.front());  // (the killed run's first move)
+    std::error_code why;
+    std::string e;
+    {
+      std::ifstream held(F / "titles" / "logos" / "t.lgx", std::ios::binary);  // (titles\ is the last item: a file in it open elsewhere)
+      ss::detail::g_plant = plant;
+      e = ss::MigrateIfNeeded(F, &why);
+      ss::detail::g_plant = 0;
+    }
+    const bool whole = SaveSnap(F) == before && !ss::MoveUnfinished(F) && !fs::exists(stage) && !ss::SlotExists(F, 1) && ss::Active(F) == 0;
+    if (plant) {
+      Check(!whole && ss::MoveUnfinished(F), "planted twin 6 (a refused move not put back): the check above would catch it");
+      continue;
+    }
+    Check(!e.empty() && why.value() == 5 && items.back() == "titles",
+          "a refused move (a file inside the save open elsewhere): access denied (" + std::to_string(why.value()) + "), said: " + e);
+    Check(whole, "a refused move is undone whole, the killed run's item too: the save byte for byte in the root, no record, no staging folder, no slot");
+    Check(ss::MigrateIfNeeded(F).empty() && SaveSnap(ss::SlotDir(F, 1)) == before && SaveSnap(F).empty(),
+          "the file closed: the next start moves the save into slot 1");
+  }
+  // S115 SAVEMOVEFAIL review (the main session's call): EXPORT of the save a failed move left in the Save folder (ExportRoot). Read only,
+  // the save's files only (never cache\, slots\, the marketplace folder, keybinds or a stranger's file); a file another program holds open
+  // for reading still exports; a file with a byte range locked by another program is said by name and no zip is left (planted twin 7: a
+  // short read taken as the whole file gives a zip that looks whole).
+  {
+    const fs::path G = w / "G", GM = w / "Gmods";
+    MakeSave(G);
+    MakeMods(GM);
+    fs::create_directories(G / "slots");  // (what a put-back leaves: an empty slots\ folder)
+    const auto before = AllSnap(G);
+    const fs::path z = w / "root.zip";
+    std::string e;
+    {
+      std::ifstream held(G / "titles" / "logos" / "t.lgx", std::ios::binary);
+      e = ss::ExportRoot(G, GM, 20, z);
+    }
+    std::set<std::string> want = {ss::kManifest};
+    for (const auto& kv : SaveSnap(G)) want.insert("save/" + kv.first);
+    const std::set<std::string> got = Members(z);
+    bool extra = false;  // anything but the manifest, the save's files, its songs and its trons
+    for (const std::string& m : got) extra = extra || !(want.count(m) || m.rfind("music/new/", 0) == 0 || m.rfind("trons/", 0) == 0);
+    Check(e.empty() && std::includes(got.begin(), got.end(), want.begin(), want.end()) && !extra && AllSnap(G) == before,
+          "export of the save in the Save folder (a file in it held open elsewhere): its files only, the folder untouched " + e);
+    const ss::ImportInfo i = ss::Inspect(z);
+    Check(i.error.empty() && i.name == "My save" && i.caws == 2 && i.logo_slots == 20 && i.songs == 2,
+          "export of the save in the Save folder: the manifest (its name, counts, the 20 logo slots it plays with, its 2 songs)");
+    const fs::path lf = G / "B13EBABEBABEBABE" / "545408B2" / "00000001" / "00CustomSuperStar.cas" / "SaveData.Dat";
+    for (const int plant : {0, 7}) {
+      const fs::path zl = w / (plant ? "root_lock7.zip" : "root_lock.zip");
+      fs::path part = zl;
+      part += ".part";
+      int fd = -1;
+      _wsopen_s(&fd, lf.c_str(), _O_RDWR | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+      const bool locked = fd >= 0 && _locking(fd, _LK_NBLCK, 16) == 0;  // (bytes 0..15: another handle's read of them fails)
+      ss::detail::g_plant = plant;
+      e = ss::ExportRoot(G, GM, 20, zl);
+      ss::detail::g_plant = 0;
+      if (fd >= 0) _close(fd);
+      if (plant) {
+        Check(locked && e.empty() && fs::exists(zl), "planted twin 7 (a short read taken as the whole file): a zip that looks whole; the check below would catch it");
+        continue;
+      }
+      Check(locked && !e.empty() && e.find("00CustomSuperStar.cas") != std::string::npos && !fs::exists(zl) && !fs::exists(part),
+            "export with a byte range of a save file locked by another program: said by name, no zip and no part file: " + e);
+    }
+    Check(AllSnap(G) == before, "export never writes the Save folder");
+  }
+#endif
   {
     const fs::path E = w / "E";
     fs::create_directories(E);

@@ -87,6 +87,7 @@
 #include "game_font.h"
 #include "keyboard_binds.h"  // Session 67: KEYBOARD CONTROLS (the keys of each pad control, keybinds.toml)
 #include "launcher_system.h"
+#include "save_move_why.h"  // S115 SAVEMOVEFAIL: the cause of a refused save move, in the player's words (app\saves.inc MigrateSlots)
 #include "update_check.h"
 #include "markdown_imgui.h"
 #include "update_install.h"

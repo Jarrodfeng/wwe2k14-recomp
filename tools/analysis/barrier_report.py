@@ -107,7 +107,8 @@ def main():
         sys.exit(f'barrier_report: {fpath} not found')
     with open(fpath, newline='') as f:
         for r in csv.DictReader(f):
-            frames[int(r['frame'])] = float(r['frame_ms'])
+            if r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                frames[int(r['frame'])] = float(r['frame_ms'])
     by_frame = {r['frame']: r for r in rows}
     dbn = db_names()
     # slot identity: (index, lr of its first row, tid)

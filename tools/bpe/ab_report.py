@@ -45,7 +45,8 @@ def load(run):
     frames = {}
     with open(LOGS / f"frames_{n}.csv", newline="") as f:
         for r in csv.DictReader(f):
-            frames[int(r["frame"])] = float(r["frame_ms"])
+            if r.get("not_game") != "1":   # S115 BGFRAME: a row whose length is not the game's is no sample
+                frames[int(r["frame"])] = float(r["frame_ms"])
     # Update thread (CGameMainThread = barrier slot 82260EB0, --wwe2k14_barrier_probe): its work per barrier row.
     work, tids = {}, {}
     bpath = LOGS / f"barrier_{n}.csv"

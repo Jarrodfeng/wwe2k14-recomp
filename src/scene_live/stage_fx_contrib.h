@@ -196,14 +196,14 @@ class StageFxContributor final : public Contributor {
       // S112 STAGEBLACK review: ScreensEntrance, not Entrance: the phase word's match look (kSlPhase 1) wins over the set-500 remap an entrance leaves in the match. The inputs contributor registers before this one
       // (wwe2k14_app.h OnPostSetup: scene_inputs_glue::Register, then scene_stagefx_glue::Register; Emit runs in that order), so this record's kSlPhase row is already in t here.
       const bool ent = rdr_scene::stage_look::ScreensEntrance(t);
-      const int arena_look = look_ ? look_() : 0;
+      const int arena_look = f->gate_look;   // S115 HOOKWAIT review: the latch's (Frame gate_*), never the live published look
       const bool known_match = !ent && arena_look == 1;
       // S111 TRONLIVE: a titantron is playing this frame = a row for a key the screen binding puts on the tron's channel (the game's key -> channel table for this stage's arena,
       // stage_channels_core.h StageChannelOfKey through ScreenBinding::ForArena): the shipped table's 803 / 804 / 807, a created arena's 803 / 808 (its 804 / 807 are the panel / wall movies).
       bool tron_live = false;
       for (const ScreenSource& s : f->screens)
         tron_live = tron_live || (plant_tron_by_key_ ? (s.key == 804 || s.key == 807) : s.channel == ::wwe2k14::stage_channels::kTronChannel);
-      bool complete = shown_ != nullptr;
+      bool complete = f->gate_shown_fn;
       for (uint32_t key = 800; key <= 809 && complete; ++key) {
         const bool in_e = key == 802 || key == 804 || key == 805 || key == 807 || key == 809, in_m = key == 800 || key == 801 || key == 805 || key == 806 || key == 808;
         // S103 SCF [C, SCM.md]: the screens the game SHOWS are the ones whose stage record has bit 0x80 of byte +9 (803 too: a shown key draws, movie or grab). Bits unread this frame = the fixed sets by look (fail closed: every screen of both sets in an unknown look).
@@ -211,7 +211,7 @@ class StageFxContributor final : public Contributor {
         // 800 is the front end's own in the MATCH look (front_end.cpp: the previous frame's scene = the live camera feed), so it is not waited for there, and only while no titantron is playing (Jarrod, S97: the main
         // rectangle carries the superstar's tron and, in its absence, the camera feed); in an unknown look it stays required.
         if (key == 800 && known_match && !tron_live && !plant_require_800_) continue;
-        if (MovieOfKey(t, uint16_t(key)) == kNoMovie || !shown_(key)) continue;
+        if (MovieOfKey(t, uint16_t(key)) == kNoMovie || !(f->gate_shown >> (key - 800) & 1u)) continue;
         if (key == 800 && known_match && tron_live) screens_800_tron_.fetch_add(1, std::memory_order_relaxed);   // S103 M (N4): 800 is required in this frame ONLY because a tron is playing
         bool row = false;
         for (const ScreenSource& s : f->screens) row = row || s.key == key;
@@ -225,7 +225,7 @@ class StageFxContributor final : public Contributor {
         }
         complete = false;
         screens_missing_.fetch_add(1, std::memory_order_relaxed);
-        if (bound_ && !bound_(key)) screens_unbound_movie_.fetch_add(1, std::memory_order_relaxed);
+        if (f->gate_bound_fn && !(f->gate_bound >> (key - 800) & 1u)) screens_unbound_movie_.fetch_add(1, std::memory_order_relaxed);
       }
       if (complete || plant_stamp_always_) {
         scene_inputs::Capture(scene_inputs::kInStageScreens, scene_inputs::HookFrameOfRecord(fi.guest_frame));
@@ -292,7 +292,12 @@ class StageFxContributor final : public Contributor {
     assets::car::Sel car;            // S103 CAR: CAEN / CASD ([stage + 21184 / 21188]), CARL (the sub_8342A8D8 pre-hook), the real bg id ([stage + 21192])
     car_rope::Colours rope;          // S111 CAARING: the ring table's twelve rope colours (G + 128 .., car_rope_colours.h), read with the CAR words; reset by every Take
     StageVis vis;                    // S103 WSL: the game's slot look gate (stage_slot_vis.h), read at the latch; known = false when a word / the records did not read (the applier keeps the last mask of the same generation)
-    void Clear() { disabled = false, slot_rows.clear(), screens.clear(), clocks.clear(), clocks_clean = false, screens_idle = false, unreadable = 0, show = StageShow(), vis.marker = false, vis.known = false, vis.gen = vis.stage = 0, vis.arena = kVisArenaUnread, vis.skipped.clear(), car_present = car_ok = false, car = assets::car::Sel(); }
+    // S115 HOOKWAIT review: the screen gate's inputs (SetScreenGate: the arena's published look and its shown / bound keys 800-809, bit key - 800), read at the latch. The arena publishes them from the
+    // update thread (arena_hooks.h OnLightSets), which runs the next frame while a deferred Emit formats this one: read at Emit they could be the next frame's.
+    bool gate_shown_fn = false, gate_bound_fn = false;   // a provider is set (no `shown` provider = never stamped: fail closed)
+    int gate_look = 0;                                    // 0 unknown, 1 match, 2 entrance
+    uint16_t gate_shown = 0, gate_bound = 0;
+    void Clear() { disabled = false, slot_rows.clear(), screens.clear(), clocks.clear(), clocks_clean = false, screens_idle = false, unreadable = 0, show = StageShow(), vis.marker = false, vis.known = false, vis.gen = vis.stage = 0, vis.arena = kVisArenaUnread, vis.skipped.clear(), car_present = car_ok = false, car = assets::car::Sel(), gate_shown_fn = gate_bound_fn = false, gate_look = 0, gate_shown = gate_bound = 0; }
   };
   // S111 CUTREACH2 review: the part of a take the walk draws with (Latch: record r carries latch r - 1's, latch_period.h).
   struct ModelClass {
@@ -392,6 +397,12 @@ class StageFxContributor final : public Contributor {
         if (buf[i].key >= 800 && buf[i].key <= 809 && buf[i].w && buf[i].h) f.screens.push_back(buf[i]);
     } else {
       screens_unbound_.fetch_add(1, std::memory_order_relaxed);
+    }
+    f.gate_shown_fn = shown_ != nullptr, f.gate_bound_fn = bound_ != nullptr;   // S115 HOOKWAIT review: the gate's inputs with the take (Frame)
+    f.gate_look = look_ ? look_() : 0;
+    for (uint32_t key = 800; key <= 809; ++key) {
+      if (shown_ && shown_(key)) f.gate_shown = uint16_t(f.gate_shown | 1u << (key - 800));
+      if (bound_ && bound_(key)) f.gate_bound = uint16_t(f.gate_bound | 1u << (key - 800));
     }
   }
   // The arena id the current stage object was set under: its own id (+1216) when it read, else the published arena at SetStage (S103 A7; CAE). -1 = no stage / unknown. Not the live published arena: compare

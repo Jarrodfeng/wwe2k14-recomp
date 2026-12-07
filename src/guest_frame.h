@@ -29,7 +29,10 @@ inline void NoteScene(const std::string& what) {
 
 // Session 29: set by harness steps that pause the game on purpose (a memory scan): the next frame's length is not a
 // hitch (src/bookmark.h's automatic bookmarks skip it).
+// S115 BGFRAME: also set by the Android lifecycle (out of front). FrameStats::OnSwap takes it (exchange) for the swap whose length it measures: that
+// frame is no frame sample anywhere (frames csv not_game = 1); g_frame_not_game names it for the bookmark ring, whose interval of that frame carries the same gap.
 inline std::atomic<bool> g_frame_time_ignore_next{false};
+inline std::atomic<uint64_t> g_frame_not_game{0};
 
 // Windows thread id of the first thread that called VdSwap (the game's main thread, as the profiler's "main thread");
 // 0 before the first guest frame. thread_placement.h places it under the pseudo-name "main".

@@ -354,7 +354,8 @@ def read_frames_csv(logs, num):
     n, last_frame, last_t, truncated = 0, None, None, False
     worst, worst_frame, stalls = 0.0, None, 0
     with open(path, encoding='utf-8', errors='replace') as f:
-        next(f, None)
+        head = next(f, '').strip().split(',')
+        ng = head.index('not_game') if 'not_game' in head else -1   # S115 BGFRAME: the app out of front or a harness pause: no stall, no worst frame
         for line in f:
             p = line.strip().split(',')
             if len(p) < 3:
@@ -366,6 +367,8 @@ def read_frames_csv(logs, num):
                 n += 1
             except ValueError:
                 truncated = True
+                continue
+            if 0 <= ng < len(p) and p[ng] == '1':
                 continue
             if ms > worst:
                 worst, worst_frame = ms, last_frame

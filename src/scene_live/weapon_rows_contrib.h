@@ -25,44 +25,64 @@ namespace rdr_scene::live::weaponrows {
 class WeaponRowsContributor : public Contributor {
  public:
   const char* Name() const override { return "weapon_rows"; }
-  bool Latch(const FrameInfo& fi) override { return latch_.Take(tracker, fi); }   // S102 U1 (tail_latch.h)
+  // S102 U1 (tail_latch.h); S115 HOOKWAIT review: the latch makes Emit's WHOLE take (TakeRows), not only the tracker's frames: the event list, the stage holder's members and the prop / belt colour
+  // stores are written by game-thread hooks too (EventProps OnMake / OnFree from the MakeWeapon and CWeapon destructor hooks, the stage pull, the colour latches), and a deferred Emit runs after the
+  // game's release, while those threads already run the next frame.
+  bool Latch(const FrameInfo& fi) override {
+    latch_.Take(tracker, fi);
+    TakeRows(fi);
+    mark_.Set(fi.guest_frame);
+    return true;
+  }
   void Emit(const FrameInfo& fi, SceneTables& t, Counters& c) override {
+    if (!mark_.Use(fi.guest_frame, Name())) TakeRows(fi);   // no latch for this frame (a unit): the take now; a deferred emit doing so is counted as a violation (tail_latch.h LatchMark)
+    t.weapon_slots.insert(t.weapon_slots.end(), slot_rows_.begin(), slot_rows_.end());
+    if (!any_) return void(++c.stale);
+    const uint32_t base = uint32_t(t.weapon_nodes.size());
+    t.weapon_nodes.insert(t.weapon_nodes.end(), newest_.nodes.begin(), newest_.nodes.end());
+    for (rdr_scene::weapons::WeaponCall r : newest_.calls) {
+      r.node_first += base;
+      t.weapon_calls.push_back(r);
+    }
+    t.change_colours.insert(t.change_colours.end(), colour_rows_.begin(), colour_rows_.end());   // S108 THB: this writer's section-67 rows (TakeRows)
+  }
+  // Emit's take, at the latch (the game threads parked) or, with no latch, at the Emit: the newest closed frame, the section-59 rows of the live event props and stage members, and the section-67 rows
+  // of the newest frame's calls (one per model).
+  void TakeRows(const FrameInfo& fi) {
     latch_.Begin(tracker, fi, Name());
-    bool any = false;
+    any_ = false;
     while (latch_.Next(tracker, scratch_)) {   // oldest first; only the last (the newest closed frame) is written
-      if (any) dropped_frames_ += 1, dropped_calls_ += newest_.calls.size();
-      any = true;
+      if (any_) dropped_frames_ += 1, dropped_calls_ += newest_.calls.size();
+      any_ = true;
       std::swap(newest_, scratch_);
       ++frames_emitted_;
     }
+    slot_rows_.clear();
+    colour_rows_.clear();
+    std::vector<rdr_scene::weapons::WeaponSlot>& rows = slot_rows_;
     for (const auto& ev : tracker.events.Snapshot()) {   // S103 BLF review 4: every live event prop model is a section-59 row (flag kSlotFlagEvent) so its load starts before its first draw
       rdr_scene::weapons::WeaponSlot s;
       s.id = ev.second.id, s.slot = ev.second.k, s.main = ev.first, s.flags = rdr_scene::weapons::kSlotFlagEvent | (prop_read_note::IsRecoloured(ev.first) ? rdr_scene::weapons::kSlotFlagRecoloured : 0u);   // S111 FOLLOWUPS3
       s.reserved[0] = rdr_scene::weapons::PackAskedLightSet(ev.second.light_set);   // S111 STAGELESS2: the light set its CWeapon asks for (+ 1; 0 = not read)
-      t.weapon_slots.push_back(s);
+      rows.push_back(s);
     }
     {   // S103 CGF: every live stage structure model (the holder's members as of the last pull) is a section-59 row (flag kSlotFlagStage; id = PACH, slot = k) so its bgEtc.pac load starts before its first draw
       const StageView sv = tracker.StageSnapshot();
       for (const StageMember& m : sv.members) {
         rdr_scene::weapons::WeaponSlot s;
         s.id = rdr_scene::weapons::StageId(sv.pach), s.slot = m.k,   // review 10: kStageIdBase + PACH (an older reader would take a bare 0..7 for an m2 weapon id) s.main = m.model, s.flags = rdr_scene::weapons::kSlotFlagStage;
-        t.weapon_slots.push_back(s);
+        rows.push_back(s);
       }
     }
-    if (!any) return void(++c.stale);
-    const uint32_t base = uint32_t(t.weapon_nodes.size());
-    const size_t prop_rows_first = t.change_colours.size();   // S108 THB: this writer's own section-67 rows start here
-    t.weapon_nodes.insert(t.weapon_nodes.end(), newest_.nodes.begin(), newest_.nodes.end());
-    for (rdr_scene::weapons::WeaponCall r : newest_.calls) {
-      r.node_first += base;
-      t.weapon_calls.push_back(r);
+    if (!any_) return;
+    for (const rdr_scene::weapons::WeaponCall& r : newest_.calls) {
       // S108 THB: ONE section-67 row per prop model, keyed by the model address (= the call's object).
       bool have_row = false;
-      for (size_t i = prop_rows_first; i < t.change_colours.size(); ++i) have_row = have_row || t.change_colours[i].object == r.object;
+      for (const rdr_scene::ChangeColourRow& done : colour_rows_) have_row = have_row || done.object == r.object;
       if (have_row) continue;
       {   // S111 BELTMASKNAME (belt_colour.h RowOf): a stock belt the game recolours for a created title (R5: the entrance belt, the match weapon belt, the ladder belt): its colours + the mask's NAME
         rdr_scene::ChangeColourRow brow;
-        if (beltcolour::RowOf(r, brow)) { t.change_colours.push_back(brow); continue; }
+        if (beltcolour::RowOf(r, brow)) { colour_rows_.push_back(brow); continue; }
       }
       if (!rdr_scene::weapons::IsEventCall(r.slot_flags)) continue;
       // S108 THB: the entrance prop's colours (the Threads editor's live ones, or the saved set's latched at the recolour block).
@@ -72,7 +92,7 @@ class WeaponRowsContributor : public Contributor {
       row.object = r.object;
       row.flags = rdr_scene::kCcProp | (pc.editor ? rdr_scene::kCcEditor : 0u);
       std::memcpy(row.colours, pc.colours, propcolour::kColourBytes);
-      t.change_colours.push_back(row);
+      colour_rows_.push_back(row);
       propcolour::TheStore().NoteRow();
     }
   }
@@ -109,6 +129,11 @@ class WeaponRowsContributor : public Contributor {
   TrackerLatch<FrameBuffer, kRing> latch_;
   FrameBuffer scratch_, newest_;
   uint64_t frames_emitted_ = 0, dropped_frames_ = 0, dropped_calls_ = 0;
+  // S115 HOOKWAIT review: TakeRows' take for the next Emit (the latch's, or the Emit's own with no latch)
+  bool any_ = false;                                               // the take closed a frame (newest_ is it)
+  std::vector<rdr_scene::weapons::WeaponSlot> slot_rows_;          // the event props' and stage members' section-59 rows
+  std::vector<rdr_scene::ChangeColourRow> colour_rows_;            // the newest frame's section-67 rows
+  LatchMark mark_;
 };
 
 inline WeaponRowsContributor& Rows() {

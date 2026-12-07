@@ -23,7 +23,7 @@ namespace saveslots::pc {
 inline fs::path RootOf(const fs::path& setting, const fs::path& default_root) { return setting.empty() ? default_root : setting; }
 
 // S115 SLOTPC review: what a move into a slot must never take. "" = MigrateIfNeeded may run on `root`; else why not (App::MigrateSlots
-// shows it and refuses every start that loads the save until the Save folder or the Mods folder setting is fixed):
+// shows it; the save stays in `root` and every start plays it there, as before slots: S115 SAVEMOVEFAIL):
 //   - the mods folder IS the Save folder, or lies inside one of its save items: the mods folder and a save share the names music\ and
 //     titles\, and the move would carry the player's mods into slot 1;
 //   - a folder with no slot yet that holds save-item names (music\, titles\, superstars\ ...) but no save of the game's (no profile folder,
@@ -74,8 +74,8 @@ struct StartSave {
 };
 // root_setting: the Save folder setting as stored (UTF-8; "" = the default folder). A root with slots starts its active slot
 // (GameRootArgs) with the slot's logo slot count. A root with no slot keeps the form from before slots (the setting itself as
-// --user_data_root, none for the default; legacy_logo_slots): that is a test run's own copy of a save (the benchmark's), never the player's
-// root once the launcher has started (App::Reload runs MigrateIfNeeded, which always leaves a slot; App refuses a start while it failed).
+// --user_data_root, none for the default; legacy_logo_slots): a test run's own copy of a save (the benchmark's), or the player's root when
+// the move into a slot failed and was put back whole (S115 SAVEMOVEFAIL: every start plays the save there, as before slots).
 template <class Quote>
 inline StartSave SaveForStart(const fs::path& root, const std::string& root_setting, int legacy_logo_slots, Quote quote) {
   StartSave r;
@@ -125,6 +125,10 @@ class Page {
 
   std::vector<SlotInfo> slots;  // all kMaxSlots (exists = false for an empty one)
   int active = 0;
+  // S115 SAVEMOVEFAIL: a save still in the Save folder itself (its move into a slot failed and was put back whole), and what it holds:
+  // the SAVES page offers EXPORT of it (ExportRoot), read only
+  bool root_save = false;
+  SaveFacts root_facts;
   std::string message;
   bool message_bad = false;
   int confirm_delete = 0;  // the slot whose DELETE was clicked once: the second click deletes it
@@ -142,6 +146,8 @@ class Page {
     if (Busy()) return;  // (a long action writes the slots: read them when it is done)
     slots = List(root);
     active = Active(root);
+    root_save = !MoveUnfinished(root) && !detail::RootSaveItems(root).empty();
+    root_facts = root_save ? ReadSaveFacts(root) : SaveFacts();
   }
   bool Busy() const { return job_ && !job_->done.load(); }
   int BusyKind() const { return Busy() ? job_->kind : 0; }
@@ -151,6 +157,7 @@ class Page {
     return nullptr;
   }
   std::string NameOf(int i) const {
+    if (i == 0) return "your save in the Save folder";  // (S115 SAVEMOVEFAIL: ExportRoot's job)
     const SlotInfo* s = Slot(i);
     return s && s->exists ? s->name : "slot " + std::to_string(i);
   }
@@ -219,6 +226,20 @@ class Page {
     auto j = Start(kExport, i, zip);
     std::thread([j, r = root, m = mods, i, zip, w = wake] {
       j->error = saveslots::Export(r, i, m, zip);
+      Finish(j, w);
+    }).detach();
+    return true;
+  }
+  // S115 SAVEMOVEFAIL (the main session's call): EXPORT of the save a failed move left in the Save folder (root_save), read only, on its
+  // own thread like a slot's. Refused when the Mods folder is the Save folder or inside a save item (MigrateRefusal's first rule): its
+  // music\ and titles\ would go into the zip as the save's. `logo_slots`: the count PLAY runs that save with (the PC's setting).
+  bool ExportRoot(const fs::path& zip, int logo_slots) {
+    Disarm();
+    if (Busy()) return Done("wait for the current action to finish", "");
+    if (const std::string e = MigrateRefusal(root, mods); !e.empty()) return Done(e, "");
+    auto j = Start(kExport, 0, zip);
+    std::thread([j, r = root, m = mods, logo_slots, zip, w = wake] {
+      j->error = saveslots::ExportRoot(r, m, logo_slots, zip);
       Finish(j, w);
     }).detach();
     return true;

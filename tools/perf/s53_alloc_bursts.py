@@ -30,7 +30,8 @@ for ln in open(os.path.join(a.logs, f'wwe2k14_{a.run}.log'), encoding='utf-8', e
 frames = []
 with open(os.path.join(a.logs, f'frames_{a.run}.csv')) as f:
     for r in csv.DictReader(f):
-        frames.append((float(r['t_seconds']), float(r['frame_ms'])))
+        if r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+            frames.append((float(r['t_seconds']), float(r['frame_ms'])))
 print(f'run {a.run}: {sum(bins.values())} allocation-failure lines after the first frame')
 for b in sorted(bins):
     if bins[b] < a.min_lines:

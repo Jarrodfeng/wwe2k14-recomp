@@ -49,7 +49,8 @@ def main():
         rows = []
         with open(os.path.join(a.logs, f'frames_{n}.csv'), newline='') as f:
             for r in csv.DictReader(f):
-                rows.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
+                if r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                    rows.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
         t_of = {fr: t for fr, t, _ in rows}
 
         def word_at(fr):

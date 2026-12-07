@@ -17,7 +17,7 @@ def window(run, name, lo, hi):
     for r in csv.DictReader(open(os.path.join(d, 'frames_%s.csv' % run), newline='')):
         try:
             f = int(r['frame'])
-            if m + lo <= f < m + hi:
+            if m + lo <= f < m + hi and r.get('not_game') != '1':   # S115 BGFRAME
                 v.append((float(r['gpu_ms']), float(r['frame_ms'])))
         except (ValueError, KeyError):
             pass

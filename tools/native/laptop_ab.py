@@ -82,7 +82,8 @@ def analyze(logs, run, marker='ab'):
     times = {}
     with open(frames_csv, newline='') as fh:
         for row in csv.DictReader(fh):
-            times[int(row['frame'])] = float(row['frame_ms'])
+            if row.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                times[int(row['frame'])] = float(row['frame_ms'])
     seq = {}
     for i, (f0, mode, series) in enumerate(switches):
         f1 = switches[i + 1][0] if i + 1 < len(switches) else max(times) + 1

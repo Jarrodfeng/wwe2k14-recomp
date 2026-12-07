@@ -2,18 +2,23 @@
 // wwe2k14 - S105 A10: which thread of this process holds a core, one log line every ~10 s (the game: next to [perf][sys] on the perf_mem thread;
 // the phone launcher: its own sampler thread, "threads:" in launcher.log), and the "Threads" section of the phone report.
 //
-//   [wwe2k14][perf][threads] t=22.2 s win=10.0 s proc=187% threads=63 top: SDLThread#29210 52.0% w=1004/s; XThreadE67A8480#29230 41.3% w=12/s; ... (+6 under 1%: 6.2%)
+//   [wwe2k14][perf][threads] t=22.2 s win=10.0 s proc=187% threads=63 top: SDLThread#29210 52.0% w=1004/s rq=3.1%; XThreadE67A8480#29230 41.3% w=12/s rq=22.4%; ... (+6 under 1%: 6.2%)
 //
 // proc     the summed CPU of the process's threads over the window, 100 = one full core (can pass 100)
 // name#tid a thread id is kept because Android cuts comm to 15 characters (three guest threads read "XThreadE67A8480")
 // 52.0%    that thread's CPU in the window, 100% = one full core
 // w=1004/s context switches per second (voluntary + involuntary, /proc/self/task/TID/status): a thread parked in a 1 ms polled wait reads ~1000/s
 //          at a low %. Left out where the platform has no cheap count (Windows).
+// rq=22.4% S115 SCHEDWAIT: the share of the window's wall time the thread was runnable but not running (waiting for a core: the run-queue wait,
+//          field 2 of /proc/self/task/TID/schedstat, ns). A thread at 50 % CPU with rq=40% wanted a core for 90 % of the window; one at 50 % with rq=1%
+//          was waiting on something else (a lock, a worker, an event). "rq=?" = the schedstat file was missing or damaged, or read "0 0 0" (a kernel
+//          that keeps no sched_info prints that for every thread: never shown as a 0 % wait). Left out on Windows (it keeps no per-thread run-queue
+//          wait in this form). A wait is added to the counter when it ends, so one that spans a window edge is counted in the window it ends in.
 // Listed: threads at >= 1 % or >= 300 wakes/s, at most 10, busiest first; the rest are summed in "(+N under 1%: X%)".
 //
-// Android / Linux: /proc/self/task/TID/stat (utime + stime in _SC_CLK_TCK ticks; comm = between the first '(' and the last ')') and .../status.
+// Android / Linux: /proc/self/task/TID/stat (utime + stime in _SC_CLK_TCK ticks; comm = between the first '(' and the last ')'), .../status and .../schedstat.
 // Windows (thread_cpu_win.h, included by perf_mem.h): Toolhelp + GetThreadTimes. Cost: one read per thread per window; no thread of its own.
-// The pure parts (ParseStat, ParseStatus, Compute, Format, ParseLine, Section) compile everywhere and are what tools\tests\thread_cpu_test.cpp checks.
+// The pure parts (ParseStat, ParseStatus, ParseSchedstat, Compute, Format, ParseLine, Section) compile everywhere and are what tools\tests\thread_cpu_test.cpp checks.
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -36,16 +41,20 @@ struct Raw {
   uint64_t ticks = 0;  // CPU time in 1/hz seconds
   uint64_t start = 0;  // stat field 22 (start time): with the name it tells a reused tid from the old thread
   int64_t ctx = -1;    // voluntary + involuntary context switches; -1 = not known
+  int64_t wait_ns = -1;  // S115 SCHEDWAIT: run-queue wait so far (schedstat field 2, ns); -1 = not read / damaged
 };
 struct Snapshot {
   std::map<int32_t, Raw> t;
   double hz = 100.0;
+  bool has_wait = false;  // S115 SCHEDWAIT: this platform reads the run-queue wait (Linux / Android); a row whose wait_ns is -1 then prints "rq=?"
 };
 struct Row {
   std::string name;
   int32_t tid = 0;
   double pct = 0;     // 100 = one full core
   double wakes = -1;  // per second; -1 = not known
+  double wait = -1;   // S115 SCHEDWAIT: % of the window's wall time runnable but not running; -1 = not read (Windows, an older log)
+  bool wait_bad = false;  // the platform reads it but this thread's schedstat was missing or damaged: "rq=?"
 };
 struct Window {
   double t = 0, win = 0;
@@ -88,6 +97,28 @@ inline bool ParseStatus(const char* text, int64_t& ctx) {
   return true;
 }
 
+// S115 SCHEDWAIT: /proc/self/task/TID/schedstat = "ON_CPU_NS RUN_QUEUE_WAIT_NS TIMESLICES\n". Exactly three unsigned numbers, else false (a damaged
+// or cut file is never read as a wait); wait_ns = the second. "0 0 0" is false too: the kernel prints it when it keeps no sched_info (fs/proc/base.c
+// proc_pid_schedstat), and a thread that has run reads a nonzero on-CPU time and slice count.
+inline bool ParseSchedstat(const char* text, int64_t& wait_ns) {
+  unsigned long long v[3] = {};
+  const char* p = text;
+  for (int i = 0; i < 3; ++i) {
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p < '0' || *p > '9') return false;
+    char* end = nullptr;
+    v[i] = std::strtoull(p, &end, 10);
+    if (end == p) return false;
+    p = end;
+  }
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+  if (*p) return false;
+  if (v[1] > (unsigned long long)INT64_MAX) return false;
+  if (v[0] == 0 && v[1] == 0 && v[2] == 0) return false;
+  wait_ns = int64_t(v[1]);
+  return true;
+}
+
 // The change between two snapshots over `win_s` seconds. A thread that is new (or whose id was reused under another name) has no baseline: it
 // is left out this window. A thread that left is left out too.
 inline Window Compute(const Snapshot& prev, const Snapshot& cur, double win_s, double t) {
@@ -104,6 +135,10 @@ inline Window Compute(const Snapshot& prev, const Snapshot& cur, double win_s, d
     const uint64_t d = c.ticks >= p.ticks ? c.ticks - p.ticks : 0;
     r.pct = double(d) / cur.hz / win_s * 100.0;
     if (c.ctx >= 0 && p.ctx >= 0) r.wakes = double(c.ctx >= p.ctx ? c.ctx - p.ctx : 0) / win_s;
+    if (cur.has_wait) {  // S115 SCHEDWAIT: a missing reading or a counter that went back is "?", never a number
+      if (c.wait_ns >= 0 && p.wait_ns >= 0 && c.wait_ns >= p.wait_ns) r.wait = double(c.wait_ns - p.wait_ns) / 1e9 / win_s * 100.0;
+      else r.wait_bad = true;
+    }
     w.proc += r.pct;
     rows.push_back(std::move(r));
   }
@@ -128,6 +163,12 @@ inline std::string Format(const Window& w) {
     else std::snprintf(one, sizeof(one), "%s#%d %.1f%%", r.name.c_str(), r.tid, r.pct);
     if (i) s += "; ";
     s += one;
+    if (r.wait >= 0) {  // S115 SCHEDWAIT
+      std::snprintf(one, sizeof(one), " rq=%.1f%%", r.wait);
+      s += one;
+    } else if (r.wait_bad) {
+      s += " rq=?";
+    }
   }
   if (w.rest_n > 0) {
     char tail[64];
@@ -165,6 +206,11 @@ inline bool ParseLine(const std::string& line, const char* marker, Window& w) {
     std::string e = list.substr(from, to - from);
     from = to + 2;
     Row r;
+    if (const size_t q = e.rfind(" rq="); q != std::string::npos) {  // S115 SCHEDWAIT: " rq=22.4%" or " rq=?" (the last token; an older line has none)
+      if (e.compare(q + 4, 1, "?") == 0) r.wait_bad = true;
+      else r.wait = std::atof(e.c_str() + q + 4);
+      e.resize(q);
+    }
     if (const size_t wk = e.rfind(" w="); wk != std::string::npos) {  // " w=1004/s"
       r.wakes = std::atof(e.c_str() + wk + 3);
       e.resize(wk);
@@ -189,6 +235,9 @@ struct ThreadSummary {
   // thread's own work census beside it when the log has one (Section's `work`).
   bool saturated = false;
   double saturated_t = 0;  // t of the second window of the first >= 90 % pair
+  // S115 SCHEDWAIT: the run-queue wait over the windows that read it (wait_n) and the windows whose reading was "?" (wait_bad).
+  double max_wait = -1, sum_wait = 0;
+  int wait_n = 0, wait_bad = 0;
 };
 
 constexpr double kSaturatedPct = 90.0;
@@ -205,6 +254,8 @@ inline std::vector<ThreadSummary> Summarize(const std::vector<Window>& wins) {
       s.key = key;
       s.max_pct = std::max(s.max_pct, r.pct), s.sum_pct += r.pct, ++s.listed;
       s.max_wakes = std::max(s.max_wakes, r.wakes);
+      if (r.wait >= 0) s.max_wait = std::max(s.max_wait, r.wait), s.sum_wait += r.wait, ++s.wait_n;  // S115 SCHEDWAIT
+      else if (r.wait_bad) ++s.wait_bad;
       const bool hot = r.pct >= kSaturatedPct;
       hot_now[key] = hot;
       if (hot && was_hot[key] && !s.saturated) s.saturated = true, s.saturated_t = w.t;
@@ -257,6 +308,7 @@ inline std::string Section(const std::vector<Window>& game, const std::vector<Wi
     r += buf;
     const std::vector<ThreadSummary> sum = Summarize(wins);
     int shown = 0;
+    bool any_wait = false;
     for (const ThreadSummary& s : sum) {
       if (shown++ >= 6) break;
       std::snprintf(buf, sizeof(buf), "  %s: highest %.1f%%, mean %.1f%% over %d windows listed", s.key.c_str(), s.max_pct,
@@ -266,8 +318,22 @@ inline std::string Section(const std::vector<Window>& game, const std::vector<Wi
         std::snprintf(buf, sizeof(buf), ", wakes up to %.0f/s", s.max_wakes);
         r += buf;
       }
+      if (s.wait_n > 0) {  // S115 SCHEDWAIT
+        std::snprintf(buf, sizeof(buf), ", waiting for a core mean %.1f%%, highest %.1f%%", s.sum_wait / s.wait_n, s.max_wait);
+        r += buf;
+        if (s.wait_bad > 0) {
+          std::snprintf(buf, sizeof(buf), " (%d windows unreadable)", s.wait_bad);
+          r += buf;
+        }
+        any_wait = true;
+      } else if (s.wait_bad > 0) {
+        r += ", waiting for a core ?";
+        any_wait = true;
+      }
       r += "\n";
     }
+    if (any_wait)
+      r += "  (waiting for a core = runnable but not running, % of the window's wall time: the run-queue wait of /proc schedstat; ? = unreadable)\n";
     double wake_max = -1;
     std::string wake_key;
     for (const ThreadSummary& s : sum)
@@ -315,6 +381,7 @@ inline Snapshot TakeSnapshot() {
   Snapshot s;
   const long hz = sysconf(_SC_CLK_TCK);
   s.hz = hz > 0 ? double(hz) : 100.0;
+  s.has_wait = true;  // S115 SCHEDWAIT: schedstat is read below; a thread without a good one prints "rq=?"
   DIR* dir = opendir("/proc/self/task");
   if (!dir) return s;
   while (dirent* e = readdir(dir)) {
@@ -326,6 +393,8 @@ inline Snapshot TakeSnapshot() {
     if (!ReadProcFile(path, buf, sizeof(buf)) || !ParseStat(buf, r.name, r.ticks, &r.start)) continue;
     std::snprintf(path, sizeof(path), "/proc/self/task/%d/status", tid);
     if (ReadProcFile(path, buf, sizeof(buf))) ParseStatus(buf, r.ctx);
+    std::snprintf(path, sizeof(path), "/proc/self/task/%d/schedstat", tid);
+    if (ReadProcFile(path, buf, sizeof(buf))) ParseSchedstat(buf, r.wait_ns);
     s.t[tid] = std::move(r);
   }
   closedir(dir);

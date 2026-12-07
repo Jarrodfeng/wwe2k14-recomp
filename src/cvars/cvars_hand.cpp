@@ -35,6 +35,11 @@ REXCVAR_DEFINE_STRING(wwe2k14_shared_root, "", "wwe2k14",
                       "under --user_data_root. Empty (default) = the save folder, as before. Give it on the command line (the cache is placed before "
                       "the settings file is read)");
 
+// S115 HOOKWAIT: declared by src\renderer_game\frame_tick.h; defined here by hand (as ENTRWAIT2 above).
+REXCVAR_DEFINE_BOOL(wwe2k14_record_after_release, true, "wwe2k14",
+                    "S115 HOOKWAIT: the scene record's build (every contributor's Emit, the check, the hand-over to the renderer) runs after the game releases its "
+                    "update threads, not while they wait at the frame barrier; the present only takes the inputs. Off = the whole build at the present, as before");
+
 // S115 ENTRSYNC: declared by src\entrance_sync.h; defined here by hand (as ENTRWAIT2 above). On for phones (the reports), off on a PC until a PC run checks it.
 #if defined(__ANDROID__)
 #define WWE2K14_ENTRANCE_RATE_FOLLOW_DEFAULT true

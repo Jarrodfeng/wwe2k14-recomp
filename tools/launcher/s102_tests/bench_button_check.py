@@ -55,7 +55,7 @@ def py_measure(csv_text, log_text):
             continue
         ms = float(f[ix['frame_ms']]) if f[ix['frame_ms']] else -1
         fr = int(f[ix['frame']])
-        if ms > 0 and first <= fr <= last:
+        if ms > 0 and first <= fr <= last and (f[ix['not_game']] if 'not_game' in ix else '') != '1':   # S115 BGFRAME: as bench_button.h
             rows.append((ms, int(f[ix['presented']] or 0), float(f[ix['gpu_ms']]) if f[ix['gpu_ms']] else -1))
     ms = sorted(r[0] for r in rows)
     gpu = [r[2] for r in rows if r[2] >= 0]

@@ -57,6 +57,7 @@ struct Window {
   double t = 0, fps = 0, avg = 0, p95 = 0, worst = 0;
   long first = 0, last = 0;
   int hitches = 0;
+  long left_out = 0;  // S115 BGFRAME: ", N frames left out" (not the game's: the app out of front, a harness pause); not in first..last's count
 };
 
 // One "[wwe2k14][thermal] t=125 s: status 2 (moderate), headroom 0.83; CPU 0-5 2.21 GHz, 6-7 3.53 GHz".
@@ -118,8 +119,14 @@ inline void ReadGameLog(const fs::path& file, GameLog& g) {
     if (const size_t at = line.find("[wwe2k14][frames] t="); at != std::string::npos) {
       Window w;
       if (std::sscanf(line.c_str() + at + 20, "%lf s, frames %ld-%ld: %lf fps, avg %lf ms, p95 %lf ms, worst %lf ms, hitches %d",
-                      &w.t, &w.first, &w.last, &w.fps, &w.avg, &w.p95, &w.worst, &w.hitches) >= 4)
+                      &w.t, &w.first, &w.last, &w.fps, &w.avg, &w.p95, &w.worst, &w.hitches) >= 4) {
+        if (const size_t lo = line.find(" frames left out", at); lo != std::string::npos) {  // S115 BGFRAME
+          size_t b = lo;
+          while (b > 0 && line[b - 1] >= '0' && line[b - 1] <= '9') --b;
+          w.left_out = std::strtol(line.c_str() + b, nullptr, 10);
+        }
         g.windows.push_back(w);
+      }
       continue;
     }
     if (const size_t at = line.find("[wwe2k14][frames] slow frame "); at != std::string::npos) {
@@ -219,6 +226,7 @@ inline void ReadGameLog(const fs::path& file, GameLog& g) {
 
 // frames_NNN.csv: parsed by its header's names (frame,t_seconds,frame_ms[,game_cpu_ms,gpu_thread_cpu_ms,gpu_ms,
 // draw_rows,scene]; the first test builds wrote frame,t,ms). A missing or empty value is NaN / empty text.
+// S115 BGFRAME: a row whose not_game cell is 1 (the app out of front, a harness pause) is no frame: not read.
 struct Frame {
   long frame = 0;
   double t = 0, ms = 0, game_cpu = NAN, gpu_thread = NAN, gpu = NAN, draws = NAN, gpu_mhz = NAN;
@@ -263,6 +271,7 @@ inline std::vector<Frame> ReadFrames(const fs::path& file, bool& has_cpu_gpu) {
   const int c_frame = col({"frame"}), c_t = col({"t_seconds", "t"}), c_ms = col({"frame_ms", "ms"});
   const int c_cpu = col({"game_cpu_ms"}), c_gt = col({"gpu_thread_cpu_ms"}), c_gpu = col({"gpu_ms"});
   const int c_draws = col({"draw_rows"}), c_scene = col({"scene"}), c_mhz = col({"gpu_mhz"});
+  const int c_not_game = col({"not_game"});  // S115 BGFRAME
   if (c_frame < 0 || c_ms < 0) return out;
   has_cpu_gpu = c_cpu >= 0 || c_gt >= 0 || c_gpu >= 0;
   auto num = [](const std::vector<std::string>& f, int c) {
@@ -276,6 +285,7 @@ inline std::vector<Frame> ReadFrames(const fs::path& file, bool& has_cpu_gpu) {
     r.frame = long(num(f, c_frame));
     r.t = num(f, c_t), r.ms = num(f, c_ms);
     if (std::isnan(r.ms)) continue;
+    if (num(f, c_not_game) == 1) continue;  // S115 BGFRAME (GitHub #593: a 48.5 s background frame was named the worst moment)
     r.game_cpu = num(f, c_cpu), r.gpu_thread = num(f, c_gt), r.gpu = num(f, c_gpu), r.draws = num(f, c_draws), r.gpu_mhz = num(f, c_mhz);
     if (c_scene >= 0 && c_scene < int(f.size())) r.scene = Trim(f[c_scene]);
     out.push_back(std::move(r));
@@ -358,7 +368,7 @@ inline std::string Build(const Inputs& in) {
     for (const Window& w : g.windows) {
       if (w.fps > 70 || w.fps <= 0) continue;  // fast-forwarded loading screens
       ++normal, hitches += w.hitches;
-      const double n = double(w.last - w.first + 1);
+      const double n = double(w.last - w.first + 1 - w.left_out);  // S115 BGFRAME: the window's fps is over its game frames only
       frames += n, secs += n / w.fps;
       if (!worst || w.fps < worst->fps) worst = &w;
     }

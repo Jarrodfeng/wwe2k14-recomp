@@ -486,14 +486,16 @@ def bench_metrics(logs, n, lines):
     fpath = os.path.join(logs, 'frames_%s.csv' % n)
     if os.path.exists(fpath):
         with open(fpath, newline='') as f:
-            f.readline()
+            head = f.readline().strip().split(',')
+            ng = head.index('not_game') if 'not_game' in head else -1   # S115 BGFRAME: a row whose length is not the game's is no sample
             for line in f:
                 # (Session 79: frame, t_seconds, frame_ms, then since Session 73 more columns - CPU / GPU times, scene.)
                 p = line.strip().split(',')
                 if len(p) < 3:
                     break
                 try:
-                    frames[int(p[0])] = float(p[2])
+                    if not (0 <= ng < len(p) and p[ng] == '1'):
+                        frames[int(p[0])] = float(p[2])
                 except ValueError:
                     break
     vd, ts = [], []

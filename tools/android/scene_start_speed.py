@@ -15,8 +15,13 @@ WORD = re.compile(r'frame-rate word (?:\d+ -> )?(\d+)\D.*?(?:frame (\d+)|at fram
 
 def load_frames(path):
     out = {}
+    ng = -1   # S115 BGFRAME: the header's not_game column (1 = the row's length is not the game's: no sample)
     with open(path, newline='') as f:
         for row in csv.reader(f):
+            if 'not_game' in row:
+                ng = row.index('not_game')
+            if 0 <= ng < len(row) and row[ng] == '1':
+                continue
             try:
                 out[int(row[0])] = float(row[2])
             except (ValueError, IndexError):

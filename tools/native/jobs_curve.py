@@ -27,7 +27,7 @@ def main():
     rows = list(csv.DictReader(open(Path(a.dir) / f'frames_{int(a.run):03d}.csv', encoding='utf-8', errors='replace')))
     for i, (name, f0) in enumerate(arms):
         f1 = arms[i + 1][1] if i + 1 < len(arms) else f0 + 600
-        ms = sorted(float(r['frame_ms']) for r in rows if f0 + 60 <= int(r['frame']) < f1 and r['frame_ms'])
+        ms = sorted(float(r['frame_ms']) for r in rows if f0 + 60 <= int(r['frame']) < f1 and r['frame_ms'] and r.get('not_game') != '1')   # S115 BGFRAME
         if not ms:
             continue
         avg = sum(ms) / len(ms)

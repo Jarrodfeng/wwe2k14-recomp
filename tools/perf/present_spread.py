@@ -53,7 +53,7 @@ budget = 1000.0 / a.hz
 p = [x for x in pres if t0 <= x <= t1]
 spread(f'host presents (frames {f0}-{f1})', [(b - c) / 1e6 for b, c in zip(p[1:], p[:-1])], budget)
 with open(LOGS / f'frames_{a.run}.csv', newline='') as f:
-    g = [float(r['frame_ms']) for r in csv.DictReader(f) if f0 < int(r['frame']) <= f1]
+    g = [float(r['frame_ms']) for r in csv.DictReader(f) if f0 < int(r['frame']) <= f1 and r.get('not_game') != '1']   # S115 BGFRAME
 spread('guest frames (VdSwap to VdSwap)', g, budget)
 print(f'duration {(t1 - t0) / 1e9:.2f} s, {len(p)} presents = {len(p) / ((t1 - t0) / 1e9):.1f} per s; '
       f'{f1 - f0} guest frames = {(f1 - f0) / ((t1 - t0) / 1e9):.1f} per s')

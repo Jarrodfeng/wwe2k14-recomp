@@ -10,7 +10,7 @@ rows = []
 shown = {}  # frame -> (presents since the row before, gap between the last two presents in ms or None)
 with open(sys.argv[1], newline='') as f:
     for r in csv.DictReader(f):
-        if r['frame_ms']:
+        if r['frame_ms'] and r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
             rows.append((int(r['frame']), float(r['frame_ms'])))
             if r.get('presented'):
                 shown[int(r['frame'])] = (int(r['presented']), float(r['present_gap_ms']) if r.get('present_gap_ms') else None)

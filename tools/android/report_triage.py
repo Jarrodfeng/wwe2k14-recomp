@@ -42,7 +42,7 @@ def line_time(line):
 
 def mean_fps(text):
     rows = list(csv.DictReader(text.splitlines()))
-    ms = [float(r['frame_ms']) for r in rows if r.get('frame_ms') and r.get('t_seconds') and float(r['t_seconds']) > 10]
+    ms = [float(r['frame_ms']) for r in rows if r.get('frame_ms') and r.get('t_seconds') and float(r['t_seconds']) > 10 and r.get('not_game') != '1']   # S115 BGFRAME (as ladder.h MeanFps)
     normal = [m for m in ms if m >= 10]
     return 1000.0 / (sum(normal) / len(normal)) if len(normal) >= 3000 else 0.0
 

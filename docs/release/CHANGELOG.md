@@ -1,5 +1,45 @@
 # Changelog
 
+## v0.5.4.2
+
+**v0.5.4.2: a hotfix. A save that could not be moved no longer locks you out of the launcher, entrances run at 60 again on phones that hold 60, the game no longer waits on my renderer at the end of every frame, and phone reports read better.**
+
+### PC
+
+- **Locked out of the launcher after "YOUR SAVE WAS NOT MOVED"** (v0.5.4 and v0.5.4.1).
+  What you saw: on the first start with save slots, the launcher could not move your save into slot 1 ("Access denied" in Documents), and
+  after that every PLAY was refused; EXPORT did not work either. Cause: Windows will not move a folder while another program has a file or
+  folder inside it open (a File Explorer window inside the save folder, OneDrive / Google Drive / Dropbox, an antivirus). The launcher put
+  your save back, but then wrongly refused every start. Fix: a move Windows refuses is put back whole, and PLAY, QUICK MATCH and the rest
+  play your save where it is, as in v0.5.3. EXPORT works on it too. Save slots switch on once the move succeeds, and the message names what
+  most likely held the folder (the game still running, Windows' Controlled folder access, or another program). Checked with tests that hold
+  a real file open in a save folder; not seen on the player's PC.
+- **Exports never come out short:** a save file another program was holding is now named in the message, never packed short into a zip
+  that looks whole.
+
+### Android
+
+- **Entrances stuck at 30 fps on phones that hold 60** (v0.5.4.1).
+  What you saw: every entrance dropped to 30 fps a few seconds in, on phones that run it at 60. Cause: v0.5.4.1's entrance sync counted
+  normal frame-to-frame wobble as falling behind the music, and it also started counting during the loading card before the entrance
+  began. Fix: early frames now cancel late ones, and the count starts with the entrance itself. A phone that holds 60 keeps 60, and a
+  phone that really falls behind still switches to the game's own 30 to stay with the music. Checked with a timing test on my PC; not seen
+  on a phone yet.
+- **Phone reports:** time with the app in the background no longer shows up as a long freeze, and each thread's line now shows how often
+  it was waiting for a free CPU core (this tells me where a phone's time goes).
+
+### Both
+
+- **The game no longer waits on my renderer every frame.**
+  At every frame's end, the game's render thread built my renderer's whole picture record before letting the game go on to the next frame,
+  so the game's update threads sat idle for that time. On a low-end phone that was about 11 ms of every heavy frame. Now the game is let go
+  first, and the record is built while the render thread would be waiting anyway. Expect smoother matches on weaker phones and PCs; on a
+  fast PC the difference is small. Checked in one run on my PC (two entrances, a match, the finish and the victory, every frame's record
+  built after the game's release); not measured on a phone yet. If anything looks wrong
+  (a frame that mixes two moments), add `--wwe2k14_record_after_release=false` in Settings -> Advanced (extra flags) and please send a report.
+- **Frame stats leave out time that is not the game's** (the app in the background, my test tools' pauses), so the frame rates, hitches
+  and slow-frame lines in logs and reports describe the game only.
+
 ## v0.5.4.1
 
 **v0.5.4.1: a hotfix for phones. The game starts again on Mali-G57 phones, menu text and textures are clean on phones without BC textures, entrances stay with their music on slower phones, and matches use two CPU cores.**

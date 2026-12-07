@@ -65,8 +65,8 @@ def part1():
     print('ok   bench_line: low1 %.1f unchanged, low1_max %.1f sees the 2-present rows\' hidden 27 ms gaps; an old csv (no column) gives low1_max None' % (new['low1'], new['low1_max']))
     bench_line.check_header(bench_line.CSV_ORDER, 'CSV_ORDER')
     i = bench_line.CSV_ORDER.index('present_gap_max_ms')
-    if i != bench_line.CSV_ORDER.index('device_lost') + 1 or bench_line.CSV_ORDER[i + 1] != 'fs_reader_draw_ms':
-        raise Fail('present_gap_max_ms must sit after device_lost and before the fs_ columns')
+    if i != bench_line.CSV_ORDER.index('device_lost') + 1 or bench_line.CSV_ORDER[i + 1] != 'not_game' or bench_line.CSV_ORDER[i + 2] != 'fs_reader_draw_ms':   # S115 BGFRAME: not_game between
+        raise Fail('present_gap_max_ms must sit after device_lost, then not_game, then the fs_ columns')
     print('ok   CSV_ORDER: present_gap_max_ms after device_lost, before the fs_ columns; check_header accepts it')
 
 
@@ -81,10 +81,10 @@ def wiring_problems(stats, host, overlay):
     if not re.search(r'"device_lost,present_gap_max_ms"', stats):
         pr.append('frame_stats.cpp: the header literal lacks device_lost,present_gap_max_ms in that order')
     m = re.search(r'std::fprintf\(csv_, "(%llu[^"]*)"', stats)
-    if not m or len(re.findall(r'%[-+ #0-9.]*(?:ll)?[a-zA-Z]', m.group(1))) != len(bench_line.CSV_ORDER) - 7 + 1 or not m.group(1).endswith('%s%s\\n'):
-        pr.append('frame_stats.cpp: the row format is not the base conversions (incl. the new column) + the gap-max cell + the split cells')
-    if not re.search(r'lost_now \? 1 : 0, gapmax_text, split_text\)', stats):
-        pr.append('frame_stats.cpp: gapmax_text is not written between device_lost and split_text')
+    if not m or len(re.findall(r'%[-+ #0-9.]*(?:ll)?[a-zA-Z]', m.group(1))) != len(bench_line.CSV_ORDER) - 7 + 1 or not m.group(1).endswith(',%s,%d%s\\n'):
+        pr.append('frame_stats.cpp: the row format is not the base conversions (incl. the new column) + the gap-max cell + the not_game cell + the split cells')
+    if not re.search(r'lost_now \? 1 : 0, gapmax_text, not_game \? 1 : 0, split_text\)', stats):   # S115 BGFRAME: not_game between the gap max and the split cells
+        pr.append('frame_stats.cpp: gapmax_text is not written between device_lost and not_game (then split_text)')
     return pr
 
 

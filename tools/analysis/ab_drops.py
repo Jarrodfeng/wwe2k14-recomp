@@ -81,7 +81,8 @@ def main():
         frames = []
         with open(os.path.join(a.logs, f'frames_{n}.csv'), newline='') as f:
             for r in csv.DictReader(f):
-                frames.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
+                if r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                    frames.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
         t_of = {fr: t for fr, t, _ in frames}
         work = {}  # frame -> update-thread work in ms, or None = that slot did not run in the frame's row
         bpath = os.path.join(a.logs, f'barrier_{n}.csv')

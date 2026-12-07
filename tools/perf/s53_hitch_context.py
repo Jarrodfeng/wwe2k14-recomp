@@ -31,7 +31,8 @@ def main():
     frames = []
     with open(os.path.join(a.logs, f'frames_{a.run}.csv')) as f:
         for r in csv.DictReader(f):
-            frames.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
+            if r.get('not_game') != '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                frames.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
     lines = open(os.path.join(a.logs, f'wwe2k14_{a.run}.log'), encoding='utf-8', errors='replace').read().splitlines()
     # Anchor: the frames csv starts at the first presented frame; the log line that says so, else the first
     # 'VulkanPresenter' swapchain line.

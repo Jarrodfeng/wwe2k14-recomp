@@ -1,8 +1,9 @@
 // scene_start_wait_hooks.hooks.cpp: the strong definitions of scene_start_wait_hooks.h (hooks, mid-asm and JNI functions), moved here by tools\compile\hook_units.py.
 // Hooks of scene_start_wait_hooks.h are written here, not in the header; after the move this file is ordinary source (edit it by hand).
 #include "scene_start_wait_hooks.h"
+#include "entrance_sync.h"  // S115 ENTR30 review: a part's start begins the entrance rule's count (entrance_sync::PartStarted)
 
-//@ hook_units: mark replaces=1 wrap=0 lines=55
+//@ hook_units: mark replaces=1 wrap=0 lines=60
 REX_EXTERN(__imp__sub_8232E1E8);
 // SKIP-ORIGINAL: while our scene is not ready the entrance part stays unstarted (r3 = 0, the object manager calls it again next frame); otherwise the original runs
 REX_HOOK_RAW(sub_8232E1E8) {
@@ -15,7 +16,12 @@ REX_HOOK_RAW(sub_8232E1E8) {
     ctx.r3.u64 = 0;   // the part stays unstarted ([+124] == 0): the object manager calls this update again next frame; no controller, no fade yet
     return;
   }
+  // S115 ENTR30 review: the call that starts the part (slot 4: the controller, the fade from black, [+124] 0 -> 1) starts the entrance's own clock;
+  // the entrance rate rule counts from here, not from the halve call, which comes before the loading card this hook holds up.
+  uint32_t before = 1, after = 0;
+  const bool unstarted = SafeRead32(self + sw::kPartStartedOff, &before) && before == 0;
   __imp__sub_8232E1E8(ctx, base);
+  if (unstarted && SafeRead32(self + sw::kPartStartedOff, &after) && after != 0) wwe2k14::entrance_sync::PartStarted();
 }
 
 REX_EXTERN(__imp__sub_82331BC0);

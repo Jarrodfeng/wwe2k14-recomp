@@ -28,8 +28,9 @@ def scenes_of(run):
             for k in ('343.bik2', '103.bik2', '324.bik2', 'm3.pac'):
                 if k in p and k not in anch:
                     anch[k] = int(m.group(2))
-    frames = [(int(r['frame']), float(r['t_seconds']), float(r['frame_ms']))
-              for r in csv.DictReader(open(f'{L}/frames_{run}.csv'))]
+    rows = list(csv.DictReader(open(f'{L}/frames_{run}.csv')))
+    frames = [(int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])) for r in rows if r.get('not_game') != '1']   # S115 BGFRAME: a row whose length is not the game's is no sample
+    left_out = {int(r['frame']): float(r['frame_ms']) for r in rows if r.get('not_game') == '1'}   # S115 BGFRAME review: and its time is not the game's (out of the wall time below)
     second = anch.get('324.bik2') or anch.get('103.bik2')
     out = {}
     if '343.bik2' in anch and second:
@@ -51,7 +52,7 @@ def scenes_of(run):
                 pass
     for name, (f0, f1) in out.items():
         sel = [f for f in frames if f0 < f[0] <= f1]
-        wall = sel[-1][1] - sel[0][1]
+        wall = sel[-1][1] - sel[0][1] - sum(ms for fr, ms in left_out.items() if sel[0][0] < fr <= sel[-1][0]) / 1000.0
         ms = sorted(f[2] for f in sel)
         busy = [b for g, b in cp if f0 < g <= f1]
         res[name] = {'fps': (len(sel) - 1) / wall, 'p99': ms[int(len(ms) * 0.99)],

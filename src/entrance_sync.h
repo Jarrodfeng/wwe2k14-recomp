@@ -1,6 +1,7 @@
-// wwe2k14 - S115 ENTRSYNC glue (docs\research\s115\ENTRSYNC.md): the rule of entrance_sync_core.h on the game. Included only by
+// wwe2k14 - S115 ENTRSYNC glue (docs\research\s115\ENTRSYNC.md): the rule of entrance_sync_core.h on the game. Included by
 // src\pacing_hooks.hooks.cpp: the scene start (the halve call at 0x82331778), every presented frame (the end-of-frame word check at 0x82BA85E8)
-// and the scene end (the restore calls at 0x8232F80C and 0x82330BC8).
+// and the scene end (the restore calls at 0x8232F80C and 0x82330BC8); and by src\scene_start_wait_hooks.hooks.cpp: the entrance's own start
+// (its part's first update, sub_8232E1E8; S115 ENTR30 review).
 //
 // Threads: the start and the end run on the game's update thread (CGameMainThread calls the halve / restore, frame_pacing.md run 276); the frame
 // hook on the render thread inside sub_82BA84E8, which runs after the barrier wait and before the release (sub_82BB5CC0, frame_pacing.md S102 U1),
@@ -87,6 +88,14 @@ inline void OnPresent(PPCRegister& r10) {
                                    : "hitches, not the device's rate: the next scene starts at 60 again");
 }
 
+// S115 ENTR30 review: a part's first update ran its start (sub_8232E1E8 -> slot 4, part +124 0 -> 1; game update thread): the entrance's own clock
+// starts here, so the rule counts from this frame on (entrance_sync_core.h OnBegin), not from the halve call before the loading card.
+inline void PartStarted() {
+  if (rex::det::Enabled()) return;
+  std::lock_guard<std::mutex> lock(g_mu);
+  OnBegin(g_clock);
+}
+
 // A restore call at the scene's end (0x8232F80C the state handler, 0x82330BC8 the sequence exit), before it runs: the line the next report shows.
 inline void SceneEnd(uint32_t site) {
   if (rex::det::Enabled()) return;
@@ -102,8 +111,9 @@ inline void SceneEnd(uint32_t site) {
                                                     : "60 throughout";
   REXLOG_INFO("[wwe2k14][entrsync] scene end frame {} (restore 0x{:08X}): picture {:.2f} s of game time, music / tron {:.2f} s of wall time "
               "(the music also loses the silence the [audio] line counts), behind by {:.2f} s (most {:.2f}); {}; {} frames, {:.1f} fps "
-              "({:.1f} fps over {:.1f} s at 60)",
-              Frame(), site, c.picture_s, c.wall_s, drift, c.max_drift_s, how, c.frames, fps, fps60, c.wall60_s);
+              "({:.1f} fps over {:.1f} s at 60); {} frames before the entrance's own start not counted{}",
+              Frame(), site, c.picture_s, c.wall_s, drift, c.max_drift_s, how, c.frames, fps, fps60, c.wall60_s, c.frames_before,
+              c.began ? "" : " (its part never started: nothing counted)");
   OnEnd(g_clock);
 }
 

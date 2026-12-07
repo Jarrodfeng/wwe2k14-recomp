@@ -36,6 +36,8 @@ def load_frames(path):
     rows = []
     with open(path, newline='') as f:
         for r in csv.DictReader(f):
+            if r.get('not_game') == '1':   # S115 BGFRAME: a row whose length is not the game's is no sample
+                continue
             try:
                 rows.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
             except (ValueError, KeyError, TypeError):  # (a cut-off last line)

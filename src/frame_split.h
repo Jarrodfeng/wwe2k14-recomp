@@ -46,6 +46,8 @@ struct WaitTotals {
   // S115 C65STALL (phone report 006: a menu frame with 104.5 ms in our hooks): two named parts of `hooks`, the hook of sub_82CB37C0 (frame_tick's present: the scene's EndFrame) and
   // VdSwap_entry; the rest of `hooks` is VdSwapOverride's per-frame features.
   uint64_t hooks_present = 0, hooks_vdswap = 0, taken_hooks_present = 0, taken_hooks_vdswap = 0;
+  // S115 HOOKWAIT: the scene record's build moved after the game's release (frame_tick.h FinishStreamTail), NOT part of `hooks`: the update threads run meanwhile.
+  uint64_t after_release = 0, taken_after_release = 0;
 };
 inline thread_local WaitTotals t_waits;
 
@@ -54,14 +56,17 @@ inline thread_local WaitTotals t_waits;
 struct WaitsMs {
   double barrier = 0, fence = 0, hooks = 0;
   double hooks_present = 0, hooks_vdswap = 0;  // S115 C65STALL: parts of hooks
+  double after_release = 0;                    // S115 HOOKWAIT: the record's build after the release (not in hooks)
 };
 inline WaitsMs TakeWaits() {
   WaitTotals& w = t_waits;
   WaitsMs r;
   r.barrier = double(w.barrier - w.taken_barrier) / 1e6, r.fence = double(w.fence - w.taken_fence) / 1e6, r.hooks = double(w.hooks - w.taken_hooks) / 1e6;
   r.hooks_present = double(w.hooks_present - w.taken_hooks_present) / 1e6, r.hooks_vdswap = double(w.hooks_vdswap - w.taken_hooks_vdswap) / 1e6;
+  r.after_release = double(w.after_release - w.taken_after_release) / 1e6;
   w.taken_barrier = w.barrier, w.taken_fence = w.fence, w.taken_hooks = w.hooks;
   w.taken_hooks_present = w.hooks_present, w.taken_hooks_vdswap = w.hooks_vdswap;
+  w.taken_after_release = w.after_release;
   return r;
 }
 

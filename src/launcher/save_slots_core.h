@@ -132,7 +132,8 @@ inline std::string ClashWarning(const SongClash& c) {
 // ------------------------------------------------------------------------------------------------------------------ helpers
 namespace detail {
 // planted twins for tools\tests\save_slots_test.cpp ONLY (0 = off): 1 song overwrite, 2 migration corrupts, 3 manifest drops DLC, 4 the
-// renumbered save words are not rewritten, 5 a disc tron number is exported (S115 SLOTTRONS)
+// renumbered save words are not rewritten, 5 a disc tron number is exported (S115 SLOTTRONS), 6 a refused move is not put back (S115
+// SAVEMOVEFAIL), 7 a short read taken as the whole file, 8 a slot that cannot be put in place is not put back (SAVEMOVEFAIL review)
 inline int g_plant = 0;
 
 inline std::string U8(const fs::path& p) {
@@ -198,7 +199,11 @@ inline bool FileCrc(const fs::path& f, uint32_t& crc, uint64_t& size) {
     crc = mlauncher::zip::Crc32(crc, buf.data(), size_t(got));
     size += uint64_t(got);
   }
-  return in.eof();
+  // S115 SAVEMOVEFAIL review: a read error (a byte range another program holds locked: ERROR_LOCK_VIOLATION) ends the stream as its end
+  // does, so only a read of the whole file counts: never a cut-short sum (an export would carry the short file as if it were whole)
+  std::error_code ec;
+  const uint64_t on_disk = fs::file_size(f, ec);
+  return in.eof() && (g_plant == 7 || (!ec && on_disk == size));
 }
 
 inline bool ReadJson(const fs::path& f, nlohmann::json& j) {
@@ -609,9 +614,9 @@ struct FileSum {
   uint32_t crc = 0;
   bool operator==(const FileSum& o) const { return rel == o.rel && size == o.size && crc == o.crc; }
 };
-// Every file under base's top-level entries that `take` accepts, sorted. false = a file could not be read.
+// Every file under base's top-level entries that `take` accepts, sorted. false = a file could not be read (`bad`, may be null: which).
 template <class Take>
-inline bool SumTree(const fs::path& base, Take take, std::vector<FileSum>& out) {
+inline bool SumTree(const fs::path& base, Take take, std::vector<FileSum>& out, fs::path* bad = nullptr) {
   out.clear();
   std::error_code ec;
   for (fs::directory_iterator top(base, ec), end; !ec && top != end; top.increment(ec)) {
@@ -621,7 +626,10 @@ inline bool SumTree(const fs::path& base, Take take, std::vector<FileSum>& out) 
     auto add = [&](const fs::path& f) {
       FileSum s;
       s.rel = U8(f.lexically_relative(base));
-      if (!FileCrc(f, s.crc, s.size)) return false;
+      if (!FileCrc(f, s.crc, s.size)) {
+        if (bad) *bad = f;
+        return false;
+      }
       out.push_back(s);
       return true;
     };
@@ -634,13 +642,16 @@ inline bool SumTree(const fs::path& base, Take take, std::vector<FileSum>& out) 
       std::error_code e2;
       if (it->is_regular_file(e2) && !add(it->path())) return false;
     }
-    if (e) return false;
+    if (e) {
+      if (bad) *bad = top->path();
+      return false;
+    }
   }
   std::sort(out.begin(), out.end(), [](const FileSum& a, const FileSum& b) { return a.rel < b.rel; });
   return !ec;
 }
-inline bool SaveTree(const fs::path& base, std::vector<FileSum>& out) {
-  return SumTree(base, [](const std::string& n) { return IsSaveItem(n); }, out);
+inline bool SaveTree(const fs::path& base, std::vector<FileSum>& out, fs::path* bad = nullptr) {
+  return SumTree(base, [](const std::string& n) { return IsSaveItem(n); }, out, bad);
 }
 }  // namespace detail
 
@@ -745,8 +756,34 @@ inline std::vector<FileSum> SumsFrom(const nlohmann::json& a) {
   return v;
 }
 
+// S115 SAVEMOVEFAIL: a move that cannot finish is undone WHOLE: every listed item found in the staging folder goes back into root (this
+// run's moves and a killed earlier run's), so the save is complete where the game had it. true = all back: the staging folder and the
+// record go (MoveUnfinished is false: the launchers and the game play root as before slots; the next start moves it again). false = an
+// item could not go back (or is in both places): the record stays and the starts are refused until the move is finished or undone.
+inline bool PutBack(const fs::path& root, const fs::path& dst, const nlohmann::json& j) {
+  bool back = true;
+  for (const auto& it : j.value("items", nlohmann::json::array())) {
+    if (!it.is_string() || !IsSaveItem(it.get<std::string>())) continue;
+    const fs::path from = dst / fs::u8path(it.get<std::string>()), to = root / fs::u8path(it.get<std::string>());
+    std::error_code e;
+    if (!fs::exists(from, e)) continue;
+    if (fs::exists(to, e)) {
+      back = false;
+      continue;
+    }
+    fs::rename(from, to, e);
+    if (e) back = false;
+  }
+  if (!back) return false;
+  std::error_code ec;
+  fs::remove(dst, ec);  // (empty now: slot.json is written only after a passed check)
+  fs::remove(SlotsRoot(root) / kJournal, ec);
+  return true;
+}
+
 // The journal's move, done or resumed: every listed item still in root goes into the target, then the target is checked against the list.
-inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j) {
+// move_error (may be null): the error of a rename the OS refused (the PC launcher names its cause: save_move_why.h MoveFailHelp).
+inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j, std::error_code* move_error = nullptr) {
   const int target = Int(j, "target");
   if (!ValidIndex(target)) return "the migration record is damaged: " + U8(SlotsRoot(root) / kJournal) + " (nothing was removed)";
   const fs::path dst = Staging(root, target, "migrating");
@@ -763,7 +800,6 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
     return "";
   }
   fs::create_directories(dst, ec);
-  std::vector<std::string> moved;
   for (const auto& it : j.value("items", nlohmann::json::array())) {
     if (!it.is_string()) continue;
     const std::string n = it.get<std::string>();
@@ -773,14 +809,13 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
     if (fs::exists(to, ec)) return "both " + U8(from) + " and " + U8(to) + " exist: nothing more was moved (check them, then delete one)";
     fs::rename(from, to, ec);
     if (ec) {
-      // undo this run's moves: the save stays where the game had it
-      for (auto r = moved.rbegin(); r != moved.rend(); ++r) {
-        std::error_code e;
-        fs::rename(dst / fs::u8path(*r), root / fs::u8path(*r), e);
-      }
-      return "could not move " + n + " into slot " + std::to_string(target) + " (" + ec.message() + "; is the game running?): the save was left where it was";
+      if (move_error) *move_error = ec;
+      const std::string head = "could not move " + n + " into slot " + std::to_string(target) + " (" + ec.message() + ")";
+      // S115 SAVEMOVEFAIL: undone whole (a killed earlier run's moves too): the save is complete where the game had it
+      if (g_plant != 6 && PutBack(root, dst, j)) return head + ": the save was put back where it was, nothing was deleted";
+      return head + " and part of the save is still in " + U8(dst) + " (the record in " + U8(SlotsRoot(root) / kJournal) +
+             "): nothing was deleted; the next start finishes or undoes the move";
     }
-    moved.push_back(n);
   }
   if (g_plant == 2) {  // planted twin: one byte of the moved save changes (the check below must refuse it)
     std::vector<FileSum> s;
@@ -794,31 +829,23 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
   if (!SaveTree(dst, now) || now != want) {
     // Something wrote to the save while it moved (a rename never changes bytes): every item goes back where the game had it and the record
     // goes, so the next start sums it afresh and moves it again. An item that cannot go back keeps the record (the next start resumes).
-    bool back = true;
-    for (const auto& it : j.value("items", nlohmann::json::array())) {
-      if (!it.is_string() || !IsSaveItem(it.get<std::string>())) continue;
-      const fs::path from = dst / fs::u8path(it.get<std::string>()), to = root / fs::u8path(it.get<std::string>());
-      std::error_code e;
-      if (!fs::exists(from, e)) continue;
-      if (fs::exists(to, e)) {
-        back = false;
-        continue;
-      }
-      fs::rename(from, to, e);
-      if (e) back = false;
-    }
-    if (back) {
-      fs::remove(dst, ec);  // (empty now: slot.json is written only after a passed check)
-      fs::remove(SlotsRoot(root) / kJournal, ec);
+    if (PutBack(root, dst, j))
       return "the save changed while it was being moved (is the game running?): it was put back in " + U8(root) +
              " as it is now, nothing was deleted; start the launcher again to move it";
-    }
     return "the moved save does not match what was in " + U8(root) + " before the move: it is kept in " + U8(dst) +
            " and the record in " + U8(SlotsRoot(root) / kJournal) + " (nothing was deleted)";
   }
   nlohmann::json meta = NewMeta(Str(j, "name"));
-  if (!WriteJson(dst / kSlotFile, meta)) return "could not write the slot's file in " + U8(dst);
-  if (std::string e = Promote(root, dst, target); !e.empty()) return e;
+  std::string fail = WriteJson(dst / kSlotFile, meta) ? Promote(root, dst, target) : "could not write the slot's file in " + U8(dst);
+  if (!fail.empty()) {
+    // S115 SAVEMOVEFAIL review: the moved save checked whole, but the slot could not be put in place (its file not written, the rename
+    // refused): undone whole like a refused move (DECISIONS: a failed move never locks the player out). The slot's file goes first, so the
+    // staging folder is empty once every item is back. An item that cannot go back keeps the record (the next start resumes).
+    std::error_code e;
+    fs::remove(dst / kSlotFile, e);
+    if (g_plant != 8 && PutBack(root, dst, j)) return fail + ": the save was put back where it was, nothing was deleted";
+    return fail + " (the moved save is kept in " + U8(dst) + " and the record in " + U8(SlotsRoot(root) / kJournal) + "; nothing was deleted)";
+  }
   fs::remove(SlotsRoot(root) / kJournal, ec);
   // S115 (the main session's call on the SLOTPHONE review): the slot a moved save lands in becomes the active one, always. A save found in
   // the root is the one played or copied in last (the phone's COPY MY OLD FILES after START FRESH: before slots that copy replaced the fresh
@@ -832,13 +859,14 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
 // volume) and checked: every file's size and CRC-32 are written to slots\migrating.json before the first move and checked in the slot after
 // the last; a mismatch keeps everything (nothing is deleted). A kill in between is resumed by the next call. With no save in root and no
 // slot yet, an empty slot 1 is made, so PLAY always has a slot. Idempotent: "" and nothing done once root holds no save.
-inline std::string MigrateIfNeeded(const fs::path& root) {
+// move_error (may be null): set when the OS refused a rename (S115 SAVEMOVEFAIL: the PC launcher names the cause, save_move_why.h).
+inline std::string MigrateIfNeeded(const fs::path& root, std::error_code* move_error = nullptr) {
   std::error_code ec;
   const fs::path sr = SlotsRoot(root);
   nlohmann::json j;
   if (fs::exists(sr / kJournal, ec)) {
     if (!detail::ReadJson(sr / kJournal, j)) return "the migration record is damaged: " + detail::U8(sr / kJournal) + " (nothing was removed)";
-    return detail::FinishMigration(root, j);
+    return detail::FinishMigration(root, j, move_error);
   }
   const std::vector<std::string> items = detail::RootSaveItems(root);
   if (items.empty()) {
@@ -859,9 +887,17 @@ inline std::string MigrateIfNeeded(const fs::path& root) {
   if (ec) return "could not make " + detail::U8(sr);
   j = {{"target", target}, {"name", target == 1 ? "My save" : "Save found in the save folder"}, {"items", items}, {"files", detail::SumsJson(sums)}};
   if (!detail::WriteJson(sr / kJournal, j)) return "could not write " + detail::U8(sr / kJournal) + ": nothing was moved";
-  const std::string e = detail::FinishMigration(root, j);
+  const std::string e = detail::FinishMigration(root, j, move_error);
   if (!e.empty() && detail::RootSaveItems(root) == items) fs::remove(sr / kJournal, ec);  // (all moves undone: no record needed)
   return e;
+}
+
+// S115 SAVEMOVEFAIL: a move into a slot is under way (slots\migrating.json): part of the save may sit in a staging folder, so no game may
+// start on the save until MigrateIfNeeded finishes or undoes it (the game refuses too: save_slot_start.h Decide). false after a failed move
+// that was put back whole (detail::PutBack): the save is complete in root and every start plays it there, as before slots.
+inline bool MoveUnfinished(const fs::path& root) {
+  std::error_code ec;
+  return fs::exists(SlotsRoot(root) / kJournal, ec);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ export
@@ -951,20 +987,22 @@ inline bool TronForExport(const fs::path& tdir, const wwe2k14::tron_slots_core::
 }
 }  // namespace detail
 
-// Slot `index` -> one zip at `zip_out` (written as <zip_out>.part, renamed when complete): the manifest, the save under save/ (every
-// IsSaveItem file: the profile folder, the logo sidecars), the new songs the save's superstars use under music/new/ and their custom
-// trons under trons/ (S115 SLOTTRONS), both from mods_dir.
+namespace detail {
+// One save folder `dir` -> one zip at `zip_out` (written as <zip_out>.part, renamed when complete): the manifest, the save under save/
+// (every IsSaveItem file: the profile folder, the logo sidecars), the new songs the save's superstars use under music/new/ and their
+// custom trons under trons/ (S115 SLOTTRONS), both from mods_dir. Read only: `dir` is never written. `what` names the folder in the
+// messages ("slot 2"); name / created / logo_slots go into the manifest. Export (a slot) and ExportRoot (S115 SAVEMOVEFAIL) call it.
 // Stored, not compressed (the save is zlib already); no ZIP64 (a save is tens of MB).
-inline std::string Export(const fs::path& root, int index, const fs::path& mods_dir, const fs::path& zip_out) {
-  if (!detail::ValidIndex(index)) return detail::BadIndex(index);
-  nlohmann::json meta;
-  if (!detail::ReadJson(detail::MetaPath(root, index), meta)) return "slot " + std::to_string(index) + " is empty";
-  const fs::path dir = SlotDir(root, index);
-  const SaveFacts f = detail::SlotFacts(dir, meta, nullptr);
-  if (!f.save) return "slot " + std::to_string(index) + " has no save yet (play once and save first)";
-  if (!f.error.empty()) return "slot " + std::to_string(index) + "'s save cannot be read: " + f.error;
+inline std::string ExportFolder(const fs::path& dir, const std::string& what, const SaveFacts& f, const std::string& slot_name,
+                                const std::string& created, int logo_slots, const fs::path& mods_dir, const fs::path& zip_out) {
+  if (!f.save) return what + " has no save yet (play once and save first)";
+  if (!f.error.empty()) return what + "'s save cannot be read: " + f.error;
   std::vector<detail::FileSum> files;
-  if (!detail::SaveTree(dir, files)) return "slot " + std::to_string(index) + "'s files could not be read";
+  fs::path bad;
+  if (!detail::SaveTree(dir, files, &bad))  // (S115 SAVEMOVEFAIL review: the file that could not be read whole, by name)
+    return bad.empty() ? what + "'s files could not be read"
+                       : "could not read all of " + U8(bad.lexically_relative(dir)) + " in " + what +
+                             " (another program has it open or locked: close it, then export again); nothing was exported";
   // the songs
   nlohmann::json music = nlohmann::json::array();
   std::vector<std::pair<std::string, fs::path>> song_files;
@@ -1017,12 +1055,12 @@ inline std::string Export(const fs::path& root, int index, const fs::path& mods_
   const nlohmann::json man = {{"kind", kKind},
                               {"format", kFormat},
                               {"title_id", kTitleId},
-                              {"name", detail::Str(meta, "name")},
-                              {"created", detail::Str(meta, "created")},
+                              {"name", slot_name},
+                              {"created", created},
                               {"exported", detail::NowText()},
                               {"needs_dlc", dlc},
                               {"dlc_mask", f.dlc_mask},
-                              {"logo_slots", LogoSlotsOf(root, index)},
+                              {"logo_slots", logo_slots},
                               {"caws", f.caws},
                               {"arenas", f.arenas},
                               {"logos", f.logos},
@@ -1056,11 +1094,45 @@ inline std::string Export(const fs::path& root, int index, const fs::path& mods_
     const uint64_t sz = in ? uint64_t(in.tellg()) : 0;
     if (!in || !tron_zip::detail::ReadDirectory(in, sz, m).empty() || m.size() != members || members != 1 + files.size() + song_files.size() + tron_files.size())
       err = "the written zip does not read back";
+    // S115 SAVEMOVEFAIL review: every save file in the zip is the file the sums read, whole (a file another program changed or cut short
+    // while it was read is said by name: never a zip that looks whole)
+    for (const auto& s : files) {
+      if (!err.empty()) break;
+      const auto it = std::find_if(m.begin(), m.end(), [&](const tron_zip::detail::Member& x) { return x.name == "save/" + s.rel; });
+      if (it == m.end() || it->crc != s.crc || it->usize != s.size)
+        err = s.rel + " in " + what + " changed or could not be read whole while it was exported (another program has it open): nothing was exported";
+    }
   }
   if (!err.empty()) return fs::remove(part, ec), err;
   fs::rename(part, zip_out, ec);
   if (ec) return fs::remove(part, ec), "could not name the finished zip " + detail::U8(zip_out);
   return "";
+}
+}  // namespace detail
+
+// Slot `index` -> one zip at `zip_out` (detail::ExportFolder: the save, its songs and custom trons, the manifest).
+inline std::string Export(const fs::path& root, int index, const fs::path& mods_dir, const fs::path& zip_out) {
+  if (!detail::ValidIndex(index)) return detail::BadIndex(index);
+  nlohmann::json meta;
+  if (!detail::ReadJson(detail::MetaPath(root, index), meta)) return "slot " + std::to_string(index) + " is empty";
+  const fs::path dir = SlotDir(root, index);
+  const SaveFacts f = detail::SlotFacts(dir, meta, nullptr);
+  return detail::ExportFolder(dir, "slot " + std::to_string(index), f, detail::Str(meta, "name"), detail::Str(meta, "created"),
+                              LogoSlotsOf(root, index), mods_dir, zip_out);
+}
+
+// S115 SAVEMOVEFAIL (the main session's call): the save still in `root` itself, which the game plays while its move into a slot failed and
+// was put back whole (MoveUnfinished false), exported like a slot. Read only; the save items only (IsSaveItem: never cache\,
+// cache_partition\, achievements\, keybinds.toml, slots\, the all-zero marketplace folder or a stranger's file). `logo_slots`: the count
+// the game runs that save with (the PC's setting; never under what its logo file holds, as LogoSlotsOf). The caller refuses first when the
+// Mods folder is the Save folder or inside a save item (the PC: save_slots_pc.h Page::ExportRoot through MigrateRefusal): its music\ and
+// titles\ would be taken as the save's.
+inline std::string ExportRoot(const fs::path& root, const fs::path& mods_dir, int logo_slots, const fs::path& zip_out) {
+  if (MoveUnfinished(root)) return "your save is half-moved into a save slot: it can be exported once the move has finished";
+  const SaveFacts f = ReadSaveFacts(root);
+  if (!f.save) return "there is no save in " + detail::U8(root) + " to export";
+  const int n = f.logo_file_slots > launcher::kLogoSlots ? launcher::kLogoSlotsMax : launcher::LogoSlotsSetting(logo_slots);
+  return detail::ExportFolder(root, "your save in " + detail::U8(root), f, "My save", "", n, mods_dir, zip_out);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ import

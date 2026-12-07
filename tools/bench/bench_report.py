@@ -412,7 +412,8 @@ def load_frames_csv(path):
     if not os.path.exists(path):
         return None
     with open(path, newline='') as f:
-        f.readline()
+        head = f.readline().strip().split(',')
+        ng = head.index('not_game') if 'not_game' in head else -1   # S115 BGFRAME: a row whose length is not the game's keeps its time, not its length (ms None)
         for line in f:
             p = line.strip().split(',')
             if len(p) < 3:  # (Session 95: was != 3, which stopped at the first row of every CSV since Session 73's columns)
@@ -420,7 +421,7 @@ def load_frames_csv(path):
             try:
                 fr.append(int(p[0]))
                 ts.append(float(p[1]))
-                ms.append(float(p[2]))
+                ms.append(None if 0 <= ng < len(p) and p[ng] == '1' else float(p[2]))
             except ValueError:
                 break
     return fr, ts, ms

@@ -56,7 +56,7 @@ def main():
         rows = []
         with open(csvp, newline='') as f:
             for r in csv.DictReader(f):
-                if r['frame_ms']:
+                if r['frame_ms'] and r.get('not_game') != '1':   # S115 BGFRAME
                     rows.append((int(r['frame']), float(r['frame_ms']), float(r['gpu_ms']) if r.get('gpu_ms') else None))
         print('%s (run %d) marks %s' % (nm, n, m))
         scenes = []

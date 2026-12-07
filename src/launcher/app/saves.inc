@@ -9,7 +9,11 @@
 
  private:
   bool saves_read_ = false;   // the slots read since the last ReadAgain
-  std::string slots_error_;   // MigrateIfNeeded failed (Reload): no start loads the save until it is fixed (SlotsAllowStart)
+  std::string slots_error_;   // MigrateIfNeeded / MigrateRefusal failed (Reload): said on the page and in the note (SlotsErrorPopup)
+  bool slots_half_moved_ = false;  // S115 SAVEMOVEFAIL: ...and the save is half-moved (saveslots::MoveUnfinished): only then no start loads it
+  // S115 SAVEMOVEFAIL review: ...put back whole and no slot exists yet (Active 0), so PLAY starts the save in the Save folder; false = a
+  // slot already exists (a save found in the Save folder beside slots: an older exe played there) and PLAY starts the active slot
+  bool slots_root_plays_ = true;
   bool want_slots_error_ = false, want_import_popup_ = false;
   int saves_editing_ = 0;                   // the slot whose name field has the keyboard
   std::map<int, std::string> saves_name_;   // the name fields (slot -> text)
@@ -22,7 +26,10 @@
 
   // Reload, after FindPaths (the mods folder) and before the paths name the active slot: the save the game kept in the Save folder moves
   // into a slot (once; save_slots_core.h MigrateIfNeeded: checked file by file, undone on a failure, resumed after a kill), unless
-  // save_slots_pc.h MigrateRefusal says the folder must not be moved. A failure is said at once and stops every start that loads the save.
+  // save_slots_pc.h MigrateRefusal says the folder must not be moved. S115 SAVEMOVEFAIL (DECISIONS: a failed move never locks the player
+  // out): a failed move put back whole leaves the save in the Save folder, and every start plays it there as before slots (SaveForStart
+  // with no slot: no slot flags); the slots stay off until a later start or TRY AGAIN moves it. Only a half-moved save (MoveUnfinished:
+  // the record is still there) stops the starts. The note opens once per launcher run, and every time for a half-moved save.
   void MigrateSlots() {
     // S115 SLOTPC review, a GUARD (named as one): a test run (--no-save, which --user-data implies) never moves a save or writes slot
     // state. The structural fix is its callers: every tool that starts the launcher passes a scratch --user-data (or a test settings
@@ -30,9 +37,22 @@
     if (!save_settings) return;
     const fs::path root = SaveRoot(s);
     if (saves_.Busy() && saves_.root == root) return;  // (an export / import / duplicate writes this root: one worker per root, save_slots_core.h)
+    const bool had_error = !slots_error_.empty();
+    std::error_code move_ec;  // a rename Windows refused (save_move_why.h names its cause)
     slots_error_ = saveslots::pc::MigrateRefusal(root, paths_.mods);
-    if (slots_error_.empty()) slots_error_ = saveslots::MigrateIfNeeded(root);
-    if (!slots_error_.empty()) Log("save slots: " + slots_error_), want_slots_error_ = true;
+    if (slots_error_.empty()) slots_error_ = saveslots::MigrateIfNeeded(root, &move_ec);
+    slots_half_moved_ = !slots_error_.empty() && saveslots::MoveUnfinished(root);
+    slots_root_plays_ = saveslots::Active(root) == 0;
+    if (move_ec) {
+      const std::string help = saveslots::pc::MoveFailHelp(move_ec, GameRunning(), saveslots::pc::ControlledFolderAccess());
+      if (!help.empty()) slots_error_ += ". " + help;
+    }
+    if (slots_error_.empty()) return;
+    Log("save slots: " + slots_error_ +
+        (slots_half_moved_   ? std::string(" [half-moved: no start until the move is finished]")
+         : slots_root_plays_ ? " [slots off for this run: every start plays the save in " + PathStr(root) + " as before slots]"
+                             : " [the save in " + PathStr(root) + " stays there for this run; every start plays the active slot]"));
+    if (!had_error || slots_half_moved_) want_slots_error_ = true;
   }
   // A page action changed the slots: the paths follow the active one and every page reads its save again.
   void SlotsChanged() {
@@ -76,9 +96,9 @@
       Status("Wait for the save export / import / duplicate (SAVES) to finish, then start the game");
       return false;
     }
-    if (!slots_error_.empty()) {
+    if (!slots_error_.empty() && slots_half_moved_) {  // (S115 SAVEMOVEFAIL: only a half-moved save; a move put back whole plays the Save folder)
       want_slots_error_ = true;
-      Status("The game was not started: your save could not be moved into a save slot (" + slots_error_ + ")");
+      Status("The game was not started: your save is half-moved into a save slot (" + slots_error_ + ")");
       return false;
     }
     if (SlotTestRun() || cmd.display == dlc_ok_for_) return true;
@@ -151,6 +171,13 @@
     ImGui::TextDisabled("Your save slots are in %s", PathStr(saves_.root).c_str());
     if (!slots_error_.empty()) {
       BadWrapped("Your save could not be moved into a save slot: " + slots_error_);
+      if (!slots_half_moved_)  // S115 SAVEMOVEFAIL
+        ImGui::TextWrapped("%s", slots_root_plays_ ? "Your save stays where it was and PLAY uses it there, as before save slots. You can "
+                                                     "EXPORT it below. The slots stay off until the move works: the launcher tries again "
+                                                     "at every start."
+                                                   : "The save found in the Save folder stays where it was (nothing was deleted); PLAY "
+                                                     "starts the active slot below. You can EXPORT that save below. The launcher tries "
+                                                     "the move again at every start.");
       if (ImGui::SmallButton("Try again")) Reload();
     }
     const bool busy = saves_.Busy(), running = game_proc_ != nullptr || GameRunning();
@@ -180,6 +207,7 @@
     const std::vector<int> offered = OfferedPacks();
     ImGui::BeginChild("slots", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * (2.5f + float(import_clashes_.size()))),
                       ImGuiChildFlags_Borders);
+    RootSaveRow(busy || running);
     for (const saveslots::SlotInfo& sl : saves_.slots) SaveSlotRow(sl, locked, offered);
     ImGui::EndChild();
     if (!busy && !saves_.message.empty()) {
@@ -193,6 +221,32 @@
     }
     (void)d;
     ImportPopup();
+  }
+
+  // S115 SAVEMOVEFAIL (the main session's call; the player's first words were "the save exporter doesn't work"): the save a failed move
+  // left in the Save folder, with EXPORT... only. Export reads (saveslots::ExportRoot: the save items, never the shared cache, slots\ or
+  // the Mods folder); the writing actions (NEW / DUPLICATE / IMPORT / DELETE / RENAME) stay locked until a move works. Never for a
+  // half-moved save (part of it is in a staging folder). `locked`: an export / import / duplicate runs, or the game (it writes the save).
+  void RootSaveRow(bool locked) {
+    if (slots_error_.empty() || slots_half_moved_ || !saves_.root_save) return;
+    const saveslots::SaveFacts& f = saves_.root_facts;
+    ImGui::AlignTextToFramePadding();
+    if (slots_root_plays_) ImGui::TextColored(kGood, "Your save in the Save folder (not in a slot yet): PLAY starts this save");
+    else ImGui::Text("A save in the Save folder (not in a slot yet)");
+    std::string facts;
+    if (!f.error.empty()) facts = "The save could not be read: " + f.error + ".";
+    else if (!f.save) facts = "No save of the game's in it.";
+    else facts = std::to_string(f.caws) + " created superstar(s), " + std::to_string(f.arenas) + " created arena(s), " + std::to_string(f.logos) + " logo(s).";
+    ImGui::TextDisabled("%s", facts.c_str());
+    // (S115 main session: EXPORT reads <mods>\music\new, which the MUSIC step rewrites while it converts / adds: one owner at a time)
+    ImGui::BeginDisabled(locked || !f.save || !f.error.empty() || MusicBusy());
+    if (ImGui::SmallButton("EXPORT...##root")) {
+      const std::wstring name = Widen(saveslots::pc::ExportFileName("My save"));
+      if (const auto z = PickSaveZip(hwnd_, L"Export your save (a .zip you can import on a PC or a phone)", name.c_str()))
+        saves_.ExportRoot(*z, s.logo_slots);
+    }
+    ImGui::EndDisabled();
+    ImGui::Separator();
   }
 
   // One slot: its number, the name (edit it in place), ACTIVE or SET ACTIVE, the counts and last played, the DLC it needs that this PC
@@ -366,8 +420,17 @@
     }
     ImGui::TextWrapped("This version keeps each save in a save slot (the SAVES page). Moving your save into its slot did not work:");
     BadWrapped(slots_error_);
-    ImGui::TextWrapped("Nothing was deleted. The game does not start until this is fixed, so it never opens a half-moved save. Close the "
-                       "game if it is running, then TRY AGAIN.");
+    if (slots_half_moved_)
+      ImGui::TextWrapped("Nothing was deleted. The game does not start until this is fixed, so it never opens a half-moved save. Close the "
+                         "game if it is running, then TRY AGAIN.");
+    else if (slots_root_plays_)  // S115 SAVEMOVEFAIL: the move was put back whole
+      ImGui::TextWrapped("Your save is where it was and nothing was deleted. PLAY and every other start use it there, as before save "
+                         "slots, and SAVES can export it; the slots stay off until the move works. The launcher tries again at every "
+                         "start, or fix the cause above and press TRY AGAIN.");
+    else  // (a slot already exists: PLAY starts it)
+      ImGui::TextWrapped("The save found in your Save folder is where it was and nothing was deleted. PLAY starts your active save slot "
+                         "as before, and SAVES can export the save found. The launcher tries the move again at every start, or fix the "
+                         "cause above and press TRY AGAIN.");
     ImGui::Dummy(ImVec2(0, 12 * Dpi()));
     if (ModalMainButton("TRY AGAIN")) Reload();
     if (ModalButton("Open the save folder") && open_folders_)

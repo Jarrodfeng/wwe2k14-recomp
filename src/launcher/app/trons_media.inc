@@ -228,7 +228,7 @@
   // "Build previews": one run of the game decodes every original tron with its own Bink (src\tron_export.h).
   void BuildPreviews() {
     if (phone_export_ && !phone_export_->done) return Status("Wait for Export for phone to finish, then build the previews");
-    if (!slots_error_.empty()) return Status("Build previews waits: your save could not be moved into a save slot (SAVES)");  // S115 SLOTPC
+    if (!slots_error_.empty() && slots_half_moved_) return Status("Build previews waits: your save is half-moved into a save slot (SAVES)");  // S115 SLOTPC; SAVEMOVEFAIL
     if (saves_.Busy()) return Status("Build previews waits: a save export / import / duplicate is running (SAVES)");  // (one worker per root)
     std::error_code ec;
     fs::create_directories(TronCacheDir(), ec);

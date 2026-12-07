@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-PLANTS = {1: 'old_hook', 2: 'double_tick', 3: 'stale_frame', 4: 'curve_lost'}
+PLANTS = {1: 'old_hook', 2: 'double_tick', 3: 'stale_frame', 4: 'curve_lost', 5: 'tail_no_release'}
 
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))

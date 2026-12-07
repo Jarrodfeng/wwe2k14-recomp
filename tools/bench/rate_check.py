@@ -31,9 +31,12 @@ def main():
             for k in ('343.bik2', '103.bik2', '324.bik2', 'm3.pac'):
                 if k in p and k not in anch:
                     anch[k] = int(m.group(2))
-    frames = []
+    frames, left_out = [], {}   # left_out: frame -> frame_ms of the rows whose length is not the game's (S115 BGFRAME: no sample, and not the game's time)
     for r in csv.DictReader(open(f'{L}/frames_{n}.csv')):
-        frames.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
+        if r.get('not_game') == '1':
+            left_out[int(r['frame'])] = float(r['frame_ms'])
+        else:
+            frames.append((int(r['frame']), float(r['t_seconds']), float(r['frame_ms'])))
     if not frames:
         print('no frames'); return
     last = frames[-1][0]
@@ -55,7 +58,7 @@ def main():
         sel = [f for f in frames if f0 < f[0] <= f1]
         if len(sel) < 2:
             continue
-        wall = sel[-1][1] - sel[0][1]
+        wall = sel[-1][1] - sel[0][1] - sum(ms for fr, ms in left_out.items() if sel[0][0] < fr <= sel[-1][0]) / 1000.0   # S115 BGFRAME review: the left-out rows' time is not the game's
         fps = (len(sel) - 1) / wall if wall > 0 else 0
         ms = sorted(f[2] for f in sel)
         p = lambda q: ms[min(len(ms) - 1, int(len(ms) * q))]

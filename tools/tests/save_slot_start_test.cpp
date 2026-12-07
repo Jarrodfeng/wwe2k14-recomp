@@ -117,6 +117,24 @@ int main(int argc, char** argv) {
     }
   }
 
+#if defined(_WIN32)
+  // (b2) S115 SAVEMOVEFAIL: a move Windows refused (a file inside the save open elsewhere) is put back whole by the core: the slots\ folder
+  // the failed move made holds no record, no slots.json and no slot, so the game plays the folder as given (the save in it), never a slot
+  {
+    const fs::path denied = Fresh(work, "denied");
+    const fs::path f = denied / "E000012345678901" / "545408B2" / "00000001" / "SaveData.dat";
+    Put(f, "save");
+    std::string e;
+    {
+      std::ifstream held(f, std::ios::binary);
+      e = ss::MigrateIfNeeded(denied);
+    }
+    Check(!e.empty() && fs::is_directory(denied / "slots") && !ss::MoveUnfinished(denied) && gs::Decide(denied, false).kind == gs::Kind::kAsGiven &&
+              ReadText(f) == "save",
+          "(b2) a refused move, put back: slots\\ exists but holds nothing; the game plays the save in the folder as given (" + e + ")");
+  }
+#endif
+
   // (c) the launcher moved the save into slot 1: the game follows it
   const fs::path root = Fresh(work, "root");
   Put(root / "E000012345678901" / "545408B2" / "00000001" / "SaveData.dat", "save");

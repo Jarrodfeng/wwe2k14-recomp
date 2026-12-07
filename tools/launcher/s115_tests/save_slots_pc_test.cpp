@@ -13,6 +13,7 @@
 
 #include "launcher/save_slots_pc.h"
 #include "importer/deflate.h"
+#include "launcher/save_move_why.h"  // S115 SAVEMOVEFAIL (Windows: the cause of a refused move)
 
 namespace fs = std::filesystem;
 namespace ss = saveslots;
@@ -205,6 +206,51 @@ int main(int argc, char** argv) {
   for (int i : {1, 2}) page.Delete(i), page.Delete(i);
   Check(ss::Active(root) == 1 && ss::SlotExists(root, 1) && !ss::Info(root, 1).has_save,
         "delete: with no slot left an empty slot 1 is made (PLAY always has a slot)");
+
+  // ---------------------------------------------------------------- S115 SAVEMOVEFAIL: Windows refuses the move (a file inside the save open)
+  {
+    const fs::path r3 = w / "denied";
+    MakeLegacySave(r3);
+    const auto before = SaveSnap(r3);
+    std::error_code why;
+    std::string e;
+    {
+      std::ifstream held(r3 / "B13EBABEBABEBABE" / "545408B2" / "00000001" / "00PaintTool.pt" / "SaveData.Dat", std::ios::binary);
+      e = ss::pc::MigrateRefusal(r3, mods);
+      if (e.empty()) e = ss::MigrateIfNeeded(r3, &why);
+    }
+    Check(!e.empty() && why.value() == 5, "a refused move (a file inside the save open elsewhere): access denied (" + std::to_string(why.value()) + "): " + e);
+    Check(SaveSnap(r3) == before && !ss::MoveUnfinished(r3) && ss::Active(r3) == 0,
+          "a refused move: the whole save is back in the Save folder, no record, no slot (not half-moved: the starts are not refused)");
+    const ss::pc::StartSave sv = ss::pc::SaveForStart(r3, "", 20, Q);
+    Check(sv.slot == 0 && sv.flags.empty() && sv.user_data == r3 && sv.logo_slots == 20,
+          "a refused move: PLAY starts the Save folder as before slots (no slot flags; the default folder = no --user_data_root)");
+    {  // S115 SAVEMOVEFAIL review (the main session's call): the SAVES page EXPORTs the save left in the Save folder, read only
+      ss::pc::Page p3;
+      p3.root = r3, p3.mods = mods;
+      p3.Refresh();
+      const fs::path z = w / "denied_export.zip";
+      Check(p3.root_save && p3.root_facts.save && p3.active == 0 && p3.ExportRoot(z, 20), "a refused move: the page offers the Save folder's save for EXPORT");
+      p3.Wait();
+      const ss::ImportInfo i = ss::Inspect(z);
+      Check(!p3.message_bad && i.error.empty() && i.caws == 2 && SaveSnap(r3) == before && !ss::SlotExists(r3, 1) && !ss::MoveUnfinished(r3),
+            "a refused move: EXPORT of the Save folder's save makes a whole zip and changes nothing there: " + p3.message);
+      ss::pc::Page p4;  // the Mods folder IS the Save folder: its music\ and titles\ would be taken as the save's
+      p4.root = r3, p4.mods = r3;
+      p4.Refresh();
+      Check(!p4.ExportRoot(w / "denied_mods.zip", 20) && p4.message_bad && !p4.Busy() && !fs::exists(w / "denied_mods.zip"),
+            "a refused move: EXPORT refuses when the Mods folder is the Save folder (never the player's mods as the save's)");
+    }
+    const std::string open = ss::pc::MoveFailHelp(why, false, 0), cfa = ss::pc::MoveFailHelp(why, false, 1),
+                      game = ss::pc::MoveFailHelp(why, true, 0), unknown = ss::pc::MoveFailHelp(why, false, -1);
+    Check(open.find("File Explorer") != std::string::npos && cfa.find("Controlled folder access is ON") != std::string::npos &&
+              game.find("close the game") != std::string::npos && unknown.find("If Windows Security's Controlled folder access is on") != std::string::npos &&
+              ss::pc::MoveFailHelp(std::error_code(), false, 1).empty(),
+          "the message names the cause: the game running / Controlled folder access on / another program holding a file open");
+    std::printf("(Controlled folder access on this PC: %d; -1 = the setting could not be read)\n", ss::pc::ControlledFolderAccess());
+    Check(ss::MigrateIfNeeded(r3).empty() && ss::Active(r3) == 1 && SaveSnap(ss::SlotDir(r3, 1)) == before,
+          "the file closed: the next start moves the save into slot 1");
+  }
 
   // ---------------------------------------------------------------- what a first move must never take (MigrateRefusal; SLOTPC review)
   {

@@ -1,5 +1,5 @@
-// S102 U1 (docs\renderer\SWAP_TAIL.md): our end-of-frame work moved off the update thread's critical path. Switch wwe2k14_rdr_tail_release (PerFrame,
-// default off). Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause. Header-only, NO game or SDK includes (the offline test drives it).
+// S102 U1 (docs\renderer\SWAP_TAIL.md): our end-of-frame work moved off the update thread's critical path. Since S115 HOOKWAIT the stream-free present takes it
+// (frame_tick.h StreamFreePresentCore, --wwe2k14_record_after_release). Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause. Header-only, NO game or SDK includes (the offline test drives it).
 //
 // The game's render-command (swap) thread, per iteration of sub_82BB5CC0: release the barrier clients (sub_82C3BB38 at 0x82BB5DE4) -> the walk ->
 // wait for the clients (sub_82C3BAE0, returns at 0x82BB5F60: every client has ARRIVED, i.e. finished recording) -> list rotation -> the present

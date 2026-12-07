@@ -161,6 +161,75 @@ int main() {
     CHECK(!ParseHostCpu("[host] frames 600", hc, hb), "another line is not the census");
     CHECK(sec.find("most wakes: poller#3 at 1000/s") != std::string::npos, "the polled-wait thread is named");
   }
+  // 4b. S115 SCHEDWAIT: the run-queue wait (schedstat field 2). A planted schedstat with a known wait gives the right share in the line, the parse
+  // back and the report; a damaged schedstat gives "?" (never a number); a platform that does not read it (Windows) prints no rq at all.
+  {
+    int64_t wn = -1;
+    CHECK(ParseSchedstat("123456789 2500000000 77\n", wn) && wn == 2500000000LL, "wait_ns=%lld", (long long)wn);
+    CHECK(ParseSchedstat("40000000 0 12\n", wn) && wn == 0, "a thread that ran and never waited reads 0");
+    wn = -1;
+    // fs/proc/base.c proc_pid_schedstat prints "0 0 0" when the kernel keeps no sched_info (sched_info_on() false): not a measured 0.
+    CHECK(!ParseSchedstat("0 0 0\n", wn) && wn == -1, "the kernel's 'not kept' text is refused, never a 0 %% wait");
+    CHECK(!ParseSchedstat("", wn) && wn == -1, "empty");
+    CHECK(!ParseSchedstat("garbage\n", wn) && wn == -1, "garbage");
+    CHECK(!ParseSchedstat("123456789 25000", wn) && wn == -1, "a cut file (two fields)");
+    CHECK(!ParseSchedstat("123456789 -5 77\n", wn) && wn == -1, "a negative wait");
+    CHECK(!ParseSchedstat("123456789 2500x000 77\n", wn) && wn == -1, "a damaged number");
+    CHECK(!ParseSchedstat("1 2 3 4\n", wn) && wn == -1, "four fields is not the format");
+
+    // Planted twin: thread 1 waits 2.5 s of a 10 s window (25 %); thread 2's schedstat was damaged (wait_ns -1) in the second reading.
+    Snapshot p, c;
+    p.hz = c.hz = 100.0, p.has_wait = c.has_wait = true;
+    auto put = [](Snapshot& s, int tid, const char* name, unsigned long long ticks, long long wait) {
+      Raw r;
+      r.name = name, r.ticks = ticks, r.ctx = 0, r.wait_ns = wait;
+      s.t[tid] = r;
+    };
+    int64_t w1 = -1, w2 = -1, wbad = -1;
+    CHECK(ParseSchedstat("5000000000 1000000000 10\n", w1) && ParseSchedstat("10100000000 3500000000 40\n", w2), "planted readings parse");
+    CHECK(!ParseSchedstat("10100000000 35000000??\n", wbad), "planted damage refused");
+    put(p, 1, "XThreadA45F8480", 1000, w1), put(c, 1, "XThreadA45F8480", 1510, w2);
+    put(p, 2, "rdr_host", 0, 7), put(c, 2, "rdr_host", 480, wbad);
+    const Window sw = Compute(p, c, 10.0, 40.0);
+    CHECK(sw.top.size() == 2 && sw.top[0].tid == 1 && std::abs(sw.top[0].wait - 25.0) < 1e-9 && !sw.top[0].wait_bad, "wait share %.3f",
+          sw.top.empty() ? -1.0 : sw.top[0].wait);
+    CHECK(sw.top.size() == 2 && sw.top[1].tid == 2 && sw.top[1].wait < 0 && sw.top[1].wait_bad, "damaged -> unknown, not a number");
+    const std::string st = Format(sw);
+    std::printf("%s\n", st.c_str());
+    CHECK(st.find("XThreadA45F8480#1 51.0% w=0/s rq=25.0%") != std::string::npos, "the line carries rq=25.0%%");
+    CHECK(st.find("rdr_host#2 48.0% w=0/s rq=?") != std::string::npos, "the damaged one reads rq=?");
+    // A counter that went back (never in a sane kernel) is "?" too.
+    Snapshot back_c = c;
+    back_c.t[1].wait_ns = 10;
+    CHECK(Compute(p, back_c, 10.0, 40.0).top[0].wait_bad, "a counter that went back is ?");
+    // Windows: has_wait false -> no rq token at all, even with readings in the rows.
+    Snapshot pw = p, cw = c;
+    pw.has_wait = cw.has_wait = false;
+    const std::string wt = Format(Compute(pw, cw, 10.0, 40.0));
+    CHECK(wt.find("rq=") == std::string::npos, "the PC line has no rq: %s", wt.c_str());
+
+    Window b1, b2;
+    CHECK(ParseLine("1.0 [wwe2k14][perf][threads] " + st, "[wwe2k14][perf][threads] ", b1) && b1.top.size() == 2 &&
+              std::abs(b1.top[0].wait - 25.0) < 0.05 && std::abs(b1.top[0].pct - 51.0) < 0.05 && std::abs(b1.top[0].wakes) < 0.5 &&
+              b1.top[1].wait_bad && b1.top[1].wait < 0 && b1.top[1].name == "rdr_host",
+          "parse back rq");
+    // A second window: thread 1 at 35 %, thread 2 now readable at 4 % -> mean 30 / highest 35; thread 2 mean 4 with 1 window unreadable.
+    b2 = b1;
+    b2.t = 50.0, b2.top[0].wait = 35.0, b2.top[1].wait = 4.0, b2.top[1].wait_bad = false;
+    const std::string sec_q = Section({b1, b2}, {});
+    std::printf("%s", sec_q.c_str());
+    CHECK(sec_q.find("XThreadA45F8480#1: highest 51.0%, mean 51.0% over 2 windows listed, wakes up to 0/s, waiting for a core mean 30.0%, highest 35.0%\n") != std::string::npos,
+          "report: mean and highest wait share");
+    CHECK(sec_q.find("rdr_host#2: highest 48.0%, mean 48.0% over 2 windows listed, wakes up to 0/s, waiting for a core mean 4.0%, highest 4.0% (1 windows unreadable)") != std::string::npos,
+          "report: an unreadable window is counted, not averaged in");
+    CHECK(Section({b1}, {}).find("rdr_host#2: highest 48.0%, mean 48.0% over 1 windows listed, wakes up to 0/s, waiting for a core ?\n") != std::string::npos,
+          "report: only unreadable windows read ?");
+    // An older log (no rq tokens): no wait text at all.
+    Window old;
+    CHECK(ParseLine("[wwe2k14][perf][threads] " + text, "[wwe2k14][perf][threads] ", old) && old.top.size() == 3 && old.top[0].wait < 0 && !old.top[0].wait_bad &&
+              Section({old}, {}).find("waiting for a core") == std::string::npos,
+          "an older log (no rq) has no wait text");
+  }
   // 5. Live: this process's own readings. A thread that only sleeps must read under 1 % (and nothing here spins).
   {
 #if defined(_WIN32)

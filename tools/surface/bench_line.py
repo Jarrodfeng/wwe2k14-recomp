@@ -63,7 +63,7 @@ CMD_RE = re.compile(r"modified: (\w+) = '([^']*)' \(source: command line\)")
 ARM_SKIP = re.compile(r'^(wwe2k14_launch\w*|game_data_root|user_data_root|cache_root|wwe2k14_replay_dir|wwe2k14_scenario_dir|wwe2k14_input_script|'
                       r'wwe2k14_settings_file|wwe2k14_use_launcher_settings|wwe2k14_timeline)$')
 CSV_ORDER = ('frame,t_seconds,frame_ms,game_cpu_ms,gpu_thread_cpu_ms,gpu_ms,draw_rows,gpu_mhz,textures,texture_mb,warm_mb,gpu_wait_ms,gpu_wait_main,scene,presented,'
-             'present_gap_ms,rdr_submit_ms,gpu_work_ms,render_thread_ms,acquire_ms,present_call_ms,record_thread_ms,device_lost,present_gap_max_ms,'   # S102 R21-B record_thread_ms; S102 D1 device_lost (1 from a lost Vulkan device on)
+             'present_gap_ms,rdr_submit_ms,gpu_work_ms,render_thread_ms,acquire_ms,present_call_ms,record_thread_ms,device_lost,present_gap_max_ms,not_game,'   # S102 R21-B record_thread_ms; S102 D1 device_lost (1 from a lost Vulkan device on); S115 BGFRAME not_game (1: the row's length is not the game's)
              'fs_reader_draw_ms,fs_reader_present_ms,fs_scene_end_ms,fs_replay_ms,fs_fence_wait_ms,fs_barrier_wait_ms,fs_rest_ms').split(',')   # S102 H3: src\\frame_stats.h's header, in order
 SPLIT_COLS = tuple(c for c in CSV_ORDER if c.startswith('fs_'))
 RENDER_COLS = ('render_thread_ms',)   # S102 S0-3: the live render THREAD's CPU ms a guest frame (bind + parse + Render; thread CPU, waits not in it). NOT rdr_submit_ms (Renderer::Render alone).
@@ -164,7 +164,7 @@ def read_frames(csvp):
         rd = csv.DictReader(f)
         rd.fieldnames   # (reads the header)
         check_header(rd.fieldnames, Path(csvp).name)
-        return [r for r in rd if r.get('frame_ms') and r.get('frame')]
+        return [r for r in rd if r.get('frame_ms') and r.get('frame') and r.get('not_game') != '1']   # S115 BGFRAME: a row whose length is not the game's is no sample
 
 
 def window_numbers(rows, f0, f1, thread_ms=None):

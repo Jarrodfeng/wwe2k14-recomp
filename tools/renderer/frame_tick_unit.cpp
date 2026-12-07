@@ -6,6 +6,7 @@
 //     2 double_tick   the hook calls the reader's present AND the stream-free one (two boundaries per present)
 //     3 stale_frame   the stream-free present passes guest_frame - 1 (the record would be one frame behind the reader's)
 //     4 curve_lost    the stream-free tick takes the display table even with no poster (a table set before the renderer starts is lost)
+//     5 tail_no_release  the release hook does not finish the tail (S115 HOOKWAIT: the emit and the Tick wait for the next present)
 //
 // It builds the SHIPPED frame_tick.h (WWE2K14_FRAME_TICK_CORE_ONLY: everything but the guest-memory reads) against stand-ins of the scene writer
 // (rdr_scene::live::Enabled / EndFrame / LatchFrame / EmitLatched) that write an event list. The "reader on" driver makes the frame_tick calls at
@@ -105,12 +106,12 @@ static void Hook(bool reader_on, uint64_t gf, uint32_t interval, bool want_defer
     return;
   }
   if (reader_on) ReaderPresent(gf, interval, want_defer);
-  else ft::StreamFreePresentCore(g_plant == 3 ? gf - 1 : gf, interval);
+  else ft::StreamFreePresentCore(g_plant == 3 ? gf - 1 : gf, interval, ft::PresentPicture{}, want_defer);   // S115 HOOKWAIT: want_defer = the stream-free tail
 }
 // The game's release of the update thread (tail_release_hook.h): the window closes, the original, then the finish.
 static void Release() {
   tl::The().OnRelease();
-  ft::FinishTailAtRelease();
+  if (g_plant != 5) ft::FinishTailAtRelease();   // plant 5 (tail_no_release): the finish is left to the next present's safety net
 }
 
 // One run of N presents; the swap loop: arrive (window opens) -> present -> release.
@@ -187,6 +188,23 @@ int main(int argc, char** argv) {
   for (const E& e : off_nosink) ends += e.what == "scene.end", msgs += e.what == "msg";
   Check(ends == 0 && msgs == 20, "reader_off, writer disabled: no EndFrame, one message per present", Show(off_nosink));
   g_enabled = true;
+
+  // 4b. S115 HOOKWAIT: reader off with the tail on: the latch at the present, the emit and then the Tick at the release (the reader-on tail's exact list).
+  {
+    ft::g_post.store(&Poster);
+    g_ticks.clear();
+    const uint64_t rel_before = tl::The().stats().finished[tl::kAtRelease];
+    const std::vector<E> off_tail = Run(false, true, 1000, kN);
+    Check(off_tail == on_tail, "reader_off tail: latch, then emit + Tick at the release (as reader_on tail)", Show(off_tail));
+    Check(Boundaries(off_tail) == Boundaries(off), "reader_off tail == reader_off (records + messages)");
+    bool frames_ok = g_ticks.size() == size_t(kN);
+    for (size_t i = 0; frames_ok && i < g_ticks.size(); ++i) frames_ok = g_ticks[i].guest_frame == 1000 + i && g_ticks[i].present_interval == uint32_t(1 + (i % 3 == 2));
+    Check(frames_ok, "reader_off tail: one Tick per present with record j = its guest frame", std::to_string(g_ticks.size()) + " ticks");
+    Check(tl::The().stats().finished[tl::kAtRelease] - rel_before == uint64_t(kN), "reader_off tail: every finish ran at the release");
+    g_ev.clear();   // a present outside the barrier window (the last Release closed it): whole at the present, no tail
+    ft::StreamFreePresentCore(5000, 1, ft::PresentPicture{}, true);
+    Check(g_ev.size() == 2 && g_ev[0].what == "scene.end" && g_ev[1].what == "msg", "reader_off tail outside the window: EndFrame and the Tick at the present", Show(g_ev));
+  }
 
   // 5. The display table: the parse equals the reader's old one byte for byte; a change is pending once; no poster -> it waits.
   {

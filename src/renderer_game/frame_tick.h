@@ -11,7 +11,7 @@
 //   - the game's display table (sub_82CBABB0, half2_hooks.h) is parsed and kept HERE for every build (the reader takes it from here for its frame);
 //   - the present hook calls StreamFreePresent when the reader is off: the scene boundary (EndFrame) and one Tick per present to the record-only poster.
 //     The poster (the render thread's record-only message, LANDING2_PLAN section 4 item 2) is P7's: until something registers one, each tick is counted
-//     as unposted. The deferred tail (LatchFrame / EmitLatched) is not taken on the stream-free path yet: its finish needs the poster (P7).
+//     as unposted. S115 HOOKWAIT: the deferred tail (LatchFrame / EmitLatched) is taken on the stream-free path too (StreamFreePresentCore's `tail`).
 //
 // The core (everything above the game part) has no game, REX or SDK includes: tools\renderer\frame_tick_unit.cpp builds THIS file with
 // WWE2K14_FRAME_TICK_CORE_ONLY and stand-in live:: functions, so what is tested is what ships.
@@ -53,6 +53,7 @@ inline void Trace(Ev ev, uint64_t guest_frame, uint32_t interval = 0) {
 // ---- counts (the census can print them; the unit reads them) -------------------------------------------------------------------------------------
 struct Counts {
   std::atomic<uint64_t> ends{0}, latches{0}, emits{0}, stream_posts{0}, ticks{0}, ticks_posted{0}, ticks_unposted{0};
+  std::atomic<uint64_t> tail_deferred{0}, tail_whole{0};   // S115 HOOKWAIT: stream-free presents latched with the tail on: the emit deferred / the record built whole at the present
 };
 inline Counts& TheCounts() {
   static Counts* c = new Counts;   // leaked: a late hook never meets a destroyed counter
@@ -183,14 +184,69 @@ inline DisplayCurve& TheCurve() {
 // ---- the stream-free present (the reader off: the present hook's other branch) ------------------------------------------------------------------
 // One per present: the record's boundary, then one Tick for the render thread. guest_frame = wwe2k14::g_guest_frame as the present reads it (the
 // same clock the reader's OnPresent passes to EndFrame).
-inline void StreamFreePresentCore(uint64_t guest_frame, uint32_t present_interval, const PresentPicture& pic = PresentPicture{}) {
-  SceneEnd(guest_frame, rdr_scene::live::kNoCaptureFrame);
+//
+// S115 HOOKWAIT (docs\research\s115\HOOKWAIT.md; P7_DESIGN.md H5): with `tail` on, the present only LATCHES (SceneLatch: every contributor takes its inputs while
+// the game's update threads are parked at the frame barrier). The record's build (SceneEmit: every Emit, Validate, the keeper) and the Tick's post run after the
+// game's release of those threads (tail_release_hook.h -> FinishTailAtRelease -> FinishStreamTail), on this same swap thread, while the update threads already
+// record the next frame: the build leaves the frame's critical path. Same record, same Tick; the post comes after VdSwap instead of before it. Whole at the
+// present, as before: `tail` off (--wwe2k14_record_after_release=false), a present outside the barrier window or on another thread (tail_release.h Decide),
+// a contributor that cannot latch (LatchImpl then builds the frame at the latch), no sink.
+struct StreamTail {
+  rdr_scene::live::Latched scene;   // the latch whose emit is pending
+  Tick tick;                        // its Tick, posted after the emit
+  PostFn post = nullptr;            // null = no poster at the latch (the tick was counted unposted there)
+};
+inline StreamTail& TheStreamTail() {
+  static StreamTail* t = new StreamTail;   // leaked, as TheCounts
+  return *t;
+}
+inline void PostNow(PostFn post, const Tick& t) {
+  TheCounts().ticks_posted.fetch_add(1, std::memory_order_relaxed);
+  Trace(kEvPost, t.guest_frame, t.present_interval);
+  shot_order::g_last_posted_tick.store(t.guest_frame, std::memory_order_release);   // S111 SHOTORDER: before the host can see the tick; a screenshot asked off the script step (a bookmark) names it
+  post(t);
+}
+// The finish (tail_release.h FinishFn): the release hook, or a safety net (the walk's start, the next present). The record goes to the keeper before the Tick
+// is posted, as at the present (the poster's ForD3(j) needs record j).
+inline void FinishStreamTail(rdr_adapter::tail::Where where) {
+  rdr_adapter::tail::State& ts = rdr_adapter::tail::The();
+  std::lock_guard<std::mutex> lock(ts.FinishMutex());
+  if (!ts.Pending()) return;
+  ts.FinishStarted();
+  const uint64_t t0 = frame_split::NowNs();
+  StreamTail& st = TheStreamTail();
+  SceneEmit(st.scene.info.guest_frame, st.scene);
+  if (PostFn post = st.post) {
+    st.post = nullptr;
+    PostNow(post, st.tick);
+  }
+  frame_split::t_waits.after_release += frame_split::NowNs() - t0;   // the slow-frame line's "after the game's release" (frame_split.h)
+  ts.FinishDone(where);
+}
+inline void StreamFreePresentCore(uint64_t guest_frame, uint32_t present_interval, const PresentPicture& pic = PresentPicture{}, bool tail = false) {
+  rdr_adapter::tail::State& ts = rdr_adapter::tail::The();
+  ts.FlushIfPending(rdr_adapter::tail::kAtPresent);   // S115 HOOKWAIT: a tail no release finished goes first (one relaxed load when none is pending)
   Counts& n = TheCounts();
+  StreamTail& st = TheStreamTail();
+  bool deferred = false;
+  if (tail && ts.Decide(rdr_adapter::tail::kWhyCount)) {
+    SceneLatch(guest_frame, st.scene);
+    deferred = st.scene.emit_deferred;
+    if (deferred) n.tail_deferred.fetch_add(1, std::memory_order_relaxed);
+    else if (rdr_scene::live::Enabled()) n.tail_whole.fetch_add(1, std::memory_order_relaxed);   // (S115 HOOKWAIT review: a present with no record wanted, before a sink attaches, is not "built whole")
+  } else {
+    SceneEnd(guest_frame, rdr_scene::live::kNoCaptureFrame);
+  }
   n.ticks.fetch_add(1, std::memory_order_relaxed);
   PostFn post = g_post.load(std::memory_order_acquire);
   if (!post) {
     n.ticks_unposted.fetch_add(1, std::memory_order_relaxed);
     Trace(kEvNoPost, guest_frame, present_interval);
+    if (deferred) {   // the emit still runs at the release (no Tick to post)
+      st.post = nullptr;
+      ts.SetFinish(&FinishStreamTail);
+      ts.SetPending(true);
+    }
     return;   // the display table stays pending for the first frame a poster takes
   }
   Tick t;
@@ -199,10 +255,14 @@ inline void StreamFreePresentCore(uint64_t guest_frame, uint32_t present_interva
   t.no_picture = !pic.has_texture;
   if (pic.has_texture && pic.fetch) SizeOfFetch(pic.fetch, t.width, t.height);
   t.display_curve_changed = TheCurve().TakePending(t.display_curve);
-  n.ticks_posted.fetch_add(1, std::memory_order_relaxed);
-  Trace(kEvPost, guest_frame, present_interval);
-  shot_order::g_last_posted_tick.store(guest_frame, std::memory_order_release);   // S111 SHOTORDER: before the host can see the tick; a screenshot asked off the script step (a bookmark) names it
-  post(t);
+  if (deferred) {   // the Tick waits for its record: both at the release
+    st.tick = t;
+    st.post = post;
+    ts.SetFinish(&FinishStreamTail);
+    ts.SetPending(true);
+    return;
+  }
+  PostNow(post, t);
 }
 
 }  // namespace wwe2k14::frame_tick
@@ -213,6 +273,10 @@ inline void StreamFreePresentCore(uint64_t guest_frame, uint32_t present_interva
 #include <rex/system/xmemory.h>   // PhysicalHostOffset
 #include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
 #include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#include <rex/cvar.h>
+
+// S115 HOOKWAIT: defined in src\cvars\cvars_hand.cpp (by hand, as ENTRWAIT2's): the scene record's build after the game's release (read at every present).
+REXCVAR_DECLARE(bool, wwe2k14_record_after_release);
 
 namespace wwe2k14::frame_tick {
 
@@ -245,6 +309,19 @@ inline void OnGammaRamp(uint32_t tables, const uint8_t* base) {
 // sub_82CB37C0 with the reader off (r3 = the device).
 // tex = r4, the texture object the game presents (0 = nothing to show); its fetch dwords are at +28.
 inline constexpr uint32_t kObjFetch = 28;
+// S115 HOOKWAIT: one line at the first latch with the tail on, then every 3600: records built after the release, whole at the present (with the last contributor
+// that could not latch), and the deferred emits' violations (a contributor whose Emit read shared state after the release: must stay 0).
+inline void TailCensus() {
+  static uint64_t next = 1;
+  const Counts& n = TheCounts();
+  const uint64_t d = n.tail_deferred.load(std::memory_order_relaxed), w = n.tail_whole.load(std::memory_order_relaxed);
+  if (d + w < next) return;
+  next = d + w + 3600;
+  const rdr_scene::live::LatchTotals lt = rdr_scene::live::GetLatchTotals();
+  REXLOG_INFO("[rdr][tail] scene records built after the game's release {}, whole at the present {}{}{}; deferred-emit violations {}{} (--wwe2k14_record_after_release)", d, w,
+              lt.not_latchable ? ", last contributor that could not latch: " : "", lt.not_latchable ? lt.not_latchable_name : std::string(), lt.violations,
+              lt.violations ? ", first: " + lt.first_violation : std::string());
+}
 inline void StreamFreePresent(const uint8_t* base, uint32_t device, uint32_t tex = 0) {
   PresentPicture pic;
   pic.has_texture = tex != 0;
@@ -253,7 +330,9 @@ inline void StreamFreePresent(const uint8_t* base, uint32_t device, uint32_t tex
     for (uint32_t i = 0; i < 6; ++i) w[i] = GuestLd32(base, tex + kObjFetch + 4 * i);
     pic.fetch = w;
   }
-  StreamFreePresentCore(wwe2k14::g_guest_frame.load(std::memory_order_relaxed), PresentInterval(base, device), pic);
+  const bool tail = REXCVAR_GET(wwe2k14_record_after_release);   // S115 HOOKWAIT: a flip takes effect at the next present
+  StreamFreePresentCore(wwe2k14::g_guest_frame.load(std::memory_order_relaxed), PresentInterval(base, device), pic, tail);
+  if (tail) TailCensus();
 }
 
 }  // namespace wwe2k14::frame_tick

@@ -317,17 +317,27 @@ inline double MeanFps(const fs::path& csv) {
   std::ifstream f(csv);
   std::string line;
   if (!std::getline(f, line)) return 0;
+  int not_game = -1;  // S115 BGFRAME: the header's not_game column (1 = the row's length is not the game's: no sample); -1 = an older csv
+  {
+    std::stringstream hs(line);
+    std::string name;
+    for (int i = 0; std::getline(hs, name, ','); ++i)
+      if (name == "not_game" || name == "not_game\r") not_game = i;
+  }
   double sum = 0;
   long n = 0;
   while (std::getline(f, line)) {
     std::stringstream ss(line);
     std::string col;
     double t = 0, ms = 0;
-    for (int i = 0; i < 3 && std::getline(ss, col, ','); ++i) {
+    bool skip = false;
+    for (int i = 0; std::getline(ss, col, ','); ++i) {
       if (i == 1) t = std::atof(col.c_str());
       if (i == 2) ms = std::atof(col.c_str());
+      if (i == not_game) skip = col == "1" || col == "1\r";
+      if (i >= 2 && i >= not_game) break;
     }
-    if (t > 10 && ms >= 10) sum += ms, ++n;
+    if (!skip && t > 10 && ms >= 10) sum += ms, ++n;
   }
   return n >= 3000 ? 1000.0 / (sum / double(n)) : 0;
 }

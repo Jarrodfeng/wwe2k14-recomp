@@ -24,7 +24,7 @@ LOGS = os.path.join(REPO, 'out', 'build', 'win-amd64-release', 'logs')
 
 def frame_ms(run):
     with open(os.path.join(LOGS, f'frames_{int(run):03d}.csv'), encoding='utf-8') as f:
-        return {int(r['frame']): float(r['frame_ms']) for r in csv.DictReader(f)}
+        return {int(r['frame']): float(r['frame_ms']) for r in csv.DictReader(f) if r.get('not_game') != '1'}   # S115 BGFRAME
 
 
 def log_lines(run):

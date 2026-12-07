@@ -180,7 +180,7 @@ $opens | Select-Object -Last 10 | ForEach-Object { $_.Line -replace '^\[[^\]]+\]
 
 $csv = Join-Path $log.DirectoryName ($log.Name -replace '^wwe2k14_(\d+)\.log$', 'frames_$1.csv')
 if (Test-Path $csv) {
-    $ms = @(Import-Csv $csv | ForEach-Object { [double]$_.frame_ms })
+    $ms = @(Import-Csv $csv | Where-Object { $_.not_game -ne '1' } | ForEach-Object { [double]$_.frame_ms })  # S115 BGFRAME: a row whose length is not the game's is no sample
     if ($ms.Count) {
         $sorted = $ms | Sort-Object
         $total = ($ms | Measure-Object -Sum).Sum

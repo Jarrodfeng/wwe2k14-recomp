@@ -106,6 +106,7 @@ inline bool g_player = false;  // Session 58: installed for a player (no harness
 struct Ring {
   std::array<int64_t, kRing> ns{};       // steady clock at each VdSwap
   std::array<uint64_t, kRing> frame{};   // its guest frame number
+  std::array<uint8_t, kRing> not_game{}; // S115 BGFRAME: 1 = the interval ending at this swap is not the game's (the app out of front, a harness pause): Recent leaves it out
   std::atomic<uint64_t> count{0};        // frames recorded so far
 };
 inline Ring& R() {
@@ -119,8 +120,12 @@ inline void OnFrame(uint64_t frame) {
   const uint64_t i = r.count.load(std::memory_order_relaxed);
   const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                           std::chrono::steady_clock::now().time_since_epoch()).count();
+  // S115 BGFRAME: FrameStats::OnSwap owns the flag now (it takes it for the swap it measures); a pause set this swap is still set here, a lifecycle gap
+  // (or a pause set after the bookmark's swap before: it lands in this interval) is named by g_frame_not_game.
+  const bool ignore = g_frame_time_ignore_next.load(std::memory_order_relaxed) || g_frame_not_game.load(std::memory_order_relaxed) == frame;
   r.ns[i % kRing] = now;
   r.frame[i % kRing] = frame;
+  r.not_game[i % kRing] = ignore ? 1 : 0;
   r.count.store(i + 1, std::memory_order_release);
   // Session 29: automatic bookmark on a hitch during steady play.
   static int steady = 0;
@@ -133,7 +138,6 @@ inline void OnFrame(uint64_t frame) {
     if (case_hook::Enabled()) Take();
     else case_hook::ConsumeTap();  // ring off: the flag is cleared, nothing runs
   }
-  const bool ignore = g_frame_time_ignore_next.exchange(false, std::memory_order_relaxed);
   const int limit = REXCVAR_GET(wwe2k14_bookmark_auto_ms);
   if (limit > 0 && g_installed && !ignore && ms >= limit && steady >= 60 && autos < 20 &&
       frame > g_last_file_open_frame.load(std::memory_order_relaxed) + 30 && now - last_auto_ns >= 10'000'000'000) {
@@ -267,10 +271,15 @@ inline FrameStats Recent(double window_s, size_t keep_worst = 5) {
                           std::chrono::steady_clock::now().time_since_epoch()).count();
   const int64_t limit = int64_t(window_s * 1e9);
   std::vector<std::tuple<double, uint64_t, double>> all;
-  int64_t newest = r.ns[(n - 1) % kRing], oldest = newest;
+  int64_t newest = r.ns[(n - 1) % kRing], oldest = newest, left_out_ns = 0;
   for (uint64_t k = n - 1; k >= 1 && n - k < kRing; --k) {
     const int64_t t1 = r.ns[k % kRing], t0 = r.ns[(k - 1) % kRing];
     if (now - t0 > limit) break;
+    if (r.not_game[k % kRing]) {  // S115 BGFRAME: not the game's interval: no sample, and its time is not the game's (fps over the game's own seconds)
+      left_out_ns += t1 - t0;
+      oldest = t0;
+      continue;
+    }
     const double ms = double(t1 - t0) / 1e6;
     all.emplace_back(ms, r.frame[k % kRing], double(now - t1) / 1e9);
     st.worst_ms = std::max(st.worst_ms, ms);
@@ -281,7 +290,7 @@ inline FrameStats Recent(double window_s, size_t keep_worst = 5) {
     oldest = t0;
   }
   st.frames = int(all.size());
-  st.seconds = double(newest - oldest) / 1e9;
+  st.seconds = double(newest - oldest - left_out_ns) / 1e9;
   st.fps = st.seconds > 0 ? st.frames / st.seconds : 0;
   std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
   if (all.size() > keep_worst) all.resize(keep_worst);

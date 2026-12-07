@@ -143,8 +143,15 @@ def num(cell):
 
 
 def read_frames(path):
+    rows, left = [], 0.0
     with open(path, encoding='utf-8', errors='replace', newline='') as f:
-        rows = list(csv.DictReader(f))
+        for r in csv.DictReader(f):
+            if r.get('not_game') == '1':   # S115 BGFRAME: a row whose length is not the game's is no sample (the log's windows leave it out too)
+                left += num(r.get('frame_ms')) or 0.0
+                continue
+            r['_left_out_ms'] = left   # S115 BGFRAME review: the left-out rows' lengths inside this row's t_seconds step; window_numbers takes them out of its seconds
+            left = 0.0
+            rows.append(r)
     if not rows or 'frame' not in rows[0]:
         raise Fail('%s has no "frame" column or no rows' % path)
     return rows
@@ -171,8 +178,9 @@ def window_numbers(rows):
     out = {}
     t = [num(r.get('t_seconds')) for r in rows]
     presented = [num(r.get('presented')) for r in rows[1:]]   # a row's `presented` counts since the row before it: the first row's belongs to before the window
-    if None not in t and len(rows) > 1 and t[-1] > t[0] and presented and None not in presented:
-        out['shown fps'] = sum(presented) / (t[-1] - t[0])
+    secs = t[-1] - t[0] - sum(r.get('_left_out_ms', 0.0) for r in rows[1:]) / 1000.0 if rows and None not in t else 0.0   # S115 BGFRAME review: the game's seconds
+    if None not in t and len(rows) > 1 and secs > 0 and presented and None not in presented:
+        out['shown fps'] = sum(presented) / secs
     else:
         out['shown fps'] = None
 
