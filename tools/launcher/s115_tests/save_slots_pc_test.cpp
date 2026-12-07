@@ -14,6 +14,9 @@
 #include "launcher/save_slots_pc.h"
 #include "importer/deflate.h"
 #include "launcher/save_move_why.h"  // S115 SAVEMOVEFAIL (Windows: the cause of a refused move)
+#include <fcntl.h>                   // S115 SAVEMOVECOPY: a file held with no read sharing (_wsopen_s _SH_DENYRW)
+#include <io.h>
+#include <share.h>
 
 namespace fs = std::filesystem;
 namespace ss = saveslots;
@@ -208,6 +211,7 @@ int main(int argc, char** argv) {
         "delete: with no slot left an empty slot 1 is made (PLAY always has a slot)");
 
   // ---------------------------------------------------------------- S115 SAVEMOVEFAIL: Windows refuses the move (a file inside the save open)
+  // S115 SAVEMOVECOPY: a refused rename is copied, so what still stops the move is a file NO other program may read (no read sharing)
   {
     const fs::path r3 = w / "denied";
     MakeLegacySave(r3);
@@ -215,11 +219,15 @@ int main(int argc, char** argv) {
     std::error_code why;
     std::string e;
     {
-      std::ifstream held(r3 / "B13EBABEBABEBABE" / "545408B2" / "00000001" / "00PaintTool.pt" / "SaveData.Dat", std::ios::binary);
+      int fd = -1;
+      _wsopen_s(&fd, (r3 / "B13EBABEBABEBABE" / "545408B2" / "00000001" / "00PaintTool.pt" / "SaveData.Dat").c_str(), _O_RDONLY | _O_BINARY,
+                _SH_DENYRW, 0);
       e = ss::pc::MigrateRefusal(r3, mods);
       if (e.empty()) e = ss::MigrateIfNeeded(r3, &why);
+      if (fd >= 0) _close(fd);
     }
-    Check(!e.empty() && why.value() == 5, "a refused move (a file inside the save open elsewhere): access denied (" + std::to_string(why.value()) + "): " + e);
+    Check(!e.empty() && ss::detail::RenameRefused(why) && e.find("00PaintTool.pt/SaveData.Dat") != std::string::npos,
+          "a file inside the save no other program may read: refused (" + std::to_string(why.value()) + "), the file named: " + e);
     Check(SaveSnap(r3) == before && !ss::MoveUnfinished(r3) && ss::Active(r3) == 0,
           "a refused move: the whole save is back in the Save folder, no record, no slot (not half-moved: the starts are not refused)");
     const ss::pc::StartSave sv = ss::pc::SaveForStart(r3, "", 20, Q);
@@ -243,13 +251,45 @@ int main(int argc, char** argv) {
     }
     const std::string open = ss::pc::MoveFailHelp(why, false, 0), cfa = ss::pc::MoveFailHelp(why, false, 1),
                       game = ss::pc::MoveFailHelp(why, true, 0), unknown = ss::pc::MoveFailHelp(why, false, -1);
-    Check(open.find("File Explorer") != std::string::npos && cfa.find("Controlled folder access is ON") != std::string::npos &&
+    Check(open.find("does not let other programs read it") != std::string::npos && cfa.find("Controlled folder access is ON") != std::string::npos &&
               game.find("close the game") != std::string::npos && unknown.find("If Windows Security's Controlled folder access is on") != std::string::npos &&
               ss::pc::MoveFailHelp(std::error_code(), false, 1).empty(),
           "the message names the cause: the game running / Controlled folder access on / another program holding a file open");
+    // S115 SAVEMOVECOPY review: "another program keeps it to itself" only for what Windows says is held elsewhere (a sharing or lock
+    // violation, here the no-read-share holder's); an access denied (the file's permissions, a file being deleted) is not said to be that.
+    const std::error_code denied(ERROR_ACCESS_DENIED, std::system_category());
+    const std::string denied0 = ss::pc::MoveFailHelp(denied, false, 0), denied_unknown = ss::pc::MoveFailHelp(denied, false, -1);
+    Check(why.value() == ERROR_SHARING_VIOLATION && denied0.find("nother program") == std::string::npos &&
+              denied_unknown.find("nother program") == std::string::npos && denied_unknown.find("Controlled folder access") != std::string::npos,
+          "an access denied is not said to be another program's doing (only a sharing / lock violation is): '" + denied0 + "' / '" + denied_unknown + "'");
     std::printf("(Controlled folder access on this PC: %d; -1 = the setting could not be read)\n", ss::pc::ControlledFolderAccess());
     Check(ss::MigrateIfNeeded(r3).empty() && ss::Active(r3) == 1 && SaveSnap(ss::SlotDir(r3, 1)) == before,
           "the file closed: the next start moves the save into slot 1");
+  }
+
+  // ---------------------------------------------------------------- S115 SAVEMOVECOPY: a program that only READS a file in the save
+  // (the player's v0.5.4.2 report): the save is copied into slot 1; PLAY starts slot 1; the SAVES page lists the original that could not be
+  // deleted yet as a leftover, never as a save in the Save folder (no EXPORT row); the next start deletes it
+  {
+    const fs::path r5 = w / "reader";
+    MakeLegacySave(r5);
+    const auto before = SaveSnap(r5);
+    ss::pc::Page p5;
+    p5.root = r5, p5.mods = mods;
+    {
+      std::ifstream held(r5 / "B13EBABEBABEBABE" / "545408B2" / "00000001" / "00PaintTool.pt" / "SaveData.Dat", std::ios::binary);
+      std::error_code why;
+      const std::string e = ss::MigrateIfNeeded(r5, &why);
+      p5.Refresh();
+      Check(e.empty() && !why && ss::Active(r5) == 1 && SaveSnap(ss::SlotDir(r5, 1)) == before && !p5.root_save &&
+                p5.leftovers == std::vector<std::string>{"B13EBABEBABEBABE"},
+            "a reader holds a file in the save: copied into slot 1 byte for byte; the page lists the original as a leftover, not as a save " + e);
+      const ss::pc::StartSave sv = ss::pc::SaveForStart(r5, "", 20, Q);
+      Check(sv.slot == 1 && sv.user_data == ss::SlotDir(r5, 1), "a copied move: PLAY starts slot 1, never the original left in the Save folder");
+    }
+    p5.Refresh();
+    Check(ss::MigrateIfNeeded(r5).empty() && (p5.Refresh(), p5.leftovers.empty()) && SaveSnap(r5).empty() && !ss::SlotExists(r5, 2),
+          "the reader closed: the next start deletes the original");
   }
 
   // ---------------------------------------------------------------- what a first move must never take (MigrateRefusal; SLOTPC review)

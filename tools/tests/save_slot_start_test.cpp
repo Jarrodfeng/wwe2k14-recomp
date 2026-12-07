@@ -15,6 +15,11 @@
 #include <string_view>
 
 #include "launcher/save_slots_core.h"
+#if defined(_WIN32)
+#include <fcntl.h>  // S115 SAVEMOVECOPY: a file held with no read sharing (_wsopen_s _SH_DENYRW)
+#include <io.h>
+#include <share.h>
+#endif
 
 #include <rex/cvar.h>  // the menu layout unit's stub: REXCVAR_DECLARE = extern, REXCVAR_GET = the variable
 
@@ -118,20 +123,48 @@ int main(int argc, char** argv) {
   }
 
 #if defined(_WIN32)
-  // (b2) S115 SAVEMOVEFAIL: a move Windows refused (a file inside the save open elsewhere) is put back whole by the core: the slots\ folder
-  // the failed move made holds no record, no slots.json and no slot, so the game plays the folder as given (the save in it), never a slot
+  // (b2) S115 SAVEMOVEFAIL: a move Windows refused is put back whole by the core: no record, no slots.json and no slot, so the game plays the
+  // folder as given (the save in it), never a slot. S115 SAVEMOVECOPY: a refused rename is copied, so the refusal here is a file NO other
+  // program may read (no read sharing): nothing is moved.
   {
     const fs::path denied = Fresh(work, "denied");
     const fs::path f = denied / "E000012345678901" / "545408B2" / "00000001" / "SaveData.dat";
     Put(f, "save");
     std::string e;
     {
-      std::ifstream held(f, std::ios::binary);
+      int fd = -1;
+      _wsopen_s(&fd, f.c_str(), _O_RDONLY | _O_BINARY, _SH_DENYRW, 0);
       e = ss::MigrateIfNeeded(denied);
+      if (fd >= 0) _close(fd);
     }
-    Check(!e.empty() && fs::is_directory(denied / "slots") && !ss::MoveUnfinished(denied) && gs::Decide(denied, false).kind == gs::Kind::kAsGiven &&
-              ReadText(f) == "save",
-          "(b2) a refused move, put back: slots\\ exists but holds nothing; the game plays the save in the folder as given (" + e + ")");
+    Check(!e.empty() && !fs::exists(denied / "slots" / ss::kStateFile) && !ss::MoveUnfinished(denied) &&
+              gs::Decide(denied, false).kind == gs::Kind::kAsGiven && ReadText(f) == "save",
+          "(b2) a refused move, put back: no slots.json, no slot, no record; the game plays the save in the folder as given (" + e + ")");
+  }
+  // (b3) S115 SAVEMOVECOPY: a program that only reads a file in the save (read sharing on, delete sharing off) refused the rename AND the
+  // delete: the core copied the save into slot 1 and listed the original as a leftover. The game plays slot 1 (as the launcher's PLAY), on
+  // this start and after a second launcher start; it never takes the original for the save. Planted twin (the core's 10: the leftover taken
+  // for a save): the second launcher start moves it into slot 2 and the game would play that one.
+  for (const int plant : {0, 10}) {
+    const fs::path copied = Fresh(work, plant ? "copied10" : "copied");
+    const fs::path f = copied / "E000012345678901" / "545408B2" / "00000001" / "SaveData.dat";
+    Put(f, "save");
+    std::ifstream held(f, std::ios::binary);
+    const std::string e = ss::MigrateIfNeeded(copied);
+    const gs::Start first = gs::Decide(copied, false);
+    ss::detail::g_plant = plant;
+    const std::string e2 = ss::MigrateIfNeeded(copied);  // (a second launcher start, the reader still there)
+    ss::detail::g_plant = 0;
+    const gs::Start s = gs::Decide(copied, false);
+    const bool ok = e.empty() && e2.empty() && fs::exists(f) && ss::LeftoverItems(copied) == std::vector<std::string>{"E000012345678901"} &&
+                    first.kind == gs::Kind::kSlot && first.slot == 1 && s.kind == gs::Kind::kSlot && s.slot == 1 && !ss::SlotExists(copied, 2) &&
+                    ReadText(ss::SlotDir(copied, 1) / "E000012345678901" / "545408B2" / "00000001" / "SaveData.dat") == "save";
+    if (plant) {
+      Check(!ok && s.slot == 2, "(b3) planted twin (the leftover taken for a save): the game would play slot 2; the check below would catch it");
+      continue;
+    }
+    Check(ok, "(b3) a copied move whose original could not be deleted: the game plays slot 1, never the original (" + e + e2 + ")");
+    SameAsCore(copied, s, "(b3) a copied move");
   }
 #endif
 

@@ -129,6 +129,9 @@ class Page {
   // the SAVES page offers EXPORT of it (ExportRoot), read only
   bool root_save = false;
   SaveFacts root_facts;
+  // S115 SAVEMOVECOPY: the originals a copied move left in the Save folder (saveslots::LeftoverItems: no start uses them, a later start
+  // deletes them); the SAVES page says so. Never counted as root_save.
+  std::vector<std::string> leftovers;
   std::string message;
   bool message_bad = false;
   int confirm_delete = 0;  // the slot whose DELETE was clicked once: the second click deletes it
@@ -146,8 +149,9 @@ class Page {
     if (Busy()) return;  // (a long action writes the slots: read them when it is done)
     slots = List(root);
     active = Active(root);
-    root_save = !MoveUnfinished(root) && !detail::RootSaveItems(root).empty();
+    root_save = !MoveUnfinished(root) && !detail::LiveRootItems(root).empty();
     root_facts = root_save ? ReadSaveFacts(root) : SaveFacts();
+    leftovers = LeftoverItems(root);
   }
   bool Busy() const { return job_ && !job_->done.load(); }
   int BusyKind() const { return Busy() ? job_->kind : 0; }

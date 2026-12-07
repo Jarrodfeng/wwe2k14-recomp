@@ -1,7 +1,8 @@
 - v0.5.4.2: the entrance fix and the phone report changes are tested on my PC only. The end-of-frame change (the game no longer waits on my
   renderer) was checked in one run on my PC, not on a phone. If a picture ever mixes two moments, add `--wwe2k14_record_after_release=false`
-  (Settings -> Advanced, extra flags) and please send a report. Save slots on PC: if Windows refuses the first move, your save keeps playing
-  where it is and slots stay off; close what holds the folder (the message names it) and start the launcher again.
+  (Settings -> Advanced, extra flags) and please send a report. Save slots on PC (v0.5.4.3): if Windows refuses to move your save, the
+  launcher copies it into slot 1 and checks it; old files Windows will not let it remove yet stay as an unused copy until a later start
+  removes them. Only a program that keeps a save file to itself (no reading allowed) still stops the move; the message names that file.
 - v0.5.4.1 phone fixes are read from your logs and my code and tested on my PC; none was seen on a phone before release: the Mali-G57 start,
   the new texture conversion (its first run converts textures once; a soft version can show for a moment outside a loading screen), the
   entrance cadence on slower phones, the audio priority, and matches on two CPU cores. If a match feels worse than in v0.5.4, or the game

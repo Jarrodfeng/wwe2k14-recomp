@@ -364,8 +364,10 @@ int main(int argc, char** argv) {
   }
 #if defined(_WIN32)
   // S115 SAVEMOVEFAIL (the player's "Acesso negado"): Windows refuses a folder rename while a file inside it is open elsewhere, here after a
-  // killed run had moved the first item: the move is undone WHOLE (every item back in the root, no record, no staging folder), so the
-  // launchers and the game play the root as before slots, and the next start moves it. Planted twin 6: not put back (the old rule).
+  // killed run had moved the first item. S115 SAVEMOVECOPY: the refused item is copied instead, so what still stops the move is a file NO
+  // other program may read (opened with no read sharing): the copy cannot read it, the move is undone WHOLE (every item back in the root,
+  // the cut-short copy dropped, no record, no staging folder), the message names the file, and the next start moves it. Planted twin 6:
+  // not put back (the old rule).
   for (const int plant : {0, 6}) {
     const fs::path F = w / (plant ? "F6" : "F");
     MakeSave(F);
@@ -380,22 +382,151 @@ int main(int argc, char** argv) {
     fs::rename(F / items.front(), stage / items.front());  // (the killed run's first move)
     std::error_code why;
     std::string e;
-    {
-      std::ifstream held(F / "titles" / "logos" / "t.lgx", std::ios::binary);  // (titles\ is the last item: a file in it open elsewhere)
-      ss::detail::g_plant = plant;
-      e = ss::MigrateIfNeeded(F, &why);
-      ss::detail::g_plant = 0;
-    }
+    int fd = -1;  // (titles\ is the last item: a file in it open elsewhere, no other program may read it)
+    _wsopen_s(&fd, (F / "titles" / "logos" / "t.lgx").c_str(), _O_RDONLY | _O_BINARY, _SH_DENYRW, 0);
+    ss::detail::g_plant = plant;
+    e = ss::MigrateIfNeeded(F, &why);
+    ss::detail::g_plant = 0;
+    if (fd >= 0) _close(fd);
     const bool whole = SaveSnap(F) == before && !ss::MoveUnfinished(F) && !fs::exists(stage) && !ss::SlotExists(F, 1) && ss::Active(F) == 0;
     if (plant) {
       Check(!whole && ss::MoveUnfinished(F), "planted twin 6 (a refused move not put back): the check above would catch it");
       continue;
     }
-    Check(!e.empty() && why.value() == 5 && items.back() == "titles",
-          "a refused move (a file inside the save open elsewhere): access denied (" + std::to_string(why.value()) + "), said: " + e);
-    Check(whole, "a refused move is undone whole, the killed run's item too: the save byte for byte in the root, no record, no staging folder, no slot");
+    Check(fd >= 0 && !e.empty() && ss::detail::RenameRefused(why) && items.back() == "titles" && e.find("titles/logos/t.lgx") != std::string::npos,
+          "a file inside the save no other program may read: the copy cannot read it (" + std::to_string(why.value()) + "), said by name: " + e);
+    Check(whole, "a move the copy cannot finish is undone whole, the killed run's item and the cut-short copy too: the save byte for byte in the root, no record, no staging folder, no slot");
     Check(ss::MigrateIfNeeded(F).empty() && SaveSnap(ss::SlotDir(F, 1)) == before && SaveSnap(F).empty(),
           "the file closed: the next start moves the save into slot 1");
+  }
+  // S115 SAVEMOVECOPY (the player's v0.5.4.2 report: "could not move B13EBABEBABEBABE into slot 1 (Acesso negado.)", nothing of ours
+  // open): a program that only READS a file inside the profile folder (an indexer, an antivirus scan, a sync client: read sharing on, delete
+  // sharing off, as std::ifstream opens) refuses the folder's rename AND its delete. The profile folder is COPIED: slot 1 holds the save byte
+  // for byte, the other items moved; the original profile folder stays, listed as a leftover: a second start (the reader still there) moves
+  // nothing again (no slot 2), and once the reader closes the next start deletes it quietly.
+  // Planted twins: 9 no copy (the v0.5.4.2 rule: undone whole, no slot); 10 the listed leftovers taken for a save at the second start.
+  const fs::path held_rel = fs::path("B13EBABEBABEBABE") / "545408B2" / "00000001" / "00CustomArena.car" / "SaveData.Dat";
+  const std::vector<std::string> profile = {"B13EBABEBABEBABE"};
+  for (const int plant : {0, 9, 10}) {
+    const fs::path K = w / ("K" + (plant ? std::to_string(plant) : std::string()));
+    MakeSave(K);
+    const auto before = SaveSnap(K), shared = Snap(K, SharedOnly);
+    std::error_code why;
+    {
+      std::ifstream held(K / held_rel, std::ios::binary);
+      ss::detail::g_plant = plant == 9 ? 9 : 0;
+      const std::string e = ss::MigrateIfNeeded(K, &why);
+      ss::detail::g_plant = 0;
+      const bool copied = e.empty() && !why && ss::SlotExists(K, 1) && ss::Active(K) == 1 && SaveSnap(ss::SlotDir(K, 1)) == before && !ss::MoveUnfinished(K);
+      if (plant == 9) {
+        Check(!copied && !ss::SlotExists(K, 1), "planted twin 9 (a refused rename not copied): no slot; the check below would catch it (" + e + ")");
+        continue;
+      }
+      Check(copied, "a reader holds a file inside the profile folder: its refused rename is copied, slot 1 holds the save byte for byte " + e);
+      bool subset = fs::exists(K / held_rel);  // what is left in the root: the reader's file, and only files of the save as they were
+      for (const auto& [rel, bytes] : SaveSnap(K)) subset = subset && rel.rfind("B13EBABEBABEBABE/", 0) == 0 && before.count(rel) && before.at(rel) == bytes;
+      Check(subset && ss::LeftoverItems(K) == profile && Snap(K, SharedOnly) == shared,
+            "its delete refused too: the original profile folder stays (only its own files), listed as a leftover; the other items moved, the shared things untouched");
+      ss::detail::g_plant = plant;
+      const std::string e2 = ss::MigrateIfNeeded(K);
+      ss::detail::g_plant = 0;
+      const bool none_again = e2.empty() && !ss::SlotExists(K, 2) && ss::Active(K) == 1 && ss::LeftoverItems(K) == profile && !ss::MoveUnfinished(K);
+      if (plant == 10) {
+        Check(!none_again && ss::SlotExists(K, 2), "planted twin 10 (the leftovers taken for a save): the second start moves them into slot 2; the check below would catch it");
+        continue;
+      }
+      Check(none_again, "a second start with the reader still there: the leftover is not moved again (no slot 2), slot 1 stays active, still listed " + e2);
+    }
+    Check(ss::MigrateIfNeeded(K).empty() && SaveSnap(K).empty() && ss::LeftoverItems(K).empty() && !fs::exists(K / "slots" / ss::kLeftovers) &&
+              !ss::SlotExists(K, 2) && SaveSnap(ss::SlotDir(K, 1)) == before,
+          "the reader closed: the next start deletes the leftover quietly (no list left), slot 1 unchanged");
+  }
+  // S115 SAVEMOVECOPY review: what makes a listed leftover a save again is its CONTENT (each file's size + CRC-32 against the slot's copy),
+  // never its file times. (1) An indexer or an antivirus that only touches a file's times leaves it a leftover: not moved again, no slot 2.
+  // (2) A byte changed in it (the game started by hand on the Save folder) makes it a save again: moved into slot 2, never deleted.
+  // Planted twin 12: a changed leftover taken for the slot's copy (deleted at that start: the change would be lost).
+  for (const int plant : {0, 12}) {
+    const fs::path T = w / ("LC" + (plant ? std::to_string(plant) : std::string()));
+    MakeSave(T);
+    const auto before = SaveSnap(T);
+    {
+      std::ifstream held(T / held_rel, std::ios::binary);
+      Check(ss::MigrateIfNeeded(T).empty() && ss::LeftoverItems(T) == profile && fs::exists(T / held_rel),
+            "a copied move whose original could not be deleted (the leftover the next checks use)");
+      fs::last_write_time(T / held_rel, fs::last_write_time(T / held_rel) + std::chrono::hours(1));  // (its times only, the reader still there)
+      Check(ss::MigrateIfNeeded(T).empty() && ss::LeftoverItems(T) == profile && !ss::SlotExists(T, 2) && ss::Active(T) == 1,
+            "a leftover whose file times changed (an indexer, an antivirus) stays a leftover: not moved again, no slot 2");
+    }
+    {
+      std::fstream f(T / held_rel, std::ios::binary | std::ios::in | std::ios::out);
+      char c = 0;
+      f.read(&c, 1), f.seekp(0), c = char(c ^ 0x5A), f.write(&c, 1);
+    }
+    const auto changed = SaveSnap(T);
+    ss::detail::g_plant = plant;
+    const std::string e = ss::MigrateIfNeeded(T);
+    ss::detail::g_plant = 0;
+    const bool kept = e.empty() && !changed.empty() && ss::SlotExists(T, 2) && SaveSnap(ss::SlotDir(T, 2)) == changed && SaveSnap(T).empty() &&
+                      ss::LeftoverItems(T).empty() && SaveSnap(ss::SlotDir(T, 1)) == before;
+    if (plant) {
+      Check(!kept && !fs::exists(T / held_rel) && !ss::SlotExists(T, 2),
+            "planted twin 12 (a changed leftover taken for the slot's copy): deleted, the change lost; the check below would catch it");
+      continue;
+    }
+    Check(kept, "a byte changed in a leftover: a save again, moved into slot 2 byte for byte (never deleted), slot 1 unchanged " + e);
+  }
+  // S115 SAVEMOVECOPY: a file NO other program may read, held from the first start on: nothing is moved, the message names the file, the
+  // save stays whole in the root (no record: the starts play it there).
+  {
+    const fs::path N = w / "N";
+    MakeSave(N);
+    const auto before = SaveSnap(N);
+    int fd = -1;
+    _wsopen_s(&fd, (N / held_rel).c_str(), _O_RDONLY | _O_BINARY, _SH_DENYRW, 0);
+    std::error_code why;
+    const std::string e = ss::MigrateIfNeeded(N, &why);
+    if (fd >= 0) _close(fd);
+    Check(fd >= 0 && !e.empty() && e.find("00CustomArena.car/SaveData.Dat") != std::string::npos && ss::detail::RenameRefused(why) &&
+              SaveSnap(N) == before && !ss::SlotExists(N, 1) && !ss::MoveUnfinished(N) && ss::Active(N) == 0,
+          "a file no other program may read: nothing moved, the file named (" + std::to_string(why.value()) + "): " + e);
+    Check(ss::MigrateIfNeeded(N).empty() && SaveSnap(ss::SlotDir(N, 1)) == before && SaveSnap(N).empty(), "the file closed: the next start moves the save");
+  }
+  // S115 SAVEMOVECOPY: the launcher killed at each step of a copied move (detail::KillPoint 1 mid-copy, 2 all moved / copied, 3 the slot in
+  // place, 4 the leftover listed, 5 the record gone), the reader still there: until step 5 the record stays (no start plays the save), and
+  // the next start finishes the move: slot 1 byte for byte, the original listed, never a second slot. Planted twin 11 (killed at step 3):
+  // the resumed move takes the copied original for a half-moved save (the v0.5.4.2 rule) and never finishes.
+  for (const int step : {1, 2, 3, 4, 5}) {
+    for (const int plant : {0, 11}) {
+      if (plant && step != 3) continue;
+      const fs::path P = w / ("kill" + std::to_string(step) + (plant ? "p" : ""));
+      MakeSave(P);
+      const auto before = SaveSnap(P);
+      std::string e;
+      {
+        std::ifstream held(P / held_rel, std::ios::binary);
+        bool killed = false;
+        ss::detail::g_kill = step;
+        try {
+          ss::MigrateIfNeeded(P);
+        } catch (const ss::detail::Killed&) {
+          killed = true;
+        }
+        ss::detail::g_kill = 0;
+        const bool record = ss::MoveUnfinished(P) == (step < 5);
+        ss::detail::g_plant = plant;
+        e = ss::MigrateIfNeeded(P);
+        ss::detail::g_plant = 0;
+        const bool done = killed && record && e.empty() && ss::Active(P) == 1 && SaveSnap(ss::SlotDir(P, 1)) == before && !ss::MoveUnfinished(P) &&
+                          !ss::SlotExists(P, 2) && ss::LeftoverItems(P) == profile;
+        if (plant) {
+          Check(!done, "planted twin 11 (a resumed move takes the copied original for a half-moved save): the check below would catch it (" + e + ")");
+          continue;
+        }
+        Check(done, "killed at step " + std::to_string(step) + " of a copied move, then a start (the reader still there): slot 1 byte for byte, the original listed, no second slot " + e);
+      }
+      Check(ss::MigrateIfNeeded(P).empty() && SaveSnap(P).empty() && ss::LeftoverItems(P).empty() && SaveSnap(ss::SlotDir(P, 1)) == before && !ss::SlotExists(P, 2),
+            "killed at step " + std::to_string(step) + ": the reader closed, the next start deletes the leftover");
+    }
   }
   // S115 SAVEMOVEFAIL review (the main session's call): EXPORT of the save a failed move left in the Save folder (ExportRoot). Read only,
   // the save's files only (never cache\, slots\, the marketplace folder, keybinds or a stranger's file); a file another program holds open

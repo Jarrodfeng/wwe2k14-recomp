@@ -19,7 +19,9 @@
 //
 // Every operation returns "" or the reason it did nothing; nothing is half-done: a new slot folder appears complete (made under a dot
 // name, then renamed), a removed one is renamed away before it is deleted, and the migration is a MOVE (rename on the same volume)
-// checked file by file (size + CRC-32) against the list it wrote before the first move.
+// checked file by file (size + CRC-32) against the list it wrote before the first move. An item whose rename Windows refuses (another
+// program has something inside it open, even only to read it) is COPIED instead, checked the same way, and its original is deleted once
+// the slot is in place (S115 SAVEMOVECOPY; an original that cannot be deleted yet is recorded in slots\leftovers.json and not taken for a save while its files still match the slot's copy: detail::LeftoverState).
 #pragma once
 
 #include <algorithm>
@@ -37,6 +39,11 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#if defined(_WIN32)
+#include <fcntl.h>  // S115 SAVEMOVECOPY: detail::ReadError's open (_wsopen_s, _get_doserrno)
+#include <io.h>
+#include <share.h>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -58,6 +65,7 @@ inline constexpr const char* kSlotsDir = "slots";
 inline constexpr const char* kSlotFile = "slot.json";
 inline constexpr const char* kStateFile = "slots.json";
 inline constexpr const char* kJournal = "migrating.json";
+inline constexpr const char* kLeftovers = "leftovers.json";  // S115 SAVEMOVECOPY: the originals of a copied move not deleted yet
 inline constexpr const char* kBackupsDir = "backups";
 inline constexpr const char* kManifest = "wwe2k14_save.json";
 inline constexpr const char* kKind = "wwe2k14_save";
@@ -133,8 +141,20 @@ inline std::string ClashWarning(const SongClash& c) {
 namespace detail {
 // planted twins for tools\tests\save_slots_test.cpp ONLY (0 = off): 1 song overwrite, 2 migration corrupts, 3 manifest drops DLC, 4 the
 // renumbered save words are not rewritten, 5 a disc tron number is exported (S115 SLOTTRONS), 6 a refused move is not put back (S115
-// SAVEMOVEFAIL), 7 a short read taken as the whole file, 8 a slot that cannot be put in place is not put back (SAVEMOVEFAIL review)
+// SAVEMOVEFAIL), 7 a short read taken as the whole file, 8 a slot that cannot be put in place is not put back (SAVEMOVEFAIL review),
+// S115 SAVEMOVECOPY: 9 a refused rename is not copied (the v0.5.4.2 rule), 10 the recorded leftovers are taken for a save, 11 a resumed
+// move takes a copied item's original for a half-moved save, 12 a changed leftover taken for the slot's copy (deleted) (SAVEMOVECOPY review)
 inline int g_plant = 0;
+// S115 SAVEMOVECOPY, for the units ONLY (0 = off): the launcher killed at step N of a move. KillPoint throws Killed there, so nothing after
+// it runs, as when the process dies: 1 mid-copy (one file of an item copied), 2 every item moved or copied, 3 the slot in place and
+// active, 4 the leftovers recorded, 5 the record of the move gone (the originals not deleted yet).
+inline int g_kill = 0;
+struct Killed {
+  int step = 0;
+};
+inline void KillPoint(int step) {
+  if (g_kill == step) throw Killed{step};
+}
 
 inline std::string U8(const fs::path& p) {
   const std::u8string s = p.generic_u8string();
@@ -756,18 +776,132 @@ inline std::vector<FileSum> SumsFrom(const nlohmann::json& a) {
   return v;
 }
 
+inline std::set<std::string> NameSet(const nlohmann::json& j, const char* k) {
+  std::set<std::string> s;
+  if (j.contains(k) && j[k].is_array())
+    for (const auto& x : j[k])
+      if (x.is_string()) s.insert(x.get<std::string>());
+  return s;
+}
+// The sums of `want` under the top-level item `n` (n itself when it is a file).
+inline std::vector<FileSum> ItemSums(const std::vector<FileSum>& want, const std::string& n) {
+  std::vector<FileSum> v;
+  for (const auto& f : want)
+    if (f.rel == n || f.rel.rfind(n + "/", 0) == 0) v.push_back(f);
+  return v;
+}
+
+// S115 SAVEMOVECOPY: a rename the OS refused because another program has something inside the item open. Windows refuses a folder rename
+// with ERROR_ACCESS_DENIED while ANY handle inside it is open, whatever its share mode (docs\research\s115\SAVEMOVEFAIL.md, measured), and
+// ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION for a held file. Such an item is copied instead (FinishMigration).
+inline bool RenameRefused(const std::error_code& ec) {
+  if (!ec) return false;
+#if defined(_WIN32)
+  if (ec.category() == std::system_category()) return ec.value() == 5 || ec.value() == 32 || ec.value() == 33;
+#endif
+  return ec == std::errc::permission_denied || ec == std::errc::device_or_resource_busy || ec == std::errc::operation_not_permitted;
+}
+// S115 SAVEMOVECOPY review: Windows said another program keeps the file to itself (ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION, as
+// ReadError gives them). Only then do the player's words name another program as the cause; any other error is said in the OS's own words.
+inline bool HeldElsewhere(const std::error_code& ec) {
+#if defined(_WIN32)
+  return ec.category() == std::system_category() && (ec.value() == 32 || ec.value() == 33);
+#else
+  (void)ec;
+  return false;
+#endif
+}
+// Why the file `f` cannot be read (the PC launcher names the cause from it: save_move_why.h MoveFailHelp). Windows: the OS's own error of
+// an open with the readers' share mode, or ERROR_LOCK_VIOLATION when it opens but its read failed (a byte range another program locked).
+inline std::error_code ReadError(const fs::path& f) {
+#if defined(_WIN32)
+  int fd = -1;
+  if (_wsopen_s(&fd, f.c_str(), _O_RDONLY | _O_BINARY, _SH_DENYNO, 0) == 0) {
+    _close(fd);
+    return std::error_code(33, std::system_category());
+  }
+  unsigned long dos = 0;
+  _get_doserrno(&dos);
+  if (dos) return std::error_code(int(dos), std::system_category());
+#endif
+  return std::make_error_code(std::errc::io_error);
+}
+// One file copied to `to` (which must not exist): the OS's copy, else a stream read with the share mode FileCrc reads with (a program that
+// holds the file open for writing lets that one read it). false = not copied, nothing left at `to` (err: the OS copy's error).
+inline bool CopyOne(const fs::path& from, const fs::path& to, std::error_code& err) {
+  std::error_code ec, e;
+  if (fs::copy_file(from, to, ec)) return true;
+  fs::remove(to, e);
+  {
+    std::ifstream in(from, std::ios::binary);
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    std::vector<char> buf(1 << 16);
+    uint64_t n = 0;
+    while (in && out) {
+      in.read(buf.data(), std::streamsize(buf.size()));
+      const std::streamsize got = in.gcount();
+      if (got <= 0) break;
+      out.write(buf.data(), got);
+      n += uint64_t(got);
+    }
+    const bool whole = in.eof() && n == fs::file_size(from, e) && !e;  // (only a read of the whole file counts, as FileCrc)
+    out.close();
+    if (whole && out) return true;
+  }
+  fs::remove(to, e);
+  err = ec;
+  return false;
+}
+// The save item `from` (a folder or a file) copied to `to` (which must not exist), file by file. false = not all of it: `bad` = the file
+// (or folder) it stopped at, err = why, unreadable = another program keeps `bad` from being read (else the copy could not be written).
+inline bool CopyItem(const fs::path& from, const fs::path& to, fs::path& bad, std::error_code& err, bool& unreadable) {
+  unreadable = false;
+  auto failed = [&](const fs::path& src) {
+    uint32_t c = 0;
+    uint64_t s = 0;
+    bad = src, unreadable = !FileCrc(src, c, s);
+    if (unreadable) err = ReadError(src);  // (why the READ failed: the cause the player acts on, not the OS copy's error)
+    return false;
+  };
+  std::error_code ec;
+  if (!fs::is_directory(from, ec)) return CopyOne(from, to, err) || failed(from);
+  fs::create_directories(to, ec);
+  if (ec) return bad = to, err = ec, false;
+  int files = 0;
+  for (fs::recursive_directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
+    std::error_code e;
+    const fs::path t = to / it->path().lexically_relative(from);
+    if (it->is_directory(e)) {
+      fs::create_directories(t, e);
+      if (e) return bad = t, err = e, false;
+    } else if (it->is_regular_file(e)) {
+      if (!CopyOne(it->path(), t, err)) return failed(it->path());
+      if (++files == 1) KillPoint(1);
+    }
+  }
+  if (ec) return bad = from, err = ec, unreadable = true, false;
+  return true;
+}
+
 // S115 SAVEMOVEFAIL: a move that cannot finish is undone WHOLE: every listed item found in the staging folder goes back into root (this
 // run's moves and a killed earlier run's), so the save is complete where the game had it. true = all back: the staging folder and the
 // record go (MoveUnfinished is false: the launchers and the game play root as before slots; the next start moves it again). false = an
 // item could not go back (or is in both places): the record stays and the starts are refused until the move is finished or undone.
+// S115 SAVEMOVECOPY: a COPIED item's original never left root (it is deleted only once the slot is in place, Commit): its copy is dropped.
 inline bool PutBack(const fs::path& root, const fs::path& dst, const nlohmann::json& j) {
   bool back = true;
+  const std::set<std::string> copied = NameSet(j, "copied");
   for (const auto& it : j.value("items", nlohmann::json::array())) {
     if (!it.is_string() || !IsSaveItem(it.get<std::string>())) continue;
     const fs::path from = dst / fs::u8path(it.get<std::string>()), to = root / fs::u8path(it.get<std::string>());
     std::error_code e;
     if (!fs::exists(from, e)) continue;
     if (fs::exists(to, e)) {
+      if (copied.count(it.get<std::string>())) {
+        fs::remove_all(from, e);
+        if (fs::exists(from, e)) back = false;
+        continue;
+      }
       back = false;
       continue;
     }
@@ -781,23 +915,113 @@ inline bool PutBack(const fs::path& root, const fs::path& dst, const nlohmann::j
   return true;
 }
 
-// The journal's move, done or resumed: every listed item still in root goes into the target, then the target is checked against the list.
-// move_error (may be null): the error of a rename the OS refused (the PC launcher names its cause: save_move_why.h MoveFailHelp).
-inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j, std::error_code* move_error = nullptr) {
+// ---- S115 SAVEMOVECOPY: the originals of a copied move. Once their slot is in place they are a superseded copy: slots\leftovers.json lists
+// each with the sums its files had (the slot's), so no later start takes them for a save (LiveRootItems: never moved into a slot again; the
+// launchers and the game play the slot), and RemoveLeftovers deletes them at every start until they are gone. An item that no longer matches
+// (a file in it changed or was added: the game started by hand on the Save folder) is a save again: it leaves the list and is moved like any
+// save found there. A file in it that cannot be read keeps it listed (never deleted unchecked, never moved).
+enum class Left { kGone, kMatch, kChanged, kUnreadable };
+inline Left LeftoverState(const fs::path& root, const nlohmann::json& e) {
+  const std::string n = Str(e, "name");
+  std::error_code ec;
+  if (!IsSaveItem(n) || !fs::exists(root / fs::u8path(n), ec)) return Left::kGone;
+  const std::vector<FileSum> rec = SumsFrom(e.contains("files") ? e["files"] : nlohmann::json::array());
+  std::vector<FileSum> now;
+  if (!SumTree(root, [&](const std::string& t) { return t == n; }, now)) return Left::kUnreadable;
+  for (const auto& f : now)
+    if (std::find(rec.begin(), rec.end(), f) == rec.end()) return g_plant == 12 ? Left::kMatch : Left::kChanged;
+  return Left::kMatch;  // (every file still there is the slot's: a delete that stopped part-way leaves fewer)
+}
+inline nlohmann::json ReadLeftovers(const fs::path& root) {
+  nlohmann::json j, v = nlohmann::json::array();
+  if (!ReadJson(SlotsRoot(root) / kLeftovers, j) || !j.contains("items") || !j["items"].is_array()) return v;
+  for (const auto& e : j["items"])
+    if (e.is_object() && IsSaveItem(Str(e, "name"))) v.push_back(e);
+  return v;
+}
+inline bool WriteLeftovers(const fs::path& root, const nlohmann::json& items) {
+  std::error_code ec;
+  if (items.empty()) return fs::remove(SlotsRoot(root) / kLeftovers, ec), !ec;
+  return WriteJson(SlotsRoot(root) / kLeftovers, {{"items", items}});
+}
+// Deletes the listed originals that still match, quietly: one that cannot go yet stays listed for the next start. No list once all are gone.
+inline void RemoveLeftovers(const fs::path& root) {
+  const nlohmann::json was = ReadLeftovers(root);
+  if (was.empty()) return;
+  nlohmann::json keep = nlohmann::json::array();
+  for (const auto& e : was) {
+    const Left s = LeftoverState(root, e);
+    if (s == Left::kUnreadable) keep.push_back(e);
+    if (s != Left::kMatch) continue;  // (gone, or a save again: off the list)
+    const fs::path p = root / fs::u8path(Str(e, "name"));
+    std::error_code ec;
+    fs::remove_all(p, ec);
+    if (fs::exists(p, ec)) keep.push_back(e);
+  }
+  if (keep != was) WriteLeftovers(root, keep);
+}
+// The save items in root that are a save: RootSaveItems less the listed originals (kMatch / kUnreadable).
+inline std::vector<std::string> LiveRootItems(const fs::path& root) {
+  std::vector<std::string> v = RootSaveItems(root);
+  const nlohmann::json left = ReadLeftovers(root);
+  if (left.empty() || g_plant == 10) return v;
+  for (const auto& e : left)
+    if (const Left s = LeftoverState(root, e); s == Left::kMatch || s == Left::kUnreadable)
+      v.erase(std::remove(v.begin(), v.end(), Str(e, "name")), v.end());
+  return v;
+}
+
+// The move's last steps once slot `target` holds the checked save (a new move and one resumed after a kill alike): the slot becomes the
+// active one, the originals of the copied items still in root are listed as leftovers, then the record of the move goes and the originals
+// are deleted (one that cannot go yet stays listed: every later start tries again, quietly). "" = done.
+inline std::string Commit(const fs::path& root, const nlohmann::json& j, int target, const std::vector<FileSum>& want) {
+  std::error_code ec;
+  // S115 (the main session's call on the SLOTPHONE review): the slot a moved save lands in becomes the active one, always. A save found in
+  // the root is the one played or copied in last (the phone's COPY MY OLD FILES after START FRESH: before slots that copy replaced the fresh
+  // save and PLAY started it); leaving the old active slot would make the player look for it.
+  SetActive(root, target);
+  KillPoint(3);
+  nlohmann::json left = ReadLeftovers(root);
+  bool added = false;
+  for (const std::string& n : NameSet(j, "copied")) {
+    if (!fs::exists(root / fs::u8path(n), ec)) continue;
+    const nlohmann::json e = {{"name", n}, {"slot", target}, {"files", SumsJson(ItemSums(want, n))}};
+    bool put = false;
+    for (auto& x : left)
+      if (Str(x, "name") == n) x = e, put = true;
+    if (!put) left.push_back(e);
+    added = true;
+  }
+  if (added && !WriteLeftovers(root, left))
+    return "your save is in slot " + std::to_string(target) + ", but " + U8(SlotsRoot(root) / kLeftovers) + " could not be written: its old files stay in " +
+           U8(root) + " and the record in " + U8(SlotsRoot(root) / kJournal) + " (nothing was deleted); the next start finishes the move";
+  KillPoint(4);
+  fs::remove(SlotsRoot(root) / kJournal, ec);
+  KillPoint(5);
+  RemoveLeftovers(root);
+  return "";
+}
+
+// The journal's move, done or resumed: every listed item still in root goes into the target (renamed; S115 SAVEMOVECOPY: copied when the
+// rename is refused), then the target is checked against the list, put in place, and the move finished (Commit).
+// move_error (may be null): the error the move stopped on (the PC launcher names its cause: save_move_why.h MoveFailHelp).
+inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j0, std::error_code* move_error = nullptr) {
+  nlohmann::json j = j0;  // (its "copied" list grows when a rename is refused)
   const int target = Int(j, "target");
   if (!ValidIndex(target)) return "the migration record is damaged: " + U8(SlotsRoot(root) / kJournal) + " (nothing was removed)";
-  const fs::path dst = Staging(root, target, "migrating");
+  const fs::path dst = Staging(root, target, "migrating"), journal = SlotsRoot(root) / kJournal;
   const std::vector<FileSum> want = SumsFrom(j.value("files", nlohmann::json::array()));
+  std::set<std::string> copied = NameSet(j, "copied");
   std::error_code ec;
   if (SlotExists(root, target) && !fs::exists(dst, ec)) {  // a kill after the slot was put in place: only the record is left
+    // (S115 SAVEMOVECOPY: a copied item's original is still in root then: the slot holds its checked copy; Commit lists and deletes it)
     for (const auto& it : j.value("items", nlohmann::json::array()))
-      if (it.is_string() && fs::exists(root / fs::u8path(it.get<std::string>()), ec))
+      if (it.is_string() && (g_plant == 11 || !copied.count(it.get<std::string>())) && fs::exists(root / fs::u8path(it.get<std::string>()), ec))
         return "slot " + std::to_string(target) + " exists and part of the old save is still in " + U8(root) + ": nothing was moved (check them)";
     std::vector<FileSum> now;
     if (!SaveTree(SlotDir(root, target), now) || now != want)
-      return "slot " + std::to_string(target) + " does not match the record in " + U8(SlotsRoot(root) / kJournal) + " (nothing was deleted)";
-    fs::remove(SlotsRoot(root) / kJournal, ec);
-    return "";
+      return "slot " + std::to_string(target) + " does not match the record in " + U8(journal) + " (nothing was deleted)";
+    return Commit(root, j, target, want);
   }
   fs::create_directories(dst, ec);
   for (const auto& it : j.value("items", nlohmann::json::array())) {
@@ -806,17 +1030,48 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
     if (!IsSaveItem(n)) continue;
     const fs::path from = root / fs::u8path(n), to = dst / fs::u8path(n);
     if (!fs::exists(from, ec)) continue;  // (moved before a kill)
-    if (fs::exists(to, ec)) return "both " + U8(from) + " and " + U8(to) + " exist: nothing more was moved (check them, then delete one)";
-    fs::rename(from, to, ec);
-    if (ec) {
-      if (move_error) *move_error = ec;
-      const std::string head = "could not move " + n + " into slot " + std::to_string(target) + " (" + ec.message() + ")";
-      // S115 SAVEMOVEFAIL: undone whole (a killed earlier run's moves too): the save is complete where the game had it
-      if (g_plant != 6 && PutBack(root, dst, j)) return head + ": the save was put back where it was, nothing was deleted";
-      return head + " and part of the save is still in " + U8(dst) + " (the record in " + U8(SlotsRoot(root) / kJournal) +
-             "): nothing was deleted; the next start finishes or undoes the move";
+    if (fs::exists(to, ec)) {
+      if (!copied.count(n)) return "both " + U8(from) + " and " + U8(to) + " exist: nothing more was moved (check them, then delete one)";
+      fs::remove_all(to, ec);  // (a copy a kill cut short: its original in root is whole)
+      if (fs::exists(to, ec))
+        return "could not clear the copy a stopped move left in " + U8(to) + ": nothing was deleted; the next start finishes or undoes the move";
     }
+    std::error_code rn;
+    fs::rename(from, to, rn);
+    if (!rn) continue;
+    std::string head;
+    if (g_plant != 9 && RenameRefused(rn)) {
+      // S115 SAVEMOVECOPY: Windows refuses to rename a folder while another program has anything inside it open (an indexer, an antivirus
+      // scan, a sync client, a File Explorer window), even one that only reads it. The item is COPIED instead and checked with the rest
+      // below; its original stays in root until the slot is in place (Commit lists and deletes it). Listed in the record first, so a kill
+      // mid-copy is resumed (the cut-short copy cleared, copied again) or undone (PutBack drops the copy).
+      copied.insert(n);
+      j["copied"] = copied;
+      fs::path bad;
+      std::error_code cerr;
+      bool unreadable = false;
+      if (!WriteJson(journal, j)) {
+        head = "could not write " + U8(journal);
+      } else if (CopyItem(from, to, bad, cerr, unreadable)) {
+        continue;
+      } else {
+        if (move_error) *move_error = cerr ? cerr : rn;
+        const std::string what = U8(bad.lexically_relative(root)), why = (cerr ? cerr : rn).message();
+        head = unreadable ? "could not copy " + what + " into slot " + std::to_string(target) +
+                                (HeldElsewhere(cerr) ? ": another program has it open and does not let other programs read it (" + why + ")"
+                                                     : ": it could not be read (" + why + ")")
+                          : "could not write the copy of " + what + " in " + U8(dst) + " (" + why + ")";
+      }
+    } else {
+      if (move_error) *move_error = rn;
+      head = "could not move " + n + " into slot " + std::to_string(target) + " (" + rn.message() + ")";
+    }
+    // S115 SAVEMOVEFAIL: undone whole (a killed earlier run's moves too): the save is complete where the game had it
+    if (g_plant != 6 && PutBack(root, dst, j)) return head + ": the save was put back where it was, nothing was deleted";
+    return head + " and part of the save is still in " + U8(dst) + " (the record in " + U8(journal) +
+           "): nothing was deleted; the next start finishes or undoes the move";
   }
+  KillPoint(2);
   if (g_plant == 2) {  // planted twin: one byte of the moved save changes (the check below must refuse it)
     std::vector<FileSum> s;
     if (SaveTree(dst, s) && !s.empty()) {
@@ -833,7 +1088,7 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
       return "the save changed while it was being moved (is the game running?): it was put back in " + U8(root) +
              " as it is now, nothing was deleted; start the launcher again to move it";
     return "the moved save does not match what was in " + U8(root) + " before the move: it is kept in " + U8(dst) +
-           " and the record in " + U8(SlotsRoot(root) / kJournal) + " (nothing was deleted)";
+           " and the record in " + U8(journal) + " (nothing was deleted)";
   }
   nlohmann::json meta = NewMeta(Str(j, "name"));
   std::string fail = WriteJson(dst / kSlotFile, meta) ? Promote(root, dst, target) : "could not write the slot's file in " + U8(dst);
@@ -844,22 +1099,19 @@ inline std::string FinishMigration(const fs::path& root, const nlohmann::json& j
     std::error_code e;
     fs::remove(dst / kSlotFile, e);
     if (g_plant != 8 && PutBack(root, dst, j)) return fail + ": the save was put back where it was, nothing was deleted";
-    return fail + " (the moved save is kept in " + U8(dst) + " and the record in " + U8(SlotsRoot(root) / kJournal) + "; nothing was deleted)";
+    return fail + " (the moved save is kept in " + U8(dst) + " and the record in " + U8(journal) + "; nothing was deleted)";
   }
-  fs::remove(SlotsRoot(root) / kJournal, ec);
-  // S115 (the main session's call on the SLOTPHONE review): the slot a moved save lands in becomes the active one, always. A save found in
-  // the root is the one played or copied in last (the phone's COPY MY OLD FILES after START FRESH: before slots that copy replaced the fresh
-  // save and PLAY started it); leaving the old active slot would make the player look for it.
-  SetActive(root, target);
-  return "";
+  return Commit(root, j, target, want);
 }
 }  // namespace detail
 
 // The save the game kept in `root` (before slots) -> slot 1 (or the first free slot when slot 1 is taken), MOVED (a rename on the same
-// volume) and checked: every file's size and CRC-32 are written to slots\migrating.json before the first move and checked in the slot after
-// the last; a mismatch keeps everything (nothing is deleted). A kill in between is resumed by the next call. With no save in root and no
-// slot yet, an empty slot 1 is made, so PLAY always has a slot. Idempotent: "" and nothing done once root holds no save.
-// move_error (may be null): set when the OS refused a rename (S115 SAVEMOVEFAIL: the PC launcher names the cause, save_move_why.h).
+// volume; S115 SAVEMOVECOPY: an item whose rename is refused is copied, its original deleted once the slot is in place, or listed in
+// slots\leftovers.json until a later start can delete it) and checked: every file's size and CRC-32 are written to slots\migrating.json
+// before the first move and checked in the slot after the last; a mismatch keeps everything (nothing is deleted). A kill in between is
+// resumed by the next call. With no save in root and no slot yet, an empty slot 1 is made, so PLAY always has a slot. Idempotent: "" and
+// nothing done once root holds no save (the listed leftovers are no save).
+// move_error (may be null): set when the move stopped on an OS error (S115 SAVEMOVEFAIL: the PC launcher names the cause, save_move_why.h).
 inline std::string MigrateIfNeeded(const fs::path& root, std::error_code* move_error = nullptr) {
   std::error_code ec;
   const fs::path sr = SlotsRoot(root);
@@ -868,7 +1120,8 @@ inline std::string MigrateIfNeeded(const fs::path& root, std::error_code* move_e
     if (!detail::ReadJson(sr / kJournal, j)) return "the migration record is damaged: " + detail::U8(sr / kJournal) + " (nothing was removed)";
     return detail::FinishMigration(root, j, move_error);
   }
-  const std::vector<std::string> items = detail::RootSaveItems(root);
+  detail::RemoveLeftovers(root);  // (S115 SAVEMOVECOPY: a copied move's originals, quietly; one that cannot go yet stays listed)
+  const std::vector<std::string> items = detail::LiveRootItems(root);
   if (items.empty()) {
     if (Active(root) == 0) {
       fs::create_directories(sr, ec);
@@ -882,13 +1135,26 @@ inline std::string MigrateIfNeeded(const fs::path& root, std::error_code* move_e
     if (detail::CheckFree(root, i).empty()) target = i;
   if (!target) return "a save is in " + detail::U8(root) + " but all " + std::to_string(kMaxSlots) + " slots are in use: delete one, then start again";
   std::vector<detail::FileSum> sums;
-  if (!detail::SaveTree(root, sums)) return "the save in " + detail::U8(root) + " could not be read: nothing was moved";
+  fs::path bad;
+  const auto take = [&](const std::string& n) { return std::find(items.begin(), items.end(), n) != items.end(); };
+  if (!detail::SumTree(root, take, sums, &bad)) {
+    // S115 SAVEMOVECOPY: a file no other program may read (the game or a backup tool holding it alone) can be neither moved nor copied
+    if (bad.empty()) return "the save in " + detail::U8(root) + " could not be read: nothing was moved";
+    const std::error_code why = detail::ReadError(bad);
+    if (move_error) *move_error = why;
+    return "could not read " + detail::U8(bad.lexically_relative(root)) + " in " + detail::U8(root) +
+           (detail::HeldElsewhere(why) ? ": another program has it open and does not let other programs read it" : " (" + why.message() + ")") +
+           ". Nothing was moved";
+  }
   fs::create_directories(sr, ec);
   if (ec) return "could not make " + detail::U8(sr);
   j = {{"target", target}, {"name", target == 1 ? "My save" : "Save found in the save folder"}, {"items", items}, {"files", detail::SumsJson(sums)}};
   if (!detail::WriteJson(sr / kJournal, j)) return "could not write " + detail::U8(sr / kJournal) + ": nothing was moved";
   const std::string e = detail::FinishMigration(root, j, move_error);
-  if (!e.empty() && detail::RootSaveItems(root) == items) fs::remove(sr / kJournal, ec);  // (all moves undone: no record needed)
+  if (!e.empty() && detail::LiveRootItems(root) == items) {  // (all moves undone: no record needed, unless a copy is still in the staging folder)
+    nlohmann::json now;
+    if (!detail::ReadJson(sr / kJournal, now) || detail::NameSet(now, "copied").empty()) fs::remove(sr / kJournal, ec);
+  }
   return e;
 }
 
@@ -898,6 +1164,17 @@ inline std::string MigrateIfNeeded(const fs::path& root, std::error_code* move_e
 inline bool MoveUnfinished(const fs::path& root) {
   std::error_code ec;
   return fs::exists(SlotsRoot(root) / kJournal, ec);
+}
+
+// S115 SAVEMOVECOPY: the originals a copied move left in root, by name (listed in slots\leftovers.json, not deleted yet: no start uses them,
+// a later start deletes them). The PC's SAVES page says so.
+inline std::vector<std::string> LeftoverItems(const fs::path& root) {
+  std::vector<std::string> v;
+  for (const auto& e : detail::ReadLeftovers(root)) {
+    std::error_code ec;
+    if (fs::exists(root / fs::u8path(detail::Str(e, "name")), ec)) v.push_back(detail::Str(e, "name"));
+  }
+  return v;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ export

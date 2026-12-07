@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.5.4.3
+
+**v0.5.4.3: a mini hotfix. The move of your save into slot 1 now works even when Windows will not let the launcher move the folder.**
+
+### PC
+
+- **"Your save could not be moved into a save slot ... (Access denied)" with nothing running.**
+  What you saw: on v0.5.4.2 the launcher kept your save where it was (PLAY and EXPORT worked), but the move into slot 1 failed at every
+  start, even with no other program open. Cause: Windows refuses to move a folder while any program merely reads a file inside it, and
+  some read Documents in the background without showing a window (Windows Search indexing, the antivirus). Fix: when Windows refuses the
+  move, the launcher copies your save into slot 1 instead, checks the copy byte for byte, then removes the old files. If Windows will not
+  let it remove them yet, they stay where they are, marked as an old copy: nothing plays them or moves them again, and the launcher tries
+  again quietly at a later start. Checked with tests that hold a real file open inside a save folder; not seen on the player's PC.
+
+### Android
+
+- The same save-move code; nothing else changes on phones.
+
 ## v0.5.4.2
 
 **v0.5.4.2: a hotfix. A save that could not be moved no longer locks you out of the launcher, entrances run at 60 again on phones that hold 60, the game no longer waits on my renderer at the end of every frame, and phone reports read better.**

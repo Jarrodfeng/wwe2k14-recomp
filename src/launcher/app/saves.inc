@@ -47,7 +47,14 @@
       const std::string help = saveslots::pc::MoveFailHelp(move_ec, GameRunning(), saveslots::pc::ControlledFolderAccess());
       if (!help.empty()) slots_error_ += ". " + help;
     }
-    if (slots_error_.empty()) return;
+    if (slots_error_.empty()) {
+      // S115 SAVEMOVECOPY: a copied move's originals that Windows would not let the launcher delete yet (saveslots::LeftoverItems; the SAVES
+      // page says so): no start uses them, every start tries to delete them again
+      std::string left;
+      for (const std::string& n : saveslots::LeftoverItems(root)) left += (left.empty() ? "" : ", ") + n;
+      if (!left.empty()) Log("save slots: the old copy of the save (" + left + ") stays in " + PathStr(root) + " until it can be deleted; no start uses it");
+      return;
+    }
     Log("save slots: " + slots_error_ +
         (slots_half_moved_   ? std::string(" [half-moved: no start until the move is finished]")
          : slots_root_plays_ ? " [slots off for this run: every start plays the save in " + PathStr(root) + " as before slots]"
@@ -169,8 +176,16 @@
     Note("Up to 10 saves, each with its own created superstars, arenas, logos and progress. PLAY starts the active one. Settings, "
          "controls and achievements are shared by all of them.");
     ImGui::TextDisabled("Your save slots are in %s", PathStr(saves_.root).c_str());
+    if (slots_error_.empty() && !saves_.leftovers.empty()) {  // S115 SAVEMOVECOPY: the originals of a copied move, not deleted yet
+      std::string names;
+      for (const std::string& n : saves_.leftovers) names += (names.empty() ? "" : ", ") + n;
+      ImGui::TextWrapped("%s", ("Your save is in its slot. A copy of its old files is still in " + PathStr(saves_.root) + " (" + names +
+                                "): another program had a file in it open, so Windows did not let the launcher delete it yet. PLAY and "
+                                "the game never use it, and the launcher deletes it at a later start.")
+                                   .c_str());
+    }
     if (!slots_error_.empty()) {
-      BadWrapped("Your save could not be moved into a save slot: " + slots_error_);
+      BadWrapped("Your save could not be moved or copied into a save slot: " + slots_error_);
       if (!slots_half_moved_)  // S115 SAVEMOVEFAIL
         ImGui::TextWrapped("%s", slots_root_plays_ ? "Your save stays where it was and PLAY uses it there, as before save slots. You can "
                                                      "EXPORT it below. The slots stay off until the move works: the launcher tries again "
@@ -418,7 +433,7 @@
       ImGui::EndPopup();
       return;
     }
-    ImGui::TextWrapped("This version keeps each save in a save slot (the SAVES page). Moving your save into its slot did not work:");
+    ImGui::TextWrapped("This version keeps each save in a save slot (the SAVES page). Your save could not be moved or copied into its slot:");
     BadWrapped(slots_error_);
     if (slots_half_moved_)
       ImGui::TextWrapped("Nothing was deleted. The game does not start until this is fixed, so it never opens a half-moved save. Close the "
