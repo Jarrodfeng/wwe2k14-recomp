@@ -368,6 +368,7 @@ void Renderer::Impl::RecordFrameBarrier(VkCommandBuffer cmd, const char* where) 
 
 void Renderer::DestroyImage(ImageId image) {
   Impl& im = *impl_;
+  im.AstcForget(image);   // S115 ASTCDEVCHECK: an encode still out for one of its levels is never staged into a later image of this id
   std::lock_guard<std::mutex> lock(im.destroy_mutex);
   PendingDestroy item;
   item.image = image;

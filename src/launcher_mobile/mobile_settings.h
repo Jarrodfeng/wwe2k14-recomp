@@ -356,7 +356,9 @@ inline std::vector<std::string> GameArgs(const Settings& saved, const LaunchCont
   // remove the toggle and keep these changes as just straight up the default"): the phone defaults - BC1 -> ASTC textures
   // (only on GPUs without BC), [mediump colour maths: removed after v0.3.0], display-timed presents, the thermal
   // step-down (with DYNAMIC RES), the TRUE NATIVE pace gate (only under TRUE NATIVE).
-  f.push_back("--vulkan_texture_transcode=true");
+  // S115 ASTCREACH: --vulkan_texture_transcode=true is no longer passed: that SDK path never runs in the player (gpu_no_draw returns before
+  // RequestTextures); a phone's BC textures go through our renderer's own conversion (renderer_parts/setup_api.inc), and the dead flag in
+  // every report misled the report-139 triage.
   // Session 95 (PLAIN): present_display_timing and the pace gate are no longer passed here: a command-line value outranks the SDK's
   // plain mode (gpu_plain_mode), which has to be able to turn both off on an unknown GPU. They are Android defaults in
   // src/android_pace.h (Apply), same values as before.

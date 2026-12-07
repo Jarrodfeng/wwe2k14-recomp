@@ -4,7 +4,9 @@
 //   - gate: the store builds in slices in menus, never while a 3D scene is the frame's source; the precompile boot always may.
 //   - precompile rule: done at frame >= 120 only when the store has nothing left (never "0 of 0" with records waiting, never before the store published).
 //   - write failure: the log names the step and the OS error.
-// Usage: b3_store_unit [plant N]   (plants: 1 catalog never registered, 2 precompile done at frame 120 with records waiting, 3 a build during a 3D scene, 4 a write failure with no reason)
+//   - S115 PIPESAVE review: the temp files a killed write left (pipelines.bin.tmp<pid>, pipeline_cache.bin.tmp<pid>) are removed at the store's start (pstore::RemoveStaleTemps).
+// Usage: b3_store_unit [plant N]   (plants: 1 catalog never registered, 2 precompile done at frame 120 with records waiting, 3 a build during a 3D scene, 4 a write failure with no reason,
+//   7 the killed writes' temp files left in the folder)
 // Exit 0 = every check passed, 1 = a check failed (its name is on the FAIL line).
 #include <cstdint>
 #include <cstdio>
@@ -137,6 +139,14 @@ int main(int argc, char** argv) {
     const bool r2 = rdr::pstore::WriteFileAtomicWhy(dir / "adir", bytes, ren_why);
     Check(!r2 && ren_why.find("rename the temp file") != std::string::npos, "write.rename_failure_names_the_step");
     Check(!rdr::pstore::WriteFileAtomic(dir / "afile" / "x.bin", bytes), "write.old_signature_still_false");
+    // S115 PIPESAVE review: a write killed between its temp file and the rename leaves the temp file; the next start removes it, never a real store file or another file
+    const fs::path store = dir / "store";
+    fs::create_directories(store, ec);
+    for (const char* n : {"pipeline_cache.bin.tmp4242", "pipelines.bin.tmp77", "pipeline_cache.bin", "pipelines.bin", "notes.tmp5"}) { std::ofstream f(store / n); f << "x"; }
+    const uint32_t removed = plant == 7 ? 0 : rdr::pstore::RemoveStaleTemps(store);
+    Check(removed == 2 && !fs::exists(store / "pipeline_cache.bin.tmp4242") && !fs::exists(store / "pipelines.bin.tmp77"), "write.killed_temp_files_removed_at_start");
+    Check(fs::exists(store / "pipeline_cache.bin") && fs::exists(store / "pipelines.bin") && fs::exists(store / "notes.tmp5"), "write.sweep_keeps_the_store_and_other_files");
+    Check(rdr::pstore::RemoveStaleTemps(dir / "no_such_folder") == 0, "write.sweep_of_a_missing_folder_is_quiet");
     fs::remove_all(dir, ec);
   }
 

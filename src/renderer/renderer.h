@@ -57,6 +57,11 @@ struct RendererOptions {
   // RGBA8 / R8 / RG8 and decoded on the CPU at upload (bc_decode.h). 0 = off (the old refusal by name), 1 = auto (only where the device lacks BC: nothing changes
   // on a device that has it), 2 = force (the offline proof on a PC).
   uint32_t bc_decode = 1;
+  // S115 ASTCDEVCHECK (renderer_parts\astc_encode.inc, astc_cache.h): the folder (UTF-8) of the player's ASTC cache, the BC1-BC3 levels made ASTC 4x4 on this device and kept
+  // for good (the game sets <cache root>\renderer_astc); empty = no cache (every level is encoded each run). astc_check_plant (test only): 1 = one texel of the
+  // device decode check planted off by 40 (its [rdr][astc-selfcheck] line must name the block's mode).
+  std::string astc_cache_dir;
+  uint32_t astc_check_plant = 0;
   // 2026-11-18 (release entrance check): test-only. Every vkCreateGraphicsPipelines in BuildPipeline sleeps this many ms first (a slow driver compile simulated); 0 = off.
   uint32_t pipeline_delay_ms = 0;
   // S111 DYNSTATE (dyn_state.h, docs\renderer\DYNAMIC_STATE.md): which groups of draw state are set per draw instead of baked into each pipeline, where the device can
@@ -73,7 +78,7 @@ struct RendererOptions {
   std::string pipeline_seed_path;  // S106 PSEED: the shader_list.txt whose R lines seed the store (hashes only, shipped); empty = no seed
   uint32_t pipeline_prebuild_slice_us = 2000;  // the listed pipelines are built in slices of about this long at the start of each RenderFrame (at least one a slice); 0 = only PrebuildPipelines() builds them
   uint32_t pipeline_store_plant = 0;           // test plants: 1 = the list's checksum is not checked, 2 = the cache's device/driver/checksum is not checked
-  uint32_t pipeline_save_interval_ms = 30000;  // how often new pipelines are saved while the game runs (the save runs on one worker; tests use a short one)
+  uint32_t pipeline_save_interval_ms = 30000;  // S115 PIPESAVE: the slow cadence of a store dirty with NO new pipelines (seen stamps, a write to retry); new pipelines are saved when their builds settle (pipeline_save_rule.h; tests use a short one)
 };
 
 // True for a VkFormat whose vertex input arrives as an integer (UINT / SINT): the shader must declare that location as an integer type.
@@ -132,10 +137,6 @@ class Renderer {
   // made at once; the same SPIR-V words again return the same id (S112 CROWDSKIN2: one table slot per program, however often it is asked for). kNoComputeProgram (logged) when the
   // device's queue cannot dispatch or the table (compute_ops.h kMaxComputePrograms) is full.
   uint16_t CreateComputeProgram(const uint32_t* spirv, size_t bytes);
-  // S112 BCASTCGPU (tests only: rplay --bcastc-selftest): a BC1 / BC2 / BC3 level (`bytes` of blocks, w x h texels) staged for the GPU transcode exactly as an ASTC image's level is
-  // (UpdateImage), but the next Render copies its ASTC 4x4 blocks into `out` (CreateHostBuffer, at least ConvertedBytes(w, h)) instead of an image; read it after the Render and WaitIdle.
-  // `plant` 1 = the shader's planted twin (weights in reversed texel order). False (nothing staged) when the transcode cannot run here (no compute queue, or its program or tables failed).
-  bool StageBcAstcForTest(Format format, const void* data, size_t bytes, uint32_t w, uint32_t h, BufferId out, int plant = 0);
 
   void RenderFrame(const Frame& frame, RenderMode mode = RenderMode::Full);
 

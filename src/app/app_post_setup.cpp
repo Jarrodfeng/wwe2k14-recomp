@@ -204,6 +204,7 @@ void Wwe2k14App::OnPreLaunchModule() {
     wwe2k14::rdr_reader::g_caw_cache_root = (runtime()->cache_root() / "caw").string();   // lane 153: the CAW edit-part index cache lives beside the shader caches
     wwe2k14::rdr_reader::g_ui_index_root = (runtime()->cache_root() / "ui_index").string();   // S103 PN4F (B4): the picture file index's hash cache (stream-free host)
     wwe2k14::rdr_reader::g_pipeline_store_root = (runtime()->cache_root() / "renderer_pipelines").string();   // lane 276 (used only with --wwe2k14_rdr_pipeline_store)
+    wwe2k14::rdr_reader::g_astc_cache_root = (runtime()->cache_root() / "renderer_astc").string();   // S115 ASTCDEVCHECK: the player's ASTC cache (kept across updates: the cache root is never cleared)
     // OFF: the switch reads as an empty folder: no pipeline store (the stream's pipeline cache test hook is gone)
     if (!REXCVAR_GET(wwe2k14_rdr_pipeline_store_dir).empty()) wwe2k14::rdr_reader::g_pipeline_store_root = REXCVAR_GET(wwe2k14_rdr_pipeline_store_dir);   // tests: a folder that survives run_list's per-run mirror
     // Session 80 (HD 520 arc): with NATIVE's truth frames the emulated path draws nothing, so its stored pipelines are

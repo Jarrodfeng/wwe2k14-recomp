@@ -45,11 +45,7 @@ CENSUS = [
     (r'py tools\scene\stage_fx_check.py', 18.1, True),
     (r'py -I tools\crowd\crowd_words_check.py', 17.2, True),
     (r'pwsh -NoProfile -File tools\scene\build_l32f_unit.ps1', 17.0, False),
-    # S115 FASTTESTS-C: the bcastc rows as they are now (FASTTESTS-B: the quick form 0.6-0.7 s, plant 0.5 s, the --bcastc-full arm 4.8 s; the
-    # proof line picks the arm by the diff through tools\renderer\bcastc_changed.py): none is a slow test (S112: 16.3 / 12.3 s, SLOW)
-    (r'py -I tools\renderer\bcastc_changed.py --run --validation 1', 0.7, False),
-    (r'out\renderer\dev\rplay.exe --bcastc-selftest --bcastc-plant 1', 0.5, False),
-    (r'out\renderer\dev\rplay.exe --bcastc-selftest --bcastc-full --validation 1', 4.8, False),
+
     (r'py -I tools\audio\victory_theme_sites_test.py', 12.0, True),
     (r'pwsh -NoProfile -File tools\scene\build_asset_memo_unit.ps1', 10.7, False),
     (r'py -I tools\admit\share_test.py', 6.7, False),

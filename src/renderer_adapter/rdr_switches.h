@@ -51,6 +51,7 @@
   X(LazyBanks, "wwe2k14_rdr_lazy_banks", PerFrame, 0)                                                                                 \
   X(FenceFriendly, "wwe2k14_rdr_fence_friendly", PerFrame, 0)  /* S102 H2: the render thread polls + sleeps for its slot fence */ \
   X(StageSplit, "wwe2k14_rdr_stage_split", PerFrame, 0)  /* S102 R21-B: bind N+1 on rdr_render while rdr_record records N (stage_split.h, STAGE_SPLIT.md) */ \
+  X(HostSplit, "wwe2k14_rdr_host_split", PerFrame, 0)  /* S115 MATCHSPLIT: the scene host's render stage: rdr_record renders frame N while rdr_host builds N+1 (renderer_host\host_split.h); the cvar's default is per platform (start_settings.cpp) */ \
   X(BankBlocks, "wwe2k14_rdr_bank_blocks", PerFrame, 0)  /* S102 T1b: a 64-entry block map per constant bank def (implies lazy banks) */      \
   X(BankDirty, "wwe2k14_rdr_bank_dirty", PerFrame, 0)  /* S102 T12: bank change detection without memcmp: inline compares, blocks that cannot differ not built (bank_dirty.h) */ \
   X(UpdLean, "wwe2k14_rdr_upd_lean", PerFrame, 0)  /* S102 U2: bit mask, our work off the update thread: 1 host-write page marks, 2 draw-origin writer lookup, 4 model-entry contributors (upd_lean.h) */ \

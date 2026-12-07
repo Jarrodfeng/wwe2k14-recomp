@@ -874,12 +874,12 @@ def main():
     # S102 lane L1b (docs\renderer\PRELIGHT_DIRECT.md section 9): the light-cube compute shader (rdr_skin_once.comp is compiled by tools\g7\g7_check.py, not here) and its planted twin (the faces swapped)
     # S112 RCOMPUTE: rdr_compute_selftest.comp = the compute unit's program (tools\renderer\compute_unit.cpp)
     # S112 MOVIEYUV: rdr_yuv_rgba.comp (a movie frame's planes -> RGBA words, renderer_parts\yuv_convert.inc)
-    # S112 BCASTCGPU: rdr_bc_astc.comp (BC1 / BC2 / BC3 blocks -> ASTC 4x4 blocks, renderer_parts\bc_astc_gpu.inc)
+
     # S112 CROWDSKIN: rdr_crowd_pose.comp (the crowd's pose pass, src\renderer_scene\crowd_pose_pass.h)
     # S112 CROWDCULL-GPU: rdr_crowd_cull.comp (the crowd's member buckets and indirect records, src\renderer_scene\crowd_cull_pass.h)
     # S112 RCOMPUTE2: rdr_compute_image_selftest.comp (the compute unit's image case: the write step, and the COPY_STEP twin that reads one storage image and writes another)
     for comp, defines, suffix in (('rdr_light_cubes.comp', (), ''), ('rdr_light_dirs.comp', (), ''), ('rdr_light_dirs.comp', ('FACE_SWAP',), '_swap'), ('rdr_compute_selftest.comp', (), ''), ('rdr_yuv_rgba.comp', (), ''),
-                                  ('rdr_bc_astc.comp', (), ''), ('rdr_crowd_pose.comp', (), ''), ('rdr_crowd_cull.comp', (), ''),
+                                  ('rdr_crowd_pose.comp', (), ''), ('rdr_crowd_cull.comp', (), ''),
                                   ('rdr_compute_image_selftest.comp', (), ''), ('rdr_compute_image_selftest.comp', ('COPY_STEP',), '_copy')):
         jobs.append((os.path.join(SOURCE, comp), defines, suffix))
     effects = sorted(glob.glob(os.path.join(FX, '*.fx.json')))

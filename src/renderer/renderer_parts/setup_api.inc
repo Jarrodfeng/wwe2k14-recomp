@@ -32,9 +32,9 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
   {
     // S102 U1: said once, because the missing BC formats are the cause of the Mali-G615 black title card (docs\renderer\TITLE_CARD_MALI.md).
     const bool native = device.FormatHas(VK_FORMAT_BC3_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
-    // S112 BCASTC: where the device samples ASTC 4x4 (with linear filtering, like the RGBA8 it replaces), BC1 / BC2 / BC3 are made in ASTC 4x4. S112 BCASTCGPU: transcoded on the
-    // GPU (bc_astc_gpu.inc), so the frame's queue must dispatch too (Renderer::Create clears it again when the program cannot be made).
-    bc_astc = device.caps().astc_ldr && device.caps().compute && device.FormatHas(VK_FORMAT_ASTC_4x4_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+    // S112 BCASTC: where the device samples ASTC 4x4 (with linear filtering, like the RGBA8 it replaces), BC1 / BC2 / BC3 are made in ASTC 4x4. S115 ASTCDEVCHECK: by bc_astc.h on
+    // the CPU's encode pool, kept in the player's ASTC cache (astc_encode.inc): no compute queue needed any more.
+    bc_astc = device.caps().astc_ldr && device.FormatHas(VK_FORMAT_ASTC_4x4_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
     const bool decoding = bc_mode == 2 || (bc_mode == 1 && !native);
     Log("[rdr] block-compressed textures (BC1-BC5): %s; bc_decode %u -> %s%s", native ? "the device samples them" : "the device CANNOT sample them", unsigned(bc_mode),
         bc_mode == 2 ? "decoded on the CPU always (diagnosis)" : (bc_mode == 1 && !native) ? "decoded on the CPU at upload" : (!native ? "REFUSED (off: the v0.3.2 behaviour)" : "sampled as they are"),
@@ -178,6 +178,7 @@ bool Renderer::Impl::Init(const RendererOptions& opts, std::string& error) {
 void Renderer::Impl::Shutdown() {
   VkDevice dev = device.device();
   if (!dev) return;
+  AstcShutdown();   // S115 ASTCDEVCHECK: first: the encode pool stops (no worker stages a level while the uploads are torn down below)
   vkDeviceWaitIdle(dev);
   for (FrameSlot& s : slots) CollectGpuTime(s);  // lane 269: the last frames
   LogGpuWindow("last window");
@@ -252,7 +253,7 @@ void Renderer::Impl::Shutdown() {
     for (const BufferUpload& upload : batch.buffers) vkDestroyBuffer(dev, upload.staging, nullptr);
   }
   YuvShutdown();   // S112 MOVIEYUV
-  BcAstcShutdown();   // S112 BCASTCGPU
+
   ComputeShutdown(dev);   // S112 RCOMPUTE
   vkDestroyBuffer(dev, ring, nullptr);
   vkDestroyPipelineCache(dev, pipeline_cache, nullptr);
@@ -329,10 +330,9 @@ std::unique_ptr<Renderer> Renderer::Create(const RendererOptions& options, std::
   renderer->impl_->overlay_program = renderer->AddProgram(overlay);
   renderer->impl_->self = renderer.get();  // S10b
   if (renderer->impl_->device.caps().compute) renderer->impl_->YuvInit();   // S112 MOVIEYUV review: the movie conversion's program at startup, not at the first tron's frame
-  if (renderer->impl_->bc_astc && !renderer->impl_->BcAstcInit()) {   // S112 BCASTCGPU: the transcode's program and tables at startup; without them BC1-BC3 decode to RGBA8 (no CPU encode)
-    renderer->impl_->bc_astc = false;
-    Log("[rdr][bc_astc] the GPU transcode could not be made (compute program or tables): BC1-BC3 textures decode to RGBA8 on the CPU instead");
-  }
+  // S115 ASTCDEVCHECK: on a device that samples ASTC 4x4 (any image CreateImage makes ASTC from BC needs it), the encode pool, the ASTC cache and the device's decode check (one
+  // [rdr][astc-selfcheck] line), before any texture. A phone that also samples BC runs the check too (a few ms): its line says what that device's decode does.
+  if (renderer->impl_->bc_astc) renderer->impl_->AstcInit();
   ProgramDesc dlss_motion;  // S10b: DLSS's motion vectors
   dlss_motion.name = "rdr_dlss_motion";
   dlss_motion.vertex_spirv = kSpv_rdr_fullscreen_vert;
@@ -363,6 +363,7 @@ std::unique_ptr<Renderer> Renderer::Create(const RendererOptions& options, std::
   const uint32_t white = 0xFFFFFFFFu;
   renderer->SetOverlayTexture(0, 1, 1, reinterpret_cast<const uint8_t*>(&white));
   renderer->impl_->present_layout = renderer->AddVertexLayout(VertexLayoutDesc{});
+  renderer->impl_->StoreBootSave();   // S115 PIPESAVE: the pipelines Create made are saved now (on the store's worker), not 30 s into play
   return renderer;
 }
 
@@ -439,8 +440,8 @@ ImageId Renderer::CreateImage(const ImageDesc& desc) {
     const VkFormat native = ToVk(desc.format, im.device.caps());
     if (im.bc_mode == 2 || !im.device.FormatHas(native, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
       entry.decode_from = desc.format;
-      // S112 BCASTC: BC1 / BC2 / BC3 in ASTC 4x4 where the device samples it (8 bits a texel), transcoded on the GPU (S112 BCASTCGPU, bc_astc_gpu.inc). RGBA8 only on a device with
-      // neither BC nor ASTC, or no compute queue (no family in docs\research\gpu_matrix_s93.md: the PC's pretend phone, and bc_decode 2 on a PC); BC4 / BC5 stay R8 / RG8.
+      // S112 BCASTC: BC1 / BC2 / BC3 in ASTC 4x4 where the device samples it (8 bits a texel), made by bc_astc.h on the encode pool (S115 ASTCDEVCHECK, astc_encode.inc). RGBA8
+      // only on a device with neither BC nor ASTC (no family in docs\research\gpu_matrix_s93.md: the PC's pretend phone, and bc_decode 2 on a PC); BC4 / BC5 stay R8 / RG8.
       const bool astc = im.bc_astc && bc::astc::Convertible(desc.format);
       entry.desc.format = astc ? Format::ASTC_4x4 : bc::Substitute(desc.format);
       im.bc_images.fetch_add(1, std::memory_order_relaxed);
@@ -529,16 +530,26 @@ void Renderer::UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const vo
   Format decode_from = Format::Undefined;
   uint32_t dec_w = 0, dec_h = 0;
   size_t src_bytes = bytes;
-  bool to_astc = false;   // S112 BCASTC: the image was made in ASTC 4x4. S112 BCASTCGPU: the level is staged as the game's BC blocks and transcoded on the GPU (bc_astc_gpu.inc RecordBcAstc)
-  uint32_t bc_have = 0;   // S112 BCASTCGPU: the whole BC blocks the source holds (fewer than the level's: the rest become transparent black, as the CPU encoder made them)
-  if (image != kNoImage && im.images[image].decode_from != Format::Undefined) {
+  bool to_astc = false;   // S112 BCASTC: the image was made in ASTC 4x4
+  std::vector<uint8_t> astc_level;   // S115 ASTCDEVCHECK: its ASTC blocks (astc_encode.inc AstcLevel: the cache's, a small level's own encode, or each block's mean colour while the pool encodes it)
+  // S115 ASTCDEVCHECK review: a miss's job goes to the encode pool only once this call has pushed its preview (the destructor runs at every return, after the push's lock
+  // below is let go), so the pool's real level is always staged AFTER the preview, never under it.
+  struct AstcStartAfter {
+    Impl& im;
+    std::shared_ptr<Impl::AstcJob> job;
+    ~AstcStartAfter() {
+      if (job) im.AstcStart(std::move(job));
+    }
+  } astc_start{im, nullptr};
+  // S115 ASTCDEVCHECK: the encode pool's own call (astc_cache::t_level_serial, AstcFinish) brings the level's ASTC blocks already: a plain upload.
+  if (image != kNoImage && im.images[image].decode_from != Format::Undefined && astc_cache::t_level_serial == 0) {
     const ImageEntry& e = im.images[image];
     decode_from = e.decode_from;
     dec_w = std::max(1u, uint32_t(e.desc.width) >> mip), dec_h = std::max(1u, uint32_t(e.desc.height) >> mip);
     to_astc = e.desc.format == Format::ASTC_4x4;
-    if (to_astc) {   // the blocks as they are (at least one block's room: a staging buffer is never empty)
-      bc_have = uint32_t(std::min(src_bytes, bc::EncodedBytes(decode_from, dec_w, dec_h)) / bc::BlockBytes(decode_from));
-      bytes = std::max<size_t>(16, size_t(bc_have) * bc::BlockBytes(decode_from));
+    if (to_astc) {
+      astc_start.job = im.AstcLevel(image, mip, layer, decode_from, static_cast<const uint8_t*>(data), src_bytes, dec_w, dec_h, astc_level);
+      bytes = astc_level.size();
     } else {
       bytes = bc::DecodedBytes(decode_from, dec_w, dec_h);
     }
@@ -610,17 +621,16 @@ void Renderer::UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const vo
     uint8_t* const staged = static_cast<uint8_t*>(upload.memory.mapped);
     const size_t level_bytes = to_astc ? bc::astc::ConvertedBytes(dec_w, dec_h) : bytes;   // what lands in the image
     bool complete = true;
-    if (to_astc) {   // S112 BCASTCGPU: no per-block work here: ApplyUploads' RecordBcAstc transcodes the staged blocks on the GPU before the level's copy
-      if (bc_have) std::memcpy(staged, data, size_t(bc_have) * bc::BlockBytes(decode_from));
-      upload.bc_from = decode_from, upload.bc_blocks = uint32_t(level_bytes / 16), upload.bc_have = bc_have;
-      complete = bc_have >= upload.bc_blocks;
+    if (to_astc) {   // S115 ASTCDEVCHECK: the blocks AstcLevel made (no encode here)
+      std::memcpy(staged, astc_level.data(), astc_level.size());
+      complete = src_bytes >= bc::EncodedBytes(decode_from, dec_w, dec_h);
     } else {
       complete = bc::Decode(decode_from, static_cast<const uint8_t*>(data), src_bytes, dec_w, dec_h, staged);
     }
     if (!complete)
       Problem("bc_decode_short", "format %d level %u: %zu bytes of %zu", int(decode_from), mip, src_bytes, bc::EncodedBytes(decode_from, dec_w, dec_h));
     if (im.bc_decoded_levels.fetch_add(1, std::memory_order_relaxed) == 0) {
-      if (to_astc) Log("[rdr] bc: the first block-compressed level staged for the GPU transcode to ASTC 4x4 (%ux%u, format %d)", dec_w, dec_h, int(decode_from));
+      if (to_astc) Log("[rdr] bc: the first block-compressed level made ASTC 4x4 by bc_astc.h (%ux%u, format %d; the ASTC cache, else the encode pool)", dec_w, dec_h, int(decode_from));
       else Log("[rdr] bc: the first block-compressed level decoded on the CPU (%ux%u, format %d)", dec_w, dec_h, int(decode_from));
     }
     im.bc_decoded_bytes.fetch_add(level_bytes, std::memory_order_relaxed);
@@ -629,6 +639,25 @@ void Renderer::UpdateImage(ImageId image, uint32_t mip, uint32_t layer, const vo
     std::memcpy(upload.memory.mapped, data, bytes);
   }
   im.staged_bytes.fetch_add(needs.size, std::memory_order_relaxed);
+  // S115 ASTCDEVCHECK review: the encode pool's level goes in only while it is still its level's newest, decided WITH the push under astc_mu (AstcClaim): a newer
+  // UpdateImage of the level (AstcLevel drops the entry under astc_mu before that call stages) or a DestroyImage (AstcForget) either comes first, and this one is
+  // dropped, or pushes after it, and the newer data lands last. Lock order: astc_mu, then upload_mutex (nothing takes them the other way).
+  std::unique_lock<std::mutex> astc_lock;
+  if (astc_cache::t_level_serial != 0) {
+    astc_lock = std::unique_lock<std::mutex>(im.astc_mu);
+    if (!im.AstcClaim(image, mip, layer, astc_cache::t_level_serial)) {
+      astc_lock.unlock();
+      const bool kept = upload.pool_class && im.staging_pool.Give(upload.pool_class, Impl::PooledStaging{upload.staging, upload.memory});
+      if (!kept) {
+        vkDestroyBuffer(dev, upload.staging, nullptr);
+        im.allocator.Free(upload.memory);
+      }
+      im.staged_bytes.fetch_sub(needs.size, std::memory_order_relaxed);
+      im.staging_drained.notify_all();
+      astc_cache::g_superseded.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
+  }
   std::lock_guard<std::mutex> lock(im.upload_mutex);
   im.image_uploads.push_back(upload);
 }

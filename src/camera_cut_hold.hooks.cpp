@@ -2,10 +2,12 @@
 // Hooks of camera_cut_hold.h are written here, not in the header; after the move this file is ordinary source (edit it by hand).
 #include "camera_cut_hold.h"
 
-//@ hook_units: mark replaces=1 wrap=0 lines=49
+//@ hook_units: mark replaces=1 wrap=0 lines=51
 REX_HOOK_RAW(sub_825B69E0) {
   namespace cc = wwe2k14::camera_cut;
-  const bool lever = wwe2k14::g_lever_scene.load(std::memory_order_relaxed);
+  // S115 ENTRSYNC review: g_lever_began, not g_lever_scene: a scene the rate rule moved to the game's 30 steps its camera time by 2 from the parity it
+  // reached at 60, so on an odd one every cut's halfway frame would show (lever_scene.h).
+  const bool lever = wwe2k14::g_lever_began.load(std::memory_order_relaxed);
   const uint32_t gw = wwe2k14::step_rate::g_game_word.load(std::memory_order_relaxed);
   const int32_t hz = wwe2k14::step_rate::g_applied_hz.load(std::memory_order_relaxed);
   if (!REXCVAR_GET(wwe2k14_fix_camera_cut) || !cc::GameShowsEvenFramesOnly(lever, gw, hz)) {

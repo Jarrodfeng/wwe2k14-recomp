@@ -17,6 +17,7 @@
 #include "load_turbo.h"  // --wwe2k14_load_turbo / _boot / _menu (Session 12, default off)
 #include "music_picker.h"  // lane 291: the USER PLAYLIST song picker closes when the game leaves its sequence
 #include "perf_report.h"  // --wwe2k14_perf_report (Session 20 item 9, default off)
+#include "audio_health.h"  // S115 C65STALL: the audio health line, the audio threads' priority (Android)
 #include "replay.h"  // replay::g_replay (Session 16; S101 lane31: the hold after the swap)
 #include "sampling_profiler.h"  // ProfilerOnSwap
 #include "step_rate.h"  // --wwe2k14_step_hz (Session 19 item 10, default off)
@@ -77,9 +78,12 @@ void VdSwapOverride(mapped_void buffer_ptr, mapped_void fetch_ptr, mapped_void u
   victory_theme::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0));  // no-op unless a manager theme of ours plays (S112 VICTORYMGR)
   ultrawide::OnFrame(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0), g_guest_frame);  // no-op at 16:9
   perf_report::OnFrame();  // no-op unless --wwe2k14_perf_report (after step_rate: its scene flags)
+  audio_health::OnSwap();  // S115 C65STALL: the 10 s audio line (silence inserted, picture drift); Android: the audio threads at audio priority
   ProfilerOnSwap();
+  const uint64_t vdswap_t0 = frame_split::NowNs();   // S115 C65STALL: VdSwap_entry's share of the hooks' time, named in the slow-frame line
   rex::kernel::xboxkrnl::VdSwap_entry(buffer_ptr, fetch_ptr, unk2, unk3, unk4, frontbuffer_ptr,
                                       texture_format_ptr, color_space_ptr, width, height);
+  frame_split::t_waits.hooks_vdswap += frame_split::NowNs() - vdswap_t0;
   // Session 87 stage 2 (2b): the swap's words VdSwap_entry just formed, queued for the no-ring consumer (no-op unless attached).
   wwe2k14::d3d_noring::AfterVdSwap(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(0), buffer_ptr.guest_address());
   replay::g_replay.HoldPoint(g_guest_frame);  // S101 lane31: --wwe2k14_replay_hold, after frame F is hashed and presented

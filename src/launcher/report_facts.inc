@@ -22,6 +22,7 @@ build | [host][boot-diag 1] | boot picture check 1 | src/renderer/present_probe.
 build | [host][boot-diag 2] | boot picture check 2 | src/renderer/present_probe.h
 build | [host][present-safe] | present band-aid switched this run | src/renderer_host/boot_probe.h
 build | [wwe2k14][present-safe] BAND-AID on: | present band-aid on at start | src/present_safe.h
+build | [rdr][astc-selfcheck] | ASTC decode check | src/renderer/bc_astc_selfcheck.h
 renderer | [wwe2k14] built with WWE2K14_KEEP_STREAM=OFF | stream-free build: our scene host draws every frame | src/app/app_pre_setup.cpp
 renderer | [rdr][live] owner mode: the old path draws nothing | owner mode: the old path draws nothing | src/app/app_post_setup.cpp
 mod | wwe2k14_mods | mods folder | src/mods.h

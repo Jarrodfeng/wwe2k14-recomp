@@ -43,6 +43,9 @@ inline thread_local ThreadSums t_sums;
 struct WaitTotals {
   uint64_t fence = 0, barrier = 0, hooks = 0, fence_start = 0, barrier_start = 0;
   uint64_t taken_fence = 0, taken_barrier = 0, taken_hooks = 0;  // the totals at this thread's last TakeWaits
+  // S115 C65STALL (phone report 006: a menu frame with 104.5 ms in our hooks): two named parts of `hooks`, the hook of sub_82CB37C0 (frame_tick's present: the scene's EndFrame) and
+  // VdSwap_entry; the rest of `hooks` is VdSwapOverride's per-frame features.
+  uint64_t hooks_present = 0, hooks_vdswap = 0, taken_hooks_present = 0, taken_hooks_vdswap = 0;
 };
 inline thread_local WaitTotals t_waits;
 
@@ -50,12 +53,15 @@ inline thread_local WaitTotals t_waits;
 // thread's totals against another's (S112 ENDFREEZE review: a FrameStats member snapshot would wrap around when the swapping thread changes).
 struct WaitsMs {
   double barrier = 0, fence = 0, hooks = 0;
+  double hooks_present = 0, hooks_vdswap = 0;  // S115 C65STALL: parts of hooks
 };
 inline WaitsMs TakeWaits() {
   WaitTotals& w = t_waits;
   WaitsMs r;
   r.barrier = double(w.barrier - w.taken_barrier) / 1e6, r.fence = double(w.fence - w.taken_fence) / 1e6, r.hooks = double(w.hooks - w.taken_hooks) / 1e6;
+  r.hooks_present = double(w.hooks_present - w.taken_hooks_present) / 1e6, r.hooks_vdswap = double(w.hooks_vdswap - w.taken_hooks_vdswap) / 1e6;
   w.taken_barrier = w.barrier, w.taken_fence = w.fence, w.taken_hooks = w.hooks;
+  w.taken_hooks_present = w.hooks_present, w.taken_hooks_vdswap = w.hooks_vdswap;
   return r;
 }
 

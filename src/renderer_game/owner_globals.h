@@ -11,6 +11,7 @@ namespace wwe2k14::rdr_reader {
 inline std::string g_crowd_game_root;
 inline std::string g_caw_cache_root;   // lane 153: set from runtime()->cache_root() / caw in wwe2k14_app.h (beside the shader list import)
 inline std::string g_pipeline_store_root;  // lane 276: runtime()->cache_root() / renderer_pipelines, set in wwe2k14_app.h; used only with --wwe2k14_rdr_pipeline_store
+inline std::string g_astc_cache_root;     // S115 ASTCDEVCHECK: runtime()->cache_root() / renderer_astc, set in wwe2k14_app.h: the player's ASTC cache (RendererOptions::astc_cache_dir)
 inline std::string g_ui_index_root;       // S103 PN4F (B4): runtime()->cache_root() / ui_index, set in wwe2k14_app.h: the stream-free host's picture file index (paths and hashes only) is cached here
 
 inline void* g_owner_window = nullptr;   // stage B: the game window's native handle (HWND / ANativeWindow*), set by the app in OnPostSetup

@@ -35,6 +35,8 @@
 #include "host_core.h"
 #include "black_spans.h"   // S111 BLACKFRAME: the runs of black frames, with the branch and the input (one line per run)
 #include "boot_probe.h"    // S114 MALIDIAG: the boot picture check and its band-aid (std + renderer.h only)
+#include "host_split.h"    // S115 MATCHSPLIT: the frame split's rung, decision and census (std + api.h only)
+#include "../renderer_adapter/stage_split.h"   // S115 MATCHSPLIT: RecordStage, the render stage (std + renderer headers only)
 #include "scene_rules.h"   // S103 RBC fix2: the scene read-back rules (freshness, shot priority, retries)
 #include "host_planes.h"
 #include "portrait_mailbox.h"   // S103 CPB
@@ -92,6 +94,9 @@ struct HostOptions {
   // S114 MALIDIAG (boot_probe.h): where the boot picture check writes the next launch's present-safe flag ("" = never: the PC, the rigs), and whether this run started with it (src\present_safe.h).
   std::string present_safe_path;
   bool present_safe_active = false;
+  // S115 MATCHSPLIT (host_split.h): the render stage (rdr_record renders frame N while the host builds N+1) when the device has the rung. The game reads the switch
+  // wwe2k14_rdr_host_split every frame (rdr_switches.h); this is the value before the switch table is live and the rigs' value (default off: every rig keeps the one-thread frame).
+  bool host_split = false;
 };
 
 // S103 CHS C6 (review fix 5): why present_direct is not active although it was asked for ("" = active, or not asked for). One rule, read by the frame code, the [start] line and the census line.
@@ -134,6 +139,9 @@ struct TestSeam {
   // position a (b = its batches). Planted fault flat_parts_first: the group is drawn BEFORE the run of rows that ends at its position is flushed (the order twin).
   std::function<void(char step, size_t a, size_t b)> flat_trace;
   bool flat_parts_first = false;
+  // S115 MATCHSPLIT rig (tools\scene\host_split_rig.py): every frame handed over ('H', rdr_host) and every frame rendered ('R', rdr_record or rdr_host) by host_split::FrameHash,
+  // with its tick. Called from two threads: the rig locks.
+  std::function<void(char where, uint64_t hash, uint64_t tick)> frame_hash;
 };
 
 // The plane images' sink (movie_planes.h PlaneImages): one 8-bit channel images in the renderer.
@@ -174,6 +182,12 @@ class SceneHost {
   Reason LastReason() const { return Reason(last_reason_.load(std::memory_order_acquire)); }
   std::string LastWhy() const;
   rdr::Renderer* renderer() { return renderer_.get(); }
+  // S115 MATCHSPLIT (rig only; call while the host is idle): the split census and the record stage's line for the window since the last call.
+  std::string SplitLines() {
+    std::string s = split_census_.Line();
+    if (stage_ && stage_->started()) s += "\n" + stage_->Line();
+    return s;
+  }
 
   // S103 lane SHOT (src\shown_frame.h): the picture the host last presented, as RGBA8 (F through the display table: what the player sees, at F's size), for the screenshot command, photo mode, clips.
   // Any thread, any number at once. ON REQUEST ONLY and WITHOUT A DRAIN (review F1): a request bumps a sequence number; the host thread queues ONE Renderer::QueueReadback of F into the command buffer of the
@@ -226,6 +240,8 @@ class SceneHost {
 
  private:
   void Handle(Msg& m);
+  int SplitWhy(uint64_t j);   // S115 MATCHSPLIT: host_split::kSplit or the reason this frame stays on rdr_host (the stage is drained then)
+  bool LateSync() const;      // S115 MATCHSPLIT: something asked for the renderer while a split frame was built
   void PollQuit();         // host thread: the quit flush's request flag
   void LogFinal();         // the exit lines, once
   void LogDirect() const;  // S103 CHS C6: the present_direct census line
@@ -270,6 +286,10 @@ class SceneHost {
   HostCore<Rec> core_;
   TestSeam seam_;
   rdr::FrameBuilder builder_;
+  // S115 MATCHSPLIT (host_split.h): the render stage (made at Start when the device has the rung; destroyed before the builder and the renderer; Stop stops it first)
+  std::unique_ptr<rdr_adapter::stage_split::RecordStage> stage_;
+  int split_rung_ = 0;
+  host_split::Census split_census_;   // host thread
   // render-thread state
   State st_;
   rdr::ImageId f_ = rdr::kNoImage;      // the final image F

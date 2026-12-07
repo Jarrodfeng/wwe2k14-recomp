@@ -18,7 +18,7 @@ if r.returncode != 0:
     ok = False
 for plant, named in (('release_early', 'gate.held_behind_flip'), ('flip_never_cleared', 'gate.released_by_vblank'), ('flip_never_cleared', 'waitword.ticks_vblank'),
                      ('missed_vblank', 'vblank.count_over_second'), ('wait_no_tick', 'waitword.ticks_vblank'), ('fixed_ignored', 'scene.fixed_value_reported'),
-                     ('regrid_every_vblank', 'vblank.count_over_second')):
+                     ('regrid_every_vblank', 'vblank.count_over_second'), ('poll_wait', 'waitword.sleeps_to_vblank')):
     p = subprocess.run([str(exe), 'plant', plant], capture_output=True, text=True, timeout=120)
     failed = [l for l in p.stdout.splitlines() if l.startswith('FAIL ') and named in l]
     caught = p.returncode == 1 and bool(failed)

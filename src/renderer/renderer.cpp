@@ -25,11 +25,15 @@ static census_flush::Site g_cf_half, g_cf_fetch, g_cf_lean, g_cf_barrier, g_cf_o
 #include "shaders/spv/rdr_half_depth_frag.h"  // S102 C4
 #include "shaders/spv/rdr_half_composite_frag.h"  // S102 C4
 #include <mutex>
+#include <shared_mutex>  // S115 PIPESAVE review: Impl::pipeline_cache_mutex
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
-#include "bc_astc.h"    // S112 BCASTC: BC1 / BC2 / BC3 -> ASTC 4x4 where the device samples ASTC but not BC. S112 BCASTCGPU: here only Convertible / ConvertedBytes and rdr_bc_astc.comp's tables (the encode runs on the GPU)
+#include "bc_astc.h"    // S112 BCASTC: BC1 / BC2 / BC3 -> ASTC 4x4 where the device samples ASTC but not BC (S115 ASTCDEVCHECK: on the encode pool, astc_encode.inc)
+#include "astc_cache.h"          // S115 ASTCDEVCHECK: the player's ASTC cache
+#include "bc_astc_selfcheck.h"   // S115 ASTCDEVCHECK: the device decode check's block set and comparison
+#include "encode_pool.h"         // S115 ASTCDEVCHECK: the encode pool
 #include "bc_decode.h"  // S102 U1
 #include "device.h"
 #include "dyn_state_vk.h"  // S111 DYNSTATE: draw state set per draw where the device can (the pipeline key holds the rest)
@@ -37,6 +41,7 @@ static census_flush::Site g_cf_half, g_cf_fetch, g_cf_lean, g_cf_barrier, g_cf_o
 #include "format_caps.h"
 #include "memory.h"
 #include "pipeline_store.h"
+#include "pipeline_save_rule.h"  // S115 PIPESAVE: when the store saves (StoreMaybeSave / StoreBootSave)
 #include "../perf_file_write.h"  // lane 302: NoteFileWrite
 #include "problem.h"
 #include "shaders/spv/rdr_present_frag.h"
@@ -61,7 +66,7 @@ static census_flush::Site g_cf_half, g_cf_fetch, g_cf_lean, g_cf_barrier, g_cf_o
 #include "breadcrumbs.h"  // S102 D1: the last frames' steps and the GPU marker words, dumped on a lost device
 #include "render_lean.h"  // S102 RT1: texture sets kept across frames (wwe2k14_rdr_render_lean bit 1)
 #include "shaders/spv/rdr_yuv_rgba_comp.h"  // S112 MOVIEYUV: movie planes -> RGBA on the GPU
-#include "shaders/spv/rdr_bc_astc_comp.h"  // S112 BCASTCGPU: BC1 / BC2 / BC3 blocks -> ASTC 4x4 on the GPU
+
 namespace rdr { constexpr uint8_t kBlitTag = 0xFE; }  // S102 G2: a stamp class of its own for the cap's blit (summed into output AND reported apart)
 #include "vk_api.h"
 
@@ -92,7 +97,7 @@ constexpr uint64_t kMaxStagedBytes = 256ull << 20;
 #include "renderer_parts/lifetime_buffers.inc"  // split: lifetime_buffers
 #include "renderer_parts/uploads.inc"  // split: uploads
 #include "renderer_parts/yuv_convert.inc"  // S112 MOVIEYUV: UpdateImageYuv, the movie frames' GPU conversion
-#include "renderer_parts/bc_astc_gpu.inc"  // S112 BCASTCGPU: the BC -> ASTC 4x4 transcode on the GPU (RecordBcAstc)
+#include "renderer_parts/astc_encode.inc"  // S115 ASTCDEVCHECK: BC -> ASTC 4x4 by bc_astc.h on the encode pool, the ASTC cache, the device decode check
 #include "renderer_parts/passes_pipelines.inc"  // split: passes_pipelines
 #include "renderer_parts/pipeline_store.inc"  // split: pipeline_store
 #include "renderer_parts/texture_sets_barriers.inc"  // split: texture_sets_barriers

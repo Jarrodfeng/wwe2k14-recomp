@@ -64,6 +64,19 @@ inline bool Drain(rdr::Renderer& renderer) {
   return changed || !textures.empty() || !released.empty();
 }
 
+// S115 MATCHSPLIT (host_split.h): the split frame's half of Drain. TexturesWaiting: a texture to make or free is queued (render-thread calls: the frame then runs on rdr_host, Drain).
+// TakeList: the newest list when it changed and no texture waits (rdr_record sets it right before its RenderFrame); true = taken.
+inline bool TexturesWaiting() {
+  std::lock_guard lock(g_mu);
+  return !g_textures.empty() || !g_released.empty();
+}
+inline bool TakeList(std::shared_ptr<const rdr::OverlayList>& list) {
+  std::lock_guard lock(g_mu);
+  if (!g_changed || !g_textures.empty() || !g_released.empty()) return false;   // (a list naming a texture not yet made waits for the one-thread frame that makes it)
+  list = g_next, g_changed = false;
+  return true;
+}
+
 // ---- the toast clock -----------------------------------------------------------------------------------------------------------------------------------
 // The SDK's AchievementToastDialog queues events (Push, guest threads) and shows each for 4.5 s once visible; its queue is private. The app's toast (overlay_off.h) calls Push here, which keeps
 // "busy until": each push adds one toast's time (4.5 s + 1 s margin) after the later of now and the previous end. Idle = past it.

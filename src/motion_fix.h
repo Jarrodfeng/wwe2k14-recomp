@@ -138,7 +138,9 @@ inline void MaybeLog() {
 // while --wwe2k14_step_hz rescales it. Matches run at 60 on the console too: their odd frames are the original look
 // and are never touched.
 inline bool ConsoleShowsEvenFramesOnly() {
-  if (REXCVAR_GET(wwe2k14_entrance_60fps) && step_rate::g_entrances.load(std::memory_order_relaxed)) return true;
+  // S115 ENTRSYNC: the skip took effect in THIS scene (g_lever_began), not merely the cvar: a scene the rate rule STARTED at the game's 30 is not one
+  // (its clips step 2 from 0: even frames only). A scene it MOVED to 30 mid-scene still is: its clips step 2 from the parity they reached at 60.
+  if (g_lever_began.load(std::memory_order_relaxed) && step_rate::g_entrances.load(std::memory_order_relaxed)) return true;
   if (!step_rate::g_applied_hz.load(std::memory_order_relaxed)) return false;  // no rescale: the step is the game's
   const uint32_t g = step_rate::g_game_word.load(std::memory_order_relaxed);
   return g == 30 || g == 25;

@@ -22,6 +22,10 @@
 //     partition CEM 4 at 0, the other CEM 8 through the BC colours. Any other: two planes, the BC indices as the colour weights (visible texels within
 //     1 level), a transparent texel at the point of the block's colour line nearest black.
 // Every fit evaluates the block's DISTINCT texels once each, weighted by how many texels share them (Distinct): a BC block has at most 4 colours.
+// S115 ASTCDEVCHECK (docs\research\s115\ASTCDEVCHECK.md): the ONE encoder again (the GPU copy, rdr_bc_astc.comp, is removed). Every block mode it makes is a legal
+// LDR encoding of the spec (the note's item 0, table by mode). It runs off the render thread on the renderer's encode pool, in block ranges (ConvertRange), and its
+// output is kept for good in the player's ASTC cache (astc_cache.h), keyed by kOutputVersion below. Made faster with the same output bytes (Refine / TotalError from
+// per-level sums, ChooseWeights' values once per level, whole-word bit puts): ~1.7x on the player's arena and wrestler textures.
 // Std only (the unit includes this file, bc_decode.h and api.h only).
 #pragma once
 #include <cstddef>
@@ -34,6 +38,13 @@
 namespace rdr::bc::astc {
 
 inline bool Convertible(Format f) { return f == Format::BC1 || f == Format::BC2 || f == Format::BC3; }
+
+// S115 ASTCDEVCHECK: the encoder's OUTPUT version, the ASTC cache's key (astc_cache.h: a player's cached levels stay valid across app updates while it stands).
+// Bumped ONLY when this file's output bytes change, and then together with kOutputGolden: tools\bc\astc_cache_unit.cpp encodes bc_astc_selfcheck.h MakeSet and
+// fails while the FNV-64 of its blocks differs from kOutputGolden, so an output change cannot land without the bump, and a speed-up that keeps the bytes keeps
+// every player's cache.
+inline constexpr uint32_t kOutputVersion = 1;
+inline constexpr uint64_t kOutputGolden = 0xc2a8da7cb41d3184ull;   // the original S112 encoder's output too (the S115 speed-up kept every byte)
 inline size_t ConvertedBytes(uint32_t w, uint32_t h) { return size_t((w + 3) / 4) * ((h + 3) / 4) * 16; }
 
 namespace detail {
@@ -171,14 +182,35 @@ inline const IseTables& Ise() {
   return tables;
 }
 
+// S115 ASTCDEVCHECK: whole-word puts (the same bits as the old bit-by-bit loop: the low n bits of value ORed in at pos; n <= 32, pos + n <= 128).
 struct Bits128 {
   uint64_t w[2] = {0, 0};
   void Put(int pos, uint32_t value, int n) {
-    for (int i = 0; i < n; ++i)
-      if ((value >> i) & 1) w[(pos + i) >> 6] |= uint64_t(1) << ((pos + i) & 63);
+    if (n <= 0) return;
+    const uint64_t v = uint64_t(value) & ((uint64_t(1) << n) - 1);
+    const int at = pos & 63, word = pos >> 6;
+    w[word] |= v << at;
+    if (at + n > 64) w[word + 1] |= v >> (64 - at);
   }
   int Get(int pos) const { return int((w[pos >> 6] >> (pos & 63)) & 1); }
+  // The first `n` bits of `src` ORed in from bit `pos` (pos + n <= 128).
+  void PutBits(int pos, const Bits128& src, int n) {
+    uint64_t lo = src.w[0], hi = src.w[1];
+    if (n < 64) lo &= (uint64_t(1) << n) - 1, hi = 0;
+    else if (n < 128) hi &= (uint64_t(1) << (n - 64)) - 1;
+    if (pos >= 64) w[1] |= lo << (pos - 64);
+    else if (pos > 0) w[0] |= lo << pos, w[1] |= (hi << pos) | (lo >> (64 - pos));
+    else w[0] |= lo, w[1] |= hi;
+  }
 };
+inline uint64_t Reverse64(uint64_t v) {
+  v = ((v >> 1) & 0x5555555555555555ull) | ((v & 0x5555555555555555ull) << 1);
+  v = ((v >> 2) & 0x3333333333333333ull) | ((v & 0x3333333333333333ull) << 2);
+  v = ((v >> 4) & 0x0F0F0F0F0F0F0F0Full) | ((v & 0x0F0F0F0F0F0F0F0Full) << 4);
+  v = ((v >> 8) & 0x00FF00FF00FF00FFull) | ((v & 0x00FF00FF00FF00FFull) << 8);
+  v = ((v >> 16) & 0x0000FFFF0000FFFFull) | ((v & 0x0000FFFF0000FFFFull) << 16);
+  return (v >> 32) | (v << 32);
+}
 
 // `n` encoded values of range `r` as an integer sequence, written from bit `pos` of `out` upward; returns the bits written. The last trit / quint
 // block is cut to the sequence's length (its padding values are 0, so the cut bits are 0).
@@ -208,8 +240,7 @@ inline int PutSequence(Bits128& out, int pos, Range r, const uint8_t* v, int n) 
   } else {
     for (int i = 0; i < n; ++i) put(v[i], r.bits);
   }
-  for (int i = 0; i < total; ++i)
-    if (tmp.Get(i)) out.Put(pos + i, 1, 1);
+  out.PutBits(pos, tmp, total);
   return total;
 }
 
@@ -279,29 +310,72 @@ inline int64_t ChannelError(const Fit& f, const Texels& t, int c, int lo_rank, i
   return minimax ? (most << 40) + sum : sum;
 }
 
-// Each texel's weight level per plane: the level nearest its target over the plane's channels (every channel counts here).
+// Each texel's weight level per plane: the level nearest its target over the plane's channels (every channel counts here). S115 ASTCDEVCHECK: each level's decoded value
+// per channel is made once (levels x 4), not once per texel; the sums and the choice are the same integers as before.
 inline void ChooseWeights(Fit& f, const Texels& t) {
   const EndpointTable& e = Endpoints(f.er);
   const int levels = Levels(f.wr);
-  for (int p = 0; p <= int(f.dual); ++p)
+  int value[16][4];
+  for (int c = 0; c < 4; ++c) {
+    const int e0 = e.value[e.at_rank[f.lo[c]]], e1 = e.value[e.at_rank[f.hi[c]]];
+    for (int l = 0; l < levels; ++l) value[l][c] = Lerp16(e0, e1, f.wval[l]);
+  }
+  for (int p = 0; p <= int(f.dual); ++p) {
+    const int c0 = p ? 3 : 0, c1 = f.dual && !p ? 3 : 4;   // the plane's channels (Plane): one plane all four; two planes colour, then alpha
     for (int k = 0; k < t.n; ++k) {
+      int target[4];
+      for (int c = 0; c < 4; ++c) target[c] = t.px[k][c] * 257;
       int64_t best = -1;
       for (int l = 0; l < levels; ++l) {
         int64_t sum = 0;
-        for (int c = 0; c < 4; ++c) {
-          if (Plane(f, c) != p) continue;
-          const int64_t d = Lerp16(e.value[e.at_rank[f.lo[c]]], e.value[e.at_rank[f.hi[c]]], f.wval[l]) - t.px[k][c] * 257;
+        for (int c = c0; c < c1; ++c) {
+          const int64_t d = value[l][c] - target[c];
           sum += d * d;
         }
         if (best < 0 || sum < best) best = sum, f.lvl[p][k] = uint8_t(l);
       }
     }
+  }
 }
 
 // Each endpoint channel (the first `channels`) moves by up to one rank (both ends) where that lowers its counted error (`minimax`: the largest
 // first); the weights stay. A channel whose counted targets are all one value moves both ends together (it stays one value).
+// S115 ASTCDEVCHECK: Refine's channel error from per-level sums. The counted texels of one weight level share the decoded value L, so their squared error is
+// N L^2 - 2 L S + Q (N texels, S the sum of their targets, Q the sum of the targets squared, each times its count) and their largest error is at the level's smallest
+// or largest target: the same integers as ChannelError's texel loop (exact int64 arithmetic), for `levels` steps a candidate instead of one per distinct texel.
+struct LevelSums {
+  int levels = 0;
+  int64_t n[16] = {}, s[16] = {}, q[16] = {};
+  int lo[16] = {}, hi[16] = {};
+};
+inline void SumLevels(const Fit& f, const Texels& t, int c, LevelSums& a) {
+  const int p = Plane(f, c);
+  a.levels = Levels(f.wr);
+  for (int l = 0; l < a.levels; ++l) a.n[l] = a.s[l] = a.q[l] = 0, a.lo[l] = 1 << 30, a.hi[l] = -1;
+  for (int k = 0; k < t.n; ++k) {
+    if (!Counts(t, k, c)) continue;
+    const int l = f.lvl[p][k], v = t.px[k][c] * 257;
+    a.n[l] += t.count[k], a.s[l] += int64_t(v) * t.count[k], a.q[l] += int64_t(v) * v * t.count[k];
+    a.lo[l] = v < a.lo[l] ? v : a.lo[l], a.hi[l] = v > a.hi[l] ? v : a.hi[l];
+  }
+}
+inline int64_t LevelError(const Fit& f, const LevelSums& a, int lo_rank, int hi_rank, bool minimax) {
+  const EndpointTable& e = Endpoints(f.er);
+  const int e0 = e.value[e.at_rank[lo_rank]], e1 = e.value[e.at_rank[hi_rank]];
+  int64_t sum = 0, most = 0;
+  for (int l = 0; l < a.levels; ++l) {
+    if (!a.n[l]) continue;
+    const int64_t L = Lerp16(e0, e1, f.wval[l]);
+    sum += a.n[l] * L * L - 2 * L * a.s[l] + a.q[l];
+    const int64_t d0 = L - a.lo[l], d1 = a.hi[l] - L, d = (d0 < 0 ? -d0 : d0) > (d1 < 0 ? -d1 : d1) ? (d0 < 0 ? -d0 : d0) : (d1 < 0 ? -d1 : d1);
+    most = d > most ? d : most;
+  }
+  return minimax ? (most << 40) + sum : sum;
+}
+
 inline void Refine(Fit& f, const Texels& t, bool minimax, int channels = 4) {
   const int top = Endpoints(f.er).levels - 1;
+  LevelSums a;
   for (int c = 0; c < channels; ++c) {
     bool flat = f.lo[c] == f.hi[c];
     for (int k = 0, first = -1; flat && k < t.n; ++k) {
@@ -309,13 +383,14 @@ inline void Refine(Fit& f, const Texels& t, bool minimax, int channels = 4) {
       if (first < 0) first = t.px[k][c];
       flat = t.px[k][c] == first;
     }
+    SumLevels(f, t, c, a);
     int best_lo = f.lo[c], best_hi = f.hi[c];
-    int64_t best = ChannelError(f, t, c, best_lo, best_hi, minimax);
+    int64_t best = LevelError(f, a, best_lo, best_hi, minimax);
     for (int dl = -1; dl <= 1; ++dl)
       for (int dh = -1; dh <= 1; ++dh) {
         const int l = f.lo[c] + dl, h = f.hi[c] + dh;
         if ((!dl && !dh) || (flat && dl != dh) || l < 0 || h < 0 || l > top || h > top) continue;
-        const int64_t e = ChannelError(f, t, c, l, h, minimax);
+        const int64_t e = LevelError(f, a, l, h, minimax);
         if (e < best) best = e, best_lo = l, best_hi = h;
       }
     f.lo[c] = best_lo, f.hi[c] = best_hi;
@@ -324,7 +399,8 @@ inline void Refine(Fit& f, const Texels& t, bool minimax, int channels = 4) {
 
 inline int64_t TotalError(const Fit& f, const Texels& t) {
   int64_t sum = 0;
-  for (int c = 0; c < 4; ++c) sum += ChannelError(f, t, c, f.lo[c], f.hi[c], false);
+  LevelSums a;
+  for (int c = 0; c < 4; ++c) SumLevels(f, t, c, a), sum += LevelError(f, a, f.lo[c], f.hi[c], false);
   return sum;
 }
 
@@ -380,8 +456,7 @@ inline int PutWeights(Bits128& b, const Fit& f, const Texels& t, int plant) {
   }
   Bits128 w;
   const int wbits = PutSequence(w, 0, f.wr, wt, 16 * planes);
-  for (int i = 0; i < wbits; ++i)
-    if (w.Get(i)) b.Put(127 - i, 1, 1);
+  b.w[0] |= Reverse64(w.w[1]), b.w[1] |= Reverse64(w.w[0]);   // bit i of the sequence at bit 127 - i (the sequence's bits past wbits are 0)
   return wbits;
 }
 
@@ -576,18 +651,57 @@ inline void ConvertBlock(Format f, const uint8_t* b, uint8_t out[16], int plant)
 
 }  // namespace detail
 
-// Converts one level (width x height texels; tightly packed BC blocks in `src`, `src_bytes` long) into ASTC 4x4 blocks in `dst` (ConvertedBytes
-// long; written once, never read: it may be write-combined staging memory). A block the source lacks becomes transparent black: returns false then.
-inline bool Convert(Format f, const uint8_t* src, size_t src_bytes, uint32_t w, uint32_t h, uint8_t* dst, int plant = 0) {
-  const size_t blocks = size_t((w + 3) / 4) * ((h + 3) / 4), bs = rdr::bc::BlockBytes(f), have = src_bytes / bs;
+// S115 ASTCDEVCHECK: blocks [first, first + count) of a level (the encode pool's range); dst = the level's block `first`. A block the source lacks becomes
+// transparent black.
+inline void ConvertRange(Format f, const uint8_t* src, size_t src_bytes, size_t first, size_t count, uint8_t* dst, int plant = 0) {
+  const size_t bs = rdr::bc::BlockBytes(f), have = src_bytes / bs;
   static constexpr uint8_t kClear[4] = {0, 0, 0, 0};
-  for (size_t n = 0; n < blocks; ++n) {
+  for (size_t n = first; n < first + count; ++n) {
     uint8_t block[16];
     if (n < have) detail::ConvertBlock(f, src + n * bs, block, plant);
     else detail::EmitConstant(kClear, block);
-    std::memcpy(dst + n * 16, block, 16);
+    std::memcpy(dst + (n - first) * 16, block, 16);
   }
-  return have >= blocks;
+}
+
+// Converts one level (width x height texels; tightly packed BC blocks in `src`, `src_bytes` long) into ASTC 4x4 blocks in `dst` (ConvertedBytes
+// long; written once, never read: it may be write-combined staging memory). A block the source lacks becomes transparent black: returns false then.
+inline bool Convert(Format f, const uint8_t* src, size_t src_bytes, uint32_t w, uint32_t h, uint8_t* dst, int plant = 0) {
+  const size_t blocks = size_t((w + 3) / 4) * ((h + 3) / 4);
+  ConvertRange(f, src, src_bytes, 0, blocks, dst, plant);
+  return src_bytes / rdr::bc::BlockBytes(f) >= blocks;
+}
+
+// S115 ASTCDEVCHECK review: what a level shows while the encode pool makes it (renderer_parts\astc_encode.inc AstcLevel, a cache miss): each block as ONE colour, the
+// mean of its 16 texels as bc_decode.h decodes them (the colour weighted by alpha, so a cut-out's transparent texels do not darken its edge; alpha the plain mean), in a
+// void-extent block: the texture at a quarter of its resolution, never a hole. A block the encoder makes one colour gets the very bytes Convert gives it (the mean of
+// one value is that value). A block the source lacks: transparent black, as Convert. ~16 texel reads a block, on the caller (as the RGBA8 path's whole decode was).
+inline void PreviewRange(Format f, const uint8_t* src, size_t src_bytes, size_t first, size_t count, uint8_t* dst) {
+  const size_t bs = rdr::bc::BlockBytes(f), have = src_bytes / bs;
+  for (size_t n = first; n < first + count; ++n) {
+    uint8_t mean[4] = {0, 0, 0, 0};
+    if (n < have) {
+      const uint8_t* b = src + n * bs;
+      uint8_t px[16][4] = {};
+      bc::detail::Colour(f == Format::BC1 ? b : b + 8, f == Format::BC1, px);
+      if (f == Format::BC2) {
+        for (int p = 0; p < 16; ++p) px[p][3] = uint8_t(((b[p / 2] >> (4 * (p & 1))) & 15) * 17);
+      } else if (f == Format::BC3) {
+        uint8_t a[16];
+        bc::detail::Ramp(b, a);
+        for (int p = 0; p < 16; ++p) px[p][3] = a[p];
+      }
+      uint32_t sa = 0, sw[3] = {0, 0, 0}, s[3] = {0, 0, 0};
+      for (int p = 0; p < 16; ++p) {
+        const uint32_t a = px[p][3];
+        sa += a;
+        for (int c = 0; c < 3; ++c) sw[c] += a * px[p][c], s[c] += px[p][c];
+      }
+      for (int c = 0; c < 3; ++c) mean[c] = uint8_t(sa ? (sw[c] + sa / 2) / sa : (s[c] + 8) / 16);
+      mean[3] = uint8_t((sa + 8) / 16);
+    }
+    detail::EmitConstant(mean, dst + (n - first) * 16);
+  }
 }
 
 }  // namespace rdr::bc::astc

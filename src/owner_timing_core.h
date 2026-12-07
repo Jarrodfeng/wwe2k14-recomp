@@ -86,6 +86,20 @@ inline int64_t VblankIntervalNs(bool vsync, double video_hz, double override_hz,
   return int64_t(1.0e9 / hz);
 }
 
+// S115 C65STALL (docs\research\s115\C65STALL.md; phone report 006: Owner timing woke 774-1,900 times a second outside the load windows): one idle step
+// of WaitWord. With the vblank ours, every writer of the words WaitWord waits on runs on this same thread: the flip word is cleared only by the game's
+// vblank handler, which only Vblank() dispatches (S115 HEATWAKE), and scratch +0 by the interrupt dispatcher inside RunGuestInterrupt. So the word
+// cannot change before the next vblank deadline: the step sleeps TO that deadline, one wake a vblank, instead of 200 us at a time (a flip waiting on
+// the previous flip polled ~80 times a frame). The vblank not ours (the SDK's VSync thread clears the word), the thread stopping (no vblank comes),
+// or no deadline yet: the 200 us step as before. Capped so a far deadline (a low rate override) still re-reads the stop.
+inline constexpr int64_t kWaitPollNs = 200000;
+inline constexpr int64_t kWaitStepMaxNs = 50000000;
+inline int64_t WaitStepNs(bool vblank_ours, bool stopping, int64_t next_deadline_ns, int64_t now_ns) {
+  if (!vblank_ours || stopping || next_deadline_ns <= 0) return kWaitPollNs;
+  const int64_t d = next_deadline_ns - now_ns;
+  return d <= 0 ? 0 : (d > kWaitStepMaxNs ? kWaitStepMaxNs : d);
+}
+
 // ---- the state machine ----
 // Env (the caller's): uint32_t Ld32(addr); void St32(addr, v); void Release() (a release fence); void FullFence() (seq_cst); void RunGuestInterrupt(source, cpu, device); uint32_t Device() (the vblank's
 // registered data); void Count(Count); uint32_t VblankOwed() (vblanks due now, 0 when the vblank is not ours); void WaitBegin(at, value); bool Sleep() (one idle step;

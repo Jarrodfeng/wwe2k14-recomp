@@ -26,7 +26,7 @@ void Renderer::Impl::ApplyUploads(VkCommandBuffer cmd, FrameSlot& slot) {
   for (const auto& [image, cls] : class_work)  // S102 R21-B (hazard 3): the record thread is the only writer of a live image's class
     if (image != kNoImage && image < images.high_water()) images[image].gpu_class = cls;
   RecordYuvConvert(cmd, slot, image_work);   // S112 MOVIEYUV: the movie frames staged as planes become RGBA in the slot's output buffer (yuv_convert.inc); their copies below read it
-  RecordBcAstc(cmd, slot, image_work);   // S112 BCASTCGPU: the BC levels of ASTC 4x4 images become ASTC blocks in the slot's output buffer (bc_astc_gpu.inc); their copies below read it
+
   // Nothing is ever undefined: new images start cleared to transparent black (TEXTURES_FRAME C22, C32), unless this frame uploads every one of
   // their subresources. Block-compressed formats cannot be cleared; they always come with their upload (a file texture).
   std::unordered_map<ImageId, uint32_t> uploads_per_image;

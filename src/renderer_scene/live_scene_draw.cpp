@@ -30,6 +30,7 @@
 #include "model_load_report.h"   // S108 AL1: ReportLoadedModel / LoadCensus (the one reader of what the loader could not give)
 #include "game_load_follow.h"   // S110 ENTRBLACK round 5: the arena the game just opened is asked for now
 #include "scene_start_wait.h"   // S110 ENTRWAIT2: the game's scene start waits for these loads (PublishStartWait)
+#include "../renderer/astc_cache.h"   // S115 ASTCDEVCHECK: the ASTC levels still on the encode pool (PublishStartWait)
 #include "start_bodies.h"   // S110 ENTRBODIES: the game's characters' bodies, asked while the start is held (AskStartBodies)
 #include "rf_wrestlers.h"   // S114 RUMBLEHITCH: LastWrestlerStats().bodies_loading (DrawPortrait)
 
@@ -152,9 +153,11 @@ void LiveSceneDraw::PublishStartWait(uint64_t guest_frame, bool built, bool drew
     for (const Job& j : want_) queued = queued || !j.m.bulk;
   }
   const bool idle = crowd_in && startwait::HostIdle((built && asked_now_) || asked_bodies, loadfollow::g_game_arena.load(std::memory_order_acquire) >= 0, running, undelivered, queued);
-  last_idle_ = idle;   // S112 ENTRYWARM: WarmUpDue, PublishStartDone
-  if (built) startwait::NoteHostBuild(guest_frame, idle);
-  else startwait::NoteHostNoBuild(guest_frame, idle);
+  // S115 ASTCDEVCHECK: and no ASTC level of this load still on the encode pool (a phone without BC: a texture met for the first time ever is encoded behind the loading card)
+  const bool encoded = rdr::astc_cache::g_pending.load(std::memory_order_acquire) == 0;
+  last_idle_ = idle && encoded;   // S112 ENTRYWARM: WarmUpDue, PublishStartDone
+  if (built) startwait::NoteHostBuild(guest_frame, idle && encoded);
+  else startwait::NoteHostNoBuild(guest_frame, idle && encoded);
 }
 
 // S112 ENTRYWARM (scene_start_wait.h NoteHostDone): the host thread, at the end of a handled frame, after its RenderFrame.

@@ -88,7 +88,7 @@ int main() {
     c.t[1].start = 99;
     CHECK(Compute(p, c, 10.0, 1.0).top.empty(), "a reused tid is a new thread: no baseline this window");
   }
-  // 3. Compute + Format: the planted twin is a thread with +10 s x hz of CPU in a 10 s window: it must print 100 % and be flagged SPINNING.
+  // 3. Compute + Format: the planted twin is a thread with +10 s x hz of CPU in a 10 s window: it must print 100 % and be flagged SATURATED.
   const double hz = 100.0;
   const Snapshot a = Snap(hz, {{1, "SDLThread", 1000, 100}, {2, "idle", 50, 10}, {3, "poller", 10, 100}, {4, "leaves", 5, 5}, {6, "XThreadE67A8480", 0, 0}});
   const Snapshot b = Snap(hz, {{1, "SDLThread", 2000, 2100}, {2, "idle", 52, 14}, {3, "poller", 20, 10100}, {5, "newcomer", 900, 3}, {6, "XThreadE67A8480", 520, 12}});
@@ -129,20 +129,36 @@ int main() {
 
     std::vector<Window> spin2 = {back, back}, spin1 = {back}, once_then_idle;
     spin2[1].t = 32.2;
-    CHECK(Summarize(spin2)[0].spinning && Summarize(spin2)[0].key == "SDLThread#1", "planted twin: 100 %% twice in a row is SPINNING");
-    CHECK(!Summarize(spin1)[0].spinning, "one hot window is not");
+    CHECK(Summarize(spin2)[0].saturated && Summarize(spin2)[0].key == "SDLThread#1", "planted twin: 100 %% twice in a row is SATURATED");
+    CHECK(!Summarize(spin1)[0].saturated, "one hot window is not");
     Window idle_w = back;
     idle_w.top[0].pct = 3.0;
     once_then_idle = {back, idle_w, back};  // hot, cool, hot: never two in a row
-    CHECK(!Summarize(once_then_idle)[0].spinning, "hot / cool / hot is not SPINNING");
+    CHECK(!Summarize(once_then_idle)[0].saturated, "hot / cool / hot is not SATURATED");
     Window idle_only = back;
     for (Row& r : idle_only.top) r.pct = 2.0;
-    CHECK(!Summarize({idle_only, idle_only})[0].spinning, "an idle twin (2 %%) is not flagged");
+    CHECK(!Summarize({idle_only, idle_only})[0].saturated, "an idle twin (2 %%) is not flagged");
     const std::string sec = Section(spin2, {});
     std::printf("%s", sec.c_str());
-    CHECK(sec.find("SPINNING (game): SDLThread#1") != std::string::npos, "section names the spinner");
+    CHECK(sec.find("SATURATED (game): SDLThread#1") != std::string::npos, "section names the saturated thread");
     CHECK(sec.find("launcher: no thread lines in this log") != std::string::npos, "an empty log says so");
-    CHECK(Section({idle_only, idle_only}, {}).find("SPINNING") == std::string::npos, "no SPINNING for the idle twin");
+    CHECK(Section({idle_only, idle_only}, {}).find("SATURATED") == std::string::npos, "no SATURATED for the idle twin");
+    // S115 SPINLABEL: a CPU share is never called a spin; with no work census the line says it cannot tell; with one (rdr_host's [host][cpu]) the census stands beside it.
+    CHECK(sec.find("SPINNING") == std::string::npos, "nothing is called a spin from its CPU share alone");
+    CHECK(sec.find("real work or a busy wait") != std::string::npos, "without a work census the line says it cannot tell");
+    const std::string sec_w = Section(spin2, {}, {{"SDLThread", "build 3.47 + record 8.05 + render+present 6.37 ms a presented frame, 96 % of the wall time in that work"}});
+    std::printf("%s", sec_w.c_str());
+    CHECK(sec_w.find("SATURATED (game): SDLThread#1 at up to 100% of a core, 2 windows in a row by t=32 s, wakes up to 200/s; its own work census: build 3.47") != std::string::npos,
+          "a saturated thread with a work census shows it");
+    std::string hc;
+    double hb = -2;
+    CHECK(ParseHostCpu("12:00:01.1 [host][cpu] last 600 presented frames, per presented frame: build 3.47 ms record 8.05 ms render+present 6.37 ms; work 96 % of the window's wall time; memo calls 1.0", hc, hb) &&
+              std::abs(hb - 96.0) < 1e-9 && hc == "build 3.47 + record 8.05 + render+present 6.37 ms a presented frame, 96 % of the wall time in that work",
+          "the [host][cpu] line with its work share");
+    CHECK(ParseHostCpu("[host][cpu] last 600 presented frames, per presented frame: build 3.47 ms record 8.05 ms render+present 6.37 ms; memo calls 1.0 record reads 0.10", hc, hb) && hb < 0 &&
+              hc.find("%") == std::string::npos,
+          "an older line has no work share");
+    CHECK(!ParseHostCpu("[host] frames 600", hc, hb), "another line is not the census");
     CHECK(sec.find("most wakes: poller#3 at 1000/s") != std::string::npos, "the polled-wait thread is named");
   }
   // 5. Live: this process's own readings. A thread that only sleeps must read under 1 % (and nothing here spins).

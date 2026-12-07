@@ -287,6 +287,9 @@ int main(int argc, char** argv) {
   long long caps_mask = -1, dyn_state = -1, bc_decode = -1;   // S114 MALIDIAG (MALIBLACK's Mali arm): RendererOptions format_caps_mask / dynamic_state / bc_decode; -1 = the rig's default
   bool present_noclear = false;                              // --noclear: the present without the full-panel clear (RendererOptions::present_noclear, LOW's lever)
   std::string who_arg, step_dump;   // S115 RIGTOOLS (host_rig_who.h): --who X0,Y0,X1,Y1 / --step-dump FILE
+  int host_split_arg = 0, split_reps = 0;   // S115 MATCHSPLIT (tools\scene\host_split_rig.py): HostOptions::host_split; the timed + hashed passes after the frames
+  std::string split_plant;                  // S115 MATCHSPLIT twin: unordered
+  std::string pipeline_store;               // S115 MATCHSPLIT review (PIPESAVE under the split): RendererOptions::pipeline_store_dir (empty = off)
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -337,6 +340,10 @@ int main(int argc, char** argv) {
     else if (a == "--noclear") present_noclear = true;                                   // S114 MALIDIAG
     else if (a == "--who") who_arg = next();                                             // S115 RIGTOOLS: which draws wrote the box (tools\scene\who.py)
     else if (a == "--step-dump") step_dump = next();                                     // S115 RIGTOOLS: one JSON line per Render (tools\scene\rig_lifetime.py)
+    else if (a == "--host-split") host_split_arg = std::atoi(next().c_str());            // S115 MATCHSPLIT: 1 = the render stage (rdr_record renders frame N while the host builds N+1)
+    else if (a == "--split-plant") split_plant = next();                                 // S115 MATCHSPLIT twin: unordered = of two queued frames the stage renders the newer first
+    else if (a == "--split-reps") split_reps = std::atoi(next().c_str());                // S115 MATCHSPLIT: after the frames, the list this many times again with no read between ticks (timed, then hashed)
+    else if (a == "--pipeline-store") pipeline_store = next();                           // S115 MATCHSPLIT review: the renderer's pipeline store on (its saves run from Render: on rdr_record when the frame split)
   }
   if (tween_plant == "rawid") rdr_scene::g_own_blend_plant = 1;        // planted: the own key takes the raw Object::id (a blob offset)
   else if (tween_plant == "bakepair") rdr_scene::g_own_blend_plant = 2;  // planted: the card bake is tagged like a member
@@ -535,6 +542,9 @@ int main(int argc, char** argv) {
   ho.renderer.present_noclear = present_noclear;
   ho.game_root = game;
   ho.tween_wanted = tween;
+  ho.host_split = host_split_arg != 0;   // S115 MATCHSPLIT
+  ho.renderer.pipeline_store_dir = pipeline_store;   // S115 MATCHSPLIT review
+  if (split_plant == "unordered") rdr_adapter::stage_split::g_plant.store(rdr_adapter::stage_split::kPlantUnordered);
   host_rig_real::Real real_src;   // S103 PN4 (--real)
   real_src.plant = plant;
   if (real) {
@@ -666,6 +676,14 @@ int main(int argc, char** argv) {
       kept.valid = true;
     };
   }
+  std::mutex hash_mu;   // S115 MATCHSPLIT: the frames handed over ('H', rdr_host) and rendered ('R'), in order, while the hashed pass runs
+  std::vector<uint64_t> hashes_h, hashes_r;
+  std::atomic<bool> hash_on{false};
+  seam.frame_hash = [&hash_mu, &hashes_h, &hashes_r, &hash_on](char where, uint64_t hash, uint64_t) {
+    if (!hash_on.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> lock(hash_mu);
+    (where == 'H' ? hashes_h : hashes_r).push_back(hash);
+  };
   host.SetTestSeam(seam);
   uint64_t tot_seen = 0, tot_drawn = 0, tot_dropped[sh::kDrop2DCount] = {};
   uint64_t posted = 0, real_frames = 0, real_pend_frames = 0, real_pend_posts = 0, real_worst_posts = 0;
@@ -878,6 +896,61 @@ int main(int argc, char** argv) {
       const bool ok = host.LastSource() == want;
       std::printf("walk check frame %llu (%s): %s (source %s, wanted %s)\n", (unsigned long long)n, before ? "walked" : "no walk", ok ? "PASS" : "FAIL", sh::SourceName(host.LastSource()), sh::SourceName(want));
       if (!ok) ++bad;
+    }
+  }
+  if (split_reps > 0 && !tween) {   // S115 MATCHSPLIT: the frames again with no read between ticks (the host builds tick N+1 while the stage renders N): a timed pass, then a hashed one
+    std::vector<std::shared_ptr<const rdr_scene::SceneTables>> recs;
+    for (uint64_t n : frames) {
+      auto rec = std::make_shared<rdr_scene::SceneTables>();
+      if (LoadRecord(scene, n, *rec, err)) recs.push_back(rec);
+    }
+    std::vector<uint8_t> last_px;
+    const auto run_pass = [&](bool hashed, double& ms_a_frame) -> bool {
+      uint32_t pw = 0, ph = 0;
+      host.ReadPresent(last_px, pw, ph);   // (a drain: the pass starts from an idle host)
+      {
+        std::lock_guard<std::mutex> lock(hash_mu);
+        hashes_h.clear(), hashes_r.clear();
+      }
+      hash_on.store(hashed);
+      const uint64_t ticks = uint64_t(split_reps) * recs.size();
+      const auto t0 = std::chrono::steady_clock::now();
+      for (int r = 0; r < split_reps; ++r)
+        for (const auto& rec : recs) {
+          sh::Msg m;
+          m.guest_frame = rec->header.guest_frame;
+          m.width = w, m.height = h; m.fill_now = widen_now;
+          m.record = rec;
+          host.Post(std::move(m));
+          ++posted;
+          if (!wait_tick("the split pass")) return false;
+        }
+      host.ReadPresent(last_px, pw, ph);   // the last frame rendered (a drain)
+      ms_a_frame = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / double(ticks ? ticks : 1);
+      hash_on.store(false);
+      return true;
+    };
+    double timed = 0, hashed_ms = 0;
+    if (!run_pass(false, timed)) return 3;
+    std::printf("split timing: host_split %d, %zu records x %d, %.3f ms a frame (post to handled, the last frame's render included), source %s\n", host_split_arg, recs.size(), split_reps, timed, sh::SourceName(host.LastSource()));
+    std::printf("%s\n", host.SplitLines().c_str());
+    if (!run_pass(true, hashed_ms)) return 3;
+    long long mismatch = -1;
+    uint64_t digest = 0xcbf29ce484222325ull;
+    {
+      std::lock_guard<std::mutex> lock(hash_mu);
+      const size_t nmin = std::min(hashes_h.size(), hashes_r.size());
+      for (size_t i = 0; i < nmin && mismatch < 0; ++i)
+        if (hashes_h[i] != hashes_r[i]) mismatch = (long long)i;
+      if (mismatch < 0 && hashes_h.size() != hashes_r.size()) mismatch = (long long)nmin;
+      for (uint64_t x : hashes_r) digest = (digest ^ x) * 0x100000001b3ull;
+      std::printf("split stream: handed over %zu, rendered %zu, first difference %lld, rendered-stream digest %016llx, last picture %016llx (hashed pass %.3f ms a frame)\n", hashes_h.size(), hashes_r.size(), mismatch,
+                  (unsigned long long)digest, (unsigned long long)sh::host_split::HashBytes(0xcbf29ce484222325ull, last_px.data(), last_px.size()), hashed_ms);
+    }
+    std::printf("%s\n", host.SplitLines().c_str());
+    if (mismatch >= 0) {
+      std::printf("FAIL split.order: the frames rendered are not the frames handed over, in order (first difference at %lld)\n", mismatch);
+      ++bad;
     }
   }
   {

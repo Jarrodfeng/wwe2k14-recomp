@@ -34,3 +34,14 @@ REXCVAR_DEFINE_STRING(wwe2k14_shared_root, "", "wwe2k14",
                       "achievements, keybinds.toml and, when --cache_root is not given, the SDK's cache (shaders, pipelines). Each slot's save stays "
                       "under --user_data_root. Empty (default) = the save folder, as before. Give it on the command line (the cache is placed before "
                       "the settings file is read)");
+
+// S115 ENTRSYNC: declared by src\entrance_sync.h; defined here by hand (as ENTRWAIT2 above). On for phones (the reports), off on a PC until a PC run checks it.
+#if defined(__ANDROID__)
+#define WWE2K14_ENTRANCE_RATE_FOLLOW_DEFAULT true
+#else
+#define WWE2K14_ENTRANCE_RATE_FOLLOW_DEFAULT false
+#endif
+REXCVAR_DEFINE_BOOL(wwe2k14_entrance_rate_follow, WWE2K14_ENTRANCE_RATE_FOLLOW_DEFAULT, "wwe2k14",
+                    "S115 ENTRSYNC: an entrance at our 60 fps that falls behind its music and tron (the time the game's 30 would have absorbed passes 0.1 s) "
+                    "moves to the game's own 30 fps for the rest of the scene, and later scenes of the run start at 30. Off = the 60 fps entrance as before. "
+                    "Replay mode ignores it");

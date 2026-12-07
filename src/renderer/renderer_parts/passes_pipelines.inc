@@ -244,7 +244,12 @@ VkPipeline Renderer::Impl::BuildPipeline(const DrawState& state, uint32_t pass_c
   VkPipeline pipeline = VK_NULL_HANDLE;
   const auto create_start = std::chrono::steady_clock::now();   // lane 271: the line below says what each build cost (a scene start builds ~70 of them in a row)
   if (pipeline_delay_ms) std::this_thread::sleep_for(std::chrono::milliseconds(pipeline_delay_ms));   // test only (the release entrance check's slow-compile simulation), counted in the build time below
-  if (vkCreateGraphicsPipelines(device.device(), pipeline_cache, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
+  VkResult made;
+  {
+    std::shared_lock<std::shared_mutex> cache_hold(pipeline_cache_mutex);   // S115 PIPESAVE review: never inside the save worker's blob read (impl_state.inc pipeline_cache_mutex)
+    made = vkCreateGraphicsPipelines(device.device(), pipeline_cache, 1, &info, nullptr, &pipeline);
+  }
+  if (made != VK_SUCCESS) {
     if (building_prebuilt) Log("[rdr][pipestore] a listed pipeline was refused by the driver: program %s, class %u (dropped from the list)", program.name ? program.name : "?", pass_class);
     else Problem("pipeline_failed", "program %s, layout %u", program.name ? program.name : "?", unsigned(state.vertex_layout));
     return VK_NULL_HANDLE;

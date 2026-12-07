@@ -389,8 +389,10 @@ class Guard {
                    m.available_kb, used, budget);
       std::fflush(csv_);
     }
-    blackbox::Note("mem: anon %lld file %lld shmem %lld hwm %lld available %lld KB, vulkan %llu of %llu MB, guest frame %llu",
-                   m.anon_kb, m.file_kb, m.shmem_kb, m.hwm_kb, m.available_kb, used, budget, frame);
+    // S115 LOWMEMBOOT: the process's mapping count on every line (Linux kills an mmap / mprotect past vm.max_map_count, 65,530 on Android,
+    // with ENOMEM that reads as "out of memory"; #563 / #583 died there before any memory warning printed it). -1 where not readable.
+    blackbox::Note("mem: anon %lld file %lld shmem %lld hwm %lld available %lld KB, vulkan %llu of %llu MB, guest frame %llu, %d mappings",
+                   m.anon_kb, m.file_kb, m.shmem_kb, m.hwm_kb, m.available_kb, used, budget, frame, CountMappings());
     StderrLimit();
   }
 

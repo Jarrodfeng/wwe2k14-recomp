@@ -144,6 +144,11 @@ struct Renderer::Impl {
   VkDescriptorPool constants_pool = VK_NULL_HANDLE;
   VkDescriptorSet constants_set = VK_NULL_HANDLE;
   VkPipelineCache pipeline_cache = VK_NULL_HANDLE;
+  // S115 PIPESAVE review: the save worker reads the driver's cache (vkGetPipelineCacheData, size then copy) while builds go into it. The spec needs no lock for that (the cache is
+  // made without VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT), but a closed phone driver is not read, and a build landing between the size and the copy fails the copy
+  // (VK_INCOMPLETE: that save loses its cache). So the read holds this exclusively across both calls; every vkCreate*Pipelines on pipeline_cache holds it shared (builds on
+  // several threads stay parallel). A build waits at most one blob copy, as it did when the render thread made the copy itself.
+  std::shared_mutex pipeline_cache_mutex;
 
   // ---- S112 MOVIEYUV (yuv_convert.inc): movie frames staged as planes, one compute step each into the frame slot's output buffer (S112 RCOMPUTE2: a ComputeOp of the renderer's general
   // compute, RecordCompute; the slot's pair is tracked storage buffers from CreateBuffer). yc_state 0 untried, 1 ready, 2 failed. Render thread only (UpdateImageYuv stages on any thread). ----
@@ -156,19 +161,37 @@ struct Renderer::Impl {
   bool YuvRoom(YuvPair& pair, VkDeviceSize in_need, VkDeviceSize out_need);
   void RecordYuvConvert(VkCommandBuffer cmd, FrameSlot& slot, std::vector<ImageUpload>& work);
   void YuvShutdown();
-  // ---- S112 BCASTCGPU (bc_astc_gpu.inc): BC1 / BC2 / BC3 levels of ASTC 4x4 images transcoded on the GPU, one dispatch a frame (a round per 64 MB). bca_state 0 untried, 1 ready,
-  // 2 failed (Renderer::Create, or a test's thread before it renders). The slot pairs and the table write are the render thread's. ----
-  int bca_state = 0;
-  uint16_t bca_program = kNoComputeProgram;
-  BufferId bca_tables = kNoBuffer;
-  std::vector<uint32_t> bca_table_words;   // built once from bc_astc.h, written into bca_tables by the first RecordBcAstc, then freed
-  struct BcAstcPair { BufferId in = kNoBuffer, out = kNoBuffer; VkDeviceSize in_cap = 0, out_cap = 0; };
-  std::vector<std::vector<BcAstcPair>> bca_slots;   // per frame slot: one pair per round, kept while the slot's frames transcode; its first frame without a BC level keeps one small pair (RecordBcAstc)
-  uint64_t bca_levels = 0, bca_blocks = 0, bca_dispatches = 0;
-  bool BcAstcInit();
-  bool BcAstcRoom(BcAstcPair& pair, VkDeviceSize in_need, VkDeviceSize out_need);
-  void RecordBcAstc(VkCommandBuffer cmd, FrameSlot& slot, std::vector<ImageUpload>& work);
-  void BcAstcShutdown();
+  // ---- S115 ASTCDEVCHECK (astc_encode.inc): BC1 / BC2 / BC3 levels of ASTC 4x4 images made by bc_astc.h on the encode pool and kept in the player's ASTC cache (astc_cache.h);
+  // the device's own decode checked once at Create. astc_latest: per level with a job out (image, mip, layer), the serial of the newest; a job whose serial is not it is stale. ----
+  struct AstcJob {
+    // S115 ASTCDEVCHECK review: astc_cache::g_pending counts the jobs ALIVE: up at the miss, down when the last range's task lets go of it (its level staged or found stale)
+    // or the pool drops its queued ranges at shutdown, so the count can never stay up for a job that will not finish.
+    AstcJob() { astc_cache::g_pending.fetch_add(1, std::memory_order_acq_rel); }
+    ~AstcJob() { astc_cache::g_pending.fetch_sub(1, std::memory_order_acq_rel); }
+    ImageId image = kNoImage;
+    uint32_t mip = 0, layer = 0;
+    uint64_t serial = 0;
+    astc_cache::Key key;
+    Format format = Format::BC1;
+    uint32_t w = 0, h = 0;
+    std::vector<uint8_t> src, out;
+    std::atomic<size_t> left{0};
+  };
+  std::unique_ptr<EncodePool> astc_pool;     // made at the first level to encode (AstcStart, under astc_mu), never at boot; kept (stopped) until the Impl goes
+  std::filesystem::path astc_root;           // empty: no cache (rplay, the rigs)
+  std::atomic<bool> astc_opened{false};      // astc_cache::Open has run (the cache is written from then on)
+  std::mutex astc_mu;
+  std::unordered_map<uint64_t, uint64_t> astc_latest;   // under astc_mu
+  uint64_t astc_serial = 0;                  // under astc_mu
+  bool astc_closed = false;                  // under astc_mu: AstcShutdown has begun (no pool is made after it)
+  void AstcInit();
+  std::shared_ptr<AstcJob> AstcLevel(ImageId image, uint32_t mip, uint32_t layer, Format format, const uint8_t* src, size_t src_bytes, uint32_t w, uint32_t h, std::vector<uint8_t>& out);
+  void AstcStart(std::shared_ptr<AstcJob> job);
+  bool AstcClaim(ImageId image, uint32_t mip, uint32_t layer, uint64_t serial);
+  void AstcFinish(AstcJob& job);
+  void AstcForget(ImageId image);
+  void AstcDecodeCheck();
+  void AstcShutdown();
   // ---- S112 RCOMPUTE (compute_buffers.inc, compute_ops.h): general compute over storage buffers. cp_state 0 untried, 1 ready, 2 failed (made under cp_mutex by the first
   // CreateComputeProgram); programs are published by cp_count (release). Pools, sets and the buffers' GPU access states are the render thread's. ----
   std::mutex cp_mutex;
@@ -207,7 +230,7 @@ struct Renderer::Impl {
   bool filterable[uint32_t(Format::Count)] = {};
   uint32_t pipeline_delay_ms = 0;  // RendererOptions::pipeline_delay_ms (test only)
   uint32_t bc_mode = 1;       // S102 U1: RendererOptions::bc_decode (0 off, 1 auto: only where the device cannot sample BC, 2 force)
-  bool bc_astc = false;       // S112 BCASTC: the device samples ASTC 4x4 with linear filtering (S112 BCASTCGPU: and dispatches, and the transcode was made): a BC1 / BC2 / BC3 image it cannot sample is made in ASTC 4x4 (bc_astc_gpu.inc), else RGBA8
+  bool bc_astc = false;       // S112 BCASTC: the device samples ASTC 4x4 with linear filtering: a BC1 / BC2 / BC3 image it cannot sample is made in ASTC 4x4 (S115 ASTCDEVCHECK: by bc_astc.h on the encode pool, astc_encode.inc), else RGBA8
   std::atomic<uint64_t> bc_decoded_levels{0}, bc_images{0}, bc_decoded_bytes{0};
   std::atomic<uint64_t> bc_astc_images{0}, bc_astc_bytes{0};   // S112 BCASTC: of bc_images / bc_decoded_bytes, those made in ASTC 4x4
   std::atomic<uint64_t> frames_dropped{0};  // S103 CB1: Renderer::FramesDropped
@@ -345,7 +368,9 @@ struct Renderer::Impl {
   ProgramInfo hashing_program;                                    // the hashes StoreFindProgram just made, for StoreProgramAdded
   uint32_t store_session = 1;                                     // the session number this process stamps (the list's + 1)
   bool store_list_dirty = false, store_cache_dirty = false, building_prebuilt = false;
-  std::chrono::steady_clock::time_point store_saved_at{};
+  psave::Clock store_clock;                                       // S115 PIPESAVE: when new pipelines were built and when the last save began (pipeline_save_rule.h); render thread (and Create before it renders)
+  std::atomic<bool> store_compute_built{false};                   // S115 PIPESAVE: CreateComputeProgram made a pipeline (any thread): new driver-cache work for the next save
+  uint64_t store_disk_cache_sum = 0, store_disk_cache_bytes = 0;  // S115 PIPESAVE: the driver blob on disk (loaded, then each write; the save worker's, workers joined between saves): an unchanged blob is not rewritten
   uint64_t store_used = 0;                                        // pipelines built or first-used this session (a "substantial" session has >= 20)
   uint32_t store_slice_us = 2000;
   uint32_t store_caps_mask = 0;                                   // RendererOptions::format_caps_mask, written in the list header
@@ -376,8 +401,11 @@ struct Renderer::Impl {
   bool store_pub_dirty = true;   // render thread only: a count moved since the last StorePublish (F5)
   void StorePublish();
   bool PrebuildOne(uint32_t index);
-  void StoreSave(bool final);
+  void StoreSave(bool final, const char* why = "");
   void StoreMaybeSave();
+  void StoreNoteWork();                                           // S115 PIPESAVE: a pipeline was built: the cache is dirty and the save clock runs
+  void StoreBootSave();                                           // S115 PIPESAVE: Renderer::Create's end: the pipelines it made are saved at once (on the worker)
+  static int64_t StoreNowMs();
   void StoreSummary(const char* when);
 
   std::mutex upload_mutex;

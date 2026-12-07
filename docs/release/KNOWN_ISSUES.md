@@ -1,3 +1,7 @@
+- v0.5.4.1 phone fixes are read from your logs and my code and tested on my PC; none was seen on a phone before release: the Mali-G57 start,
+  the new texture conversion (its first run converts textures once; a soft version can show for a moment outside a loading screen), the
+  entrance cadence on slower phones, the audio priority, and matches on two CPU cores. If a match feels worse than in v0.5.4, or the game
+  still closes at start, please send a report (launcher: Report a problem): the report now shows the CPU split, the audio and the textures.
 - Save slots (new in v0.5.4): the first time you open the v0.5.4 launcher it moves your save into slot 1 (checked byte for byte, put back if
   anything differs); keep a copy of your save folder before updating all the same. Not seen yet: the phone's SAVES page and its file pickers
   on a phone, and a zip exported on PC imported on a phone (both tested outside the game). When an import gives a song or titantron a new

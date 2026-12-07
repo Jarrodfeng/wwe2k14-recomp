@@ -148,13 +148,18 @@ uint16_t Renderer::CreateComputeProgram(const uint32_t* spirv, size_t bytes) {
   ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, module, "main", nullptr};
   ci.layout = im.cp_layouts[shape];
   VkPipeline pipeline = VK_NULL_HANDLE;
-  const VkResult made = vkCreateComputePipelines(dev, im.pipeline_cache, 1, &ci, nullptr, &pipeline);
+  VkResult made;
+  {
+    std::shared_lock<std::shared_mutex> cache_hold(im.pipeline_cache_mutex);   // S115 PIPESAVE review: never inside the save worker's blob read (impl_state.inc pipeline_cache_mutex)
+    made = vkCreateComputePipelines(dev, im.pipeline_cache, 1, &ci, nullptr, &pipeline);
+  }
   vkDestroyShaderModule(dev, module, nullptr);   // (a pipeline keeps what it needs)
   if (made != VK_SUCCESS) {
     Log("[rdr][compute] no compute program: vkCreateComputePipelines returned %d", int(made));
     return kNoComputeProgram;
   }
   im.cp_pipelines[id] = pipeline;
+  im.store_compute_built.store(true, std::memory_order_release);   // S115 PIPESAVE: new driver-cache work (saved at Create's end or the next settled save; an unchanged blob is not rewritten)
   im.cp_hash[id] = hash;
   im.cp_shape[id] = uint8_t(shape);
   if (bytes % 4 == 0) im.cp_words[id].assign(spirv, spirv + bytes / 4);   // (words that are not whole are never matched again)
@@ -241,7 +246,7 @@ void Renderer::Impl::BufferAccess(BufferId id, VkPipelineStageFlags stage, VkAcc
     buffer_barriers.push_back(barrier);
     barrier_src |= src_stage, barrier_dst |= stage;
   };
-  const VkAccessFlags written = access & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);   // S112 BCASTCGPU: a copy / update into the buffer (RecordBcAstc) is a write like a shader's
+  const VkAccessFlags written = access & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);   // S112 BCASTCGPU: a copy / update into the buffer is a write like a shader's (the YUV step's staged planes)
   if (written) {
     if (e.w_access || e.r_stages) push(e.w_stage | e.r_stages, e.w_access);
     e.w_stage = stage, e.w_access = written, e.r_stages = 0, e.vis_stages = 0, e.vis_access = 0;

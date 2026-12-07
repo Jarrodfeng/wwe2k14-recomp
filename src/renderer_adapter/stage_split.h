@@ -84,10 +84,14 @@ struct Packet {
   bool overlay_changed = false;
   double bind_ms = 0;    // review F4: the bind stage's bind of this frame (case timing.csv: render_ms = bind + record)
   double record_ms = 0;  // set by the record stage before `after`: this frame's hooks + RenderFrame, ms
+  // S115 MATCHSPLIT (the scene host, renderer_host\host_split.h): work this frame carries for the thread that renders it (the boot probe's Before / After); run by the
+  // owner's before / after hooks. Empty = nothing.
+  std::function<void()> before_fn, after_fn;
 };
 
 // Test plants (rplay --stage-plant NAME only; the game never sets them).
-enum Plant : int { kPlantNone = 0, kPlantNoSeal = 1, kPlantSharedBuilder = 2, kPlantUnbounded = 3, kPlantOverlayInHook = 4 /* stage_selftest.h: the overlay texture made in the record hook */ };
+enum Plant : int { kPlantNone = 0, kPlantNoSeal = 1, kPlantSharedBuilder = 2, kPlantUnbounded = 3, kPlantOverlayInHook = 4 /* stage_selftest.h: the overlay texture made in the record hook */,
+                   kPlantUnordered = 5 /* S115 MATCHSPLIT twin (host_rig --split-plant unordered): of two queued frames the newer is rendered first */ };
 inline std::atomic<int> g_plant{0};
 // Test latch (rplay only): before recording frame k the record stage waits (up to this long) until the bind stage has submitted frame k+1, so the
 // bind's next-frame work (uploads, builder writes) really overlaps the recording: the plants above are caught deterministically, not by luck.
@@ -144,6 +148,17 @@ class RecordStage {
     std::unique_lock lock(mu_);
     room_.wait(lock, [&] { return recorded_ == submitted_ || stop_; });
     drain_ns_.fetch_add(Ns(t0), std::memory_order_relaxed);
+  }
+  // S115 MATCHSPLIT: the bind stage gives back the slot it acquired and did not submit (its frame was not handed over: nothing presented, or it ran on the bind thread
+  // after a Drain). Only the newest acquired slot, and only before its Submit.
+  void Release() {
+    {
+      std::lock_guard lock(mu_);
+      if (acquired_ == submitted_) return;
+      slots_[(acquired_ - 1) % 2].state = kFree;
+      --acquired_;
+    }
+    room_.notify_all();
   }
   void NoteFallback(int reason) {
     if (reason >= 0 && reason < kFbCount) fell_back_[reason].fetch_add(1, std::memory_order_relaxed);
@@ -226,8 +241,10 @@ class RecordStage {
           room_.notify_all();
           return;
         }
-        index = queue_.front();
-        queue_.pop_front();
+        const bool unordered = g_plant.load(std::memory_order_relaxed) == kPlantUnordered;   // S115 MATCHSPLIT twin: wait for a second frame, render it first
+        if (unordered) latch_.wait_for(lock, std::chrono::milliseconds(200), [&] { return queue_.size() >= 2 || end_; });
+        if (unordered && queue_.size() >= 2) index = queue_.back(), queue_.pop_back();
+        else index = queue_.front(), queue_.pop_front();
         k = recorded_;
         slots_[index].state = kRecording;
         if (const uint32_t latch = g_latch_us.load(std::memory_order_relaxed))   // test only (rplay): the bind of frame k+1 really overlaps this recording

@@ -248,7 +248,7 @@ struct GuestEnv {
     // names a wait that never ends: the game keeps getting vblanks then, so no det_serial stall line would)
     if (owner_det::On()) owner_det::SleepStep([this] { return Ld32(wait_at) == wait_value; });
     else if (VblankOurs() && g_hires.Available()) g_hires.Until(NowNs() + 200000, 0, false);
-    else std::this_thread::sleep_for(std::chrono::microseconds(200));
+    else std::this_thread::sleep_for(std::chrono::nanoseconds(owner_core::WaitStepNs(VblankOurs(), g_stop.load(std::memory_order_relaxed), g_t.clock.NextDeadline(), NowNs())));  // S115 C65STALL: to the next vblank, not 200 us
     if (!wait_logged && std::chrono::steady_clock::now() - wait_t0 > std::chrono::seconds(5)) {
       wait_logged = true;
       REXLOG_WARN("[owner][timing] waiting over 5 s for guest word {:08X} == {:08X} (now {:08X})", wait_at, wait_value, Ld32(wait_at));

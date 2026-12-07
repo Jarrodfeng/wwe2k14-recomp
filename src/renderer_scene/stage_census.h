@@ -25,10 +25,13 @@ inline StageCensus& StageCensusRef() {
 // One window of the census: the difference between two takes.
 struct StageWindow {
   uint64_t build_ns = 0, record_ns = 0, render_ns = 0, build_n = 0, record_n = 0, render_n = 0, memo_calls = 0, memo_builds = 0, lights_hashed = 0;
+  uint64_t t_ns = 0;   // S115 SPINLABEL: when the take was made (steady clock); 0 = never (the census' first window has no start)
 };
 inline StageWindow StageTake() {
   const StageCensus& c = StageCensusRef();
   StageWindow w;
+  // render-clock: perf - the census window's wall time (a log figure: the share of the window the three stages took), never a picture value
+  w.t_ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
   w.build_ns = c.build_ns.load(std::memory_order_relaxed), w.record_ns = c.record_ns.load(std::memory_order_relaxed), w.render_ns = c.render_ns.load(std::memory_order_relaxed);
   w.build_n = c.build_n.load(std::memory_order_relaxed), w.record_n = c.record_n.load(std::memory_order_relaxed), w.render_n = c.render_n.load(std::memory_order_relaxed);
   w.memo_calls = c.memo_calls.load(std::memory_order_relaxed), w.memo_builds = c.memo_builds.load(std::memory_order_relaxed), w.lights_hashed = c.lights_hashed.load(std::memory_order_relaxed);
@@ -38,9 +41,12 @@ inline StageWindow StageTake() {
 inline std::string StageLine(const StageWindow& now, const StageWindow& before, uint64_t presented, const char* yuv_path = "?") {
   if (!presented) return "[host][cpu] no frame presented in the window";
   const double n = double(presented), ms = 1e-6;
-  char b[400];
-  std::snprintf(b, sizeof b, "[host][cpu] last %llu presented frames, per presented frame: build %.2f ms record %.2f ms render+present %.2f ms; memo calls %.1f record reads %.2f light hashes %.2f; yuv %s",
-                (unsigned long long)presented, double(now.build_ns - before.build_ns) * ms / n, double(now.record_ns - before.record_ns) * ms / n, double(now.render_ns - before.render_ns) * ms / n,
+  char work[96] = "";   // S115 SPINLABEL: the share of the window's wall time the three stages took (the phone report puts it beside the thread's CPU share: work, not a spin)
+  if (before.t_ns && now.t_ns > before.t_ns)
+    std::snprintf(work, sizeof work, "; work %.0f %% of the window's wall time", 100.0 * double((now.build_ns - before.build_ns) + (now.record_ns - before.record_ns) + (now.render_ns - before.render_ns)) / double(now.t_ns - before.t_ns));
+  char b[480];
+  std::snprintf(b, sizeof b, "[host][cpu] last %llu presented frames, per presented frame: build %.2f ms record %.2f ms render+present %.2f ms%s; memo calls %.1f record reads %.2f light hashes %.2f; yuv %s",
+                (unsigned long long)presented, double(now.build_ns - before.build_ns) * ms / n, double(now.record_ns - before.record_ns) * ms / n, double(now.render_ns - before.render_ns) * ms / n, work,
                 double(now.memo_calls - before.memo_calls) / n, double(now.memo_builds - before.memo_builds) / n, double(now.lights_hashed - before.lights_hashed) / n, yuv_path);
   return std::string(b) + LiveScreenCensusText();   // S103 SCX: cumulative, only when it happened
 }

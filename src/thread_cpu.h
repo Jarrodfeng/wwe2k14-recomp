@@ -185,13 +185,15 @@ struct ThreadSummary {
   std::string key;  // name#tid
   double max_pct = 0, sum_pct = 0, max_wakes = -1;
   int listed = 0;
-  bool spinning = false;
-  double spin_t = 0;  // t of the second window of the first >= 90 % pair
+  // S115 MATCHSPLIT (SPINLABEL; was `spinning`): >= 90 % of a core in two windows in a row. A CPU share cannot tell real work from a busy wait: the report says so and prints the
+  // thread's own work census beside it when the log has one (Section's `work`).
+  bool saturated = false;
+  double saturated_t = 0;  // t of the second window of the first >= 90 % pair
 };
 
-constexpr double kSpinPct = 90.0;
+constexpr double kSaturatedPct = 90.0;
 
-// Per thread: highest and mean % over the windows that listed it, the highest wake rate, and SPINNING = >= 90 % of a core in two windows in a row.
+// Per thread: highest and mean % over the windows that listed it, the highest wake rate, and SATURATED = >= 90 % of a core in two windows in a row.
 inline std::vector<ThreadSummary> Summarize(const std::vector<Window>& wins) {
   std::map<std::string, ThreadSummary> by;
   std::map<std::string, bool> was_hot;  // in the previous window
@@ -203,9 +205,9 @@ inline std::vector<ThreadSummary> Summarize(const std::vector<Window>& wins) {
       s.key = key;
       s.max_pct = std::max(s.max_pct, r.pct), s.sum_pct += r.pct, ++s.listed;
       s.max_wakes = std::max(s.max_wakes, r.wakes);
-      const bool hot = r.pct >= kSpinPct;
+      const bool hot = r.pct >= kSaturatedPct;
       hot_now[key] = hot;
-      if (hot && was_hot[key] && !s.spinning) s.spinning = true, s.spin_t = w.t;
+      if (hot && was_hot[key] && !s.saturated) s.saturated = true, s.saturated_t = w.t;
     }
     was_hot = hot_now;
   }
@@ -215,8 +217,31 @@ inline std::vector<ThreadSummary> Summarize(const std::vector<Window>& wins) {
   return out;
 }
 
-// The report.txt section. `game` / `launcher` are the windows read from the game log and launcher.log (either may be empty).
-inline std::string Section(const std::vector<Window>& game, const std::vector<Window>& launcher) {
+// S115 MATCHSPLIT (SPINLABEL): the scene host's own work census, "[host][cpu] last N presented frames, per presented frame: build X ms record Y ms render+present Z ms[; work W % of
+// the window's wall time]; ..." (stage_census.h StageLine) -> "build X + record Y + render+present Z ms a presented frame[, W % of the wall time in that work]"; busy = W (-1 when the
+// line has no share: a log before SPINLABEL, or the census' first window).
+inline bool ParseHostCpu(const std::string& line, std::string& text, double& busy) {
+  const size_t at = line.find("[host][cpu] last ");
+  if (at == std::string::npos) return false;
+  const size_t p = line.find("per presented frame: build ", at);
+  if (p == std::string::npos) return false;
+  double b = 0, rc = 0, rn = 0;
+  if (std::sscanf(line.c_str() + p, "per presented frame: build %lf ms record %lf ms render+present %lf ms", &b, &rc, &rn) != 3) return false;
+  busy = -1;
+  if (const size_t w = line.find("; work ", p); w != std::string::npos) busy = std::atof(line.c_str() + w + 7);
+  char t[200];
+  std::snprintf(t, sizeof(t), "build %.2f + record %.2f + render+present %.2f ms a presented frame", b, rc, rn);
+  text = t;
+  if (busy >= 0) {
+    std::snprintf(t, sizeof(t), ", %.0f %% of the wall time in that work", busy);
+    text += t;
+  }
+  return true;
+}
+
+// The report.txt section. `game` / `launcher` are the windows read from the game log and launcher.log (either may be empty). `work`: a thread name (before the '#') -> its own
+// work census text (share_report.h: rdr_host's [host][cpu] line), printed beside a SATURATED line.
+inline std::string Section(const std::vector<Window>& game, const std::vector<Window>& launcher, const std::map<std::string, std::string>& work = {}) {
   std::string r = "\nThreads (share of one core)\n---------------------------\n";
   auto part = [&](const char* title, const std::vector<Window>& wins) {
     char buf[256];
@@ -253,10 +278,18 @@ inline std::string Section(const std::vector<Window>& game, const std::vector<Wi
       r += buf;
     }
     for (const ThreadSummary& s : sum) {
-      if (!s.spinning) continue;
-      std::snprintf(buf, sizeof(buf), "  SPINNING (%s): %s at up to %.0f%% of a core, 2 windows in a row by t=%.0f s\n", title,
-                    s.key.c_str(), s.max_pct, s.spin_t);
+      if (!s.saturated) continue;
+      std::snprintf(buf, sizeof(buf), "  SATURATED (%s): %s at up to %.0f%% of a core, 2 windows in a row by t=%.0f s", title, s.key.c_str(), s.max_pct, s.saturated_t);
       r += buf;
+      if (s.max_wakes >= 0) {
+        std::snprintf(buf, sizeof(buf), ", wakes up to %.0f/s", s.max_wakes);
+        r += buf;
+      }
+      const auto it = work.find(s.key.substr(0, s.key.rfind('#')));
+      if (it != work.end())
+        r += "; its own work census: " + it->second + " (a thread whose measured work fills its windows is busy with that work, not spinning)\n";
+      else
+        r += "; busy for whole windows: real work or a busy wait (this log has no work census of this thread; a polled wait shows many wakes at a low %)\n";
     }
   };
   part("game", game);

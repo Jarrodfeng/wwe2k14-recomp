@@ -47,6 +47,8 @@ struct Env {
   bool ours = true;
   bool in_wait = false;
   long sleeps = 0;
+  long total_sleeps = 0;       // S115 C65STALL: every idle step of every wait
+  bool deadline_step = false;  // S115 C65STALL: Sleep steps as the shipped GuestEnv::Sleep does (owner_core::WaitStepNs), not a fixed 200 us
   bool flip_pending = false;
   int vblanks = 0, dispatched_vblank = 0, scene_ends = 0;
   uint32_t last_vblank_dev = 0, last_vblank_cpu = 0, last_vblank_source = 9;
@@ -102,7 +104,13 @@ struct Env {
   }
   void WaitBegin(uint32_t, uint32_t) { in_wait = true; sleeps = 0; }
   bool Sleep() {
-    now += kStep;
+    ++total_sleeps;
+    if (deadline_step && !Plant("poll_wait")) {
+      const int64_t step = oc::WaitStepNs(ours, false, clock.NextDeadline(), now);
+      now += step > 0 ? step : 1;
+    } else {
+      now += kStep;
+    }
     if (++sleeps > 4000) {  // 0.8 s of virtual time without the word changing: a hang
       gave_up = true;
       in_wait = false;
@@ -245,6 +253,23 @@ int main(int argc, char** argv) {
     const long flips = s.env.counts[Count::Flip];
     Check(!s.env.gave_up && flips == 2, "waitword.ticks_vblank", "second flip dispatched after waiting on the first (flips " + std::to_string(flips) + ", gave up " + (s.env.gave_up ? "yes" : "no") + ")");
     Check(s.env.vblanks >= 2 && s.env.Ld32(kBlock) == 8, "waitword.fence_after_second_vblank", "vblanks " + std::to_string(s.env.vblanks) + " (>= 2), fence +0 = " + std::to_string(s.env.Ld32(kBlock)) + " (want 8)");
+  }
+
+  // ---- S115 C65STALL: a flip waiting on the previous flip's word sleeps to the vblank deadline: one wake, not one per 200 us ----
+  {
+    Sim s;
+    s.env.deadline_step = true;
+    s.At(1000000, Flip());
+    s.At(2000000, Flip());            // waits on the first flip's word, which only the vblank at 16.67 ms clears
+    s.At(3000000, Fence(8));
+    s.Run(60000000);
+    const long flips = s.env.counts[Count::Flip];
+    Check(!s.env.gave_up && flips == 2 && s.env.Ld32(kBlock) == 8 && s.env.total_sleeps <= 2, "waitword.sleeps_to_vblank",
+          "flips " + std::to_string(flips) + ", fence +0 = " + std::to_string(s.env.Ld32(kBlock)) + " (want 2 / 8), idle steps of the wait " + std::to_string(s.env.total_sleeps) +
+              " (want <= 2: the 200 us poll took ~73)");
+    Check(oc::WaitStepNs(false, false, 5000000, 0) == oc::kWaitPollNs && oc::WaitStepNs(true, true, 5000000, 0) == oc::kWaitPollNs && oc::WaitStepNs(true, false, 0, 100) == oc::kWaitPollNs &&
+              oc::WaitStepNs(true, false, 5000000, 1000000) == 4000000 && oc::WaitStepNs(true, false, 1000, 2000) == 0 && oc::WaitStepNs(true, false, 2000000000, 0) == oc::kWaitStepMaxNs,
+          "waitword.step_rules", "not ours / stopping / no deadline: 200 us; ours: to the deadline (0 when due), capped at " + std::to_string(oc::kWaitStepMaxNs / 1000000) + " ms");
   }
 
   // ---- the vblank not ours (the SDK thread ticks it): nothing is dispatched here, the gate still follows the word ----

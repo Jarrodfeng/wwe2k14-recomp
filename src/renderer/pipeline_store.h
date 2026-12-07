@@ -306,6 +306,21 @@ inline bool WriteFileAtomicWhy(const std::filesystem::path& path, const std::vec
   return true;
 }
 
+// S115 PIPESAVE review: a save killed between its temp file and the rename (the low-memory killer's SIGKILL) leaves "<name>.tmp<pid>". The load reads only the real names, so
+// such a file is never read, and with a new pid at each start it was never overwritten either: the store's start (StoreInit) removes them. A second process writing into the same
+// folder at that moment loses that one write (its rename fails, is logged, and the write is tried again at its next save). Returns the files removed.
+inline uint32_t RemoveStaleTemps(const std::filesystem::path& dir) {
+  uint32_t removed = 0;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (name.rfind("pipelines.bin.tmp", 0) != 0 && name.rfind("pipeline_cache.bin.tmp", 0) != 0) continue;
+    std::error_code rm;
+    if (std::filesystem::remove(it->path(), rm)) ++removed;
+  }
+  return removed;
+}
+
 inline bool WriteFileAtomic(const std::filesystem::path& path, const std::vector<uint8_t>& bytes) {
   std::string why;
   return WriteFileAtomicWhy(path, bytes, why);

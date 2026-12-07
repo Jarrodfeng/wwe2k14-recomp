@@ -68,5 +68,5 @@ DLC (phone) | phone | wwe2k14_dlc,wwe2k14_dlc_dir,wwe2k14_dlc_off | live | | dlc
 MODS AND MUSIC (phone) | phone | wwe2k14_mods,wwe2k14_mods_dir,wwe2k14_mods_superstars,wwe2k14_music_mix_into_game,wwe2k14_entrance_music | live | | mods.h, music_player_app.h
 PLAY THIS MATCH (phone) | phone | wwe2k14_wm30,wwe2k14_wm30_direct | live | | wm30_boot.h
 GRAPHICS DRIVER (phone) | phone | wwe2k14_android_driver,wwe2k14_android_driver_dir,wwe2k14_android_driver_trial,wwe2k14_boot_trial | live | | android_driver.h, ladder boot trial
-PHONE DEFAULTS (phone) | phone | vulkan_texture_transcode,wwe2k14_android_thermal,wwe2k14_phys_alloc_fast_fail,wwe2k14_readback_char_window_by_load | partly:vulkan_texture_transcode | | always passed, not settings; vulkan_texture_transcode has SDK-only readers (invisible)
+PHONE DEFAULTS (phone) | phone | wwe2k14_android_thermal,wwe2k14_phys_alloc_fast_fail,wwe2k14_readback_char_window_by_load | | | always passed, not settings (S115: vulkan_texture_transcode removed, a dead SDK path in the player)
 SAFE MODE step 1 (phone) | phone | gpu_plain_mode,gpu_native_pipeline_workers | known:SAFE MODE step 1 sets two SDK-only switches; step 2 (shadows off, crowd 30, 30 fps) is live | | the rung changes nothing in the stream-free build (one stream-free phone log at rung 1 settles it)

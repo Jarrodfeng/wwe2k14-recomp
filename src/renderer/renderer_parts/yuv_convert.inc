@@ -4,7 +4,7 @@
 // output buffer, and the upload's own copy then fills the image from there (copy_from / copy_offset: its barriers, batching and retirement are the plain upload's). The arithmetic is
 // the CPU reference's (src\renderer_scene\yuv_rgba.h YuvaToRgba) operation by operation, so the bytes equal it (rplay --yuv-selftest).
 // S112 RCOMPUTE2 (docs\research\s112\RCOMPUTE2.md): the step is the renderer's general compute (a ComputeOp recorded by RecordCompute, its program from CreateComputeProgram, the
-// slot's pair tracked storage buffers from CreateBuffer: BufferAccess puts every barrier, as for BCASTCGPU's transcode, bc_astc_gpu.inc). There is no other compute path.
+// slot's pair tracked storage buffers from CreateBuffer: BufferAccess puts every barrier). There is no other compute path.
 // Compute and storage buffers are core Vulkan; the frame's queue must also dispatch (Device caps().compute, true on every graphics queue we have met). Without it YuvInit fails and the
 // frames are dropped with a Problem line (the screens keep their picture): no CPU fallback path. YuvInit runs at Renderer::Create.
 

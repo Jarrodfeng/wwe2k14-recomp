@@ -16,10 +16,20 @@ Two runs, each line PASS / FAIL:
   twin.order     the planted twin (--plant 1: the weights in reversed texel order) is reported as failing by the same unit
   twin.punch     the planted twin (--plant 2: BC1 punch-through without its exact forms) fails the classes that require transparent texels
                  to decode to (0, 0, 0, 0) exactly
+  real           S115 ASTCJAG: the game-data arm (bc_astc_unit --real): the player's own font sheets (fontHD.pac) and menu art (menuHD.pac),
+                 written into the scratch folder (never committed); every block within the unit's per-block bar and no hole (a texel the BC decode
+                 makes at least half opaque decoding under 32). SKIP when the game files are not on this PC (--game DIR names them)
+  twin.real      the planted twin (--plant 1) fails the font000 group of the game-data arm
+  cache          S115 ASTCDEVCHECK: tools\\bc\\astc_cache_unit.cpp (std only): the encoder's output golden (bc_astc.h kOutputVersion / kOutputGolden), every
+                 block mode legal, the encode pool's ranges, the ASTC cache's hit / miss / damaged / short / version change / cap, the device decode
+                 check's host half; bc_astc_unit's decoder arm holds src\\renderer\\astc_decode.h to Mesa (decoder.ours, decoder.random)
+  twin.golden    the planted twin (--plant 1: the encoder's output changed without the version bump) fails the golden line
+  twin.preview   the review's twin (--plant 2: a cache miss shows transparent black until its encode lands) fails the preview line
 """
 import argparse
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -88,11 +98,59 @@ def build(root, tmp, mesa):
     return exe
 
 
+def build_cache_unit(root, tmp):
+    """S115 ASTCDEVCHECK: tools\\bc\\astc_cache_unit.cpp (std only, no Mesa)."""
+    exe = tmp / 'astc_cache_unit.exe'
+    p = subprocess.run([CLANG, '-std=c++20', '-Wall', '-Wextra', '-O2', '-D_CRT_SECURE_NO_WARNINGS', str(root / 'tools' / 'bc' / 'astc_cache_unit.cpp'), '-o', str(exe)],
+                       capture_output=True, text=True)
+    if p.returncode or p.stderr.strip():
+        print(p.stdout + p.stderr)
+        print('FAIL  the cache unit does not compile cleanly')
+        sys.exit(1)
+    return exe
+
+
+# S115 ASTCJAG: the game-data arm's sources (group, pac under pac\, leaf prefix) and its cap of blocks a group (the run stays a few seconds).
+REAL_SOURCES = (('font000', 'menu/fontHD.pac', 'p0/0/0'), ('fonts', 'menu/fontHD.pac', ''), ('menu', 'menu/menuHD.pac', ''))
+REAL_CAP = 200000
+REAL_FOURCC = {'DXT1': 1, 'DXT3': 2, 'DXT5': 3}
+
+
+def write_real(root, tmp, game):
+    """The player's own BC blocks (mip 0 of every DXT1 / DXT3 / DXT5 texture of REAL_SOURCES) as the unit's --real file in the scratch folder, or None
+    when the game files are not on this PC."""
+    game = Path(game) if game else (main_checkout(root) or root) / 'game_data' / 'extracted'
+    if not (game / 'pac' / 'menu' / 'fontHD.pac').is_file():
+        return None
+    sys.path.insert(0, str(root / 'tools' / 'ui'))
+    import ui_pacs  # noqa: E402 (the pac reader the UI lanes use: tools\ui\ui_pacs.py over tools\wm30\pac.py)
+    out, counts = tmp / 'real.bcrt', {}
+    with open(out, 'wb') as f:
+        f.write(b'BCRT')
+        for group, rel, only in REAL_SOURCES:
+            for name, leaf in ui_pacs.leaves_of(str(game / 'pac' / rel)):
+                if not name.startswith(only):
+                    continue
+                for _, lay in ui_pacs.scan_leaf(leaf):
+                    fmt = REAL_FOURCC.get(lay['fourcc'])
+                    key = '%s.%s' % (group, lay['fourcc'])
+                    if not fmt or counts.get(key, 0) >= REAL_CAP:
+                        continue
+                    bs = 8 if fmt == 1 else 16
+                    k = lay['mip0'] // bs
+                    f.write(struct.pack('<II32s', fmt, k, key.encode()))
+                    f.write(leaf[lay['data']:lay['data'] + k * bs])
+                    counts[key] = counts.get(key, 0) + k
+    print('real blocks (the player\'s files): ' + ', '.join('%s %d' % kv for kv in sorted(counts.items())))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=str(Path(__file__).resolve().parents[2]))
     ap.add_argument('--keep', action='store_true', help='keep the scratch folder (prints its path)')
     ap.add_argument('--mesa', help='the folder holding texcompress_astc.cpp (default: thirdparty\\mesa\\src\\util of the main checkout)')
+    ap.add_argument('--game', help='the extracted game files (default: game_data\\extracted of the main checkout); the game-data arm SKIPs without them')
     args = ap.parse_args()
     root = Path(args.root).resolve()
     tmp = Path(tempfile.mkdtemp(prefix='bc_astc_'))
@@ -107,6 +165,26 @@ def main():
         t = subprocess.run([str(exe), '--plant', '2'], capture_output=True, text=True, timeout=600)
         caught = t.returncode == 1 and 'FAIL  bc1.punch.one_colour' in t.stdout and 'FAIL  bc1.punch.partition' in t.stdout
         report('twin.punch', caught, 'no exact punch-through form: ' + ('reported (' + str(t.stdout.count('FAIL ')) + ' FAIL lines)' if caught else 'NOT reported: the exact bars cannot fail'))
+        cu = build_cache_unit(root, tmp)   # S115 ASTCDEVCHECK
+        r = subprocess.run([str(cu)], capture_output=True, text=True, timeout=600)
+        print(r.stdout.rstrip())
+        report('cache', r.returncode == 0 and ' 0 failed' in r.stdout, f'exit {r.returncode}, {r.stdout.count("PASS ")} PASS lines')
+        t = subprocess.run([str(cu), '--plant', '1'], capture_output=True, text=True, timeout=600)
+        caught = t.returncode == 1 and 'FAIL  golden' in t.stdout and t.stdout.count('FAIL ') == 1
+        report('twin.golden', caught, 'an output change without the version bump: ' + ('reported by the golden line alone' if caught else 'NOT reported'))
+        t = subprocess.run([str(cu), '--plant', '2'], capture_output=True, text=True, timeout=600)   # S115 ASTCDEVCHECK review
+        caught = t.returncode == 1 and 'FAIL  preview' in t.stdout and t.stdout.count('FAIL ') == 1
+        report('twin.preview', caught, 'a cache miss staged as transparent black (a hole): ' + ('reported by the preview line alone' if caught else 'NOT reported'))
+        real = write_real(root, tmp, args.game)   # S115 ASTCJAG: the game-data arm
+        if real is None:
+            print('SKIP  real: the player\'s game files are not on this PC (game_data\\extracted of the main checkout, or --game DIR)')
+        else:
+            r = subprocess.run([str(exe), '--real', str(real)], capture_output=True, text=True, timeout=600)
+            print(r.stdout.rstrip())
+            report('real', r.returncode == 0 and ' 0 failed' in r.stdout, f'exit {r.returncode}, {r.stdout.count("PASS ")} PASS lines')
+            t = subprocess.run([str(exe), '--plant', '1', '--real', str(real)], capture_output=True, text=True, timeout=600)
+            caught = t.returncode == 1 and 'FAIL  real.font000.DXT5' in t.stdout
+            report('twin.real', caught, 'the weights in reversed texel order on the font blocks: ' + ('reported' if caught else 'NOT reported: the game-data bar cannot fail'))
     finally:
         if args.keep:
             print(f'scratch kept: {tmp}')

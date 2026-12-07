@@ -20,7 +20,7 @@ $run = $First
 $hold = "$ProjectRoot\tools\input_scripts\android\s95_hold.txt"   # to the match scene, then stays (run.ps1 -Seconds ends it)
 $chamber = "$ProjectRoot\tools\input_scripts\android\s95_chamber.txt"
 $matchArgs = "--wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=56 --wwe2k14_launch_participants=139,103"
-$phoneArgs = "--wwe2k14_d3d_owned=true --vulkan_texture_transcode=true --wwe2k14_android_thermal=true --wwe2k14_phys_alloc_fast_fail=true " +
+$phoneArgs = "--wwe2k14_d3d_owned=true --wwe2k14_android_thermal=true --wwe2k14_phys_alloc_fast_fail=true " +
              "--wwe2k14_readback_char_window_by_load=true --wwe2k14_dynamic_res=true --gpu_scene_crowd_density=70 --wwe2k14_use_launcher_settings=false --gpu_scene_crowd_rank_diag=true"
 
 function Adb { & $Adb @args }

@@ -267,7 +267,7 @@ REXCVAR_DEFINE_STRING(wwe2k14_nf_vec4_mat4_inplace, WWE2K14_NF_VERIFIED_DEFAULT,
 
 //@ src/perf_mem.h | - | -
 REXCVAR_DEFINE_BOOL(wwe2k14_perf_threads, true, "wwe2k14",
-                    "S105 A10: a [perf][threads] line every wwe2k14_perf_mem_seconds: the busiest threads of this process (name#tid, % of one core, wakes per second), SPINNING in the phone report (src/thread_cpu.h)");
+                    "S105 A10: a [perf][threads] line every wwe2k14_perf_mem_seconds: the busiest threads of this process (name#tid, % of one core, wakes per second), SATURATED in the phone report (src/thread_cpu.h)");
 REXCVAR_DEFINE_INT32(wwe2k14_perf_mem_seconds, 10, "wwe2k14", "Lane 249: seconds between [perf][mem] lines")
     .range(1, 600);
 

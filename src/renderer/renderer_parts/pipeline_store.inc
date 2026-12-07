@@ -16,9 +16,9 @@ void Renderer::Impl::StoreInit(const RendererOptions& opts, std::vector<uint8_t>
   store_on = true;
   store_slice_us = opts.pipeline_prebuild_slice_us;
   store_caps_mask = pstore::LimitsWord(opts.format_caps_mask, device.caps().dyn_mask);   // S111 DYNSTATE: the list's records are keys of this dynamic-state set
-  store_save_interval_ms = opts.pipeline_save_interval_ms;
-  // render-clock: ctl - save-interval stamp for the shader store file, no picture value
-  store_saved_at = std::chrono::steady_clock::now();
+  store_save_interval_ms = opts.pipeline_save_interval_ms;   // S115 PIPESAVE: now only the slow cadence of a list dirty with no new pipelines (pipeline_save_rule.h)
+  store_clock.Start(StoreNowMs());
+  if (const uint32_t swept = pstore::RemoveStaleTemps(store_dir)) Log("[rdr][pipestore] removed %u temp file(s) a killed save left", swept);   // S115 PIPESAVE review
   uint32_t list_session = 0;
   std::vector<uint8_t> file;
   if (pstore::ReadFile(store_dir / "pipelines.bin", file, 64ull << 20)) {
@@ -69,6 +69,8 @@ void Renderer::Impl::StoreInit(const RendererOptions& opts, std::vector<uint8_t>
       Log("[rdr][pipestore] cache refused: %s (starting empty)", why.c_str());
       store_cache_dirty = true;
     } else {
+      std::memcpy(&store_disk_cache_sum, file.data() + sizeof(pstore::CacheHeader) - sizeof(uint64_t), sizeof(store_disk_cache_sum));   // S115 PIPESAVE: the blob on disk (the checksum is the header's last word): an unchanged one is not written again
+      store_disk_cache_bytes = bytes;
       cache_blob = std::move(file);  // (the file is not held twice: the wrapper header is cut off in place)
       cache_blob.erase(cache_blob.begin(), cache_blob.begin() + (cache_blob.size() - bytes));
       store_stats.cache_loaded_bytes = bytes;
@@ -122,7 +124,7 @@ void Renderer::Impl::StoreNoteBuilt(const DrawState& state, uint32_t pass_class,
     if (++store_stats.bad_recorded == 1) Log("[rdr][pipestore] a pipeline failed the list's range checks and is not recorded (program %s)", r.name);
     return;
   }
-  store_cache_dirty = true;
+  StoreNoteWork();   // S115 PIPESAVE: the cache is dirty and the save clock runs
   const uint64_t key = pstore::RecordKey(r);
   auto found = store_index.find(key);
   if (found != store_index.end()) {  // the list already had it (its turn had not come): built now
@@ -205,7 +207,7 @@ bool Renderer::Impl::PrebuildOne(uint32_t index) {
   r.built = true;
   ++store_stats.prebuilt;
   store_stats.prebuilt_ns += last_build_ns;
-  store_cache_dirty = true;
+  StoreNoteWork();   // S115 PIPESAVE
   return true;
 }
 
@@ -260,17 +262,19 @@ void Renderer::Impl::StorePublish() {
   store_pub_valid.store(true, std::memory_order_release);
 }
 
-// The render thread builds the records to keep and copies the driver blob; the serialise + checksum + write run on ONE worker (at most one in flight; a save asked
-// while it runs waits for the next check). `final` (shutdown, the quit flush) joins the worker and writes on this thread.
-void Renderer::Impl::StoreSave(bool final) {
+// The render thread builds the records to keep; the driver blob's read (vkGetPipelineCacheData, under pipeline_cache_mutex held exclusively: builds wait out the copy, see
+// impl_state.inc), the serialise + checksum + write run on ONE worker (at most one in flight; a save asked while it runs waits for the next check). S115 PIPESAVE: a
+// driver blob equal to the one on disk is not written again. `final` (shutdown, the quit flush) joins the worker and runs the job on this thread.
+void Renderer::Impl::StoreSave(bool final, const char* why) {
   if (!store_on) return;
   if (final) StoreJoin();
   else if (store_worker_busy.load(std::memory_order_acquire)) return;
+  else StoreJoin();   // S115 PIPESAVE: a finished worker not joined yet (a std::thread assigned over a joinable one ends the process)
   if (store_redo_list.exchange(false)) store_list_dirty = true;   // a write that failed is tried again
   if (store_redo_cache.exchange(false)) store_cache_dirty = true;
   if (!store_list_dirty && !store_cache_dirty) return;
   const uint64_t t0 = RenderNow();
-  store_saved_at = std::chrono::steady_clock::now();
+  store_clock.Saved(StoreNowMs());   // S115 PIPESAVE: a build from here on is new work for the next save
   std::vector<pstore::Record> keep;
   uint32_t written_session = 0;
   const bool do_list = store_list_dirty;
@@ -296,24 +300,13 @@ void Renderer::Impl::StoreSave(bool final) {
     }
     store_list_dirty = false;
   }
-  std::vector<uint8_t> blob;
-  bool do_cache = false;
-  if (store_cache_dirty && pipeline_cache) {
-    VkDevice dev = device.device();
-    size_t size = 0;
-    if (vkGetPipelineCacheData(dev, pipeline_cache, &size, nullptr) == VK_SUCCESS && size && size <= pstore::kMaxCacheBytes) {
-      blob.resize(size);
-      if (vkGetPipelineCacheData(dev, pipeline_cache, &size, blob.data()) == VK_SUCCESS && size <= blob.size()) {
-        blob.resize(size);
-        do_cache = true;
-        store_cache_dirty = false;
-      } else {
-        blob.clear();
-      }
-    }
-  }
+  const bool do_cache = store_cache_dirty && pipeline_cache != VK_NULL_HANDLE;
+  if (do_cache) store_cache_dirty = false;   // (a read that fails sets store_redo_cache: tried again at the next save)
   const double copy_ms = double(RenderNow() - t0) / 1e6;
-  auto job = [this, keep = std::move(keep), blob = std::move(blob), do_list, do_cache, written_session, final, copy_ms]() {
+  VkDevice dev = device.device();
+  VkPipelineCache cache = pipeline_cache;
+  const char* tag = final ? " at the end" : (why ? why : "");
+  auto job = [this, keep = std::move(keep), do_list, do_cache, written_session, final, copy_ms, dev, cache, tag]() {
     const uint64_t w0 = RenderNow();
     if (do_list) {
       std::string why;   // S105 B3: which step failed and the OS error
@@ -324,19 +317,43 @@ void Renderer::Impl::StoreSave(bool final) {
         Log("[rdr][pipestore] could not write the list in %s: %s", store_dir.string().c_str(), why.c_str());
       }
     }
+    bool cache_same = false;
     if (do_cache) {
-      std::string why;
-      if (pstore::WriteFileAtomicWhy(store_dir / "pipeline_cache.bin", pstore::SerialiseCache(store_device, blob.data(), blob.size()), why)) {
-        store_saved_cache.store(blob.size(), std::memory_order_relaxed);
+      std::vector<uint8_t> blob;
+      size_t size = 0;
+      {
+        std::unique_lock<std::shared_mutex> cache_hold(pipeline_cache_mutex);   // S115 PIPESAVE review: no build between the size and the copy (impl_state.inc pipeline_cache_mutex)
+        if (vkGetPipelineCacheData(dev, cache, &size, nullptr) == VK_SUCCESS && size && size <= pstore::kMaxCacheBytes) {
+          blob.resize(size);
+          if (vkGetPipelineCacheData(dev, cache, &size, blob.data()) == VK_SUCCESS && size <= blob.size()) blob.resize(size);
+          else blob.clear();
+        }
+      }
+      if (blob.empty()) {
+        store_redo_cache.store(true);   // (as before: a blob that could not be read stays to save)
       } else {
-        store_redo_cache.store(true);
-        Log("[rdr][pipestore] could not write the cache in %s: %s", store_dir.string().c_str(), why.c_str());
+        const std::vector<uint8_t> file = pstore::SerialiseCache(store_device, blob.data(), blob.size());
+        uint64_t sum = 0;
+        std::memcpy(&sum, file.data() + sizeof(pstore::CacheHeader) - sizeof(uint64_t), sizeof(sum));   // (the checksum is the header's last word)
+        if (sum == store_disk_cache_sum && blob.size() == store_disk_cache_bytes) {   // S115 PIPESAVE: nothing new in the driver's cache
+          cache_same = true;
+          store_saved_cache.store(blob.size(), std::memory_order_relaxed);
+        } else {
+          std::string why;
+          if (pstore::WriteFileAtomicWhy(store_dir / "pipeline_cache.bin", file, why)) {
+            store_saved_cache.store(blob.size(), std::memory_order_relaxed);
+            store_disk_cache_sum = sum, store_disk_cache_bytes = blob.size();
+          } else {
+            store_redo_cache.store(true);
+            Log("[rdr][pipestore] could not write the cache in %s: %s", store_dir.string().c_str(), why.c_str());
+          }
+        }
       }
     }
     wwe2k14::perf_sys::NoteFileWrite(double(RenderNow() - w0) / 1e6);  // lane 302: the [perf][sys] line's file_write_ms
-    Log("[rdr][pipestore] saved%s: list %llu pipelines (session %u), cache %llu bytes; render thread %.2f ms (the blob copy), %s %.1f ms", final ? " at the end" : "",
-        static_cast<unsigned long long>(store_saved_list.load()), store_session, static_cast<unsigned long long>(store_saved_cache.load()), copy_ms,
-        final ? "serialise + write" : "worker", double(RenderNow() - w0) / 1e6);
+    Log("[rdr][pipestore] saved%s: list %llu pipelines (session %u), cache %llu bytes%s; render thread %.2f ms (the list copy), %s %.1f ms", tag,
+        static_cast<unsigned long long>(store_saved_list.load()), store_session, static_cast<unsigned long long>(store_saved_cache.load()), cache_same ? " (unchanged on disk, not rewritten)" : "", copy_ms,
+        final ? "cache read + serialise + write" : "worker", double(RenderNow() - w0) / 1e6);
   };
   if (final) {
     job();
@@ -349,14 +366,36 @@ void Renderer::Impl::StoreSave(bool final) {
   }
 }
 
+// S115 PIPESAVE: every frame (Render). New pipelines are saved when their builds settle, every 10 s while they never pause, at most one save per 5 s; a list dirty with
+// no new pipelines (seen stamps, a write to retry) keeps the slow cadence (store_save_interval_ms). The rule: pipeline_save_rule.h, tested by tools\renderer\psave_unit.py.
 void Renderer::Impl::StoreMaybeSave() {
   if (!store_on) return;
   if (!store_worker_busy.load(std::memory_order_acquire)) StoreJoin();  // (a finished worker is joined here, never waited for)
-  if (!store_list_dirty && !store_cache_dirty && !store_redo_list.load() && !store_redo_cache.load()) return;
-  // render-clock: ctl - save-interval gate for the shader store file, no picture value
-  if (std::chrono::steady_clock::now() - store_saved_at < std::chrono::milliseconds(store_save_interval_ms)) return;
-  if (store_stats.prebuilt + store_stats.on_demand == 0 && !store_list_dirty) return;
-  StoreSave(false);
+  if (store_compute_built.exchange(false, std::memory_order_acq_rel)) StoreNoteWork();   // a compute pipeline made on any thread (CreateComputeProgram)
+  const bool other = store_list_dirty || store_cache_dirty || store_redo_list.load() || store_redo_cache.load();
+  if (!store_clock.new_work && !other) return;
+  const psave::Why why = psave::Decide(store_clock, StoreNowMs(), other, int64_t(store_save_interval_ms));
+  if (why == psave::Why::None || store_worker_busy.load(std::memory_order_acquire)) return;   // (a save in flight: asked again next frame; the new work stays marked)
+  if (why == psave::Why::Ageing && store_stats.prebuilt + store_stats.on_demand == 0 && !store_list_dirty) return;   // (as before: a cache nothing was built into is not rewritten on the cadence)
+  StoreSave(false, psave::Tag(why));
+}
+
+void Renderer::Impl::StoreNoteWork() {
+  store_cache_dirty = true;
+  store_clock.Built(StoreNowMs());
+}
+
+// S115 PIPESAVE: Renderer::Create's last step. The compute pipelines Create made (a cold compile on a first start) are saved now, on the worker, instead of 30 s into play;
+// a warm start's blob equals the one on disk and is not rewritten.
+void Renderer::Impl::StoreBootSave() {
+  if (!store_on) return;
+  if (store_compute_built.exchange(false, std::memory_order_acq_rel)) StoreNoteWork();
+  if (store_clock.new_work) StoreSave(false, " after the boot");
+}
+
+int64_t Renderer::Impl::StoreNowMs() {
+  // render-clock: ctl - the pipeline store's save clock (pipeline_save_rule.h), decides only when a file is written
+  return int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 void Renderer::Impl::StoreSummary(const char* when) {
@@ -500,7 +539,7 @@ void Renderer::Impl::PrepareDeclared() {
     }
     pipelines.emplace(key, PipelineEntry{pipeline, -1});
     ++built;
-    if (store_on) store_cache_dirty = true;
+    if (store_on) StoreNoteWork();   // S115 PIPESAVE
   }
   Log("[rdr] own pipelines prepared: %u built (%.1f ms), %u already made, %u refused, of %zu declared", built, double(RenderNow() - t0) / 1e6, known, refused, todo.size());
 }

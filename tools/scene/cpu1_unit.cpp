@@ -405,6 +405,14 @@ static void TestCensus() {
             line.find(std::string("yuv ") + rf::c::YuvPathName()) != std::string::npos,
         "census.line_format");
   Check(StageLine(b, a, 0).find("no frame presented") != std::string::npos, "census.no_frames");
+  Check(line.find("; work") == std::string::npos, "census.no_work_share_without_a_start");   // S115 SPINLABEL: the first window has no start
+  {
+    StageWindow s = a, e = b;
+    s.t_ns = 1'000'000'000ull, e.t_ns = s.t_ns + 400'000'000ull;   // 400 ms of wall time, 315 ms of the three stages (180 + 100 + 35)
+    const std::string wl = StageLine(e, s, 10, rf::c::YuvPathName());
+    std::printf("INFO %s\n", wl.c_str());
+    Check(wl.find("render+present 3.50 ms; work 79 % of the window's wall time; memo calls 30.0") != std::string::npos, "census.work_share");
+  }
   {
     StageCensus& c = StageCensusRef();
     const uint64_t n0 = c.build_n.load();

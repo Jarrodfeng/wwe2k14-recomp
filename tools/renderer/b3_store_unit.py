@@ -15,7 +15,8 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-PLANTS = {6: 'catalog.own_blobs_in_the_same_call', 1: 'catalog.registered_once_with_alpha_twins', 2: 'rule.not_done_with_records_waiting', 3: 'gate.no_slice_in_a_3d_scene', 4: 'write.failure_names_the_step_and_the_os_error', 5: 'flush.saved_before_the_ack'}
+PLANTS = {6: 'catalog.own_blobs_in_the_same_call', 1: 'catalog.registered_once_with_alpha_twins', 2: 'rule.not_done_with_records_waiting', 3: 'gate.no_slice_in_a_3d_scene', 4: 'write.failure_names_the_step_and_the_os_error', 5: 'flush.saved_before_the_ack',
+          7: 'write.killed_temp_files_removed_at_start'}
 
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))

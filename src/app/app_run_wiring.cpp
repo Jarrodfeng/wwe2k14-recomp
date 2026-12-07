@@ -7,6 +7,7 @@
 #include "../android_lifecycle.h"
 #include "../android_surface_events.h"
 #include "../audio_capture.h"
+#include "../audio_health.h"  // S115 C65STALL
 #include "../case/case_hook.h"
 #include "../case/case_writer.h"
 #include "../director.h"
@@ -112,6 +113,7 @@ void Wwe2k14App::StartScriptsAndRecorders() {
     wwe2k14::tron_export::Install();  // no-op unless --wwe2k14_tron_export      // Session 17: --wwe2k14_director (after runin: its handler runs run-ins)
     wwe2k14::precompile::Install();   // no-op unless --wwe2k14_precompile (Session 70: the launcher's precompile)
     wwe2k14::audio_capture::Install();  // no-op unless --wwe2k14_audio_capture (Session 18)
+    wwe2k14::audio_health::Install(!REXCVAR_GET(wwe2k14_audio_capture).empty());  // S115 C65STALL: the audio health line's count (off while the capture holds the tap)
     wwe2k14::g_input_script.Init();
     wwe2k14::live::Install();  // no-op unless --wwe2k14_live (Session 29)
   }

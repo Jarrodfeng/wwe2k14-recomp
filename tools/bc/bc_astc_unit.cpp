@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../../src/renderer/bc_astc.h"
+#include "../../src/renderer/bc_astc_selfcheck.h"   // S115 ASTCDEVCHECK: the decoder arm (astc_decode.h against Mesa)
 
 extern "C" int RefDecodeAstc4x4(const uint8_t* block, uint16_t* out);   // 16 texels x RGBA UNORM16, row-major; 0 = decoded, else the decoder's error
 
@@ -141,11 +142,183 @@ void PunchBlock(uint8_t* b, uint32_t mask, const int* visible, int nvisible) {
 // The punch-through exact bar: every transparent texel decodes to (0, 0, 0, 0) exactly (the BC decode), the visible texels within 1 level.
 bool PunchExactBar(const Stats& s) { return s.bad_decodes == 0 && s.hidden_rgb_max == 0.0 && s.max_round[3] == 0 && s.MaxRoundRgb() <= 1; }
 
+// S115 ASTCJAG: the game-data arm (--real FILE). bc_astc_check.py writes FILE in its scratch folder from the player's own fontHD.pac and menuHD.pac (never
+// committed): "BCRT", then records of u32 format (1 BC1, 2 BC2, 3 BC3), u32 block count, char group[32], the blocks. A bar on EVERY block of a group, not an
+// average: the block decodes; no visible texel is more than kRealMaxLevels from the BC decode; no texel the BC decode makes at least half opaque (alpha >= 128)
+// decodes under 32 (a hole: the phone report of glyph pieces missing, "O" read as "C"). kRealMaxLevels sits just above the encoder's own worst on the player's
+// files (44 levels over all 53 font sheets and 308 DXT5 menu textures, S115 ASTCREACH; 43 on this arm's set, S115 ASTCJAG): soft glyph edges where BC3's 8-level
+// alpha ramp is not one ASTC line. Lossy there, never wrong.
+constexpr int kRealMaxLevels = 48;
+
+int RealArm(const std::string& path) {
+  FILE* fp = std::fopen(path.c_str(), "rb");
+  char magic[4] = {};
+  if (!fp || std::fread(magic, 1, 4, fp) != 4 || std::memcmp(magic, "BCRT", 4) != 0) {
+    std::printf("FAIL  real: cannot read %s\n", path.c_str());
+    if (fp) std::fclose(fp);
+    return 1;
+  }
+  struct Group {
+    long blocks = 0, over = 0, holes = 0;
+    int worst = 0;
+    Stats s;
+  };
+  std::vector<std::pair<std::string, Group>> groups;
+  for (;;) {
+    uint32_t f = 0, k = 0;
+    char name[33] = {};
+    if (std::fread(&f, 4, 1, fp) != 1 || std::fread(&k, 4, 1, fp) != 1 || std::fread(name, 1, 32, fp) != 32 || f < 1 || f > 3) break;
+    const rdr::Format fmt = f == 1 ? rdr::Format::BC1 : f == 2 ? rdr::Format::BC2 : rdr::Format::BC3;
+    const size_t bs = rdr::bc::BlockBytes(fmt);
+    std::vector<uint8_t> data(size_t(k) * bs);
+    if (std::fread(data.data(), 1, data.size(), fp) != data.size()) break;
+    size_t gi = 0;
+    while (gi < groups.size() && groups[gi].first != name) ++gi;
+    if (gi == groups.size()) groups.push_back({std::string(name), Group{}});
+    Group& g = groups[gi].second;
+    for (uint32_t i = 0; i < k; ++i) {
+      const uint8_t* b = &data[size_t(i) * bs];
+      uint8_t bc[16][4];
+      rdr::bc::Decode(fmt, b, bs, 4, 4, &bc[0][0]);
+      uint8_t astc[16];
+      rdr::bc::astc::detail::ConvertBlock(fmt, b, astc, g_plant);
+      uint16_t out[16 * 4];
+      ++g.blocks, ++g.s.blocks;
+      if (RefDecodeAstc4x4(astc, out) != 0) {
+        ++g.s.bad_decodes;
+        continue;
+      }
+      g.s.Add(bc, out);
+      int worst = 0;
+      bool hole = false;
+      for (int p = 0; p < 16; ++p)
+        for (int c = 0; c < 4; ++c) {
+          if (c < 3 && bc[p][3] == 0) continue;
+          worst = std::max(worst, std::abs(int((out[p * 4 + c] + 128) / 257) - int(bc[p][c])));
+          hole = hole || (c == 3 && bc[p][3] >= 128 && (out[p * 4 + 3] + 128) / 257 < 32);
+        }
+      g.worst = std::max(g.worst, worst);
+      if (worst > kRealMaxLevels) ++g.over;
+      if (hole) ++g.holes;
+    }
+  }
+  std::fclose(fp);
+  long total = 0;
+  for (const auto& [name, g] : groups) {
+    total += g.blocks;
+    char head[200];
+    std::snprintf(head, sizeof head, "worst block %d levels (bar %d), %ld over the bar, %ld holes; ", g.worst, kRealMaxLevels, g.over, g.holes);
+    Report("real." + name, g.s.bad_decodes == 0 && g.over == 0 && g.holes == 0, head + g.s.Text());
+  }
+  if (total == 0) Report("real", false, "no blocks read from " + path);
+  std::printf("%d checks, %d failed\n", g_checks, g_failed);
+  return g_failed ? 1 : 0;
+}
+
+// S115 ASTCDEVCHECK: src\renderer\astc_decode.h (the device check's reference, compiled into the game) against Mesa's decoder, value for value.
+//   decoder.ours    every block of bc_astc_selfcheck.h MakeSet and of random BC1 / BC2 / BC3 blocks through the encoder: equal everywhere, every block legal.
+//   decoder.random  random 128-bit blocks (any mode, legal or not; half with a block mode whose grid fits 4x4, so most decode): equal outside the two places
+//                   the spec and Mesa's CPU decoder part, counted apart: the 160-level colour range's bit 0 (Mesa's CPU decoder reads it as 0; its own LUT
+//                   builder and the spec set it), and an HDR endpoint mode in one partition of several (the spec: the error colour for the block; Mesa: per partition).
+bool UsesQuint5Colour(const uint8_t b[16]);
+void DecoderArm() {
+  namespace sc = rdr::bc::astc::selfcheck;
+  const auto same = [](const uint8_t* blk, int& err) {
+    uint16_t a[64], m[64];
+    err = rdr::astc_ref::Decode4x4(blk, a);
+    RefDecodeAstc4x4(blk, m);
+    return std::memcmp(a, m, sizeof a) == 0;
+  };
+  size_t n = 0, diff = 0, illegal = 0;
+  int err = 0;
+  const sc::Set set = sc::MakeSet();
+  for (size_t i = 0; i < set.blocks(); ++i, ++n) diff += !same(&set.cpu[i * 16], err), illegal += err != 0;
+  for (int k = 0; k < 20000; ++k) {
+    uint8_t b[16], o[16];
+    RandomBytes(b, 16);
+    for (rdr::Format f : {rdr::Format::BC1, rdr::Format::BC2, rdr::Format::BC3}) rdr::bc::astc::detail::ConvertBlock(f, b, o, 0), diff += !same(o, err), illegal += err != 0, ++n;
+  }
+  Report("decoder.ours", diff == 0 && illegal == 0, std::to_string(n) + " encoder blocks: " + std::to_string(diff) + " differ from Mesa, " + std::to_string(illegal) + " illegal");
+  size_t rn = 0, rdiff = 0, quint5 = 0, hdr_part = 0, decoded = 0;
+  for (int k = 0; k < 400000; ++k, ++rn) {
+    uint8_t b[16];
+    RandomBytes(b, 16);
+    if (k & 1) {   // a block mode row whose grid fits 4x4: bits 0-1 non-zero, 2-3 = 0, B (7-8) = 0 -> 4 x (A + 2); or 2-3 = 3 with b & 2 -> ((b & 1) + 2) x (A + 2)
+      const int a = int(Rand() % 3), wide = int(Rand() & 1);
+      uint32_t mode = (1 + Rand() % 3) | uint32_t(a) << 5 | (Rand() & 1) << 4 | (Rand() & 3) << 9;
+      if (wide) mode |= 3u << 2 | (2u | (Rand() & 1)) << 7;
+      b[0] = uint8_t(mode), b[1] = uint8_t((b[1] & 0xF8) | (mode >> 8));
+    }
+    uint16_t m[64];
+    const bool eq = same(b, err);
+    decoded += err == 0 && RefDecodeAstc4x4(b, m) == 0;
+    if (eq) continue;
+    if (UsesQuint5Colour(b)) ++quint5;
+    else if (err == rdr::astc_ref::kHdrEndpoints) ++hdr_part;
+    else ++rdiff;
+  }
+  Report("decoder.random", rdiff == 0, std::to_string(rn) + " random blocks (" + std::to_string(decoded) + " legal): " + std::to_string(rdiff) + " differ from Mesa unexplained; apart: " +
+                                         std::to_string(quint5) + " on the 160-level colour range (Mesa's CPU bit 0), " + std::to_string(hdr_part) + " with an HDR mode in one partition");
+}
+
+// Whether a block's colour endpoints take the 160-level range (quints, 5 bits). The spec picks the range from the header alone (the largest that fits the bits
+// left), so the unit works it out here from the header fields, written apart from astc_decode.h.
+bool UsesQuint5Colour(const uint8_t b[16]) {
+  const auto bits = [&](int pos, int n) {
+    int v = 0;
+    for (int i = 0; i < n; ++i) v |= ((b[(pos + i) >> 3] >> ((pos + i) & 7)) & 1) << i;
+    return v;
+  };
+  if (bits(0, 9) == 0x1FC) return false;
+  int R, H = bits(9, 1), D = bits(10, 1), gw, gh;
+  if (bits(0, 2)) {
+    R = bits(0, 2) << 1 | bits(4, 1);
+    const int a = bits(5, 2), bb = bits(7, 2), sel = bits(2, 2);
+    gw = sel == 0 ? bb + 4 : sel == 1 ? bb + 8 : sel == 2 ? a + 2 : (bb & 2) ? (bb & 1) + 2 : a + 2;
+    gh = sel == 0 || sel == 1 ? a + 2 : sel == 2 ? bb + 8 : (bb & 2) ? a + 2 : bb + 6;
+  } else {
+    if (bits(0, 4) == 0) return false;
+    R = bits(1, 3) | bits(4, 1);
+    const int a = bits(5, 2), sel = bits(7, 2);
+    gw = sel == 0 ? 12 : sel == 1 ? a + 2 : sel == 3 ? (bits(5, 1) ? 10 : 6) : a + 6;
+    gh = sel == 0 ? a + 2 : sel == 1 ? 12 : sel == 3 ? (bits(5, 1) ? 6 : 10) : bits(9, 2) + 6;
+    if (sel == 2) D = 0, H = 0;
+  }
+  static const int kT[2][8] = {{0, 0, 0, 1, 0, 0, 1, 0}, {0, 0, 0, 1, 0, 0, 1, 0}}, kQ[2][8] = {{0, 0, 0, 0, 0, 1, 0, 0}, {0, 0, 1, 0, 0, 1, 0, 0}},
+                   kB[2][8] = {{0, 0, 1, 0, 2, 0, 1, 3}, {0, 0, 1, 2, 4, 2, 3, 5}};
+  const int parts = bits(11, 2) + 1, nw = gw * gh * (D + 1);
+  const int wbits = (nw * 8 * kT[H][R] + 4) / 5 + (nw * 7 * kQ[H][R] + 2) / 3 + nw * kB[H][R];
+  int cem[4] = {}, extra = 0, config = 17;
+  if (parts == 1) cem[0] = bits(13, 4);
+  else {
+    config = 29;
+    const int field = bits(23, 6);
+    if ((field & 3) == 0) for (int p = 0; p < parts; ++p) cem[p] = field >> 2;
+    else {
+      extra = 3 * parts - 4;
+      const int all = field >> 2 | bits(128 - wbits - extra, extra) << 4;
+      for (int p = 0; p < parts; ++p) cem[p] = ((field & 3) - 1 + (all >> p & 1)) << 2 | (all >> (parts + 2 * p) & 3);
+    }
+  }
+  int nv = 0;
+  for (int p = 0; p < parts; ++p) nv += ((cem[p] >> 2) + 1) * 2;
+  const int remaining = 128 - config - extra - (D ? 2 : 0) - wbits;
+  static const int kR[17][3] = {{1, 0, 1}, {0, 0, 3}, {0, 1, 1}, {1, 0, 2}, {0, 0, 4}, {0, 1, 2}, {1, 0, 3}, {0, 0, 5}, {0, 1, 3}, {1, 0, 4}, {0, 0, 6}, {0, 1, 4}, {1, 0, 5}, {0, 0, 7}, {0, 1, 5}, {1, 0, 6}, {0, 0, 8}};
+  int pick = -1;
+  for (int i = 0; i < 17; ++i)
+    if ((nv * 8 * kR[i][0] + 4) / 5 + (nv * 7 * kR[i][1] + 2) / 3 + nv * kR[i][2] <= remaining) pick = i;
+  return pick == 14;   // quints with 5 bits (160 levels)
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  for (int i = 1; i < argc; ++i)
+  std::string real;
+  for (int i = 1; i < argc; ++i) {
     if (std::string(argv[i]) == "--plant" && i + 1 < argc) g_plant = std::atoi(argv[++i]);
+    else if (std::string(argv[i]) == "--real" && i + 1 < argc) real = argv[++i];
+  }
+  if (!real.empty()) return RealArm(real);   // S115 ASTCJAG: the game-data arm alone
   const int kRandom = 20000;
   using rdr::Format;
 
@@ -320,6 +493,7 @@ int main(int argc, char** argv) {
     Report("level", same && zero, std::string("37x21 BC3: ") + (same ? "every block where it belongs" : "a block out of place") + "; short source: " +
                                       (zero ? "returns false, the missing blocks decode to transparent black" : "WRONG"));
   }
+  if (g_plant == 0) DecoderArm();   // S115 ASTCDEVCHECK
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }

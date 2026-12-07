@@ -1,5 +1,44 @@
 # Changelog
 
+## v0.5.4.1
+
+**v0.5.4.1: a hotfix for phones. The game starts again on Mali-G57 phones, menu text and textures are clean on phones without BC textures, entrances stay with their music on slower phones, and matches use two CPU cores.**
+
+Your reports from GitHub since v0.5.2, read log by log. Each entry says how I checked it, and where it says "not seen on a phone yet" I mean it. If something still looks wrong, please send it with Report a problem.
+
+### Android
+
+- **The game would not start on many Mali-G57 phones** (Itel P55 5G, Infinix, vivo and others, since v0.5.3).
+  What you saw: the game closed right at start, before the title. Cause: since v0.5.3 every phone built a very large GPU texture converter at
+  every start; the Mali-G57's older driver failed it after about 5 seconds and left the app unable to start its threads, and on other phones
+  that build used up to 3 GB while it ran. Fix: that converter is gone (next entry). Read from your logs and from my code; not seen on such a
+  phone yet.
+- **Broken menu text and textures on phones without BC textures** (most Mali and some other phones: letters with pieces missing, an "O" that
+  reads as "C", blocky squares). Cause: the same GPU converter produced wrong blocks on those phones. Fix: textures are converted on the CPU
+  instead, spread over the phone's cores below the game's own priority, and saved on the phone, so each texture is converted once, ever, and
+  later starts and loads read it straight back. The first time a texture shows outside a loading screen, a soft version stands in for a moment.
+  Checked on 1.6 million of the game's own texture blocks on my PC; not seen on a Mali phone yet.
+- **Entrances out of sync with their music on slower phones.**
+  What you saw: the wrestler falling behind his music and titantron during an entrance. Cause: the game times an entrance by counting frames,
+  so a phone that could not hold 60 let the picture fall behind the music (about 6 seconds over a minute at 54 fps). Fix: such an entrance
+  drops to the game's own 30 fps entrance cadence, as on the Xbox 360, and stays with the music; a phone that holds 60 keeps 60. Checked with
+  a timing test on my PC; not seen on a phone yet.
+- **Crackling audio on busy phones:** the game's audio threads now run at Android's audio priority, and the sound buffer is a little larger
+  (64 ms). Phone reports now include an Audio section that shows any gaps.
+- **Matches use two CPU cores:** one core prepares the next frame while another draws the current one (phones with 4 or more cores). On a
+  mid-range phone's measured timings that is about a third less frame time; not measured on a phone yet.
+- **Fewer wake-ups, less heat:** a timing thread that woke up to about 1,900 times a second now wakes once per screen refresh.
+- **Shaders built on your phone are saved right away** (at start and after each load), not 30 seconds into play, so a phone that closes the
+  game early keeps them for the next start.
+- **Everything else in v0.5.4 still applies.**
+
+### PC
+
+- **Matches use two CPU cores here too:** one core prepares the next frame while another draws the current one (PCs with 4 or more cores).
+  It helps most where one core was the limit (laptops and older desktops); not measured on a PC yet. If a match feels worse than in v0.5.4,
+  add `--wwe2k14_rdr_host_split=false` in Settings -> Advanced (extra flags) and please send a report.
+- **Shaders built on your PC are saved right away** (at start and after each load), as on phones.
+
 ## v0.5.4
 
 **v0.5.4: save slots with export and import (your created superstars, arenas, logos, songs and titantrons in one zip, PC and phone), the TRON EDITOR, and cooler, steadier phones.**

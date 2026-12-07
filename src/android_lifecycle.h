@@ -48,6 +48,7 @@ using Clock = std::chrono::steady_clock;
 inline std::atomic<bool> g_in_front{true};
 inline std::atomic<bool> g_ignore_next{false};
 inline std::atomic<uint64_t> g_frames_seen{0};
+inline std::atomic<uint32_t> g_left_count{0};  // S115 C65STALL review: times the app left the front (audio_health.h: those windows' silence is not counted)
 inline std::mutex g_mutex;  // the two fields below, and the park wait
 inline std::condition_variable g_front_changed;
 inline Clock::time_point g_left_at;
@@ -70,6 +71,7 @@ inline void SetInFront(bool front) {
     if (!front) {
       g_left_at = now;
       g_left_frames = frames;
+      g_left_count.fetch_add(1, std::memory_order_relaxed);
     } else {
       ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - g_left_at).count();
       ran = frames - g_left_frames;

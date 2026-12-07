@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../thread_cpu.h"  // S105 A10: the Threads section
+#include "../audio_health_core.h"  // S115 C65STALL: the Audio section
 
 namespace mlauncher::report {
 
@@ -80,6 +81,10 @@ struct GameLog {
   std::vector<std::string> readback_notes, slot_notes, window_notes, rank_notes;  // latch / slot failures / window on-off + wide resolves / rank
   int readback_seen = 0, slot_seen = 0, window_seen = 0, rank_seen = 0;
   std::vector<wwe2k14::thread_cpu::Window> threads;  // S105 A10: "[wwe2k14][perf][threads] t=" lines, one per 10 s
+  std::vector<wwe2k14::audio_health::Window> audio;  // S115 C65STALL: "[wwe2k14][audio] t=" lines, one per 10 s
+  std::vector<std::string> audio_notes;              // S115 C65STALL: "[wwe2k14][audio] priority" lines (capped)
+  std::string host_cpu;      // S115 SPINLABEL: rdr_host's own work census (the [host][cpu] window with the highest work share), shown beside a SATURATED rdr_host
+  double host_cpu_busy = -1;
   std::map<long, std::string> slow;  // "slow frame N:" -> the text after "ms (t=...):"
 };
 
@@ -153,8 +158,24 @@ inline void ReadGameLog(const fs::path& file, GameLog& g) {
       g.heat.push_back(h);
       continue;
     }
+    {  // S115 SPINLABEL: the scene host's [host][cpu] census (thread_cpu.h ParseHostCpu)
+      std::string hc;
+      double hb = -1;
+      if (wwe2k14::thread_cpu::ParseHostCpu(line, hc, hb)) {
+        if (g.host_cpu.empty() || hb > g.host_cpu_busy) g.host_cpu = hc, g.host_cpu_busy = hb;
+        continue;
+      }
+    }
     if (wwe2k14::thread_cpu::Window tw; wwe2k14::thread_cpu::ParseLine(line, "[wwe2k14][perf][threads] ", tw)) {  // S105 A10
       g.threads.push_back(std::move(tw));
+      continue;
+    }
+    if (wwe2k14::audio_health::Window aw; wwe2k14::audio_health::ParseLine(line, aw)) {  // S115 C65STALL
+      g.audio.push_back(aw);
+      continue;
+    }
+    if (const size_t at = line.find(wwe2k14::audio_health::kPrioKey); at != std::string::npos) {
+      if (g.audio_notes.size() < 6) g.audio_notes.push_back(Trim(line.substr(at)));
       continue;
     }
     if (const size_t at = line.find("[s59][readback] attire latch"); at != std::string::npos) {  // (the SDK logs at 1, 2, 4, 8 ...)
@@ -437,8 +458,11 @@ inline std::string Build(const Inputs& in) {
       wwe2k14::thread_cpu::Window tw;
       if (wwe2k14::thread_cpu::ParseLine(line, "threads: ", tw)) launcher_threads.push_back(std::move(tw));
     }
-    r += wwe2k14::thread_cpu::Section(g.threads, launcher_threads);
+    std::map<std::string, std::string> work;   // S115 SPINLABEL: a SATURATED rdr_host gets its own work census beside it
+    if (!g.host_cpu.empty()) work["rdr_host"] = g.host_cpu;
+    r += wwe2k14::thread_cpu::Section(g.threads, launcher_threads, work);
   }
+  r += wwe2k14::audio_health::Section(g.audio, g.audio_notes);  // S115 C65STALL: silence inserted, picture drift, the audio threads' priority
 
   // 6. The GPU's clock (b77: each entrance's first seconds ran the GPU slowly in Jarrod's b76 log).
   r += "\nGPU\n---\n";

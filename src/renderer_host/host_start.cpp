@@ -68,6 +68,8 @@ REXCVAR_DEFINE_INT32(wwe2k14_panel_peak_hz, 0, "wwe2k14",
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_bc_decode, 1, "wwe2k14",
                      "S102 lane U1: block-compressed textures on a graphics chip that cannot sample them are decoded on the CPU when uploaded. 1 = automatic, 0 = off, 2 = force");
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_live_validation, 0, "wwe2k14", "The new renderer's Vulkan validation (0 off, 1 core + sync, 2 + best practices)");
+REXCVAR_DEFINE_INT32(wwe2k14_rdr_astc_check_plant, 0, "wwe2k14",
+                     "S115 ASTCDEVCHECK (test only): 1 = the device ASTC decode check's planted twin (one texel off by 40: the [rdr][astc-selfcheck] line must name its block mode)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_pipeline_store, true, "wwe2k14",
                     "Lane 276: keep a list of the pipelines the new renderer built and the driver's pipeline cache on disk (made on this machine, never shipped)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_pipeline_seed, true, "wwe2k14",
@@ -169,6 +171,8 @@ HostOptions BuildOptions() {
   const wwe2k14::start::Applied& applied = wwe2k14::start::ApplyStartSettings();
   ro.validation = REXCVAR_GET(wwe2k14_rdr_live_validation);
   ro.bc_decode = uint32_t(std::clamp(REXCVAR_GET(wwe2k14_rdr_bc_decode), 0, 2));
+  ro.astc_cache_dir = wwe2k14::rdr_reader::g_astc_cache_root;   // S115 ASTCDEVCHECK: the player's ASTC cache (<cache root>\renderer_astc)
+  ro.astc_check_plant = uint32_t(std::clamp(REXCVAR_GET(wwe2k14_rdr_astc_check_plant), 0, 1)); // START-ONLY(OFF): test only (the device check runs once, at Renderer::Create)
   ro.pipeline_delay_ms = uint32_t(std::clamp(REXCVAR_GET(wwe2k14_rdr_pipeline_delay_ms), 0, 1000)); // START-ONLY(OFF): test only (the release entrance check's slow-compile simulation); the stream build has no such check
   ro.dynamic_state = uint32_t(std::clamp(REXCVAR_GET(wwe2k14_rdr_dynamic_state), 0, 3)); // START-ONLY(OFF): the device is made once (Device::Create decides what is set per draw); the stream build has no renderer of ours
   ro.gpu_name = REXCVAR_GET(wwe2k14_gpu);

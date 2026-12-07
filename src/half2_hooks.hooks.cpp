@@ -91,7 +91,11 @@ REX_HOOK_RAW(sub_82CB37C0) {
   wwe2k14::frame_tick::StreamFreePresent(base, ctx.r3.u32, ctx.r4.u32);
   if (wwe2k14::readbacks_start::On()) wwe2k14::thumb_off::OnPresent(ctx, base);   // S111 RBSWITCH: the start value
   rex::graphics::CommandProcessor* cp = Cp();
-  wwe2k14::frame_split::t_waits.hooks += wwe2k14::frame_split::NowNs() - hook_t0;  // S112 ENDFREEZE: the present's own work (frame_tick and the thumbnails above), timed
+  {
+    const uint64_t present_ns = wwe2k14::frame_split::NowNs() - hook_t0;
+    wwe2k14::frame_split::t_waits.hooks += present_ns;  // S112 ENDFREEZE: the present's own work (frame_tick and the thumbnails above), timed
+    wwe2k14::frame_split::t_waits.hooks_present += present_ns;  // S115 C65STALL: its share, named in the slow-frame line
+  }
   if (!cp || !cp->half2_logging()) {
     const uint32_t device = ctx.r3.u32;
     __imp__sub_82CB37C0(ctx, base);

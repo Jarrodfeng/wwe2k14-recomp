@@ -196,12 +196,9 @@ struct ImageUpload {
   std::vector<VkBufferImageCopy> rects;   // S112 LMPAGE: parts of the level (UpdateImage's rects, offsets into the staging buffer); empty = the whole level (the old upload)
   bool yuv = false;                        // S112 MOVIEYUV: the staging holds a movie frame's constants block and planes (UpdateImageYuv); RecordYuvConvert converts it before the copies
   uint32_t yuv_w = 0, yuv_h = 0;           // S112 RCOMPUTE2: the picture's size (the step's groups, its RGBA words)
-  VkBuffer copy_from = VK_NULL_HANDLE;     // S112 MOVIEYUV: set by RecordYuvConvert (S112 BCASTCGPU: or RecordBcAstc): the image is copied from this buffer at copy_offset, not from the staging
+  VkBuffer copy_from = VK_NULL_HANDLE;     // S112 MOVIEYUV: set by RecordYuvConvert: the image is copied from this buffer at copy_offset, not from the staging
   VkDeviceSize copy_offset = 0;
-  Format bc_from = Format::Undefined;      // S112 BCASTCGPU: the staging holds this format's BC blocks for an ASTC 4x4 level (UpdateImage); RecordBcAstc transcodes them before the copies
-  uint32_t bc_blocks = 0, bc_have = 0;     // the level's ASTC blocks; the BC blocks staged (fewer: the rest become transparent black)
-  BufferId bc_test_out = kNoBuffer;        // tests only (Renderer::StageBcAstcForTest): the blocks go into this host buffer, not an image
-  uint8_t bc_plant = 0;                    // tests only: rdr_bc_astc.comp's planted twin (1 = the weights in reversed texel order)
+
 };
 
 struct BufferUpload {

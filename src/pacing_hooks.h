@@ -131,7 +131,10 @@ void Halve(uint32_t caller) {
 template <uint32_t kSite>
 void Restore(uint32_t caller) {
   OnRateCall<kSite>(Kind::kRestore, caller);
-  if (ReadGuestU32(kLockFlag) == 0) g_lever_scene.store(false);
+  if (ReadGuestU32(kLockFlag) == 0) {
+    g_lever_scene.store(false);
+    g_lever_began.store(false);  // S115 ENTRSYNC review: the scene that began at our 60 ends with it
+  }
 }
 
 }  // namespace wwe2k14::pacing

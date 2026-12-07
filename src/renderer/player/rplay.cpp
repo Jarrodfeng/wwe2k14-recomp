@@ -1178,7 +1178,7 @@ static int LightCubeSelfTest(Renderer& renderer) {
 
 #include "stencil_selftest.inc"   // S102 R24-C review F1: StencilSelfTest (synthetic stencil scenes)
 #include "yuv_selftest.inc"   // S112 MOVIEYUV review: YuvSelfTest (the screens' GPU YUV conversion against YuvaToRgba)
-#include "bcastc_selftest.inc"   // S112 BCASTCGPU: BcAstcSelfTest (the GPU BC -> ASTC 4x4 transcode against bc_astc.h)
+
 
 int main(int argc, char** argv) {
   RendererOptions options;
@@ -1395,9 +1395,7 @@ int main(int argc, char** argv) {
     else if (arg == "--light-cube-selftest") g_lc_selftest = true;   // S102 L1b review F1 / F5: a synthetic frame with a dispatch, rendered Full / DisplayOnly / PersistentOnly
     else if (arg == "--yuv-selftest") g_yuv_selftest = true;   // S112 MOVIEYUV review: Renderer::UpdateImageYuv against YuvaToRgba, byte for byte (yuv_selftest.inc)
     else if (arg == "--yuv-plant" && i + 1 < argc) g_yuv_plant = std::atoi(argv[++i]);   // S112 MOVIEYUV review twin: 1 = the green factors exchanged (the A line must fail)
-    else if (arg == "--bcastc-selftest") g_bcastc_selftest = true;   // S112 BCASTCGPU: rdr_bc_astc.comp against bc_astc.h Convert, byte for byte (bcastc_selftest.inc)
-    else if (arg == "--bcastc-plant" && i + 1 < argc) g_bcastc_plant = std::atoi(argv[++i]);   // S112 BCASTCGPU twin: 1 = the shader's weights in reversed texel order (a comparison must fail)
-    else if (arg == "--bcastc-full") g_bcastc_full = true;   // S115 FASTTESTS-B: the heavy arm (20000 blocks a class, the frame past 64 MB: RecordBcAstc's rounds)
+
     else if (arg == "--no-compute") rdr::g_force_no_compute.store(true);   // S102 L1b: the renderer says it cannot dispatch
     else if (arg == "--light-cube-plant" && i + 1 < argc) rdr::g_light_cube_plant.store(std::atoi(argv[++i]));   // S102 L1b plants: 1 the dispatch -> reader barrier left out, 2 the face-swapped shader
     else if (arg == "--prelight-compute-fault" && i + 1 < argc) {   // S102 L1b: planted twins (comma list)
@@ -1615,7 +1613,7 @@ int main(int argc, char** argv) {
   rdr::PresentFetchPlants(*renderer);  // S102 R24-A (TEST ONLY: a plant flag or nothing)
   if (g_lc_selftest) return LightCubeSelfTest(*renderer);   // S102 L1b
   if (g_yuv_selftest) return YuvSelfTest(*renderer);   // S112 MOVIEYUV review
-  if (g_bcastc_selftest) return BcAstcSelfTest(*renderer);   // S112 BCASTCGPU
+
   if (g_stencil_selftest) return StencilSelfTest(*renderer);   // S102 R24-C
   if (g_stage_selftest > 0) return rdr::StageSelfTest(*renderer, g_stage_split, g_stage_selftest);   // S102 R21-B
   if (!capture_dir.empty()) return RunCapture(*renderer, capture_dir, frames, out_path, list_bound, gallery_dir, isolate, promotion);

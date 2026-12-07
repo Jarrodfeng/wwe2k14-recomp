@@ -282,10 +282,10 @@ class FrameStatsImpl {
       }
       REXLOG_INFO("[wwe2k14][frames] slow frame {}: {:.0f} ms (t={:.1f} s): game CPU {}, GPU thread {}, {}; {}; {} files opened, {} memory probes{}; "
                   "this thread waited: frame barrier {:.1f} ms (the game's update threads), GPU fences {:.1f} ms; in our present hooks {:.1f} ms (wall, their CPU "
-                  "included){}{}{}",
+                  "included; the present hook {:.1f}, VdSwap_entry {:.1f}, the rest our per-frame features){}{}{}",
                   frame, ms, t, game_cpu_ms >= 0 ? fmt::format("{:.1f} ms", game_cpu_ms) : std::string("-"),
                   gpu_thread_ms >= 0 ? fmt::format("{:.1f} ms", gpu_thread_ms) : std::string("-"), gpu_part, made_part, files - last_files_,
-                  probes - last_probes_, sdk_wait_part, waits.barrier, waits.fence, waits.hooks,
+                  probes - last_probes_, sdk_wait_part, waits.barrier, waits.fence, waits.hooks, waits.hooks_present, waits.hooks_vdswap,
                   warm_kb != last_warm_kb_ ? fmt::format("; keep-warm {:.0f} MB", (warm_kb - last_warm_kb_) / 1024.0)
                                            : std::string(),
                   last_scene_.empty() ? "" : fmt::format("; {:.1f} s after {}", t - last_scene_t_, last_scene_),

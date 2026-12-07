@@ -47,6 +47,11 @@ inline void Apply() {
   if (rex::cvar::GetFlagSource("gpu_scene_crowd_density_track") == rex::cvar::Source::kDefault) {
     rex::cvar::SetFlagByName("gpu_scene_crowd_density_track", "true");
   }
+  // S115 C65STALL (phone report 006, crackling on a 2 big + 6 little phone whose little cores ran at 0.65 GHz): the SDK's audio queue holds 12 frames of
+  // the game's mix ahead of the device (64 ms at 48 kHz) instead of 8 (43 ms), so a mixer late by up to 64 ms is not heard as a click. A constant latency, no drift.
+  if (rex::cvar::GetFlagSource("audio_maxqframes") == rex::cvar::Source::kDefault) {
+    rex::cvar::SetFlagByName("audio_maxqframes", "12");
+  }
 #endif
   const bool timing = rex::cvar::GetFlagByName("present_display_timing") == "true";
   const bool thermal = REXCVAR_GET(wwe2k14_android_thermal);

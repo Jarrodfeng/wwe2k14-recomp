@@ -9,6 +9,11 @@
 namespace wwe2k14 {
 
 inline std::atomic<bool> g_lever_scene{false};
+// S115 ENTRSYNC review: true from the same skip until the same restore, but NOT cleared when entrance_sync.h moves the scene to the game's own 30 mid-scene.
+// Its motion clocks (the camera time, each clip's frame) stepped by 1 until then, so after the move they step by 2 from whatever parity they reached:
+// on an odd one the console's even-frames-only look is lost for the rest of the scene. The odd-frame fixes (motion_fix.h ConsoleShowsEvenFramesOnly,
+// camera_cut_hold.hooks.cpp) read this; the per-update rate fixes (rig_cadence_glue, HoldFactor's readers) read g_lever_scene.
+inline std::atomic<bool> g_lever_began{false};
 
 // S110 FLASHHOLD review F2: k = round(presented updates per second / the game's own rate for this scene), at least 1.
 //  * The game's own rate: 30 when the game would run this scene at 30 = our skip flag (the word kept at 60), or the game's own word is 30 / 25 while our step
