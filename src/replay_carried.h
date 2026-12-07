@@ -17,8 +17,8 @@ inline bool CarriedSetting(const std::string& n) {
                                     "wwe2k14_preset_", "wwe2k14_force_no_msaa", "wwe2k14_fast_loader",
                                     "wwe2k14_load_turbo", "wwe2k14_skip_boot_screens", "wwe2k14_native_",
                                     "wwe2k14_fast_guest_reads", "wwe2k14_det_inline_motion",
-                                    "wwe2k14_det_boot_alloc", "det_frames", "det_serial", "wwe2k14_s6_defaults",
-                                    "wwe2k14_s7_defaults", "wwe2k14_quick_",  // Session 27: @quick's type / pace
+                                    "wwe2k14_det_boot_alloc", "det_frames", "det_serial",
+                                    "wwe2k14_quick_",  // Session 27: @quick's type / pace
                                     "wwe2k14_replay_loads",  // S110 DETLOADS: slow / fast; a recording without the line = slow
                                     "wwe2k14_fix_secondary_motion",  // Session 27.5: can change root motion
                                     "wwe2k14_fix_camera_cut",  // S112 CUTGLITCH: the camera pose at a scene's cut

@@ -2,12 +2,14 @@ r"""S112 PILOTGATE (Jarrod, 2026-11-29: "Ensure these mistakes don't happen agai
 stays withheld until BOTH `measure` printed GO and a blind audit of the pilot passed. Used by tools\harness\batch_next.py; the verdict is written by
   py -I tools\harness\batch_tool.py pilot-verdict FOLDER --grades PATH        (FOLDER = its name, e.g. rl03, or its path; the tool counts the grader's file itself, which must
                                                                               grade EXACTLY the tool's sample, one RIGHT / PARTLY / WRONG per unit; no typed counts)
-  q read store ... --role / --deep REFUSES batch 02+ of a gated folder (FOLDER.gate.json, written by `batch_tool next`) until that verdict passes: store_refusal. Batch 01 and a batch
+  q read store ... --role / --deep REFUSES batch 02+ of a gated folder (FOLDER.gate.json, written by `batch_tool next` or `batch_tool plan`) until that verdict passes: store_refusal. Batch 01 and a batch
   name with no gate file always store. `batch_tool final-audit PAGE` / `final-verdict PAGE --grades PATH` do the same for the 20-unit grade of a system (a record, no bar).
 
 Files (OUT\readaudit of the main checkout, `pilot_dir` in the functions):
   FOLDER.pilot_blind.json   {"folder", "kind", "batch", "units": [pilot batch unit ids]}            written by `batch_tool next` when it first shows the folder's batch 01
-  FOLDER.pilot_labels.json  {"unit id": stored purpose}   of those units, written once batch 01 is stored (the labels the blind audit is graded against)
+                            (S115 PILOTPLAN: also by `batch_tool plan KIND --sheets DIR`, FOLDER = KIND, for a `q read pick --from` gather; both through pilot_step)
+  FOLDER.pilot_labels.json  {"unit id": purpose}   of those units: each one's BEST reading (tools\q\qreadbest.py best_row, as final_audit), rewritten each time the audit
+                            prompt prints (S115 PILOTPLAN review: the verifier's correction batch and the top-ups stored after the reader's are what the auditor grades)
   FOLDER.pilot.json         {"right","partly","wrong","n","pass","kind","stamp","when","path"}     the verdict. PASS = RIGHT >= 85 % of the graded units and WRONG <= 1
 S112 LISTINGTOPUP: pilot-verdict and final-audit are REFUSED while a unit of the pilot batches / of the page says `listing needed: yes` and is not read at full listing
 (tools\q\qreadtopup.py: its top-up sheet, the full decomp, comes first; `batch_tool next` picks it as a tuNN folder).
@@ -152,7 +154,7 @@ def final_verdict(page, grades, pilot_dir=None, out=print, audit_db=None):
     return 0
 
 
-GATE_RX = re.compile(r'^(?:role_)?((?:cf|rl)\d+)_(\d+)$')
+GATE_RX = re.compile(r'^(?:role_)?(\w+?)_(\d+)$')      # S115 PILOTPLAN: any NAME_NN (a plan KIND as well as cfNN / rlNN); a NAME with no NAME.gate.json is not gated
 
 
 def write_gate(f, pilot_dir=None):
@@ -179,6 +181,42 @@ def store_refusal(batch, pilot_dir=None, stp=None):
             '`py -I tools\\harness\\batch_tool.py pilot-verdict %s --grades %s` (grade the tool\'s blind sample %s).' %
             (batch, m.group(2), g['folder'], 'a STOP verdict (fix the sheet tool, then re-pick the pilot with --changed)' if st == 'stop' else 'no audit verdict yet',
              fname(g['folder'], 'pilot', pilot_dir), g['folder'], fname(g['folder'], 'pilot_grades', pilot_dir), fname(g['folder'], 'pilot_blind', pilot_dir)))
+
+
+def pilot_step(f, stored, go, db, pilot_dir=None, stp=None, out=print, who='batch_next', no_triage=None):
+    """S115 PILOTPLAN: the pilot part of one folder, ONE code path for `batch_tool next` (each cfNN / rlNN folder of a page) and `batch_tool plan KIND --sheets DIR`
+    (a `q read pick --from` gather, f['name'] = KIND). f = {name, kind, path, batches [(batch name, list path, [sheets])]}; stored = {stored batch names};
+    go = measure printed GO for batch 01. Unless the folder is open (state): writes FOLDER.gate.json and FOLDER.pilot_blind.json, the labels once every pilot batch is
+    stored, says a STOP, and prints the blind audit prompt once the pilot is stored and GO (held while a pilot unit waits for its top-up, tools\\harness\\batch_topup.py)
+    -> (state, n_pilot). S115 TRIAGEGATE: an untriaged gather (tools\\harness\\triage_gate.py refusal) -> ('triage', 0): hand out NO batch of it"""
+    import triage_gate
+    why = triage_gate.refusal(f, no_triage)
+    if why:
+        out('%s: PROBLEM: %s' % (who, why))
+        out('%s: %s: no batch handed to a reader until it is triaged' % (who, f['name']))
+        return 'triage', 0
+    if no_triage and triage_gate.applies(f):
+        out('%s: triage skipped on purpose: %s' % (who, no_triage))
+    gs = state(f, pilot_dir, stp)
+    npil = n_pilot(f)
+    if gs == 'open':
+        return gs, npil
+    pilot_done = all(b in stored for b, _l, _s in f['batches'][:npil])
+    write_gate(f, pilot_dir)             # the record `q read store` finds the folder of a batch by (the store gate)
+    write_blind(f, pilot_dir)            # only the audit's input files: no state, so a dry run writes them too
+    if gs == 'stop':
+        out('%s: pilot %s: the blind audit STOPPED it: fix the sheet tool, then re-pick the pilot with --changed (the rest stays withheld)' % (who, f['name']))
+    elif gs == 'none' and pilot_done and go:
+        import batch_topup
+        hold = batch_topup.pilot_blocked(f, npil, db)      # S112 LISTINGTOPUP: the audit waits for the pilot's top-up
+        if hold:
+            out('%s: pilot %s: measure is GO; the blind audit is withheld until the top-up is read: %s' % (who, f['name'], hold))
+        else:
+            write_labels(f, db, pilot_dir)          # the labels when the prompt prints: the best reading after the verifier and the top-ups
+            out('%s: pilot %s: measure is GO, the blind audit is still to do (the rest withheld until `batch_tool pilot-verdict %s` passes):' % (who, f['name'], f['name']))
+            for ln in audit_prompt(f, pilot_dir):
+                out(ln)
+    return gs, npil
 
 
 def write_verdict(folder, right, partly, wrong, kind=None, stp=None, pilot_dir=None, out=print, grades_sha=None):
@@ -260,23 +298,24 @@ def write_blind(f, pilot_dir=None):
 
 
 def write_labels(f, db, pilot_dir=None):
-    """once batch 01 is stored: FOLDER.pilot_labels.json = {unit: its stored purpose from that batch} -> True when written now"""
+    """when the blind audit prompt prints (pilot_step): FOLDER.pilot_labels.json = {unit: the purpose of its BEST reading (tools\\q\\qreadbest.py best_row, as
+    final_audit)}, rewritten each time, so a verifier's correction batch (troncorrect_NN) and the top-ups stored after the reader's are what the auditor grades
+    -> True when written now"""
+    import qreadbest
     p = fname(f['name'], 'pilot_labels', pilot_dir)
-    if os.path.exists(p) or not db or not os.path.exists(db):
+    if not db or not os.path.exists(db):
         return False
     names = [b[0] for b in f['batches'][:n_pilot(f)]]
+    names += ['role_' + b for b in names]
     mine = {str(u) for u in pilot_units(f)}
     c = sqlite3.connect('file:%s?mode=ro' % db.replace('\\', '/'), uri=True)
     try:
-        lab = {}
-        for b in names:
-            for u, pu in c.execute('select unit_id, purpose from unit_read where batch in (?,?) order by id', (b, 'role_' + b)):
-                if str(u) in mine:
-                    lab[str(u)] = pu
+        read = {str(u) for (u,) in c.execute('select distinct unit_id from unit_read where batch in (%s)' % ','.join('?' * len(names)), names)}
+        if not mine <= read:          # every sampled unit's pilot batch must be stored first
+            return False
+        lab = {u: (qreadbest.best_row(c, int(u)) or {}).get('purpose') or '' for u in sorted(mine, key=int)}
     finally:
         c.close()
-    if set(lab) != mine:          # every sampled unit's pilot batch must be stored first
-        return False
     with open(p, 'w', encoding='utf-8', newline='\n') as fh:
         json.dump(lab, fh, indent=1)
     return True
@@ -292,7 +331,10 @@ def audit_prompt(f, pilot_dir=None):
 
 def _prompt(what, n, blind, labels, count, d, grades, last):
     return ['  blind audit of the %s, %d units (launch one reader; the READAUDIT method):' % (what, count),
-            '    step 1 (blind): for each unit in %s: `py tools\\q\\q.py unitfacts UNIT --blind` and `py tools\\q\\q.py decomp ... --raw-names --facts none`; write your own reading to %s as {"unit": "what it IS"}'
+            '    step 1 (blind): run EVERY q call of this step blind: set WWE_Q_BLIND=1 (bash: `WWE_Q_BLIND=1 py tools\\q\\q.py ...`; or `--blind` on each call): '
+            'q then prints raw sub_ names, no db name, fact card, claim or note, and answers only the game-code verbs (tools\\q\\qblind.py ALLOW); every other verb is refused. '
+            'For each unit in %s: `py tools\\q\\q.py unitfacts UNIT --blind`, then `decomp` / `asm` / `branches` / `switch` / `callers` / `callees` / `field` / `words` of its functions; '
+            'write your own reading to %s as {"unit": "what it IS"}'
             % (blind, os.path.join(d, n + '.mine.json')),
             '    step 2 (grade): compare mine.json with %s; write ONE grade per sampled unit to %s as [{"unit": N, "grade": "RIGHT|PARTLY|WRONG", "note": "..."}]; then run' % (labels, grades),
             '    ' + last]

@@ -220,7 +220,7 @@ int main(int argc, char** argv) {
   // (e) the dispatch: ONE hook of sub_8225F0F0 (src\mem_plan.h) runs the unbound step first and the console path only when it says no;
   //     the step takes the virtual block before it writes, and writes before the original; kernel_overrides.h includes the hook once
   {
-    const std::string hk = Slurp(root + "/src/mem_plan.h"), ub = Slurp(root + "/src/mem_unbound.h");
+    const std::string hk = Slurp(root + "/src/mem_plan.h") + Slurp(root + "/src/mem_plan.hooks.cpp"), ub = Slurp(root + "/src/mem_unbound.h");   // S115 SPLIT-4: header + hooks part
     CHECK(Count(hk, "REX_HOOK_RAW(sub_8225F0F0)") == 1 && Count(ub, "REX_HOOK_RAW(") == 0);
     CHECK(Count(hk, "#include \"mem_unbound.h\"") == 1);
     const size_t boot = hk.find("if (wwe2k14::mem_unbound::Boot(ctx, base)) return;");

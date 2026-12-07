@@ -7,7 +7,7 @@ Checks (text, on the committed sources; each a FAIL when missed):
   order      frame_hooks.cpp AttachFrameHooks pushes the maps hook, then the scene-2D hook, then the particles hook (the game's category 36 draws before the particle node's 47)
   fate       scene_host.cpp FateOf returns Fate::InScene for a kQpSceneColour row when the scene hook is on (the old DropPass for it = every entrance frame refused pass_scene_colour)
   accounting DrawRows counts the in-scene rows from the hook's report (scene2d_rep_) and does not treat them as dropped passes while the hook is on
-  wiring     SceneHost::Start installs the hook (SetScene2D) with Context::scene_depth = true; the stream build (renderer_adapter\live.cpp) never calls SetScene2D
+  wiring     SceneHost::Start installs the hook (SetScene2D) with Context::scene_depth = true
   walkhook   S105 A4B review F2: draw_origin.h hooks sub_82C3B200 (begin: OnWalkBegin(ctx.r4.u32) BEFORE __imp__) and sub_82C3B218 (end: OnWalkEnd), not the sub-walker sub_82C2F960; quads2d_tap.h OnOp19 calls walkcat::Mark(t_scope.cur, t_walk) AFTER q::OnOp19(t_scope, and before the scene-colour log
   scenepass  S111 ZFINAL review: draw_origin.h's op-73 hook (sub_82BB6FC8) calls q2d_tap::OnSceneBegin and its op-74 hook (sub_82BB7078) q2d_tap::OnSceneEnd, each before __imp__; quads2d_tap.h OnSceneBegin calls t_walk.SceneBegin() and OnSceneEnd t_walk.SceneEnd(), each BEFORE its Active() test (the game's scene-pass bracket, walk_cat.h SceneByGamePass)
   sitelist   S111 ZFINAL2: no Scene2DSite call in row_fate.h / frame_hooks.h / walk_cat.h / rows_quad2d.h (the scene pass is the game's bracket, never a site list); the scene hook lambda gives its Context the movie planes (ctx.plane via PlaneOf(row, slot, scene2d_j_))
@@ -33,15 +33,16 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 
 
 def rd(root, rel):
-    with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as f:
-        return f.read()
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    return module_text(root, rel)
 
 
 def run(root, plant):
     hooks = rd(root, 'src/renderer_scene/frame_hooks.cpp')
     host = rd(root, 'src/renderer_host/scene_host.cpp')
     fate_src = rd(root, 'src/renderer_host/row_fate.h')   # S105 A4B: FateOf moved here (a unit drives it)
-    live = rd(root, 'src/renderer_adapter/live.cpp')
     if plant == 'fate_drop':
         fate_src = re.sub(r'if \(r\.pass == rdr_scene::kQpSceneColour && scene_hook[^\n]*return Fate::InScene;', '', fate_src)
     if plant == 'order_swapped':
@@ -114,8 +115,6 @@ def run(root, plant):
     start = start[:start.find('\nstd::string SceneHost::')] if '\nstd::string SceneHost::' in start else start[:6000]
     if 'SetScene2D' not in start or 'scene_depth = true' not in start or 'opts_.scene2d' not in start:
         bad.append('wiring: SceneHost::Start must call draw_->SetScene2D (under opts_.scene2d) with ctx.scene_depth = true')
-    if 'SetScene2D' in live:
-        bad.append('wiring: the stream build (renderer_adapter/live.cpp) must not install the scene-2D hook (the stream draws those rows)')
     return bad
 
 

@@ -54,10 +54,10 @@ def main():
         return read_path(os.path.join(root, rel))
     need = [
         ('src/renderer_adapter/rdr_switches.h', 'X(StageVis, "wwe2k14_rdr_stage_vis", PerFrame, 0)', 'the switch is in the table (default off)'),
-        ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stage_vis, false', 'the cvar exists, default false'),
+        ('src/start_settings.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stage_vis, false', 'the cvar exists, default false (the game build; S115: was the stream reader\'s copy)'),
         ('src/renderer_scene/rf_arena.cpp', 'rdr_sw::kStageVis', 'the arena applier reads the switch'),
         ('src/renderer_scene/rf_arena.cpp', 'stagevis::StagePlanes(ctx.frame.camera.view.m, ctx.frame.camera.proj.m', 'the volume is built from OUR frame camera'),
-        ('src/assets/asset_load.h', 'stage_tree::Fill(', 'the loader reads entry 50020'),
+        ('src/assets/asset_load_impl.h', 'stage_tree::Fill(', 'the loader reads entry 50020'),   # S115 ASSETLOAD: the loader's bodies
         ('src/renderer_scene/rf_arena.cpp', 'SetStageCull(model, cull)', 'the cull is a per-frame mask, not part of the hashed state (review 3)'),
     ]
     for rel, needle, what in need:

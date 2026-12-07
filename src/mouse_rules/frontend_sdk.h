@@ -21,7 +21,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include "../frame_stats.h"            // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../keyboard_typing.h"        // typing::S(): a typed key in flight owns the keyboard's cursor
 #include "../mouse_ask.h"              // S114 CLEANUP: the walk's key and click with their source, one word (AskCell)
 #include "../mouse_hit.h"              // Word (checked guest reads)

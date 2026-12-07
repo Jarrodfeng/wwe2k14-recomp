@@ -31,17 +31,21 @@ def _read(root, rel):
 
 
 def game_sources(read):
-    """CMakeLists.txt: set(WWE2K14_SOURCES ...) and target_sources(wwe2k14 ...) (the game exe; the phone's libwwe2k14.so is the same list)."""
+    """CMakeLists.txt: set(WWE2K14_MAIN_SOURCES ...) (S115 SPLIT: the main group, main.cpp and the hook parts), set(WWE2K14_SOURCES ...) and
+    target_sources(wwe2k14 ...) (the game exe; the phone's libwwe2k14.so is the same lists)."""
     t = read('CMakeLists.txt') or ''
-    a = t.find('set(WWE2K14_SOURCES')
-    if a < 0:
+    if t.find('set(WWE2K14_SOURCES') < 0:
         return []
-    b = t.find('\n)', a)
     out = []
-    for ln in t[a:b].split('\n')[1:]:
-        ln = ln.split('#')[0].strip()
-        if ln.endswith('.cpp'):
-            out.append(ln)
+    for key in ('set(WWE2K14_MAIN_SOURCES', 'set(WWE2K14_SOURCES'):
+        a = t.find(key)
+        if a < 0:
+            continue
+        b = t.find('\n)', a)
+        for ln in t[a:b].split('\n')[1:]:
+            ln = ln.split('#')[0].strip()
+            if ln.endswith('.cpp'):
+                out.append(ln)
     out += re.findall(r'target_sources\(wwe2k14 PRIVATE ([\w/.-]+\.cpp)\)', t)
     return out
 
@@ -127,6 +131,11 @@ def selftest(root=ROOT, out=print):
            sum('wwe2k14_assets.exe' in x or 'libviewer.so' in x for x in p) == 2, '; '.join(p))
     p = lint(root, with_text('CMakeLists.txt', lambda t: t.replace('    src/assets/node_alias_guest.cpp\n', '')))
     expect('planted: the game list without node_alias_guest.cpp fails the game exe', any('the game exe' in x and 'none' in x for x in p), '; '.join(p))
+    # S115 SPLIT: the game target's main group is a second list, set(WWE2K14_MAIN_SOURCES ...): a unit listed there is linked into the game exe too
+    moved = lambda t: t.replace('    src/assets/node_alias_guest.cpp\n', '').replace('set(WWE2K14_MAIN_SOURCES\n', 'set(WWE2K14_MAIN_SOURCES\n    src/assets/node_alias_guest.cpp\n')  # noqa: E731
+    p = lint(root, with_text('CMakeLists.txt', moved))
+    expect('planted: the installer listed in the main group (WWE2K14_MAIN_SOURCES) still counts for the game exe',
+           'set(WWE2K14_MAIN_SOURCES' in (base('CMakeLists.txt') or '') and not any('the game exe' in x for x in p), '; '.join(p))
     p = lint(root, with_text('src/assets/wrestler_roster.cpp', lambda t: t + '\nconst bool k2 = (assets::NodeAliasImageReader() = &Other, true);\n'))
     expect('planted: a second installer in the game list fails the game exe', any('the game exe' in x and '2 installers' in x for x in p), '; '.join(p))
     p = lint(root, with_text('tools/assets/build_viewer.ps1', lambda t: t.replace('$names = @(', '$nams = @(')))

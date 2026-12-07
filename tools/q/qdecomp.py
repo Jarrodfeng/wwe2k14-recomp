@@ -173,11 +173,33 @@ def file_sha1(path):
     return h.hexdigest()
 
 
+_LINES = {}         # S115 QTAIL2: the last few generated files read, by (path, size, mtime): a range of functions in one file read it once each
+_LINES_KEEP = 4
+
+
+def _file_lines(path):
+    """the file's lines (split on '\\n'); kept for the next function of the same file (`q range` over the image read each 2-6 MB file once per
+    function in it: ~210 s for 0x82000000..0x84000000). The key holds the size and mtime, so an edited file is read again."""
+    try:
+        st = os.stat(path)
+        key = (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns)
+    except OSError:
+        key = None
+    got = _LINES.get(key) if key else None
+    if got is None:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            got = f.read().split('\n')
+        if key:
+            if len(_LINES) >= _LINES_KEEP:
+                _LINES.pop(next(iter(_LINES)))
+            _LINES[key] = got
+    return got
+
+
 def read_listing(path, line, name, start):
     """(insns, labels, first_line, last_line): parse the function body from the generated .cpp. `line` = the DEFINE line
     the index recorded (1-based); if it does not hold the DEFINE (the index is stale) the file is searched."""
-    with open(path, encoding='utf-8', errors='replace') as f:
-        lines = f.read().split('\n')
+    lines = _file_lines(path)
     i = (line or 0) - 1
     if not (0 <= i < len(lines)) or not (m := DEF_RE.match(lines[i])) or m.group(1) != name:
         i = next((k for k, l in enumerate(lines) if l.startswith(f'DEFINE_REX_FUNC({name})')), -1)

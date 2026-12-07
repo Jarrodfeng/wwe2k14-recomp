@@ -34,6 +34,7 @@ pac.REPO = ROOT
 pac.GAME = os.path.join(ROOT, 'game_data', 'extracted')
 pac.UNPACK = os.path.join(ROOT, 'out', 'tools', 'xctd_unpack.exe')
 pac.CACHE = os.path.join(ROOT, 'out', 'wm30', 'cache')
+OUT_REBUILDS = {'out/wm30/cache': 'pac.load'}   # tools\lint\out_reader_lint.py: pac.load unpacks into the cache what is not there
 
 
 # ---------------------------------------------------------------------------------------------------------------- JBOY

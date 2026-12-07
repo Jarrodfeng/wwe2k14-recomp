@@ -7,7 +7,7 @@
 //   s  the superstar's saved defaults: what the builder's pick already leaves in the record (nothing written)
 //   N/S, tS (colour sets) are refused: the empty-set check needs the M slot word finalize writes itself (ENT_plan.md section 3, [U])
 // An empty PAD with a third part is a CPU (as on the launcher); a two-part item is parsed exactly as before (strict numbers).
-// entrances=0: finalize's team-table build is skipped (the REX_HOOK_RAW(sub_822CBD28) in src\scenario.h), as --wwe2k14_launch_skip_entrances does.
+// entrances=0: finalize's team-table build is skipped (the REX_HOOK_RAW(sub_822CBD28) in src\scenario.hooks.cpp), as --wwe2k14_launch_skip_entrances does.
 #pragma once
 
 #include <cstdint>

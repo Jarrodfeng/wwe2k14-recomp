@@ -109,4 +109,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_d3d_set_vs_float_constants
 
-WWE2K14_NATIVE_FN(sub_82CB0658, wwe2k14::nf_d3d_set_vs_float_constants::Spec)
+// hooks: d3d_set_vs_float_constants.hooks.cpp

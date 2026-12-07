@@ -1,6 +1,0 @@
-#pragma once
-// Session 80: generated from ../vs_default_lit.vert by tools\post\build_shaders.ps1
-// (glslangValidator -V --target-env vulkan1.0 -S vert). Do not edit: edit the .vert and run the script.
-#include <cstdint>
-
-extern const uint32_t vs_default_lit_vert_spv[8239];

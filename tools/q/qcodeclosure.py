@@ -20,31 +20,94 @@ _TOML = re.compile(r"""['"]([A-Za-z0-9_./-]+\.toml)['"]""")
 _MEMO = {}
 
 
-def _parse(name, qdir):
-    """-> (set of imported tools\\q .py names, set of toml names, bool dynamic import)"""
+def _scan(src):
+    """-> (sorted import names without a dot, sorted toml names in string literals, bool dynamic import) of one module's text; ((), (), False)
+    when it does not parse. Depends on the text only (the tools\\q file filter is applied by _parse, live)."""
     try:
-        with open(os.path.join(qdir, name), 'rb') as f:
-            src = f.read().decode('utf-8', 'replace')
         tree = ast.parse(src)
-    except (OSError, SyntaxError, ValueError):
-        return set(), set(), False
-    mods, dyn = set(), False
+    except (SyntaxError, ValueError):
+        return (), (), False
+    cands, dyn = set(), False
     for n in ast.walk(tree):
-        cands = []
+        cs = []
         if isinstance(n, ast.Import):
-            cands = [a.name for a in n.names]
+            cs = [a.name for a in n.names]
         elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
-            cands = [n.module] + ['%s.%s' % (n.module, a.name) for a in n.names]
+            cs = [n.module] + ['%s.%s' % (n.module, a.name) for a in n.names]
         elif isinstance(n, ast.Call):
             f = n.func
             fn = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ''
             if fn in ('import_module', '__import__'):
                 dyn = True
-        for c in cands:
-            if '.' not in c and os.path.isfile(os.path.join(qdir, c + '.py')):
-                mods.add(c + '.py')
-    tomls = {t for t in _TOML.findall(src) if os.path.isfile(os.path.join(qdir, t))}
-    return mods, tomls, dyn
+        cands.update(c for c in cs if '.' not in c)
+    return tuple(sorted(cands)), tuple(sorted(set(_TOML.findall(src)))), dyn
+
+
+# S115 QTAIL: the ast walk of every module in a closure (~460 for qfieldjoin / qfieldstructs) ran twice in every `q look` / `q ours for` /
+# `q read show`: ~3 s of a 4.5 s call. A module's scan depends only on its bytes and this code, so it is kept per sha1 of the bytes in
+# out\harness\index\qcodeclosure.s1.pkl of this checkout (keyed on qcodestamp.stamp('qcodeclosure.py'): an edit here starts it empty).
+_SCANS = {'memo': None, 'dirty': False}
+
+
+def _scan_memo():
+    if _SCANS['memo'] is None:
+        memo = {}
+        try:
+            import pickle
+            if not os.path.exists(_scan_path()):     # S115 QTAIL2: keyed on bytes, so a fresh worktree starts from main's memo (6.7 s of ast scans)
+                import qcontent
+                qcontent.seed(qcontent.REPO, _scan_path())
+            with open(_scan_path(), 'rb') as f:
+                blob = pickle.load(f)
+            if isinstance(blob, dict) and blob.get('code') == qcodestamp.stamp('qcodeclosure.py'):
+                memo = blob['scans']
+        except Exception:       # noqa: BLE001 - no memo = scan afresh
+            memo = {}
+        _SCANS['memo'] = memo
+    return _SCANS['memo']
+
+
+def _scan_path():
+    return os.path.join(os.path.dirname(os.path.dirname(HERE)), 'out', 'harness', 'index', 'qcodeclosure.s1.pkl')
+
+
+def _scan_save():
+    if not _SCANS['dirty']:
+        return
+    import pickle
+    p = _scan_path()
+    tmp = '%s.%d.tmp' % (p, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(tmp, 'wb') as f:
+            pickle.dump({'code': qcodestamp.stamp('qcodeclosure.py'), 'scans': _SCANS['memo']}, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, p)
+        _SCANS['dirty'] = False
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _parse(name, qdir):
+    """-> (set of imported tools\\q .py names, set of toml names, bool dynamic import)"""
+    try:
+        with open(os.path.join(qdir, name), 'rb') as f:
+            raw = f.read()
+    except OSError:
+        return set(), set(), False
+    memo = _scan_memo() if qdir == HERE else None      # the selftest's planted folder: scanned afresh
+    key = hashlib.sha1(raw).hexdigest() if memo is not None else None
+    got = memo.get(key) if memo is not None else None
+    if got is None:
+        got = _scan(raw.decode('utf-8', 'replace'))
+        if memo is not None:
+            memo[key] = got
+            _SCANS['dirty'] = True
+    cands, tomls, dyn = got
+    mods = {c + '.py' for c in cands if os.path.isfile(os.path.join(qdir, c + '.py'))}
+    return mods, {t for t in tomls if os.path.isfile(os.path.join(qdir, t))}, dyn
 
 
 def _walk(name, qdir):
@@ -60,6 +123,8 @@ def _walk(name, qdir):
             dyn.add(m)
         files |= tomls
         todo.extend(mods - seen)
+    if qdir == HERE:
+        _scan_save()
     return sorted(files), sorted(dyn)
 
 

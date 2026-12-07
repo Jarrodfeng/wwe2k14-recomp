@@ -10,7 +10,7 @@ was a false PASS):
   frame_tick  COMPILES tools\renderer\frame_tick_unit.cpp, so every file in its quoted-include closure is an input (src\renderer_game\frame_tick.h and what it
               includes: frame_split.h, renderer_adapter\tail_release.h, renderer_scene\live_scene.h -> record_io.h, ...; walked on each call, so a new include is
               seen; frame_tick.h's game part below `#if !defined(WWE2K14_FRAME_TICK_CORE_ONLY)` is not compiled by the unit and not walked); it READS by text
-              src\half2_hooks.h, src\tail_release_hook.h, src\renderer_adapter\reader.h with their split parts (tools\split\read_unit.py), the unit's .py and
+              src\half2_hooks.h, src\tail_release_hook.h with their split parts (tools\split\read_unit.py), the unit's .py and
               read_unit.py, and (its last arm) EVERY src file for a call of the scene writer's boundary (EndFrame / LatchFrame / EmitLatched): a src file is an input
               when it ADDS such a call (a declaration change of one of the three in live_scene.h adds the name too).
   kind_last   reads every src file for `constexpr kXxLast = kName;` and `enum { }` bodies: a changed src file is an input when it (now, or in the lines it removed) holds
@@ -29,11 +29,11 @@ SELF = ('tools/handback/check.py', 'tools/handback/check_gates.py', 'tools/handb
 CODE_EXT = ('.h', '.hpp', '.cpp', '.cc', '.inc')
 QUIET = ('docs/', '.claude/', 'db/', 'out/')   # a path under these (or any .md) is read by none of the coarse rows
 
-FRAME_TICK_FILES = ('src/renderer_game/frame_tick.h', 'src/half2_hooks.h', 'src/tail_release_hook.h', 'src/renderer_adapter/reader.h',
+FRAME_TICK_FILES = ('src/renderer_game/frame_tick.h', 'src/half2_hooks.h', 'src/tail_release_hook.h',
                     'tools/renderer/frame_tick_unit.py', 'tools/renderer/frame_tick_unit.cpp', 'tools/split/read_unit.py')
-FRAME_TICK_DIRS = ('src/renderer_adapter/reader/', 'src/half2_hooks/', 'src/tail_release_hook/', 'src/renderer_game/frame_tick/')   # the parts of a split parent (tools\split\read_unit.py)
+FRAME_TICK_DIRS = ('src/half2_hooks/', 'src/tail_release_hook/', 'src/renderer_game/frame_tick/')   # the parts of a split parent (tools\split\read_unit.py)
 FRAME_TICK_UNIT = 'tools/renderer/frame_tick_unit.cpp'   # built by the lint: its quoted-include closure is compiled
-FRAME_TICK_TEXT = ('src/renderer_adapter/reader.h', 'src/half2_hooks.h', 'src/tail_release_hook.h')   # read by text with their split parts
+FRAME_TICK_TEXT = ('src/half2_hooks.h', 'src/tail_release_hook.h')   # read by text with their split parts
 QUOTED = re.compile(r'^[ \t]*#[ \t]*include[ \t]+"([^"]+)"([^\n]*)', re.M)
 CORE_ONLY_CUT = re.compile(r'^[ \t]*#[ \t]*if[ \t]+![ \t]*defined[ \t]*\(?[ \t]*WWE2K14_FRAME_TICK_CORE_ONLY\b', re.M)   # the unit defines it: below is not compiled
 BOUNDARY_CALL = re.compile(r'\b(?:EndFrame|LatchFrame|EmitLatched)\s*\(')
@@ -211,12 +211,11 @@ def claims_inputs(ch):
     return next((p for p in sorted(ch.status) if p.startswith('db/claims/') and p.endswith('.json') and ch.status[p] != 'D'), None)
 
 
-GATE_REACH_OWN = ('tools/scene/gate_reach_lint.py', 'tools/scene/gate_reach_known_open.txt', 'CMakeLists.txt', 'tools/scene/keep_stream_sources.txt',
-                  'tools/scene/keep_stream_off_sources.txt')
+GATE_REACH_OWN = ('tools/scene/gate_reach_lint.py', 'tools/scene/gate_reach_known_open.txt', 'CMakeLists.txt')   # S115 STREAMDEL: the keep_stream lists are gone
 
 
 def gate_reach_inputs(ch):
-    """S112 GATELINT: a changed (or deleted) src\\ code file (a gate, a reporter, a reader or an #include moved), the two build lists, CMakeLists.txt, or the lint's own files."""
+    """S112 GATELINT: a changed (or deleted) src\\ code file (a gate, a reporter, a reader or an #include moved), CMakeLists.txt, or the lint's own files."""
     hit = _self(ch) or next((p for p in GATE_REACH_OWN if p in ch.status), None)
     if hit:
         return hit

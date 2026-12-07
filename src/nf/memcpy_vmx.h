@@ -416,4 +416,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_memcpy_vmx
 
-WWE2K14_NATIVE_FN(sub_82261340, wwe2k14::nf_memcpy_vmx::Spec)
+// hooks: memcpy_vmx.hooks.cpp

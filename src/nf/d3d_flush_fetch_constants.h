@@ -166,4 +166,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_d3d_flush_fetch_constants
 
-WWE2K14_NATIVE_FN(sub_82CBD668, wwe2k14::nf_d3d_flush_fetch_constants::Spec)
+// hooks: d3d_flush_fetch_constants.hooks.cpp

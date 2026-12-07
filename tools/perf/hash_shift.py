@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 from hash_compare import CLIPS, load, resolve  # noqa: E402
+OUT_MEASUREMENTS = {'out/harness/step21/clips': 'hash_compare.resolve'}   # tools\lint\out_reader_lint.py: the runs given; resolve raises when one has no hashes
 
 
 def main():

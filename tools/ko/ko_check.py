@@ -10,9 +10,9 @@ What is proven:
   draw_none    rplay --ko-draw-none --counts: every frame has passes == 0 and draws + indexed_draws == 0 (the M1 counts), steps > 0 (the present step is
                still planned), dropped == 0, and the frame count is N. GPU work per frame = the present and the uploads only.
   render_drop  rplay --ko-render-drop --timing: every row has draws, bind_us, render_us, gpu_us == 0, N rows, and the log says N of N frames dropped.
-  lint         every reader hook outside reader.h goes through rdr_reader::ReaderOn() (no raw REXCVAR_GET(wwe2k14_rdr_capture) in half2_hooks.h /
-               d3d_textures.h / d3d_layer_copy.h / thumb_defer.h), the present hook latches AFTER the reader's own OnPresent, and live.cpp reads both
-               render-side switches through the S0-4 table (BoolSeen). Planted twin: a hook text with a raw read must be caught.
+  lint         the three switches are default-off entries of the S0-4 table (rdr_switches.h: draw_none PerFrame, render_drop / reader_none StartOnly), which rplay
+               reads by name. Planted twin: draw_none made default-on must be caught. (S115 STREAMSRC: the stream reader's hook gates, its OnPresent latch and the
+               stream sink's per-frame reads, which this lint also read, are deleted with the stream sources.)
 Exit 0 pass, 1 fail, 2 cannot run (missing capture / exe / unreadable counts: never a pass).
 """
 import argparse, json, subprocess, sys, tempfile
@@ -21,8 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2]
 CAPTURE = 'out/s101/lane92/case_20261112_122719_969_0_pc_run_exit/capture'
 MAIN = Path(r'C:\Users\Jarrod\wwe2k14-recomp')
-HOOK_FILES = ['src/half2_hooks.h', 'src/d3d_textures.h', 'src/d3d_layer_copy.h', 'src/thumb_defer.h']
-RAW = 'REXCVAR_GET(wwe2k14_rdr_capture)'
+TABLE = 'src/renderer_adapter/rdr_switches.h'
 
 
 class Bad(Exception):
@@ -90,24 +89,9 @@ def check_render_drop(timing_path, frames, log):
 def lint(texts):
     """texts: {name: text}. Returns a list of problems."""
     out = []
-    for name in HOOK_FILES:
-        t = texts.get(name)
-        if t is None:
-            out.append('%s unreadable' % name)
-            continue
-        if RAW in t:
-            out.append('%s still reads %s directly (a reader hook outside ReaderOn)' % (name, RAW))
-        if 'ReaderOn()' not in t:
-            out.append('%s has no ReaderOn() gate' % name)
-    h = texts.get('src/half2_hooks.h', '')
-    a, b = h.find('rdr_reader::OnPresent(ctx, base)'), h.find('KoLatchAtPresent()')
-    if a < 0 or b < 0 or b < a:
-        out.append('half2_hooks.h: KoLatchAtPresent must come after the reader OnPresent')
-    live = texts.get('src/renderer_adapter/live.cpp', '')
-    for k in ('kKoRenderDrop', 'kKoDrawNone'):
-        if 'rdr_sw::BoolSeen(rdr_sw::%s' % k not in live:
-            out.append('live.cpp does not read %s through BoolSeen' % k)
-    sw = texts.get('src/renderer_adapter/rdr_switches.h', '')
+    sw = texts.get(TABLE)
+    if sw is None:
+        return ['%s unreadable' % TABLE]
     for n, kind in (('wwe2k14_rdr_ko_draw_none', 'PerFrame'), ('wwe2k14_rdr_ko_render_drop', 'StartOnly'), ('wwe2k14_rdr_ko_reader_none', 'StartOnly')):
         if '"%s", %s, 0' % (n, kind) not in sw:
             out.append('rdr_switches.h has no %s default-off entry for %s' % (kind, n))
@@ -116,9 +100,11 @@ def lint(texts):
 
 def read_texts():
     t = {}
-    for n in HOOK_FILES + ['src/renderer_adapter/live.cpp', 'src/renderer_adapter/rdr_switches.h']:
+    for n in [TABLE]:
         try:
-            t[n] = (HERE / n).read_text(encoding='utf-8')
+            sys.path.insert(0, str(HERE / 'tools' / 'compile'))
+            from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
+            t[n] = (HERE / n).read_text(encoding='utf-8') + part_text(str(HERE), n)
         except Exception:
             pass
     return t
@@ -130,10 +116,12 @@ def lint_main():
     if probs:
         raise Bad('lint: ' + '; '.join(probs))
     twin = dict(texts)
-    twin['src/d3d_textures.h'] = twin['src/d3d_textures.h'] + '\n  if (' + RAW + ') wwe2k14::rdr_reader::OnClear(ctx, base);\n'
+    twin[TABLE] = twin[TABLE].replace('"wwe2k14_rdr_ko_draw_none", PerFrame, 0', '"wwe2k14_rdr_ko_draw_none", PerFrame, 1', 1)
+    if twin[TABLE] == texts[TABLE]:
+        raise Bad('lint planted twin DID NOT APPLY (the draw_none table entry changed)')
     if not lint(twin):
-        raise Bad('lint planted twin (a raw capture read in a hook file) was NOT caught')
-    print('ok lint: 4 hook files gated by ReaderOn(), latch after OnPresent, 2 render-side reads through the table; planted raw read caught')
+        raise Bad('lint planted twin (draw_none default on) was NOT caught')
+    print('ok lint: the three switches are default-off table entries; planted default-on draw_none caught')
 
 
 def main():

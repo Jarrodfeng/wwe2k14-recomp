@@ -113,6 +113,4 @@ inline void OnLatchWrite(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::table_break
 
-// The two latch writers of the weapon vtable 0x82020108 (TABLELATCH section 1): THE emitter of `break what=table`.
-REX_HOOK_RAW(sub_825DDEC0) { wwe2k14::table_break::OnLatchWrite<__imp__sub_825DDEC0>(ctx, base); }
-REX_HOOK_RAW(sub_825DDFA0) { wwe2k14::table_break::OnLatchWrite<__imp__sub_825DDFA0>(ctx, base); }
+// hooks: table_break.hooks.cpp

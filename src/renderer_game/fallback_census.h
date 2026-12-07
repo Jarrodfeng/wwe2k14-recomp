@@ -294,7 +294,7 @@ class Census {
 inline Census g_census;
 
 // --- the call sites (one-liners)
-inline bool Enabled() { return scene_frame::CurrentMode() == scene_frame::Mode::Ours; }
+inline bool Enabled() { return true; }   // S115 STREAMLEFT: the one build's scene mode is Ours (the stream's Off / Mirror are gone)
 // live.cpp SceneOurs, first thing: close the previous frames, open this one, take the 2D notes that are due.
 inline void BeginFrame(uint64_t record_frame) { g_census.CloseBefore(record_frame), g_census.Begin(record_frame), g_census.Adopt(record_frame); }
 inline void NoteScene(uint64_t frame, const std::string& key) { g_census.Note(frame, Kind::Scene, key); }

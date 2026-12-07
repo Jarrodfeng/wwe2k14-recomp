@@ -1153,7 +1153,7 @@ def main(argv=None):
         print(ROUTING)
         return 0
     import qlibonly      # S112 EXAM: the library-only exam switch (WWE_Q_LIBRARY_ONLY=1 / out\harness\qlibonly.txt): code verbs refused before any dispatch (tools/q/qlibonly.py)
-    _why = qlibonly.refusal(argv)
+    _why = qlibonly.refusal(argv) or qblind.refusal(argv, VERBS, bare_ours)      # S115 QBLIND: the blind switch refuses the library / our-code / unknown verbs
     if _why:
         print(_why, file=sys.stderr)
         return 2

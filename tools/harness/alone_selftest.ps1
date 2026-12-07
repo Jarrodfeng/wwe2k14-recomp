@@ -1,5 +1,13 @@
 # S106 lane C5: the planted test of `runlock.ps1 run -Alone` (docs\research\s106\C5.md "Planted test"; its step-8 replay of the queue's history is retired).
-#   pwsh -NoProfile -File tools\harness\alone_selftest.ps1        (about 2 minutes, 0 game runs, no real run lock, no real memory reading)
+#   pwsh -NoProfile -File tools\harness\alone_selftest.ps1 [-Base REF]  (S115 FASTTESTS-B: the form chosen by the diff against REF, default main:
+#        tools\harness\alone_changed.py says `full` when the diff touches the alone code listed below (or this test), else `quick`)
+#   pwsh -NoProfile -File tools\harness\alone_selftest.ps1 -Quick (the quick form, ~1 s: the pure steps U1-U7 and runlock_alone_unit.py's unit)
+#   pwsh -NoProfile -File tools\harness\alone_selftest.ps1 -Full  (about 2 minutes, 0 game runs, no real run lock, no real memory reading: every step)
+# S115 FASTTESTS-A: the live steps (1-15) start real runlock children, drain 3 s each and wait on the sampler's 2 s period; they are the -Full arm, run
+# by a lane that changes tools\runlock.ps1, tools\harness\runlock_alone.ps1, runlock.py's alone path or the wrappers' pause wait (admit_py.py _wait_pause,
+# Admit.ps1 Wait-AdmitPause). Only -Full catches: the real lock order (1, 9, 13), the process scan / sampler (3, 8, 10, 14, 15), the crash release (5),
+# the wrappers waiting on a live or expired pause (5, 6, 7) and the one-child probe of ensure_lock (12). The quick form catches the end-line verdict rules (U)
+# and the R1 token rule (runlock_alone_unit.py).
 # Isolated like tools\owned\test_runlock_build.ps1: a scratch copy of tools\runlock.ps1 (+ harness\runlock_alone.ps1) with its OWN lock folder and swapped
 # names (games = wwe2k14_fake_game, compilers = wwe2k14_fake_cc), the pause file WWE_ALONE_FILE in the scratch lock folder, and the build share's wrappers
 # (tools\admit\admit_py.py hold, Admit.ps1 Request-BuildParallel) on fake memory (WWE_ADMIT_FAKE_MEM). Holders block on a named event (no polling) and are killed.
@@ -7,11 +15,17 @@
 # entry: Enter-RunLock -Alone (tools\runlock.ps1, via `runlock.ps1 run -Alone`) and the wrappers' pause wait (admit_py.py _wait_pause, Admit.ps1 Wait-AdmitPause).
 # S112 ADMITSTALL review: admit.exe is retired, so the steps that drove it (2: a live admit slot, 4: an admit hold under the pause, 11: the admit barrier) are
 # gone; steps 5 and 6 drive the build share's wrapper instead.
-param([string]$Scratch =(Join-Path ([System.IO.Path]::GetTempPath()) ('alone_selftest_' + $PID)), [string]$ToolsDir = '', [string]$Only = '')   # S106 C5F: -ToolsDir = a folder holding runlock.ps1 + harness\runlock_alone.ps1 (an OLD copy proves the new steps fail on it); -Only new = steps U, 8-12 only
+param([string]$Scratch =(Join-Path ([System.IO.Path]::GetTempPath()) ('alone_selftest_' + $PID)), [string]$ToolsDir = '', [string]$Only = '', [switch]$Full, [switch]$Quick, [string]$Base = 'main')   # S106 C5F: -ToolsDir = a folder holding runlock.ps1 + harness\runlock_alone.ps1 (an OLD copy proves the new steps fail on it); -Only new = steps U, 8-12 only
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $ToolsDir) { $ToolsDir = Join-Path $repo 'tools' }
 $runOld = ($Only -ne 'new')
+$live = ($Full -or $Only)   # S115 FASTTESTS-A: without -Full (or -Only) only the pure steps run
+if (-not $Full -and -not $Only -and -not $Quick) {   # S115 FASTTESTS-B: neither named: the diff chooses (alone_changed.py; `full` when it cannot read the diff)
+  $pick = & py -I (Join-Path $PSScriptRoot 'alone_changed.py') --root $repo --base $Base
+  "alone_selftest: $pick"
+  if ($LASTEXITCODE -ne 0 -or "$pick" -notmatch '^quick:') { $live = $true }
+}
 if (Test-Path $Scratch) { Remove-Item -Recurse -Force $Scratch }
 $lockDir = Join-Path $Scratch 'lock'
 New-Item -ItemType Directory -Force $lockDir, (Join-Path $Scratch 'harness') | Out-Null
@@ -86,7 +100,7 @@ function Start-Wrap([string]$Id) {   # the python wrapper on this checkout's adm
 function Get-W($k) { (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "w_$k.out")) + (Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $Scratch "w_$k.err")) }
 
 try {
-  if ($runOld) {
+  if ($runOld -and $live) {
     # ---- 1. the S105 fault (run 098): a SHARED holder lives; an alone request must wait for it ----
     $e1 = New-Ev 'h1'
     $hold1 = Start-RL @('-Shared', '-Name', 'fake_shared') 'h1' -Hold
@@ -214,6 +228,10 @@ try {
   $brk = New-FakeAlone @{ Broken = @{ At = (Get-Date); Last = (Get-Date); Items = @{ 'cc:1' = @{ Kind = 'cc'; Text = 'clang++.exe pid 1'; Key = 'cc:1'; Name = 'clang++.exe' } } } }
   Check 'U5 a sighting still says `broken`' ((Format-RunLockAloneLine $brk -Final) -match '^alone: broken at ') (Format-RunLockAloneLine $brk -Final)
 
+  if (-not $live) {   # the quick form: the R1 unit (no process started, no real lock touched), then the end
+      $u = & py -I (Join-Path $repo 'tools\harness\runlock_alone_unit.py') 2>&1 | Out-String
+      Check 'R1 runlock_alone_unit.py (the unit: alone_held_by_us reads WWE_ALONE_TOKEN)' ($LASTEXITCODE -eq 0) $u
+  } else {
   # ---- 8. the live B2 arms: a sampler that cannot start / throws on every scan / dies is `unverified` on the real run ----
   foreach ($mode in 'nostart', 'throws') {
       $env:WWE_ALONE_TEST = $mode
@@ -342,10 +360,11 @@ $g = [System.Threading.EventWaitHandle]::new($false, 'ManualReset', 'Local\wwe_a
       [void]$p15.WaitForExit(60000)
       Check "15 N4 '$mode': a single transient failure leaves the end line held" ((Get-Out "h15$mode") -match 'alone: held' -and (Get-Out "h15$mode") -notmatch 'unverified') (Get-Out "h15$mode")
   }
+  }   # (the live steps 8-15: -Full)
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { & taskkill.exe /F /T /PID $p.Id *> $null } } catch { } }
 }
 ''
 if ($fails) { "alone_selftest: $fails FAIL"; exit 1 }
-'alone_selftest: all PASS'
+if (-not $live) { 'alone_selftest: all PASS (quick form: U1-U7 and the R1 unit; the live runlock steps 1-15: -Full)' } else { 'alone_selftest: all PASS' }
 exit 0

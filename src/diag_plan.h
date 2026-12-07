@@ -61,7 +61,7 @@ inline std::vector<std::string> SplitArgs(const std::string& line) {
 
 // ---------------------------------------------------------------- arms
 struct Arm {
-  std::string id;      // "0", "split", "vtx", "sysdrv", "render", "vinput", "dense", "sparse", "mediump"
+  std::string id;      // "0", "split", "vtx", "sysdrv", "render", "vinput", "dense", "sparse"
   std::string title;   // for the progress line and the report
   bool full = false;   // the whole route (arm 0); else the entrance scene only
   int est_s = 40;      // estimated seconds (the governor starts no arm that would end past the budget)
@@ -116,9 +116,6 @@ inline std::vector<Arm> PlanArms(const std::vector<std::string>& base, std::vect
       arms.push_back({"sparse", "shared memory sparse-bound (sparse binding forced on)", false, 40});
     else skip("sparse: sparse binding is already forced on in the settings");
   }
-  if (FlagValueOf(base, "wwe2k14_shader_mediump", &f) == "true")
-    arms.push_back({"mediump", "half-precision colour maths off", false, 40});
-  else skip("mediump: not on in the settings");
   return arms;
 }
 
@@ -158,8 +155,6 @@ inline std::vector<std::string> ArmArgs(const Arm& arm, std::vector<std::string>
     SetFlag(args, "gpu_native_vertex_input", "0");
     // (Session 95 review: with the input level at 0 skin once stays on and its listed wrestler draws still read attribute rows, so the arm would not isolate vertex input.)
     SetFlag(args, "gpu_native_skin_once", "false");
-  } else if (arm.id == "mediump") {
-    SetFlag(args, "wwe2k14_shader_mediump", "false");
   } else if (arm.id == "0") {
     // Session 95 (P0, out\s95\android_structural.md): the phones' own numbers for the vertex-input design, log only. gpu_native_vertex_census is a frame
     // count (int; it counts down from each frame end): 20000 outlasts the whole route, so every shader's vfetch line prints; no end summary is wanted here.
@@ -229,7 +224,6 @@ inline std::string FrozenArms(const std::string& scene) {
          "\ndiag_restore\n";
   };
   ab("gpu_native_shader_ablate", "all", "ablate");  // every replaced pixel shader flat grey: geometry vs pixel shader
-  ab("gpu_native_vs_swap", "false", "vsoff");       // our vertex shaders -> the translated ones
   ab("gpu_native_shader_swap", "false", "psoff");   // our pixel shaders -> the translated ones
   return r;
 }

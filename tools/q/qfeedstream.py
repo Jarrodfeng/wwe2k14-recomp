@@ -5,9 +5,11 @@ r"""qfeedstream (S111 FEEDLOC2): which source files the STREAM-FREE build cannot
 rows sat in such files and showed as "unreached" for ever. This module marks them.
 
 Rule (a graph over src\**\*.h *.inc *.hpp *.cpp; includes by name, no preprocessor):
-  roots   = the .cpp files CMakeLists.txt names (comments dropped) + tools\scene\keep_stream_sources.txt + tools\scene\keep_stream_off_sources.txt
-  all     = every file reached from a root along every #include
-  off     = every file reached from an off root (a root not in keep_stream_sources.txt, or in keep_stream_off_sources.txt) along the includes that do NOT
+  roots   = the .cpp files CMakeLists.txt names (comments dropped) + the stream units only the frame viewer compiles now (S115 STREAMDEL: the src .cpp of
+            tools\fview\session_deps.txt and of src\renderer_adapter\ (not *_test.cpp) that CMakeLists.txt does not name; the keep_stream lists are gone)
+  all     = every file reached from a root along every #include, plus every file under src\renderer_adapter\ (the stream's own folder: since S115 some of
+            its headers, reader.h among them, are reached by no unit at all)
+  off     = every file reached from an off root (a .cpp CMakeLists.txt names) along the includes that do NOT
             sit inside a stream-only block: `#if WWE2K14_STREAM()` (also `WWE2K14_KEEP_STREAM`, `&&` with more), or the `#else` of `#if !WWE2K14_STREAM()`
             (any enclosing block counts, so the rule is transitive through headers)
   stream_only = all - off.
@@ -108,7 +110,7 @@ def stream_only(files, roots_all, roots_off):
 def lines_of(path):
     try:
         with open(path, encoding='utf-8', errors='replace') as fh:
-            return [x.strip().replace('\\', '/') for x in fh if x.strip().startswith('src/')]
+            return [x.strip().replace('\\', '/') for x in fh if x.strip().replace('\\', '/').startswith('src/')]
     except OSError:
         return []
 
@@ -125,7 +127,7 @@ def load(root):
 
 
 def roots(root):
-    """(roots_all, roots_off) from CMakeLists.txt and the two keep_stream lists"""
+    """(roots_all, roots_off) from CMakeLists.txt and the frame viewer's stream units (S115 STREAMDEL: the keep_stream lists are gone)"""
     cm = set()
     try:
         with open(os.path.join(root, 'CMakeLists.txt'), encoding='utf-8', errors='replace') as fh:
@@ -133,9 +135,12 @@ def roots(root):
                 cm.update(re.findall(r'\bsrc/[\w./+-]+\.cpp', ln.split('#')[0]))
     except OSError:
         pass
-    only = set(lines_of(os.path.join(root, 'tools', 'scene', 'keep_stream_sources.txt')))
-    offs = set(lines_of(os.path.join(root, 'tools', 'scene', 'keep_stream_off_sources.txt')))
-    return cm | only | offs, (cm - only) | offs
+    only = set(lines_of(os.path.join(root, 'tools', 'fview', 'session_deps.txt')))
+    ad = os.path.join(root, 'src', 'renderer_adapter')
+    if os.path.isdir(ad):
+        only |= {'src/renderer_adapter/' + f for f in os.listdir(ad) if f.endswith('.cpp') and not f.endswith('_test.cpp')}
+    only = {x for x in only if x.endswith('.cpp')} - cm
+    return cm | only, cm
 
 
 _CACHE = {}
@@ -146,7 +151,9 @@ def stream_only_files(root):
     root = os.path.abspath(root)
     if root not in _CACHE:
         ra, ro = roots(root)
-        _CACHE[root] = frozenset(stream_only(load(root), ra, ro))
+        files = load(root)
+        ra = set(ra) | {p for p in files if p.startswith('src/renderer_adapter/') and not p.endswith('_test.cpp')}   # S115: the stream's folder, reached or not
+        _CACHE[root] = frozenset(stream_only(files, ra, ro))
     return _CACHE[root]
 
 

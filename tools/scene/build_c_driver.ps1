@@ -21,6 +21,7 @@ $srcs = @((Join-Path $PSScriptRoot 'c_driver.cpp'), (Join-Path $v 'loader_seam_g
           (Join-Path $rs 'shader_reload.cpp'), (Join-Path $rs 'post_pass.cpp'), (Join-Path $repo 'src\importer\importer_core.cpp'), (Join-Path $v 'mods_win32.cpp'),
           (Join-Path $repo 'src\assets\crowd_body.cpp'), (Join-Path $repo 'src\scene_live\crowd_contrib.cpp'),
           (Join-Path $rs 'rf_c_core.cpp'), (Join-Path $rs 'rf_arena_live.cpp'), (Join-Path $rs 'rf_ring.cpp'), (Join-Path $rs 'rf_props.cpp'), (Join-Path $rs 'rf_screens.cpp'), (Join-Path $rs 'live_flashes.cpp'))
+$srcs += @(Join-Path $repo 'src\assets\asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only)
 $srcs += @(Get-ChildItem (Join-Path $repo 'src\renderer') -Recurse -Filter '*.cpp' | Where-Object { $_.FullName -notmatch '\\player\\' -and $_.Name -notlike '*_test.cpp' } | Select-Object -ExpandProperty FullName)
 $newestHdr = (@(Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.h, *.hpp) + @(Get-ChildItem (Join-Path $repo 'tools\scene') -Filter *.h) | Measure-Object LastWriteTimeUtc -Maximum).Maximum
 $repoLen = $repo.Path.Length + 1

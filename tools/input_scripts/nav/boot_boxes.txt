@@ -15,4 +15,5 @@
 #
 # To add a box: one line below. The engine refuses (one warning, no press) a YES / NO box (kind 2 / 3) unless the row's button is A or B alone and
 # the box's cursor is on NO, and every list box (kind 4 / 5): src/box_answer_core.h RefuseWhy. A YES / NO row can therefore only ever answer NO.
+answer_box 50389 A fresh save: the OK box the save step shows while it creates new save data (kind 0; "Custom Superstar, Custom Arena and Custom Championship are dependent on the saved game data"; posted by sub_8290E0B0 < sub_829176E8 / sub_82918E10; S115 run 7507)
 answer_box 50235 A missing DLC: the save needs packs the run does not offer (add --wwe2k14_dlc=true to offer the packs in game_data\dlc); the game then loads the save without them

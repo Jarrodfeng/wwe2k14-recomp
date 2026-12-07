@@ -40,14 +40,12 @@ T 'bisect exemption: sdk-wt bisect' (Test-RunListBisectExe "$R\thirdparty\sdk-wt
 T 'UNSAFE: an out\exe folder NAMED bisect is not exempt' (Test-RunListBisectExe "$R\out\exe\bisect\wwe2k14.exe") 'False'
 # S109 WARM: -Exe tip
 T 'want args: the tip exe is judged against HEAD by content (no --want, no --want-info)' ((Get-RunListWantArgs 'exe' '' -Tip) -join ' ') ''
-T 'tip names: tip and tip-stream only, exact case' ("$(Test-RunListTipName 'tip') $(Test-RunListTipName 'tip-stream') $(Test-RunListTipName 'TIP') $(Test-RunListTipName "$R\out\exe\tip-abc\wwe2k14.exe")") 'True True False False'
+T 'tip names: tip only, exact case (S115 STREAMDEL: tip-stream is gone)' ("$(Test-RunListTipName 'tip') $(Test-RunListTipName 'tip-stream') $(Test-RunListTipName 'TIP') $(Test-RunListTipName "$R\out\exe\tip-abc\wwe2k14.exe")") 'True False False False'
 $sd = Join-Path ([IO.Path]::GetTempPath()) "rle_tip_$PID"; [void][IO.Directory]::CreateDirectory($sd)
 $stub = Join-Path $sd 'stub_tip.ps1'
 Set-Content -LiteralPath $stub -Value "param([string]`$Preset = 'win-amd64-release-off')`nWrite-Host 'tip_exe: current'`nif (`$env:STUB_TIP -eq 'gave') { 'tip_exe: REFUSED: not admitted: [admit] REFUSED after 180 s'; exit 75 }`n`"TIP_EXE C:\x\out\exe\`$(if (`$Preset -eq 'win-amd64-release') { 'tipstream' } else { 'tip' })-abc\wwe2k14.exe`"`nexit 0"
 $r = Resolve-RunListTipExe 'tip' $stub ''
 T 'resolve tip: the runner''s TIP_EXE path, its other lines kept for printing' "$($r.Exe)|$($r.Abort)|$($r.Lines -join ';')" 'C:\x\out\exe\tip-abc\wwe2k14.exe||tip_exe: current'
-$r = Resolve-RunListTipExe 'tip-stream' $stub ''
-T 'resolve tip-stream: asks the runner for the stream-keeping preset' $r.Exe 'C:\x\out\exe\tipstream-abc\wwe2k14.exe'
 $env:STUB_TIP = 'gave'; $r = Resolve-RunListTipExe 'tip' $stub ''; Remove-Item env:STUB_TIP
 T 'UNSAFE: the runner refused: no exe, an ABORT naming its exit and last line' "$($r.Exe)|$($r.Abort)" '|-Exe tip: no current tip exe (tip_exe.ps1 exit 75): tip_exe: REFUSED: not admitted: [admit] REFUSED after 180 s'
 $r = Resolve-RunListTipExe 'tip' $stub 'abc1234'

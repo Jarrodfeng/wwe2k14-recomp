@@ -690,6 +690,38 @@ public class GameActivity extends SDLActivity {
         return false;
     }
 
+    // S115 DISPMODE: called from the game's frame thread (src/android_frame_rate.h FrameRate::OnFrame) when the panel's refresh (the
+    // renderer's display-timing reading) is not a whole multiple of the game's declared rate after the fixed-rate request (an ITEL P661N
+    // panel stayed at 90 Hz under a fixed 60 fps source and then flipped 90 / 60). Asks for the slowest display mode at the current size
+    // whose refresh is a multiple (HighRefresh.multipleOf: 60 for a 60 game where 60 and 120 exist) through the window's
+    // preferredDisplayModeId, on the UI thread. Returns that mode's refresh; 0 when the screen has none or the request failed.
+    float jAskMultipleMode(float hz) {
+        try {
+            final android.view.Display.Mode now = getWindowManager().getDefaultDisplay().getMode();
+            final android.view.Display.Mode pick = HighRefresh.multipleOf(this, hz);
+            if (pick == null) {
+                Log.i(TAG, "frame rate: no display mode at a multiple of " + hz + " Hz (now " + now.getModeId() + ", "
+                        + now.getRefreshRate() + " Hz)");
+                return 0f;
+            }
+            runOnUiThread(() -> {
+                try {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.preferredDisplayModeId = pick.getModeId();
+                    getWindow().setAttributes(lp);
+                } catch (Exception e) {
+                    Log.w(TAG, "frame rate: display mode request failed", e);
+                }
+            });
+            Log.i(TAG, "frame rate: asked for display mode " + pick.getModeId() + " (" + pick.getRefreshRate() + " Hz, a multiple of "
+                    + hz + "; now " + now.getModeId() + ", " + now.getRefreshRate() + " Hz)");
+            return pick.getRefreshRate();
+        } catch (Exception e) {
+            Log.w(TAG, "frame rate: display mode request failed", e);
+            return 0f;
+        }
+    }
+
     // A test run's arguments: <files>/args.txt, one argument per line (tools/android/run.ps1 writes it). Read once and
     // deleted, so a normal start afterwards does not reuse test arguments. Empty lines and lines starting with # skip.
     // Otherwise the launcher's (EXTRA_ARGS), with its game-file placeholder replaced by the file this process opens.

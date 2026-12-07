@@ -47,8 +47,10 @@ def clang():
 
 
 def read(rel):
+    sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
+    from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
     with open(os.path.join(REPO, *rel.split('/')), encoding='utf-8') as f:
-        return f.read()
+        return f.read() + part_text(REPO, rel)
 
 
 def main():

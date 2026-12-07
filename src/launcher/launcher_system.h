@@ -33,7 +33,6 @@ struct Hardware {
   std::string gpu;          // first hardware adapter's name
   uint32_t gpu_vendor = 0;  // 0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel
   uint64_t gpu_vram_mb = 0;
-  bool rtx = false;         // an NVIDIA RTX card (DLSS / DLAA)
   int screen_w = 0, screen_h = 0, refresh_hz = 0;  // the primary monitor's current mode
   std::string cpu, windows;
   double ram_gb = 0;
@@ -65,7 +64,6 @@ inline Hardware DetectHardware(HWND window = nullptr) {
     }
     f->Release();
   }
-  h.rtx = h.gpu_vendor == 0x10DE && h.gpu.find("RTX") != std::string::npos;
   DEVMODEW dm{};
   dm.dmSize = sizeof(dm);
   MONITORINFOEXW mi{};

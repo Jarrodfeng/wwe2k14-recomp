@@ -45,7 +45,7 @@ def main():
         caught = p.returncode != 0 and any(check in ln for ln in failed)
         print('twin %-18s %s (%s)' % (plant, 'caught' if caught else 'NOT CAUGHT', check))
         bad += 0 if caught else 1
-    fe, rf, cv, app = text(root, 'src/renderer_scene/front_end.cpp'), text(root, 'src/renderer_scene/rf_c_core.cpp'), text(root, 'src/tex_dump_cvars.h'), text(root, 'src/wwe2k14_app.h')
+    fe, rf, cv, app = text(root, 'src/renderer_scene/front_end.cpp'), text(root, 'src/renderer_scene/rf_c_core.cpp'), text(root, 'src/tex_dump_cvars.h'), text(root, 'src/app/app_registrations.cpp')
     rp = text(root, 'src/renderer_scene/rf_props.cpp')
     wires = [('front_end.cpp dumps ours at the bind', 'texdump::Dump("ours", t,' in fe), ('front_end.cpp notes the drawing material', 'texdump::NoteMat(mat.diffuse_name' in fe),
              ('front_end.cpp gates the mat line by its room', 'texdump::WantedMat(mat.diffuse_name)' in fe),
@@ -55,7 +55,7 @@ def main():
              # (key_bind.h) a repaint of the same shape is written into the bound copy in place, with no new bind: a dump inside the bind would keep the first (stock) key
              ('rf_props.cpp dumps the desk key before the bound-copy lookup', 0 <= rp.find('const auto& plate = keys_ask.set;') < rp.find('texdump::Dump(texdump::kSideGameKey')
               < rp.find('auto bit = aux.find(bkey);')),
-             ('the cvar header registers the reader', 'g_source.store(&ReadCvars)' in cv and 'wwe2k14_tex_dump_frame' in cv), ('wwe2k14_app.h includes the cvar header', 'tex_dump_cvars.h' in app)]
+             ('the cvar header registers the reader', 'g_source.store(&ReadCvars)' in cv and 'wwe2k14_tex_dump_frame' in cv), ('app_registrations.cpp includes the cvar header', 'tex_dump_cvars.h' in app)]
     for what, ok in wires:
         print('wire %-48s %s' % (what, 'ok' if ok else 'MISSING'))
         bad += 0 if ok else 1

@@ -96,6 +96,7 @@
       dp::SetFlag(args, a.substr(2, eq - 2), a.substr(eq + 1));
     }
     dp::SetFlag(args, "user_data_root", PathStr(diag_run_dir_ / "save"));  // an empty save of its own: the route answers NO
+    dp::RemoveFlag(args, "wwe2k14_shared_root");  // S115 SLOTPC: its cache, achievements and keys stay beside that save, as before slots
     dp::SetFlag(args, "wwe2k14_settings_file", PathStr(diag_run_dir_ / "settings_copy.json"));
     if (arm.id != "0") dp::SetFlag(args, "cache_root", PathStr(LocalDataDir() / "diag" / "cache"));
     dp::RemoveFlag(args, "wwe2k14_wm30");

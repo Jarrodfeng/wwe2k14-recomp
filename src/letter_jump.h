@@ -290,13 +290,4 @@ inline void Install() {
 
 }  // namespace wwe2k14::letter_jump
 
-// ---------------------------------------------------------------------------------------------------------------- the hooks
-REX_HOOK_RAW(sub_823BC468) {  // LT
-  wwe2k14::letter_jump::OnTrigger(ctx, base, ctx.r3.u32, -1);
-  __imp__sub_823BC468(ctx, base);
-}
-
-REX_HOOK_RAW(sub_823BC5D0) {  // RT
-  wwe2k14::letter_jump::OnTrigger(ctx, base, ctx.r3.u32, +1);
-  __imp__sub_823BC5D0(ctx, base);
-}
+// hooks: letter_jump.hooks.cpp

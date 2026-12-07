@@ -633,4 +633,4 @@ struct Spec {
 
 }  // namespace wwe2k14::native_skin
 
-WWE2K14_NATIVE_FN(sub_82508738, wwe2k14::native_skin::Spec)
+// hooks: native_skin.hooks.cpp

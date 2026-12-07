@@ -161,6 +161,14 @@ public class UserFolderTest {
             List<String> own = new ArrayList<>(java.util.Arrays.asList("--user_data_root=/x"));
             UserFolder.addGameArgs(c, own);
             check(own.size() == 1, "1: a run that names its own save gets nothing added " + own);
+            // S115 SLOTPHONE: a launcher run on a save slot keeps its slot and shared root, and gets the shared caches and photos
+            String slotDir = new File(appSave(c), "slots/01").getAbsolutePath(), shared = appSave(c).getAbsolutePath();
+            List<String> slot = new ArrayList<>(java.util.Arrays.asList("--user_data_root=" + slotDir, "--wwe2k14_shared_root=" + shared));
+            UserFolder.addGameArgs(c, slot);
+            check(slot.size() == 4 && slot.get(0).equals("--user_data_root=" + slotDir)
+                    && slot.contains("--cache_root=" + new File(appSave(c), "cache").getAbsolutePath())
+                    && slot.contains("--wwe2k14_photo_dir=" + new File(c.externalFilesDir, "WWE 2K14").getAbsolutePath()),
+                    "1: a slot run gets the shared cache and photos, no second save folder " + slot);
             write(new File(c.externalFilesDir, "user_folder.txt"), "app\n");
             check(UserFolder.state(c).equals("app"), "1: a 0.5.x 'app' choice is app");
         }

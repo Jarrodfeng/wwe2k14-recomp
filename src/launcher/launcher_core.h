@@ -41,16 +41,15 @@
 #include "disc_image.h"
 #include "../gfx_settings.h"  // Session 28: the graphics settings mapping the game shares
 #include "../dlc_catalog.h"   // Session 32: DLC packs (finding them, reading their catalogs), shared with the game
-#include "../stream_free_target.h"  // S105 A1b: kStreamFreeTarget
 #include "../tron_sheet_core.h"  // S110 TRONSHEET: the tron sheet's sizes (the shim's, the store's)
 #include "../tron_slots_core.h"  // S110 TRONSLOT: kTronExts (the one tron extension list) and the custom tron slots
 #include "../tron_files_core.h"  // S114 TRONSPHONE: a tron replacement's files (AssignTron / RevertTron / AllOverrides: one rule with the phone)
 #include "../tron_auto_on_core.h"  // S112 TRONAUTOON: an assigned tron turns USE MY VIDEOS on (App::VideosOnAfter)
 #include "logo_slots_setting.h"  // S113 LOGOSLOTS-F: the Create-a-Logo slot setting and its flag
+#include "save_slots_pc.h"  // S115 SLOTPC: the save slots (the Save folder is where they live; every start names the active slot)
 
 namespace launcher {
 
-using wwe2k14::kStreamFreeTarget;  // S105 A1b
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
@@ -326,6 +325,8 @@ inline fs::path DefaultUserRoot() {
   CoTaskMemFree(docs);
   return dir / "wwe2k14";
 }
+// S115 SLOTPC: where the save slots live: the Save folder setting (Settings -> ADVANCED), else the game's own default folder above.
+inline fs::path SaveRoot(const Settings& s) { return saveslots::pc::RootOf(fs::path(Widen(s.user_data_dir)), DefaultUserRoot()); }
 
 inline Settings LoadSettings(const fs::path& p) {
   Settings s;
@@ -361,10 +362,11 @@ struct Paths {
   std::string exe_note;  // S102: non-empty = the launcher changed the exe on purpose (a status line says why)
   fs::path launcher_dir, repo, game_exe, game_data, mods, ids, scenarios, replays, director, seeds, shots, routes;
   fs::path dlc;        // Session 32: the DLC folder (it may not exist)
-  fs::path user_data;  // the game's save folder
+  fs::path user_data;  // the game's save folder: the active save slot's (S115 SLOTPC, SetSaveSlot)
+  fs::path save_root;  // S115 SLOTPC: where the slots live (SaveRoot); the keybinds.toml every slot shares is here
+  int slot = 0;        // S115 SLOTPC: the active slot (0 = the folder holds no slot)
   fs::path logs;       // the game's logs (next to the game exe)
   fs::path nvidia;     // a release's bundled NVIDIA DLSS files (nvidia\sl.interposer.dll next to the launcher), or empty
-  bool nvidia_bundled = false;  // Session 31: nvidia is the release's folder (else the repo's Streamline SDK, dev builds)
   bool repo_found = false;
 };
 
@@ -389,6 +391,15 @@ inline void RepickGameExe(Paths& p, const Settings& s) {
   p.exe_note = pick.note;
 }
 
+// S115 SLOTPC: the paths follow the active slot: user_data = its folder, so every launcher reader of the save (the logo pages and their
+// backups, Settings' "Save found", the wizard, the Arena Viewer's --user-data, the benchmark's copy) reads the save PLAY starts. A folder
+// with no slot (MigrateIfNeeded failed) stays itself, and no start loads it then (App::SlotsAllowStart).
+inline void SetSaveSlot(Paths& p, const fs::path& root) {
+  p.save_root = root;
+  p.slot = saveslots::Active(root);
+  p.user_data = p.slot ? saveslots::SlotDir(root, p.slot) : root;
+}
+
 inline Paths FindPaths(const Settings& s) {
   Paths p;
   wchar_t buf[MAX_PATH * 2];
@@ -408,7 +419,7 @@ inline Paths FindPaths(const Settings& s) {
   {
     std::error_code ec;
     if (fs::is_regular_file(p.launcher_dir / "nvidia" / "sl.interposer.dll", ec)) {
-      p.nvidia = p.launcher_dir / "nvidia", p.nvidia_bundled = true;
+      p.nvidia = p.launcher_dir / "nvidia";
     } else if (p.repo_found) {
       // Session 31: a development build uses the Streamline SDK the release bundles its files from.
       const fs::path sdk = p.repo / "thirdparty" / "streamline" / "sdk" / "bin" / "x64";
@@ -417,7 +428,7 @@ inline Paths FindPaths(const Settings& s) {
   }
   if (!s.game_data_dir.empty()) p.game_data = fs::path(Widen(s.game_data_dir));
   else if (p.repo_found) p.game_data = p.repo / "game_data" / "extracted";
-  p.user_data = s.user_data_dir.empty() ? DefaultUserRoot() : fs::path(Widen(s.user_data_dir));
+  SetSaveSlot(p, SaveRoot(s));  // S115 SLOTPC (App::Reload has moved an old save into slot 1 first)
   // Session 32: the game's own rule (dlc_catalog.h), so a game started without the launcher finds the same folder.
   p.dlc = s.dlc_dir.empty() ? wwe2k14::dlc::DefaultDir(p.game_data, p.game_exe.parent_path()) : fs::path(Widen(s.dlc_dir));
   if (p.repo_found) {
@@ -1111,6 +1122,21 @@ inline int AutoLanguage() {
 // offered keeps bit 6 in its pack mask, and a start without it gets the same notice (docs\systems\dlc.md, S105 IMP-B): the logo
 // import stopped there and closed the game. So it is sent from here, where every start that loads the save takes its packs.
 // mods_dir_given: the caller has already sent --wwe2k14_mods_dir (PLAY with USE MY VIDEOS / USE MY LIGHTING); a helper run has not.
+// S115 SLOTPC: the save a start loads (PLAY and the helper runs: GameFlags, HelperPathFlags, DlcFlags): the Save folder's active slot as
+// --user_data_root plus --wwe2k14_shared_root (each value through Quote) and the slot's own logo slot count (save_slots_pc.h SaveForStart).
+inline saveslots::pc::StartSave SaveOf(const Settings& s) {
+  // S115 SLOTPC review: a harness start goes through run_list.ps1, which gives the game its own copy of the frozen save as --user_data_root;
+  // a second one (the slot, or the Save folder setting) repeats a flag run_list owns (tools\run\contract.py RUN_LIST_OWNED) and the shared
+  // root would be the player's. So it carries no save flags, and the logo count as before slots.
+  if (s.harness) {
+    saveslots::pc::StartSave r;
+    r.root = r.user_data = SaveRoot(s);
+    r.logo_slots = s.logo_slots;
+    return r;
+  }
+  return saveslots::pc::SaveForStart(SaveRoot(s), s.user_data_dir, s.logo_slots, [](const std::string& v) { return Quote(v); });
+}
+
 inline std::vector<std::string> DlcFlags(const Settings& s, const Paths& p, bool mods_dir_given = false) {
   std::vector<std::string> f;
   if (s.dlc) {
@@ -1128,7 +1154,8 @@ inline std::vector<std::string> DlcFlags(const Settings& s, const Paths& p, bool
   }
   // S113 LOGOSLOTS-F: the Create-a-Logo slot count the player picked (Mods -> Logos), on every start that loads the save (the game's one
   // switch, src\logo_slots.h, fixed per run). StartGame backs the save up once before the first run at more slots than its logo file holds.
-  f.push_back(LogoSlotsFlag(s.logo_slots));
+  // S115 SLOTPC: the count follows the save slot (its slot.json: an import's manifest, else 100; never under what its logo file holds).
+  f.push_back(LogoSlotsFlag(SaveOf(s).logo_slots));
   return f;
 }
 
@@ -1136,7 +1163,7 @@ inline std::string GameFlags(const Settings& s, const Paths& p) {
   std::vector<std::string> f;
   // Session 25: where the game files and the save are (only when not the defaults), and a release's scenario folder.
   if (!s.game_data_dir.empty()) f.push_back("--game_data_root=" + Quote(s.game_data_dir));
-  if (!s.user_data_dir.empty()) f.push_back("--user_data_root=" + Quote(s.user_data_dir));
+  for (const std::string& x : SaveOf(s).flags) f.push_back(x);  // S115 SLOTPC: the active save slot + the shared root (SaveOf)
   if (!p.repo_found) f.push_back("--wwe2k14_scenario_dir=" + Quote(PathStr(p.scenarios)));
   if (s.scenario == "@quick") {
     // Session 27 item 8: a match built from our numbers (src\scenario.h, --wwe2k14_launch=@quick).
@@ -1205,7 +1232,7 @@ inline std::string GameFlags(const Settings& s, const Paths& p) {
   // DLSS / DLAA (Jarrod, Sessions 25 and 28: not a player choice).
   {
     wwe2k14::gfxs::Choice c;
-    c.upscale = kStreamFreeTarget ? 0 : s.upscale;  // S105 A1b: the stream-free build has no DLSS / DLAA / FSR path (start_settings.cpp refuses it); the control is hidden, a saved choice is not sent
+    c.upscale = 0;  // S105 A1b: the game has no DLSS / DLAA / FSR path (start_settings.cpp refuses it); the control is hidden, a saved choice is not sent
     c.resolution = s.resolution; c.frame_rate = s.frame_rate, c.refresh_hz = s.refresh_hz;
     c.draw_height = s.draw_height;  // Session 54
     c.original_look = s.original_look;
@@ -1218,7 +1245,6 @@ inline std::string GameFlags(const Settings& s, const Paths& p) {
     c.renderer = s.renderer;              // Session 37 (Session 61: NATIVE, or the performance test's own run)
     // Session 61: the advanced flag --wwe2k14_renderer=light|accurate in Extra flags picks the renderer's flags.
     // S105 A1b: not in the stream-free build (it pins the renderer; LIGHT / ACCURATE are SDK paths that do not run there).
-    if (!kStreamFreeTarget) if (const int r = wwe2k14::gfxs::RendererFromFlags(s.extra); r >= 0) c.renderer = r;
     // Session 93: the quality tier (AUTO -> LOW on integrated graphics). The note for the game's log has no spaces or
     // quotes (the harness mode quotes the whole flag list: LOW_auto_integrated); the game prints it readable. The original
     // look and the LIGHT / ACCURATE renderers do nothing with LOW: then the note says STANDARD.

@@ -12,6 +12,7 @@
 #include <unordered_map>
 
 #include "spirv/viewer_spv.h"
+#include "../../renderer_scene/sampler_table.h"   // S115 VKGAMERULES: AnisoWanted (the game renderer's texture filtering setting)
 
 using namespace vkfn;
 using assets::TexFormat;
@@ -838,11 +839,14 @@ bool RendererVk::Impl::Init(const Surface& surf, int w, int h, std::string& err)
   VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
   vkCreateFence(dev, &fci, nullptr, &fence);
 
-  // samplers: D3D11's ANISOTROPIC x8 (wrap / clamp), MIN_MAG_MIP_LINEAR clamp, MIN_MAG_MIP_POINT clamp
+  // samplers: the scene's linear wrap / clamp at the game renderer's anisotropy (S115 VKGAMERULES: sampler_table.h AnisoWanted, the same setting our drawer
+  // reads; STANDARD = the game's own 1x; read once here, the samplers are immutable in the layouts), MIN_MAG_MIP_LINEAR clamp, MIN_MAG_MIP_POINT clamp
+  const uint8_t aniso_want = rdr_scene::sampler_table::AnisoWanted();
   auto sampler = [&](VkSampler& s, VkFilter f, VkSamplerMipmapMode mm, VkSamplerAddressMode am, bool an) {
     VkSamplerCreateInfo ci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     ci.magFilter = ci.minFilter = f, ci.mipmapMode = mm, ci.addressModeU = ci.addressModeV = ci.addressModeW = am;
-    ci.anisotropyEnable = an && aniso_ok ? VK_TRUE : VK_FALSE, ci.maxAnisotropy = an && aniso_ok ? std::min(8.f, props.limits.maxSamplerAnisotropy) : 1.f;
+    const bool use_an = an && aniso_ok && aniso_want > 1;
+    ci.anisotropyEnable = use_an ? VK_TRUE : VK_FALSE, ci.maxAnisotropy = use_an ? std::min(float(aniso_want), props.limits.maxSamplerAnisotropy) : 1.f;
     ci.maxLod = VK_LOD_CLAMP_NONE;
     vkCreateSampler(dev, &ci, nullptr, &s);
   };
@@ -1915,6 +1919,22 @@ void RendererVk::FreeUiImage(VkImageView view) {
   vkDeviceWaitIdle(m.dev);
   m.FreeImg(it->second);
   m.ui_imgs.erase(it);
+}
+bool RendererVk::UpdateUiImage(VkImageView view, const uint8_t* rgba, int w, int h) {  // S115 TEFIX (renderer_vk.h); the copy of UpdateTexture
+  Impl& m = *p_;
+  auto it = m.ui_imgs.find(view);
+  if (it == m.ui_imgs.end() || !rgba || lost_) return false;
+  Img& im = it->second;
+  if (im.f != VK_FORMAT_R8G8B8A8_UNORM || im.mips != 1 || im.w != w || im.h != h) return false;
+  m.UpBegin();
+  const VkDeviceSize o = m.StageAlloc(VkDeviceSize(w) * h * 4);
+  memcpy((uint8_t*)m.stage.map + o, rgba, size_t(w) * h * 4);
+  m.Barrier(m.up, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  VkBufferImageCopy c{};
+  c.bufferOffset = o, c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, c.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
+  vkCmdCopyBufferToImage(m.up, m.stage.b, im.i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+  m.Barrier(m.up, im, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  return m.UpFlush();
 }
 
 }  // namespace view

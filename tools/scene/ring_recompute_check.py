@@ -11,7 +11,7 @@ import sys
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 PLANTS = {
     'grid_stride': 'ring.grid_values', 'desc_swapped': 'ring.descriptors', 'side_stride': 'ring.rest_pose', 'counts_swapped': 'ring.counts', 'layer_swapped': 'ring.rope_height',
-    'table_stride': 'ring.table', 'stale_x': 'ring.noted_expires', 'tb_idx_swapped': 'ring.tb_values', 'tb_ang_off': 'ring.tb_values', 'tb_inv_off': 'ring.tb_values', 'clock_early': 'contrib.latch_emit', 'mode_ignored': 'mode.off_reads_nothing', 'lose_flag': 'record.roundtrip',
+    'table_stride': 'ring.table', 'stale_x': 'ring.noted_expires', 'tb_idx_swapped': 'ring.tb_values', 'tb_ang_off': 'ring.tb_values', 'tb_inv_off': 'ring.tb_values', 'clock_early': 'contrib.latch_emit', 'lose_flag': 'record.roundtrip',
     # S103 C4: covers, posts, skirts, the whole-ring verdict (input bit 6)
     'cv_desc_stride': 'ring.cv_values', 'cv_ang_base': 'ring.cv_values', 'cv_side_plus': 'ring.cv_values', 'cv_ovr_off': 'ring.cv_override', 'cv_alpha_off': 'ring.cv_alpha', 'post_step_off': 'ring.post_values',
     'skirt_pal_off': 'ring.skirt_values', 'whole_no_covers': 'ring.whole_stamp',
@@ -60,8 +60,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     need = [
         ('src/scene_live/stage_fx_glue.h', 'RegisterRingRecompute()', 'the glue registers the ring recompute contributor'),
         ('src/scene_live/stage_fx_glue.h', 'RingRecompute().SetReader(&wwe2k14::scene_inputs_glue::ReadChecked)', 'the recompute reads guest memory through the page-checked reader'),

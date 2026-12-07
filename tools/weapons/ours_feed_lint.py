@@ -2,10 +2,12 @@
 r"""ours_feed_lint (S103 PWI2, the PW review's finding 1; CW-2c readers merged in): "dies under OURS".
 
 The stream-free (OFF) build runs EVERY frame as OURS: scene_skip::Ours(Hook::Model) makes the raw hook on sub_82C04DF0 return before the original, so a feed placed INSIDE the original (the mid-asm hook
-wwe2k14_model_entry at 0x82C04E1C) or in the D3 skip lambdas (g_d3_*) never runs. A contributor registered with `!WWE2K14_STREAM()` (on in the OFF build) whose only feed is such a hook records nothing in the build
+wwe2k14_model_entry at 0x82C04E1C) or in the D3 skip lambdas (g_d3_*) never runs. A contributor registered with no switch (on in every player's frame) whose only feed is such a hook records nothing in the build
 it was registered for (the PW-2 weapon rows did exactly this).
 
-Rule: every namespace that is registered under `!WWE2K14_STREAM()` in src\wwe2k14_app.h AND is fed through a `wwe2k14::<ns>::ModelEntryHook(` / `RawEntry(` call must have at least one feed that sits in a
+Rule: every namespace whose Register*( call in OnPostSetup (src\wwe2k14_app.h) sits under no REXCVAR_GET switch but the scene-records block's own (S115 STREAMDEL: exactly the registrations that
+were `!WWE2K14_STREAM() || x` before the stream build was deleted; one under another promoted switch, the light states, is not in this rule's scope, as before)
+AND is fed through a `wwe2k14::<ns>::ModelEntryHook(` / `RawEntry(` call must have at least one feed that sits in a
 REX_HOOK_RAW body BEFORE any `return` (the Ours() test returns before the original); otherwise docs\renderer\OURS_INPUT_AUDIT.md's "Feeds table" must name it with the verdict DIES (a known cut, with its audit row), and a row that says LIVE must
 be true (a LIVE row with no raw feed before the skip is an error too: the table stays the truth).
 
@@ -59,13 +61,18 @@ def feeds(texts):
 
 
 def registered_off(app_text):
-    """namespaces whose Register*() sits on a line that is on in the stream-free build (`!WWE2K14_STREAM()` in the same statement)."""
-    code = strip_comments(app_text)
+    """namespaces whose Register*() call in OnPostSetup sits under no REXCVAR_GET switch but wwe2k14_scene_records (the block every contributor is in; plain conditions such as
+    page_checked_readers do not count). S115 STREAMDEL: before, the marker was `!WWE2K14_STREAM()` in the statement; the stream build is gone and those registrations read as unswitched."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scene'))
+    import register_switch_lint as rsl   # the same OnPostSetup reader (calls with the conditions of every enclosing if)
+    code = rsl.strip(app_text)
     ns = set()
-    for stmt in re.split(r';', code):
-        if '!WWE2K14_STREAM()' in stmt:
-            for m in REG.finditer(stmt):
-                ns.add(m.group(1))
+    for callee, conds, _line in rsl.registration_calls(code):   # S115 S3: OnPostSetup + RegisterSceneContributors (the App's units)
+        if any(set(rsl.GET.findall(c)) - {'wwe2k14_scene_records'} for c in conds):
+            continue
+        m = REG.search(callee + '(')
+        if m:
+            ns.add(m.group(1))
     return ns
 
 
@@ -99,7 +106,7 @@ def lint(texts, app_text, audit_text):
             errs.append('%s: namespace %s is registered in the stream-free build and fed before the skip: add a LIVE row to the Feeds table' % (AUDIT, ns))
         elif not live and verdict != 'DIES':
             sites = ', '.join('%s (%s)' % s for s in fd[ns])
-            errs.append('%s: contributor %s is registered under !WWE2K14_STREAM() but dies under OURS: its only feeds are %s, inside a function scene_skip::Ours(Hook::Model) cuts. '
+            errs.append('%s: contributor %s is registered under no switch but dies under OURS: its only feeds are %s, inside a function scene_skip::Ours(Hook::Model) cuts. '
                         'Feed it from the REX_HOOK_RAW BEFORE the Ours() test, or add a DIES row to the Feeds table of %s' % (APP, ns, sites, AUDIT))
     return errs
 
@@ -144,7 +151,7 @@ def selftest():
         print('%s  %s%s' % ('PASS' if ok else 'FAIL', name, '' if ok else '  -> ' + ' | '.join(errs)))
         bad += 0 if ok else 1
 
-    app = 'void OnPostSetup() { if (!WWE2K14_STREAM() || X) rdr_scene::live::weaponrows::RegisterWeaponRows(); }'
+    app = 'void Wwe2k14App::RegisterSceneContributors() { if (REXCVAR_GET(wwe2k14_scene_records)) { if (page_checked_readers) { rdr_scene::live::weaponrows::RegisterWeaponRows(); } } }'
     table_live = '## Feeds table\n| ns | feed | verdict |\n| --- | --- | --- |\n| weaponrows | raw hook | LIVE |\n## next\n'
     table_dies = table_live.replace('LIVE', 'DIES')
     table_none = '## Feeds table\n| ns | feed | verdict |\n## next\n'
@@ -156,7 +163,8 @@ def selftest():
     case('planted twin: the same call placed AFTER the Ours() test: flagged', lint({'src/draw_origin.h': raw_after}, app, table_none), True)
     case('a known cut with a DIES row passes', lint({'src/fp_probe.h': mid}, app, table_dies), False)
     case('a DIES row for a namespace that is fed before the skip: flagged (the table stays true)', lint({'src/draw_origin.h': raw_first}, app, table_dies), True)
-    case('a namespace not registered under !WWE2K14_STREAM() is not checked', lint({'src/fp_probe.h': mid}, 'void OnPostSetup() { if (X) rdr_scene::live::weaponrows::RegisterWeaponRows(); }', table_none), False)
+    case('a namespace registered under a switch is not checked', lint({'src/fp_probe.h': mid}, 'void Wwe2k14App::RegisterSceneContributors() { if (REXCVAR_GET(wwe2k14_rdr_weapons)) rdr_scene::live::weaponrows::RegisterWeaponRows(); }', table_none), False)
+    case('a namespace registered under no switch and no if at all is checked', lint({'src/fp_probe.h': mid}, 'void Wwe2k14App::RegisterSceneContributors() { rdr_scene::live::weaponrows::RegisterWeaponRows(); }', table_none), True)
     case('a missing Feeds table is refused', lint({'src/fp_probe.h': mid}, app, '# nothing\n'), True)
     # CW-2c twins (the guest model reader)
     gm_ok = 'REX_HOOK_RAW(sub_82C04DF0) {\n  rdr_scene::live::guestmodel::OnModelEntry(ctx.r3.u32, f);\n  if (wwe2k14::scene_skip::Ours(Hook::Model)) return;\n}\n'
@@ -183,10 +191,13 @@ def main():
     texts = {}
     for dp, _, fns in os.walk(os.path.join(root, 'src')):
         for fn in fns:
-            if fn.endswith('.h'):
+            if fn.endswith(('.h', '.hooks.cpp')):
                 p = os.path.join(dp, fn)
                 texts[os.path.relpath(p, root).replace('\\', '/')] = open(p, encoding='utf-8', errors='replace').read()
-    app = open(os.path.join(root, APP), encoding='utf-8', errors='replace').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import fold_parts, module_text   # S115 SPLIT-4 review: the raw hook (draw_origin.hooks.cpp) and the mid-asm entry (fp_probe.hooks.cpp) are read with their headers
+    fold_parts(texts)
+    app = module_text(root, APP)   # S115 S3: the App's text = the header + its units
     audit = open(os.path.join(root, AUDIT), encoding='utf-8', errors='replace').read()
     if not feeds(texts):
         print('FAIL: no ModelEntryHook / RawEntry feed found under src (the lint reads nothing: refusing)')
@@ -194,7 +205,11 @@ def main():
     errs = lint(texts, app, audit) + lint_always_fed(texts)
     for e in errs:
         print('ERROR ' + e)
-    print('ours_feed_lint: %d error(s); registered in the stream-free build: %s' % (len(errs), ', '.join(sorted(registered_off(app))) or '-'))
+    reg = registered_off(app)
+    if not reg:
+        print('FAIL: no unswitched Register*( call found in OnPostSetup (the lint reads nothing: refusing)')
+        return 1
+    print('ours_feed_lint: %d error(s); registered under no switch: %s' % (len(errs), ', '.join(sorted(reg))))
     return 1 if errs else 0
 
 

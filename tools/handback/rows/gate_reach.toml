@@ -1,4 +1,4 @@
 name = "gate_reach"
-reads = '''src\ code, CMakeLists.txt, tools\scene\keep_stream_sources.txt / keep_stream_off_sources.txt: a gate (inline T g_x, T::Report*) read in the stream or the player build that compiles none of its reporters'''
+reads = '''src\ code, CMakeLists.txt: a gate (inline T g_x, T::Report*) read in the game build that compiles none of its reporters'''
 script = 'tools/scene/gate_reach_lint.py'
 gate = 'gate_reach_inputs'

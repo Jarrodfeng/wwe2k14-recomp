@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "renderer_scene/start_bodies.h"
-#include "scene_live/wrestler_hook.h"   // wrestlers::ReadWordNoNote, slotkey::*, attire_build::*, WrestlerContributor, scene_frame::CurrentMode
+#include "scene_live/wrestler_hook.h"   // wrestlers::ReadWordNoNote, slotkey::*, attire_build::*, WrestlerContributor
 
 namespace wwe2k14::scene_start_bodies {
 
@@ -21,7 +21,6 @@ inline constexpr uint32_t kAllSeats = (1u << rdr_scene::startbodies::kSeats) - 1
 // re-stamps the decision). `named` (optional) = the bits of the seats named.
 inline bool Publish(uint32_t seats = kAllSeats, uint32_t* named = nullptr) {
   if (named) *named = 0;
-  if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return false;   // the record names no body then (wrestler_hook.h OnSkelExit: scene switch off = no reads, key cleared)
   const auto rd = [](uint32_t a, uint32_t& v) { return wrestlers::ReadWordNoNote(a, v); };
   bool grew = false;
   for (uint32_t s = 0; s < rdr_scene::startbodies::kSeats; ++s) {

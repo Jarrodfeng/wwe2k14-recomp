@@ -99,7 +99,7 @@ CONST_RE = re.compile(r'\b(?:constexpr|const)\s+(?:static\s+)?(?:std::)?(?:u?int
 CONST_NAME = re.compile(r'^(?:k[A-Z0-9_]\w*|[A-Z][A-Z0-9_]{2,})$')
 WRITE_VERB = re.compile(r'(writ|stor|fill|sets\b|set by|copies|stamp|builds|computes|updates)', re.I)
 SUB_RE = re.compile(r'sub_[0-9A-Fa-f]{8}')
-FAMILY_RULES = [   # (family, substrings of 'basename func' lower-case); first match wins; 'reader.h' is matched as the exact file name
+FAMILY_RULES = [   # (family, substrings of 'basename func' lower-case); first match wins
     ('d3d_state', ['d3d_', 'binder', 'd3_record', 'd3_guest_core', 'const_override', 'bank_', 'draw_origin', 'tail_release', 'surface_role']),
     ('not_drawn', ['owner_timing', 'load_probe', 'span_timer', 'session_log', 'half2', 'vb_unlock', 'safe_guest_pages', 'rdr_switches',
                    'fp_probe']),
@@ -313,7 +313,7 @@ def parse_addr(expr, consts):
 
 
 def unit_rel(rel):
-    """A split part keys as the unit it was cut from (reader/registry.inc -> src/renderer_adapter/reader.h; tools/split/read_unit.unit_of);
+    """A split part keys as the unit it was cut from (binder/tail.inc -> src/renderer_adapter/binder.h; tools/split/read_unit.unit_of);
     any other file is itself."""
     if not rel.endswith('.inc'):
         return rel
@@ -328,8 +328,6 @@ def unit_rel(rel):
 
 def family(path, func):
     path = unit_rel(path)
-    if os.path.basename(path) == 'reader.h':
-        return 'd3d_state'
     key = (os.path.basename(path) + ' ' + (func or '')).lower()
     for fam, keys in FAMILY_RULES:
         if any(k in key for k in keys):

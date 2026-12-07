@@ -26,7 +26,7 @@
 //   dlss_dir     the player's own NVIDIA folder (empty = the files next to the game)
 //   post_effects Session 72 (Jarrod, 2026-10-28: "cheaper copy default and then enhanced as an extra option in the
 //                launcher"): NATIVE's final post pass, 0 original (our cheaper copy of the game's, the default), 1
-//                enhanced (the disc-blur depth of field; src\post_swap.h). The launcher only
+//                enhanced (the disc-blur depth of field). The launcher only
 //
 // GraphicsFlags() is the mapping from those values to the game's own settings; the launcher puts the result on the
 // command line and the game applies it to itself when it is started without the launcher (wwe2k14_app.h).
@@ -681,7 +681,7 @@ inline std::vector<std::pair<std::string, std::string>> NativeRendererFlags() {
       // runs 4533 / 4534), Enhanced with post_effects 1 (GraphicsFlags). docs\systems\post_effects.md.
       {"gpu_native_shader_swap", "true"},
       // Session 72 part 4 (pass / copy overhead, Jarrod at work: "keep working on it"): the colour + depth restore that
-      // follows the scene's own two resolves in entrances (src\post_swap.h kRestoreColorDepth) is left out when the
+      // follows the scene's own two resolves in entrances is left out when the
       // truth images still hold those pixels - before its textures are requested. Bryan's entrance at 1440p: 2 of its 3
       // restores a frame (two full-screen colour + depth writes, two 14.7 MB depth texture reloads); Brock's: 1.
       // check_item skip_restores_early_1440 / skip_restores_720: pictures 6 / 6, hashes 467 / 467 (4584-4587, 4579-4582).

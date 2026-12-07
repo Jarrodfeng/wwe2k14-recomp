@@ -25,6 +25,8 @@
 
 #pragma once
 
+#include "dev_build.h"  // S115 RELEASEFOLLOW: wwe2k14::IsDevBuild (src/dev_build.cpp holds the version: this header no longer reads WWE2K14_VERSION)
+
 #include "thread_name.h"  // S102 H1
 #include "shown_frame.h"  // S103 lane SHOT: CaptureShownFrame
 #include <rex/cvar.h>
@@ -46,14 +48,14 @@
 #include <thread>
 #include <vector>
 
-#define WWE2K14_CASE_CVARS  // S101 lane 5: this includer reads the case ring's cvars (case_hook.h declares them for it; S110: DEFINED in src\cvars\cvars_hand.cpp)
 #include "case/case_hook.h"
 #include "case/case_jni.h"  // the phone's corner button (Android only)
 #include "build_stamp.h"    // S101 lane 19: git hash / dirty / SDK pin / APK number of this build, for the case zip's manifest
 #include "scene_forced.h"   // S101 lane32: where.forced in the case zip manifest
 #include "case/case_where.h"  // S101 lane32: where.address / match / scene from the live state
 #include "case/case_scene.h"  // S101 lane 26: the ring keeps the live scene writer's records for the zip
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "game_state.h"
 #include "input_script.h"  // SaveScreenshot, check::ShowToast
 
@@ -65,6 +67,28 @@ REXCVAR_DECLARE(bool, wwe2k14_rdr_owner);  // S101 lane 11 (renderer_adapter/rea
 REXCVAR_DECLARE(int32_t, wwe2k14_bookmark_auto_ms);
 REXCVAR_DECLARE(int32_t, wwe2k14_bookmark_clip_fps);
 REXCVAR_DECLARE(int32_t, wwe2k14_bookmark_clip_s);
+
+// S101 lane 5: the case ring's switches, read here only (S110: DEFINED in src\cvars\cvars_hand.cpp). S115 S3 review: declared here, not in
+// case/case_hook.h under the includer macro WWE2K14_CASE_CVARS (gone: the first include of case_hook.h in a unit decided whether they existed).
+REXCVAR_DECLARE(bool, wwe2k14_case);
+REXCVAR_DECLARE(bool, wwe2k14_case_auto);
+REXCVAR_DECLARE(double, wwe2k14_case_window_s);
+REXCVAR_DECLARE(int32_t, wwe2k14_case_mb);
+REXCVAR_DECLARE(std::string, wwe2k14_case_dir);
+
+namespace case_hook {
+// `enabled_by_build`: the app's own reason to turn the ring on without --wwe2k14_case (a PC +dev build in owner mode).
+inline Config ConfigFromCvars(const std::filesystem::path& default_dir, bool enabled_by_build) {
+  Config c;
+  c.enabled = REXCVAR_GET(wwe2k14_case) || enabled_by_build;
+  c.on_auto_hitch = REXCVAR_GET(wwe2k14_case_auto);
+  c.window_s = std::clamp(REXCVAR_GET(wwe2k14_case_window_s), 0.5, 30.0);
+  c.cap_mb = uint64_t(std::max(REXCVAR_GET(wwe2k14_case_mb), 16));
+  const std::string dir = REXCVAR_GET(wwe2k14_case_dir);
+  c.dir = dir.empty() ? default_dir : std::filesystem::path(dir);
+  return c;
+}
+}  // namespace case_hook
 
 namespace wwe2k14::bookmark {
 
@@ -480,8 +504,8 @@ inline int TakeImpl(const std::string& reason) {
 // Everything else (a release exe, the phone, whose working folder is the app's files folder): cases\ there. --wwe2k14_case_dir overrides.
 inline std::filesystem::path CaseDefaultDir() {
   const auto cwd = std::filesystem::current_path();
-#if defined(WWE2K14_VERSION) && !defined(__ANDROID__)
-  if (std::string_view(WWE2K14_VERSION).find("+dev") != std::string_view::npos) return cwd / "out" / "cases";
+#if !defined(__ANDROID__)
+  if (::wwe2k14::IsDevBuild()) return cwd / "out" / "cases";
 #endif
   return cwd / "cases";
 }
@@ -658,8 +682,8 @@ inline void Install(bool harness) {
     // S101 lane 11: the ring is OFF by default (a player and a phone pay nothing). On: --wwe2k14_case=true (the phone launcher's report button
     // setting passes it), or a PC +dev build in owner mode.
     bool by_build = false;
-#if defined(WWE2K14_VERSION) && !defined(__ANDROID__)
-    by_build = REXCVAR_GET(wwe2k14_rdr_owner) && std::string_view(WWE2K14_VERSION).find("+dev") != std::string_view::npos;
+#if !defined(__ANDROID__)
+    by_build = REXCVAR_GET(wwe2k14_rdr_owner) && ::wwe2k14::IsDevBuild();
 #endif
     // S102 T8 review F1: an explicit --wwe2k14_case=false wins over the by-build enable (the PC checks and the Surface kit need the ring off to measure
     // anything that skips the frame's bytes); no flag given = unchanged.
@@ -667,9 +691,6 @@ inline void Install(bool harness) {
     case_hook::Config cfg = case_hook::ConfigFromCvars(CaseDefaultDir(), by_build);
     cfg.log = [](const std::string& line) { REXLOG_INFO("{}", line); };
     case_hook::Configure(cfg);
-#if WWE2K14_STREAM()
-    if (cfg.enabled && REXCVAR_GET(wwe2k14_scene_records)) rdr_case::AttachSceneSink();  // S101 lane 26: scene records join the zip (nothing is built until a class registers a contributor)
-#endif
     // S108 SHOT-A: not attached in the stream-free build: the case ring is fed only by renderer_adapter\live.cpp (stream only), so the sink could never hold a frame (and a +dev ring kept every record for a zip WriteCase
     // refuses: "the ring holds no frames"). There the key asks the scene host for the shown frame's record instead (TakeImpl below: the same saver as the `record` verb).
     // S101: a route's quit takes the black box (case_script_hook.h), then waits for the zip so the exit does not cut it.

@@ -4,8 +4,14 @@ listing reader of qx7 and the index builder; a diff that touches none of them (o
 INPUTS = ('tools/q/qflow_pass.py', 'tools/q/qcomputed.py', 'tools/q/qflow_db.py', 'tools/q/qx7.py', 'tools/q/qflow_agree.py', 'tools/q/qflow_census_lint.py')
 
 
+def _self(ch):
+    """S115 TIPGREEN3: a change of the runner's own files (check_gates.SELF: check.py, check_gates.py, check_rows.py) runs every gated row, these two too."""
+    import check_gates
+    return check_gates._self(ch)
+
+
 def flow_census(ch):
-    return next((p for p in INPUTS if p in ch.status), None)
+    return _self(ch) or next((p for p in INPUTS if p in ch.status), None)
 
 
 # S111 FLOWCLASS: the `flow_walksound` row (tools\handback\rows\flow_walksound.toml): the walk-soundness lint reads the walk, its targets and class
@@ -16,4 +22,4 @@ WALK_INPUTS = ('tools/q/qflow.py', 'tools/q/qflow_targets.py', 'tools/q/qflow_cl
 
 
 def flow_walksound(ch):
-    return next((p for p in WALK_INPUTS if p in ch.status), None)
+    return _self(ch) or next((p for p in WALK_INPUTS if p in ch.status), None)

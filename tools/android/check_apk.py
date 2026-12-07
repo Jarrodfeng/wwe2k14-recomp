@@ -245,7 +245,7 @@ def main() -> int:
     ap.add_argument('apk')
     ap.add_argument('--build-tools', required=True, help="the Android SDK's build-tools folder (aapt, apksigner)")
     ap.add_argument('--no-signature', action='store_true')
-    ap.add_argument('--stream-free', action='store_true', help='libmain.so must be the stream-free build (a release APK, unless built with -Stream)')
+    ap.add_argument('--stream-free', action='store_true', help='libmain.so must be the stream-free build (a release APK: S115 STREAMDEL, the one game build; catches an old stream libmain.so packed by mistake)')
     ap.add_argument('--release', action='store_true', help='a release APK: versionName must be exactly android\\VERSION (no -streamfree)')
     ap.add_argument('--version-file', default=str(ROOT / 'android' / 'VERSION'))
     args = ap.parse_args()

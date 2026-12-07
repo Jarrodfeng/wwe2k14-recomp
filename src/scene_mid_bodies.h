@@ -19,7 +19,6 @@
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
 
-#include "keep_stream.h"                   // WWE2K14_STREAM()
 #include "load_probe.h"                    // load_probe::CurrentSequence
 #include "renderer_scene/start_bodies.h"   // startbodies::SeatWatch, MidAskSeats, TheBoard
 #include "scene_start_wait_hooks.h"        // scene_start_wait::CardUpNow, scene_start_bodies::Publish, startwait::AskBodiesNow / g_armed, g_guest_frame
@@ -57,11 +56,4 @@ inline void AfterRegister() {
 
 }  // namespace wwe2k14::scene_mid_bodies
 
-#if !WWE2K14_STREAM()
-REX_EXTERN(__imp__sub_8251E928);
-// The game's slot register (see the header): the original first, unchanged; then our read of the table it left.
-REX_HOOK_RAW(sub_8251E928) {
-  __imp__sub_8251E928(ctx, base);
-  wwe2k14::scene_mid_bodies::AfterRegister();
-}
-#endif
+// hooks: scene_mid_bodies.hooks.cpp

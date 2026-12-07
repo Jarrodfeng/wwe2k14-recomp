@@ -16,7 +16,6 @@
 #include "rows_crowd.h"   // S106 G4-2
 #include "../scene_live/sign_file_keys.h"   // S103 CSF
 #include "card_atlas_rule.h"   // S103 CB1
-#include "../keep_stream.h"      // S103 CB1: WWE2K14_STREAM()
 #include "rf_appliers.h"
 #include "rf_c.h"
 #include "rf_crowd.h"
@@ -57,9 +56,7 @@ class CrowdHook final : public StageHook {
     if (has("only_props")) o.no_members = true;
     if (has("only_singles")) o.only_singles = true;
     o.fault_no_palettes = g_fault == "palettes", o.fault_cards_black = g_fault == "cards_black", o.fault_ignore_hidden = g_fault == "hidden", o.fault_cards_back = g_fault == "cards_back", o.fault_inst_first_world = g_fault == "inst_first";
-#if !WWE2K14_STREAM()
     o.card_atlas = g_card_atlas.load(std::memory_order_relaxed);   // S103 CB1: set once at start (start_settings.cpp); the stream build keeps a pass per type
-#endif
     o.fault_atlas_offset = g_fault == "atlas_offset", o.fault_atlas_stale = g_fault == "atlas_stale";
     if (async) o.adopt_per_frame = 4;   // a few classes uploaded per frame: the rest are misses (the frame stays the game's), never a stall
     live::BodySource& src = async ? static_cast<live::BodySource&>(async_) : live::GameFilesBodies();

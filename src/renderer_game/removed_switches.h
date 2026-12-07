@@ -7,9 +7,7 @@
 // defined in owner_cvars_off.cpp.
 #pragma once
 
-#include "../keep_stream.h"
 
-#if !WWE2K14_STREAM()
 #include <string>
 
 #include <rex/cvar.h>
@@ -48,4 +46,3 @@ WWE2K14_REMOVED_SWITCH_FALSE(wwe2k14_rdr_capture)
 WWE2K14_REMOVED_SWITCH_FALSE(wwe2k14_rdr_live)
 #undef WWE2K14_REMOVED_SWITCH_FALSE
 inline const std::string& FLAGS_wwe2k14_rdr_pipeline_store_dir_storage_() { static const std::string kNone; return kNone; }
-#endif

@@ -27,6 +27,7 @@ struct ShimRange { ShimRange range(int, int) const { return *this; } };
 #define SHIM_DEFAULT_wwe2k14_dynamic_res_min_percent 60
 #define SHIM_DEFAULT_wwe2k14_dynamic_res_owned true
 #define SHIM_DEFAULT_wwe2k14_dynamic_res_target_ms 0.0
+#define SHIM_DEFAULT_wwe2k14_android_perf_hint_work true
 '@
 Set-Content -Encoding ascii "$d\shim\rex\logging.h" @'
 #pragma once
@@ -44,4 +45,9 @@ $dynres = $LASTEXITCODE
 & clang++ -std=c++20 -O1 (Join-Path $PSScriptRoot 'perf_hint_retry_test.cpp') -o "$d\perf_hint_retry_test.exe"
 if ($LASTEXITCODE) { throw 'retry test build failed' }
 & "$d\perf_hint_retry_test.exe"
-exit ($dynres -bor $LASTEXITCODE)
+$retry = $LASTEXITCODE
+# S115 HEATCLOCK: src\perf_hint_work.h's reported work (the frame less its vblank-tick wait, at least the render host's CPU).
+& clang++ -std=c++20 -O1 -I "$d\shim" (Join-Path $PSScriptRoot 'perf_hint_work_test.cpp') -o "$d\perf_hint_work_test.exe"
+if ($LASTEXITCODE) { throw 'perf_hint_work test build failed' }
+& "$d\perf_hint_work_test.exe"
+exit ($dynres -bor $retry -bor $LASTEXITCODE)

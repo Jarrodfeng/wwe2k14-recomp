@@ -143,4 +143,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_d3d_flush_register_runs
 
-WWE2K14_NATIVE_FN(sub_82CBD428, wwe2k14::nf_d3d_flush_register_runs::Spec)
+// hooks: d3d_flush_register_runs.hooks.cpp

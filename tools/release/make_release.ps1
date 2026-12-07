@@ -40,6 +40,8 @@
 #               (a profile is never mixed with objects of another one); the build log's out-of-date profile warnings are counted and the release stops above
 #               -MaxStaleProfileTUs (default 200, unconfirmed: set from the first real training build).
 #   -PlanOnly   print the cmake configure lines of both exes and exit (before the lock, the git checks and any build).
+#   -BuildOnly  (S115 RELEASEFOLLOW, tools\release\follow.ps1) the build only: the state checks, configure, flags check, both exes, the viewer, the DLLs and
+#               the SDK pin check, then exit 0; no collect, no scan, no zip (the release does those, on the folder this keeps at main's tip).
 #   -SelfTest   test the scan itself (no build, no zip): a scratch stage with three planted forbidden files (a game
 #               file's bytes under a harmless name, an nvngx_*.dll, a .bik2) must give three hits; exit 0 = the scan
 #               caught all three.
@@ -51,7 +53,7 @@
 #               s41_perf_breakdown.txt as perf_test.txt (Session 41; the launcher then offers its PERFORMANCE TEST) and
 #               tools\native\PERFORMANCE_TEST.txt (the steps). Same build, same forbidden scan.
 param([string]$Version = '', [switch]$Playtest, [switch]$Incremental, [switch]$SelfTest, [string]$LocalTest = '', [switch]$V3Exe, [switch]$NoV3Exe, [switch]$V3Narrow, [switch]$BenchButton,
-      [string]$GuestProfdata = '', [switch]$GuestProfileNarrow, [int]$MaxStaleProfileTUs = 200, [switch]$PlanOnly)
+      [string]$GuestProfdata = '', [switch]$GuestProfileNarrow, [int]$MaxStaleProfileTUs = 200, [switch]$PlanOnly, [switch]$BuildOnly)
 # Session 102 W2: profile-guided builds, see the header. (The SDK DLL profile path was removed again: docs\research\part2\W1_W2_build.md "SDK profile".)
 # Session 102 W1: the AVX2 build is OPT-IN (-V3Exe). -NoV3Exe stays accepted as a no-op alias; both together is a mistake.
 if ($V3Exe -and $NoV3Exe) { "make_release: FAILED: -V3Exe and -NoV3Exe together"; exit 1 }
@@ -72,7 +74,7 @@ if ($GuestProfdata) {
 $baseCfg = Get-ReleaseConfigureArgs -Profdata $profFull -Narrow:$GuestProfileNarrow
 $wideCfg = Get-ReleaseConfigureArgs -Wide -Profdata $profFull -Narrow:$GuestProfileNarrow
 $forceClean = [bool]$GuestProfdata
-# 2026-11-18: after each configure, read the compile flags and the CMake cache back (check_build_flags.py): the release is stream-free (OFF + RUN in the cache)
+# 2026-11-18: after each configure, read the compile flags back (check_build_flags.py; S115 STREAMDEL: one game build, no stream switch to check)
 # and the ISA / profile are what the configure args asked for. A stale cache value fails the release here, before the long build.
 function Test-ConfiguredFlags([string]$dir, [string]$isa) {
     $a = @('-I', (Join-Path $PSScriptRoot 'check_build_flags.py'), $dir, '--guest', $isa, '--ours', $isa)
@@ -225,7 +227,9 @@ $build = Join-Path $R 'out\release\build'
 . "$PSScriptRoot\parallel_builds.ps1"
 $sdkCmake = (Select-String -Path "$R\out\build\win-amd64-release\CMakeCache.txt" -Pattern '^rexglue_DIR:PATH=(.*)$').Matches[0].Groups[1].Value
 if ($GuestProfdata) { "profile: guest code$(if (-not $GuestProfileNarrow) { ' and our sources' }) from $GuestProfdata (clean build)" }
-$lock = Enter-RunLock -Name "make_release $Version"
+# S115 FOLLOWLOCK: -BuildOnly (tools\release\follow.ps1's child) asks BUILD, so it re-enters the follow's build hold (an EXCLUSIVE request inside a build
+# hold throws); the full release keeps the exclusive hold (release.ps1 runs it after the follow has exited).
+$lock = Enter-RunLock -Name "make_release $Version" -Mode $(if ($BuildOnly) { 'Build' } else { 'Exclusive' })
 try {
     if ((-not $Incremental -or $forceClean) -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
     $t0 = Get-Date
@@ -248,11 +252,16 @@ try {
         Test-ConfiguredFlags $buildV3 'v3'
         $builds += @{ Name = 'wwe2k14_v3.exe'; Exe = 'cmake'; Argv = @('--build', $buildV3, '--target', 'wwe2k14'); Log = $logV3 }
     }
-    # S112 RELEASEONE: the compile queue is asked for all the threads (the exclusive hold) and the builds run what memory admits; the hold ends with
+    # S112 RELEASEONE: the compile queue is asked for all the threads (the exclusive hold; -BuildOnly: the build hold's share, tools\harness\thread_share.ps1
+    # Get-ThreadShareJobs) and the builds run what memory admits; the hold ends with
     # the builds (the viewer build below takes its own). S112 RELEASEPAR: ONE ask for both exes; the grant is split between them
     # (tools\release\parallel_builds.ps1 Get-ParallelBuildSplit, a unit kept back for the second main.cpp) and they build at the same time, each into
     # its own log. A failure in either stops the other and fails the release naming that build's log. A grant too small to split: one after the other.
-    try { $jobs = Request-ShareJobs -Lock $lock -Who "make_release $Version$(if ($wide) { ' (both exes)' })" -Kind cc.game_src } catch { Fail "not admitted, nothing built: $($_.Exception.Message)" }
+    # S115 GAMELAUNCH: both exes' trees route every compile through the reservation ledger (CMakeLists.txt's compiler launcher), so each unit is admitted at its own
+    # launch and the grant split below is threads only: the run lock's thread share (all the threads under the exclusive hold; -BuildOnly, a release
+    # follow's child beside the Android build, gets its share), WWE_BUILD_PARALLEL caps it; no once-at-start memory sizing.
+    $jobs = Get-ThreadShareJobs -Lock $lock -Who "make_release $Version$(if ($wide) { ' (both exes)' })"
+    if ("$env:WWE_BUILD_PARALLEL" -match '^\d+$' -and [int]$env:WWE_BUILD_PARALLEL -ge 1) { $jobs = [Math]::Min($jobs, [int]$env:WWE_BUILD_PARALLEL) }
     $split = Get-ParallelBuildSplit -Granted $jobs -Builds $builds.Count
     # S112 RELEASEPAR review finding 4 (main session's call): side by side pays only where one file (src\main.cpp, ~84 s) is the critical path, i.e. an
     # incremental build; a clean build is compile-count bound (~1500 s of work per exe) and two half-width builds are slower than two full ones in series.
@@ -267,6 +276,11 @@ try {
         foreach ($b in $builds) { $b.Argv += @('-j', $jobs); $sets.Add(@($b)) }
         if (-not $clean) { "build: one after the other, -j $jobs each (a grant of $jobs is too small to split)" }
     }
+    # S115 CODEGEN (docs\research\s115\CODEGEN.md): codegen as its own pass first (base folder, then the v3 folder), one at a time, before the exe
+    # builds: in one pass the units reading the generated headers were planned clean before codegen rewrote them (build.ps1 has the same pass).
+    $cg = @(@{ Name = 'codegen'; Exe = 'cmake'; Argv = @('--build', $build, '--target', 'wwe2k14_codegen'); Log = $log })
+    if ($wide) { $cg += @{ Name = 'codegen (v3 folder)'; Exe = 'cmake'; Argv = @('--build', $buildV3, '--target', 'wwe2k14_codegen'); Log = $logV3 } }
+    for ($i = $cg.Count - 1; $i -ge 0; $i--) { $sets.Insert(0, @($cg[$i])) }
     foreach ($set in $sets) {
         $res = Invoke-ParallelBuilds -Builds $set
         foreach ($x in $res.Results) { "build: $($x.Name) $($x.State) in $($x.Seconds) s (log $($x.Log))" }
@@ -275,7 +289,6 @@ try {
             Fail "$($res.Failed.Name) build failed, exit $($res.Failed.Code) (see $($res.Failed.Log))$(if ($stopped.Count) { "; stopped: $($stopped -join ', ')" })"
         }
     }
-    Release-BuildParallel
     $staleBase = if ($GuestProfdata) { Get-ProfileStaleCount $log } else { 0 }   # review 8: counted before the viewer build appends to the same log
     $staleV3 = if ($GuestProfdata -and $wide) { Get-ProfileStaleCount $logV3 } else { 0 }
     foreach ($dll in Get-ChildItem "$env:REXSDK\bin\rex*.dll") { Copy-Item $dll.FullName (Join-Path $build $dll.Name) -Force }
@@ -310,6 +323,7 @@ try {
 $pin = pwsh -NoProfile -File "$R\tools\build.ps1" -CheckOnly -ExeDir $build
 $pin | Select-Object -Last 1
 if ($LASTEXITCODE) { Fail "SDK pin check failed:`n$($pin -join "`n")" }
+if ($BuildOnly) { "make_release: BUILD ONLY PASS ($Version, commit $commit): out\release\build is at this commit (no collect, scan or zip: tools\release\follow.ps1)"; exit 0 }
 
 # ---- 3. collect
 $name = "wwe2k14-recomp-$Version"

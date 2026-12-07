@@ -10,9 +10,7 @@ Rules (hazard numbers of STAGE_SPLIT.md section 2):
   3   ImageEntry::gpu_class is touched only through std::atomic_ref
   5   serial is bumped through std::atomic_ref, and DestroyImage / DestroyBuffer read it through std::atomic_ref
   4,6 the stage seals the uploads at Submit and names the bind thread the producer; WaitForStagingRoom never waits on the producer
-  7   live.cpp stores the renderer-read switches (g_gpu_stamps, g_gpu_outside, g_upload_batch, g_fence_friendly, g_copy_batch) only on the
-      one-thread path (`if (!split_frame)`) or in the record stage's hook (from the packet)
-  8   live.cpp calls ApplyOverlay only in the record stage's hook and on the one-thread path
+  (rules 7 / 8 read the stream sink's render loop; deleted with it, S115 STREAMSRC)
 """
 import argparse
 import os
@@ -44,7 +42,6 @@ def strip_comments(text):
 
 def check(files):
     rc = files['renderer.cpp']
-    live = files['live.cpp']
     stage = files['stage_split.h']
     problems = []
 
@@ -81,26 +78,11 @@ def check(files):
     need('SetProducerThread()' in start, '6: RecordStage::Start does not name the producer thread')
     wait = body(rc, 'void Renderer::Impl::WaitForStagingRoom() {') or ''
     need('producer_thread' in wait, '6: WaitForStagingRoom may wait on the producer (bind) thread')
-    for g in ('g_gpu_stamps', 'g_gpu_pass_stamps', 'g_gpu_outside', 'g_upload_batch', 'g_fence_friendly', 'g_copy_batch', 'g_render_lean'):
-        for line in live.splitlines():
-            if g + '.store(' not in line:
-                continue
-            for part in line.split(g + '.store(')[1:]:
-                pass
-            ok = line.lstrip().startswith('if (!split_frame)') or ('p.' in line.split(g + '.store(')[1][:40])
-            need(ok, '7: live.cpp stores rdr::%s outside the one-thread path / the stage hook: %s' % (g, line.strip()[:110]))
-    calls = [l.strip() for l in live.splitlines() if re.search(r'(?<![\w.>])ApplyOverlay\(\);', l)]
-    need(len(calls) == 1, '8: live.cpp calls ApplyOverlay %d times (want 1: the one-thread path; a split frame uses TakeOverlay + the hook)' % len(calls))
-    hook_at = live.find('ss::RecordStage stage(')
-    hook = strip_comments(live[hook_at:live.find('uint64_t stage_cpu_seen', hook_at)]) if hook_at >= 0 else ''
-    need(bool(hook) and not re.search(r'ApplyOverlay|SetOverlayTexture|MakeOverlayTexture|UpdateImage|CreateImage', hook),
-         '8 (review F1): the record stage hook makes or uploads an image (its upload would miss the frame\'s seal)')
-    need(bool(re.search(r'TakeOverlay\(p\);[^\n]*\n\s*stage\.Submit\(p\);', live)), '8 (review F1): the drawn split frame does not take the overlay before Submit seals it')
     return problems
 
 
 def load(root):
-    paths = {'renderer.cpp': 'src/renderer/renderer.cpp', 'live.cpp': 'src/renderer_adapter/live.cpp', 'stage_split.h': 'src/renderer_adapter/stage_split.h'}
+    paths = {'renderer.cpp': 'src/renderer/renderer.cpp', 'stage_split.h': 'src/renderer_adapter/stage_split.h'}
     out = {}
     for k, rel in paths.items():
         p = os.path.join(root, rel)
@@ -121,9 +103,6 @@ PLANTS = [
     ('serial_plain', 'renderer.cpp', 'std::atomic_ref<uint64_t>(serial).fetch_add(1, std::memory_order_relaxed);', '++serial;'),
     ('no_seal', 'stage_split.h', 'const uint64_t seal = renderer_.SealUploads();', 'const uint64_t seal = 0;'),
     ('no_producer', 'stage_split.h', 'renderer_.SetProducerThread();', ''),
-    ('global_unguarded', 'live.cpp', 'if (!split_frame) rdr::g_copy_batch.store(render_globals.copy_batch, std::memory_order_relaxed);', 'rdr::g_copy_batch.store(render_globals.copy_batch, std::memory_order_relaxed);'),
-    ('overlay_in_hook', 'live.cpp', '          if (p.overlay_changed) renderer->SetOverlay(p.overlay_list);', '          ApplyOverlay();'),
-    ('overlay_after_seal', 'live.cpp', '          TakeOverlay(p);   // review F1: before Submit seals the frame\'s uploads\n', ''),
 ]
 
 

@@ -30,6 +30,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include "d3d_hiz.h"  // S115 SPLIT-4: d3d_hiz::PlainCall (owner_timing.h includes this header too: it compiles on its own)
 #include <cstring>
 
 #include <rex/cvar.h>

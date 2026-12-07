@@ -6,5 +6,5 @@
 
 #include "case_hook.h"
 
-extern "C" JNIEXPORT void JNICALL Java_io_github_jarrodfeng_wwe2k14_CaseButton_nativeCaseTap(JNIEnv*, jclass) { case_hook::RequestTap(); }
+// hooks: case_jni.hooks.cpp
 #endif

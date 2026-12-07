@@ -35,7 +35,17 @@ $stb = Join-Path $repo 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) { $stb = Join-Path (Resolve-Path (Join-Path $repo '..\..\..')).Path 'thirdparty\rexglue-sdk-src\thirdparty\stb' }
 if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) { throw "stb_image.h not found ($stb)" }
 $flags += @("-I$stb", "-I$(Join-Path (Split-Path $stb -Parent) 'xxHash')", '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING', '-Wno-deprecated-declarations')
+$flags = @("-I$(Join-Path (Split-Path $stb -Parent) 'vulkan-headers\include')") + $flags   # S115 RIGREUSE: the SDK's Vulkan headers first (the game's and the shared objects' version), the Vulkan SDK's after
 $sources += @(Get-Content (Join-Path $repo 'tools\fview\session_deps.txt') | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object { Join-Path $repo $_.Trim() })
+# S115 RIGREUSE: the dev build's shared sources (src\renderer but player\, and session_deps.txt) are compiled ONCE per tree with the rig's flag set into out\tools\rig_obj
+# (tools\scene\rig_objs.ps1 Build-RigObjects), the objects the dev fview and frame_rig link too; only rplay's own units (src\renderer\player) go through the loop below.
+# Release / Surface compile everything below, as before.
+$sharedObjects = @()
+if ($kind -eq 'dev') {
+  . (Join-Path $repo 'tools\scene\rig_objs.ps1')
+  $sharedObjects = @(Build-RigObjects -Repo $repo -Sources @($sources | Where-Object { $_ -notmatch '\\src\\renderer\\player\\' }))
+  $sources = @($sources | Where-Object { $_ -match '\\src\\renderer\\player\\' })
+}
 # S101 lane 47 (review D4): a changed flag set (a new -I / -D) rebuilds every object: the stamp holds a hash of the flags
 $flagHash = [BitConverter]::ToString([Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(($flags -join ' ')))).Replace('-', '')
 $stamp = Join-Path $objects 'flags.sha1'
@@ -68,7 +78,7 @@ $failed = [System.Collections.Concurrent.ConcurrentBag[string]]::new()
 if ($failed.Count) { $failed | ForEach-Object { Write-Host $_ }; throw "$($failed.Count) file(s) failed to compile" }
 
 $exe = Join-Path $out 'rplay.exe'
-$objectFiles = @($sources | ForEach-Object { Join-Path $objects (($_.Substring($repo.Length + 1) -replace '[\\/:]', '_') + '.o') })   # (only this build's sources: an old object of a removed file is not linked)
+$objectFiles = $sharedObjects + @($sources | ForEach-Object { Join-Path $objects (($_.Substring($repo.Length + 1) -replace '[\\/:]', '_') + '.o') })   # (only this build's sources: an old object of a removed file is not linked; S115 RIGREUSE: the dev build's shared objects first)
 $missingObjects = @($objectFiles | Where-Object { -not (Test-Path $_) })
 if ($missingObjects.Count) { throw "missing objects: $($missingObjects -join ', ')" }
 # S101 lane 163: no object is newer than the exe -> nothing to link. Relinking an unchanged tree failed with 'permission denied' whenever another

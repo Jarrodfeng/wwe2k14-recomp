@@ -76,6 +76,7 @@
       ImGui::TextDisabled("%s", text);
     };
     caption(bx + bw + gap, "pick the match, wrestlers and arena");
+    if (const std::string slot = ActiveSlotName(); !slot.empty()) caption(bx, ("save: " + slot).c_str());  // S115 SLOTPC: the active save slot
     // Session 34: every 30 Years of WrestleMania match, one click away (Play -> 30 YEARS). Its left and right edges
     // lie on the lines of PLAY GAME's left and QUICK MATCH's right edge (SlantButton slants 0.22 x its height, the
     // same slope at any height): shifted left by the slant over the gap below them, narrower by the slant they have
@@ -120,13 +121,13 @@
                         : s.frame_rate == 0 ? ", classic frame rate"
                         : s.frame_rate == 3 ? ", 30 fps"  // Session 41 (it said 60)
                                             : ", 60 fps",
-                        (!kStreamFreeTarget && s.upscale) ? ", upscaling on" : "", dlc_text.c_str());
+                        "", dlc_text.c_str());
     if (ImGui::Button("Advanced: replays, re-shoots, seeds, director...")) play_view_ = 2;
   }
 
   static constexpr const char* kResolutionNames[] = {"720p", "1440p", "4K"};
   // Session 54: the size the game draws at (360p ... 4K): a draw height only with NATIVE and no upscaler.
-  static bool DrawHeightApplies(const Settings& t) { return t.renderer == 2 && (kStreamFreeTarget || t.upscale == 0) && !t.original_look; }  // S105 A1b: a saved upscaler is not sent in the stream-free build
+  static bool DrawHeightApplies(const Settings& t) { return t.renderer == 2 && !t.original_look; }  // S105 A1b: a saved upscaler is not sent
   static std::string ResolutionName(const Settings& t) {
     if (t.original_look) return kResolutionNames[0];
     if (DrawHeightApplies(t) && t.draw_height) return std::to_string(t.draw_height) + "p";

@@ -19,6 +19,7 @@ $defs = @('-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_CRT_SECURE_NO_WARNINGS', '-
 $v = Join-Path $repo 'src\assets\view'
 $srcs = @((Join-Path $PSScriptRoot 'caster_vertex_check.cpp'), (Join-Path $v 'loader_seam_game.cpp'), (Join-Path $repo 'src\importer\importer_core.cpp'), (Join-Path $v 'mods_win32.cpp'),
           (Join-Path $repo 'src\assets\ring_game_space.cpp'), (Join-Path $repo 'src\assets\wrestler_roster.cpp'))
+$srcs += @(Join-Path $repo 'src\assets\asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only)
 $newestHdr = (Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.h, *.hpp | Measure-Object LastWriteTimeUtc -Maximum).Maximum
 $repoLen = $repo.Path.Length + 1
 . (Join-Path $PSScriptRoot '..\admit\Admit.ps1'); try { $fails = $srcs | ForEach-Object -ThrottleLimit (Request-BuildParallel -Want 8) -Parallel {   # CQW: the compile queue (tools\admit\Admit.ps1)

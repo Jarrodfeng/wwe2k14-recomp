@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """S102 T3: builds and runs src\\renderer_adapter\\lasting_draw_test.cpp (GPU free, 0 game runs), then its four planted twins, each of which must FAIL.
   py -I tools\\renderer\\lasting_draw_unit.py [--root DIR]
-Then the wiring lints: the switches are in the table (rdr_switches.h) and the cvars are defined (reader.h), live.cpp reads them through BoolSeen / IntSeen.
+Then the wiring lints: the switches are in the table (rdr_switches.h) (S115 STREAMSRC: the stream sink's cvars and reads went with it).
 Exit 0 = pass, 1 = fail."""
 import argparse, os, subprocess, sys
 
@@ -39,25 +39,11 @@ def main():
 
     def text(rel):
         return read_path(os.path.join(root, rel))
-    sw, rd, lv = text('src/renderer_adapter/rdr_switches.h'), text('src/renderer_adapter/reader.h'), text('src/renderer_adapter/live.cpp')
+    sw = text('src/renderer_adapter/rdr_switches.h')
     need = [
         (sw, 'X(LastingDraw, "wwe2k14_rdr_lasting_draw", PerFrame, 0)', 'switch table: lasting_draw per-frame default off'),
         (sw, 'X(LastingDrawPct, "wwe2k14_rdr_lasting_draw_pct", PerFrame, 50)', 'switch table: lasting_draw_pct per-frame default 50'),
-        (rd, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_lasting_draw, false', 'reader.h defines the switch (default false)'),
-        (rd, 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_lasting_draw_pct, 50', 'reader.h defines the threshold (default 50)'),
-        (lv, 'rdr_sw::BoolSeen(rdr_sw::kLastingDraw', 'live.cpp reads the switch per frame'),
-        (lv, 'rdr_sw::IntSeen(rdr_sw::kLastingDrawPct', 'live.cpp reads the threshold per frame'),
-        (lv, 'lasting_draw::Resolve(', 'live.cpp uses the tested verdict'),
-        (lv, 'if (!skip_wanted || lasting_drawn_now) {', 'live.cpp: the draw path runs when not skipped or drawn instead'),
-        (lv, 'if (lasting_verdict.owe_missed) for (const rdr::CopyOp& c : left_out_copies) {', 'live.cpp: NoteMissed only for a frame that owes its copies'),
-        (lv, 'in.waiting = uint32_t(waiting);', 'live.cpp: the queue-bound inputs reach the decision'),
     ]
-    # F3: both switches are read before `if (skip_wanted)` (every frame), not only inside it
-    i_read, i_skip = lv.find('rdr_sw::BoolSeen(rdr_sw::kLastingDraw'), lv.find('if (skip_wanted) {')
-    ok = 0 <= i_read < i_skip and 0 <= lv.find('rdr_sw::IntSeen(rdr_sw::kLastingDrawPct') < i_skip
-    print(('ok   ' if ok else 'FAIL ') + 'live.cpp reads both switches every frame, before the skip branch')
-    if not ok:
-        return 1
     bad = 0
     for src, needle, what in need:
         ok = needle in src

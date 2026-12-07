@@ -180,7 +180,8 @@ def part_read():
     ls = qreadmembers.reading_lines(c, 7)
     txt = '\n'.join(ls)
     check('read unit: the newest stored reading (purpose / because / missing), not the older one', 'new purpose (high)' in txt and 'because: new why' in txt and 'missing: nothing' in txt and 'old purpose' not in txt, txt)
-    check('read unit: the older readings are counted and the call named', '1 older reading(s)' in txt and 'q read unit 7 --all' in txt, txt)
+    check('read unit: the other readings are counted and the call named (S115: the BEST reading is shown first, so the rest are "other")',
+          '1 other reading(s)' in txt and 'q read unit 7 --all' in txt and 'trust: ' in txt, txt)
     check('read unit --all: both', 'old purpose' in '\n'.join(qreadmembers.reading_lines(c, 7, True)), '')
     check('read unit: a unit with no reading says so', 'none' in qreadmembers.reading_lines(c, 8)[0], '')
     twin('read unit: no reading line for a unit that has one', 'none' in ls[0])

@@ -229,7 +229,6 @@
     if (fake_no_interlock_) d.interlock = false, d.name = "(test) card without interlock";
     return d;
   }
-  bool nv_other_ = false;  // Settings -> Graphics: the player opened "Use other files..." (Session 31)
   ID3D11ShaderResourceView* gfont_srv_ = nullptr;
   fs::path gfont_root_;
   bool gfont_tried_ = false;

@@ -143,7 +143,6 @@ def census_check(env):
 
 WIRING = [
     ('switch table row (PerFrame, default 0)', 'src/renderer_adapter/rdr_switches.h', 'X(PrelightAnalytic, "wwe2k14_rdr_prelight_analytic", PerFrame, 0)'),
-    ('cvar defined', 'src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_prelight_analytic, false'),
     ('read every frame with the guest frame (BoolSeen)', 'src/renderer_adapter/binder.h', 'rdr_sw::BoolSeen(rdr_sw::kPrelightAnalytic, prelight_analytic::g_fview.load(std::memory_order_relaxed), frame.header.guest_frame)'),
     ('the planner runs before C1\'s and before the alias plan', 'src/renderer_adapter/binder.h', 'PreLightAnalyticBegin(frame, stats);'),
     ('the walk leaves the taken groups\' ops out', 'src/renderer_adapter/binder.h', 'if (pa_on_ && pa_plan_.drop[op_index]) {'),

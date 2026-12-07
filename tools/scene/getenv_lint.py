@@ -30,7 +30,7 @@ def scan(root):
             path = os.path.join(dp, f)
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
             from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-            text = read_path(path)
+            text = read_path(path, header_only=True)   # each file alone: a converted header's hooks part is walked as its own .cpp (S115 READPATH review)
             for m in PAT.finditer(text):
                 key = (rel_dir + '/' + f, m.group(1))
                 counts[key] = counts.get(key, 0) + 1

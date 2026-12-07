@@ -42,11 +42,8 @@ inline void Apply() {
     return;
   }
   const std::vector<std::pair<std::string, std::string>> flags = {
-      // Session 80 (OWN_RENDERER_PLAN.md; Jarrod 2026-11-02: "make these the defaults"): our own shaders for every pixel
-      // shader of the match and the entrances (src\scene_swap.h: the crowd, the wrestlers, the arena, the passes around
-      // the scene, the post chain, the sprites) and our own crowd draw. Same-frame shots rounding only, validation 0;
-      // Surface in-run (run 032): match -14.6%, Bryan -17.0%, Brock -19.2%.
-      {"wwe2k14_scene_shaders", "true"},
+      // Session 80 (OWN_RENDERER_PLAN.md; Jarrod 2026-11-02: "make these the defaults"): our own crowd draw. (S115 DEADSWAP:
+      // the own-shader switch that stood beside it left with the SDK shader swap; docs\research\s115\DEADSWAP.md.)
       {"gpu_native_own_crowd", "true"},
       // Session 80 overnight (frame structure: the scene's clears): a pass that starts with a whole-surface clear by the
       // game's flat-colour primitive (yDebugPrimitive: it writes the vertex shader's first interpolator), colour /

@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, os.environ.get('GS_DIR', str(HERE)))
 TMP = Path(tempfile.mkdtemp(prefix='gs_pch_selftest_'))
 os.environ['GAME_SYNTAX_CACHE_DIR'] = str(TMP / 'store')
+os.environ['WWE_ADMIT_PEAKS'] = str(TMP / 'peaks.jsonl')   # S115 ADMITDYN review: the parse pool records its peaks here, never in the PC's record
 os.environ.pop('GAME_SYNTAX_NO_CACHE', None)
 import game_syntax as gs
 import syntax_pch as sp
@@ -257,6 +258,9 @@ def main():
         ok(rc2 == 0 and rm2['builds'] == 0 and rm2['path'], '15 the second run (new main.cpp text) reuses the .pch: no build')
         rc3, _t = run_main(body + 'int m3() { return 3; }\n', [])
         ok(rc3 == rc1 == 0, '15 --no-pch twin (no refs, plain-text pch_main.h): the same verdict')
+        recs = gs._admit._peaks._load()
+        mains = sorted(k[0] for k in recs if k[1] == 'src/main.cpp')
+        ok(mains == ['syntax.worker', 'syntax.worker.pch'], '15 S115 ADMITDYN review: the PCH parse and the plain parse of main.cpp are priced apart (%s)' % mains)
         bad_body = body + 'int m4() { return no_such_main_symbol(); }\n'
         rc4, tx4 = run_main(bad_body, [ref_m()])
         rc5, tx5 = run_main(bad_body + '\n', [])

@@ -93,12 +93,16 @@ def pages_of_unit(c, unit):
 
 def reading_lines(c, unit, show_all=False):
     """S111 QMISS7: the unit's stored reading (qread.unit_read: purpose, confidence, because, missing), newest first; only the newest unless show_all"""
-    rows = c.execute('select purpose,confidence,because,missing,listing_needed,batch,model,when_,system from unit_read where unit_id=? order by id desc', (unit,)).fetchall()
+    import qreadbest     # S115: the BEST reading first (the one maps and q read show use), not the newest, with its trust line
+    ranked_rows = qreadbest.ranked(qreadbest.rows(c, unit))
+    rows = [(r.get('purpose'), r.get('confidence'), r.get('because'), r.get('missing'), r.get('listing_needed'), r.get('batch'), r.get('model'),
+             r.get('when_'), r.get('system')) for r in ranked_rows]
     if not rows:
         return ['  stored reading: none (q read show %d)' % unit]
     out = []
     for k, (p, cf, bc, ms, ln, b, m, w, sy) in enumerate(rows if show_all else rows[:1]):
-        out.append('  stored reading%s: %s  model %s  batch %s' % ('' if k == 0 else ' (older)', w, m or '?', b or '?'))
+        out.append('  stored reading%s: %s  model %s  batch %s' % ('' if k == 0 else ' (other)', w, m or '?', b or '?'))
+        out.append('    trust: %s' % qreadbest.trust(ranked_rows[k]))
         out.append('    purpose: %s (%s)   system: %s' % (p, cf, sy or '(not stated)'))
         out.append('    because: %s' % bc)
         out.append('    missing: %s   listing needed: %s' % (ms, 'yes' if ln else 'no'))
@@ -106,7 +110,7 @@ def reading_lines(c, unit, show_all=False):
             import qsettled      # S111 GAPCLOSE: a live [C] claim on a function of the unit denies the reading
             out.extend(qsettled.reading_flags(unit, p))
     if not show_all and len(rows) > 1:
-        out.append('  (%d older reading(s): q read unit %d --all, or q read show %d)' % (len(rows) - 1, unit, unit))
+        out.append('  (%d other reading(s): q read unit %d --all, or q read show %d)' % (len(rows) - 1, unit, unit))
     return out
 
 

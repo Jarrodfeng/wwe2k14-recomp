@@ -159,17 +159,13 @@ def deps(kind, p):
 def fingerprint(p, kind=None):
     """a source file's size and mtime, then those of its deps (None: unreadable); the per-source key of the incremental update, and what
     signature() folds in"""
-    try:
-        st = os.stat(p)
-    except OSError:
+    import qcontent     # S115 QTAIL: the bytes, not the mtime (a fresh worktree has a new mtime on every doc; a file over qcontent.BIG keeps size + mtime)
+    fp = qcontent.stamp(p)
+    if fp is None:
         return None
-    fp = f'{st.st_size}|{st.st_mtime_ns}'
     for q in deps(kind, p):
-        try:
-            s = os.stat(q)
-            fp += f';{s.st_size}|{s.st_mtime_ns}'
-        except OSError:
-            fp += ';-'
+        s = qcontent.stamp(q)
+        fp += f';{s}' if s else ';-'
     return fp
 
 
@@ -605,6 +601,9 @@ def connect(rebuild=False):
     """The index, rebuilt first when a source changed. -> (con, {'rebuilt_s': seconds or None, 'note': str or None}). S110 QREBUILD: the index read is
     the newest complete one (qpublish.newest: a copy a build left beside a held fact.db counts), so a held file costs one rebuild, never one per call.
     S112 FACTOPEN: every open goes through _open_newest, so a copy renamed or removed by a concurrent build or reader is never the reader's failure."""
+    if not rebuild:
+        import qcontent     # S115 QTAIL: a worktree without the index starts from main's copy: the incremental update below re-chunks only what differs
+        qcontent.seed(ROOT, INDEX)
     files = source_files()
     sig = signature(files)
     con, opened = (None, None) if rebuild else _open_newest()

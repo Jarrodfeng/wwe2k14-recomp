@@ -27,7 +27,7 @@
     const fs::path file = title.empty() ? fs::path() : title / "00000001" / "00PaintTool.pt" / "SaveData.Dat";
     const auto stamp = file.empty() ? fs::file_time_type{} : fs::last_write_time(file, ec);
     if (!force && logo_loaded_ && title == logo_.title_dir && stamp == logo_stamp_) return;
-    logo_ = WithLogoSlots(ReadLogoSave(paths_.user_data), s.logo_slots);  // (S113 LOGOSLOTS-F: the save as a game at the setting sees it)
+    logo_ = WithLogoSlots(ReadLogoSave(paths_.user_data), SaveOf(s).logo_slots);  // (S113 LOGOSLOTS-F: the save as a game at the setting sees it; S115 SLOTPC: the slot's count)
     logo_stamp_ = stamp, logo_loaded_ = true;
     for (auto*& t : logo_tex_) ReleaseLater(t), t = nullptr;
     logo_tex_.assign(logo_.slots.size(), nullptr);
@@ -276,6 +276,10 @@
       logo_result_ = "Close the game first: the logos are written into its save, which it holds while it runs.";
       return;
     }
+    if (saves_.Busy()) {  // S115 SLOTPC review: an export / import / duplicate reads or replaces the slots (one worker per root)
+      logo_result_ = "Wait for the save export / import / duplicate (SAVES) to finish: it reads or replaces the save these logos go into.";
+      return;
+    }
     RefreshLogos(true);
     if (!logo_.save_exists) return;
     if (!logo_.logos_file) {
@@ -312,7 +316,7 @@
       logo_result_ = "Not imported (nothing was changed):\n" + bad;
       return;
     }
-    const LogoWriteResult r = WriteLogosSafely(BackupRoot(), logo_, pics, std::time(nullptr), 0, s.logo_slots);  // (a full file grows to the setting)
+    const LogoWriteResult r = WriteLogosSafely(BackupRoot(), logo_, pics, std::time(nullptr), 0, SaveOf(s).logo_slots);  // (a full file grows to the slot's count)
     logo_result_ = r.ok ? std::to_string(r.written) + " logo(s) imported into your save.\n" + r.detail : r.detail;
     Log("logo import: " + logo_result_);
     if (r.ok) logo_picks_.clear(), logo_pick_sel_ = 0;

@@ -33,13 +33,32 @@ if (-not (Test-Path (Join-Path $imgui 'imgui.h'))) { throw "Dear ImGui not found
 $stb = Join-Path (Split-Path $imgui -Parent) 'stb'   # S101 lane 35: stb_image.h (crowd_body.cpp's declarations)
 $flags = @('-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-g', "-I$sdk\Include", "-I$imgui", "-I$stb", "-I$(Join-Path (Split-Path $stb -Parent) 'xxHash')", '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING', '-Wno-deprecated-declarations', '-MMD')   # (S101 lane 70: xxhash.h for ring_hash.h)
 if ($Release) { $flags += @('-O2', '-DNDEBUG') } else { $flags += @('-O1', '-DRDR_DEV') }
+$flags = @("-I$(Join-Path (Split-Path $imgui -Parent) 'vulkan-headers\include')") + $flags   # S115 RIGREUSE: the SDK's Vulkan headers first (the game's and the shared objects' version), the Vulkan SDK's after
 $imguiFlags = @('-std=c++20', '-g', '-O1', "-I$imgui", '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-MMD')
+# S115 RIGREUSE review: a changed flag set rebuilds this folder's objects (tools\renderer\build.ps1 keeps the same stamp). Without it an existing tree kept its src\fview
+# objects compiled against the Vulkan SDK's headers and linked them with shared objects compiled against the SDK's vulkan-headers.
+$flagHash = [BitConverter]::ToString([Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(((@($flags) + @('|') + @($imguiFlags)) -join ' ')))).Replace('-', '')
+$flagStamp = Join-Path $objects 'flags.sha1'
+if (-not (Test-Path $flagStamp) -or (Get-Content -Raw $flagStamp).Trim() -ne $flagHash) {
+  Get-ChildItem $objects -Filter '*.o' | Remove-Item -Force -Confirm:$false
+  Set-Content -Path $flagStamp -Value $flagHash
+}
 
 $renderer = @(Get-ChildItem (Join-Path $repo 'src\renderer') -Recurse -Filter '*.cpp' | Where-Object { $_.FullName -notmatch '\\src\\renderer\\player\\' -and $_.Name -notmatch '_test\.cpp$' } | Select-Object -ExpandProperty FullName)
 $fview = @(Get-ChildItem (Join-Path $repo 'src\fview') -Filter '*.cpp' | Select-Object -ExpandProperty FullName)
 # The sources session.cpp needs beyond src\renderer and src\fview (shader reload, the crowd drawer, the record reader, the arena bodies): one shared list,
 # also read by tools\post\build_proof.ps1.
 $fview += @(Get-Content (Join-Path $PSScriptRoot 'session_deps.txt') | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object { Join-Path $repo $_.Trim() })
+# S115 RIGREUSE: the dev build's shared sources (src\renderer but player\, and session_deps.txt) are compiled ONCE per tree with the rig's flag set into out\tools\rig_obj
+# (tools\scene\rig_objs.ps1 Build-RigObjects), the objects the dev rplay and frame_rig link too; fview's own units (src\fview) and Dear ImGui go through the loop below.
+# Release compiles everything below, as before.
+$sharedObjects = @()
+if (-not $Release) {
+  . (Join-Path $repo 'tools\scene\rig_objs.ps1')
+  $ownFview = @(Get-ChildItem (Join-Path $repo 'src\fview') -Filter '*.cpp' | Select-Object -ExpandProperty FullName)
+  $sharedObjects = @(Build-RigObjects -Repo $repo -Sources ($renderer + @($fview | Where-Object { $ownFview -notcontains $_ })))
+  $renderer = @(); $fview = $ownFview
+}
 $imguiSources = @('imgui.cpp', 'imgui_draw.cpp', 'imgui_tables.cpp', 'imgui_widgets.cpp', 'backends\imgui_impl_win32.cpp', 'backends\imgui_impl_dx11.cpp') | ForEach-Object { Join-Path $imgui $_ }
 $jobs = @()
 $jobs += $renderer | ForEach-Object { [pscustomobject]@{ Source = $_; Flags = $flags } }
@@ -75,7 +94,8 @@ if ($failed.Count) { $failed | ForEach-Object { Write-Host $_ }; throw "$($faile
 
 $exe = Join-Path $out 'fview.exe'
 # Link only the objects of the sources compiled above (a source that was renamed or removed leaves an old .o behind; it must not be linked).
-$objectFiles = @($jobs | ForEach-Object { $oname = if ($_.Source.StartsWith($repoR, 'OrdinalIgnoreCase')) { $_.Source.Substring($repoLen) } else { $_.Source }; Join-Path $objects (($oname -replace '[\\/:]', '_') + '.o') })
+$objectFiles = $sharedObjects + @($jobs | ForEach-Object { $oname = if ($_.Source.StartsWith($repoR, 'OrdinalIgnoreCase')) { $_.Source.Substring($repoLen) } else { $_.Source }; Join-Path $objects (($oname -replace '[\\/:]', '_') + '.o') })
+Set-Content -LiteralPath (Join-Path $out 'fview_objs.txt') -Value $objectFiles   # S115 RIGREUSE: tools\fview\fview_exe.py reads the .d beside each object the exe links (the shared ones are in out\tools\rig_obj)
 $missingObjects = @($objectFiles | Where-Object { -not (Test-Path $_) })
 if ($missingObjects.Count) { throw "missing objects: $($missingObjects -join ', ')" }
 # S101 lane 163: no object is newer than the exe -> nothing to link. Relinking an unchanged tree failed with 'permission denied' whenever another

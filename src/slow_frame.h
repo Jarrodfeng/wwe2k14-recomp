@@ -45,7 +45,8 @@
 #include <filesystem>
 #include <string>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "sampling_profiler.h"
 
 REXCVAR_DECLARE(bool, wwe2k14_slowframe_flight_dump);

@@ -62,7 +62,8 @@ def main():
         objs.append(obj)
     flags = ['-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-Wno-unused-function', '-Wno-deprecated-declarations', '-Wno-unused-but-set-variable', '-g', '-O2',
              '-D_CRT_SECURE_NO_WARNINGS', '-fuse-ld=lld', '-I' + stb]
-    b = subprocess.run([CLANG] + flags + [src] + objs + ['-o', exe], capture_output=True, text=True, cwd=out)
+    al = os.path.join(root, 'src', 'assets', 'asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (asset_load.h is declarations only)
+    b = subprocess.run([CLANG] + flags + [src, al] + objs + ['-o', exe], capture_output=True, text=True, cwd=out)
     if b.returncode:
         print('FAIL: did not compile\n' + b.stdout + b.stderr)
         return 1
@@ -86,8 +87,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(root, rel)
     need = [
         ('src/scene_live/stage_fx_contrib.h', 'carpaint::OnLatch(f.vis.stage, read_, f.vis.gen)', 'the latch reads the stage\'s painted textures, keyed by the stage generation'),
         ('src/scene_live/stage_fx_glue.h', 'carpaint::SetPhys(', 'the glue installs the shared physical reader'),

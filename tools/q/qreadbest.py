@@ -51,6 +51,20 @@ def tier(r):
     return 0
 
 
+def trust(r):
+    """S115 (Jarrod: "Will a probe only verify on demand what it actually needs to verify? Remember this level of mapping was a speed lever"):
+    how far a probe may lean on reading r, printed beside it by q read show / q read unit / q read system --writer, so the probe's rule
+    (.claude\\agents\\lane-probe.md: a CHECKED reading is cited, a FIRST PASS one is a lead) reads off the tool, not off a batch-name pattern"""
+    t = tier(r)
+    if t == -1:
+        return 'REFUTED by a probe: do not use'
+    if r.get('verdict') == 'partly':
+        return 'PARTLY CONFIRMED by a probe: check the rest from the code'
+    if t == 1:
+        return 'CHECKED: each claim re-derived from the code by a verifier / probe: cite it'
+    return 'FIRST PASS: a model reading; its claims are leads [L]: check from the code only the claims your answer rests on'
+
+
 ROLE_RX = re.compile(r'^role[_:-]', re.I)
 
 

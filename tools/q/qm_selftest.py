@@ -164,6 +164,12 @@ if __name__ == '__main__':
         check(rc == 0 and 'src/spv/d.cpp:2' in out and 'src/spv/d.cpp:5' in out and 'by 2 files' in out, 'includers GLOB: both .inc includes in one answer', out + err)
         rc, out, err = q(root, 'includers', 'src/spv/d_data.inc', 'src/spv/e_data.inc')
         check(rc == 0 and 'by 2 files' in out, 'includers A B (shell-expanded glob): both', out + err)
+        # S115 SHADERSOUT: the effects' data unit embeds its words (#embed) and is ~2 MB of generated lines; it still holds the
+        # `#include "fx_<effect>.h"` lines includers must find (a size rule that skipped it answered "included by 0 files")
+        write(root, 'src/renderer/shaders/spv/fx_a.h', 'extern const unsigned kFx_a[1];\n')
+        write(root, 'src/renderer/shaders/spv/fx_spv_data.cpp', '#include "fx_a.h"\n' + '// generated embed line\n' * 100_000)
+        rc, out, err = q(root, 'includers', 'src/renderer/shaders/spv/fx_a.h')
+        check(rc == 0 and 'src/renderer/shaders/spv/fx_spv_data.cpp:1' in out and 'by 1 files' in out, 'includers: the 2 MB data unit in the spv folder (fx_spv_data.cpp) is read', out + err)
     print('qm_selftest: ALL PASS')
     return 0
 

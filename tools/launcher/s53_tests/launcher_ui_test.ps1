@@ -9,14 +9,14 @@ public static class PM { [DllImport("user32.dll")] public static extern bool Pos
 "@
 Remove-Item "$R\shortcut" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$R\shortcut" | Out-Null
 # 1. the shortcut + a shot of Settings -> GAME
-$a = "--settings $R\set_data.json --local-data $R\localdata --log $R\launcher_g.log --no-wizard --shortcut-dir $R\shortcut --create-shortcut --page settings --settings-section 0 --wait 10 --shot $R\launcher_settings_game.png --exit"
+$a = "--settings $R\set_data.json --user-data $R\userdata_test --local-data $R\localdata --log $R\launcher_g.log --no-wizard --shortcut-dir $R\shortcut --create-shortcut --page settings --settings-section 0 --wait 10 --shot $R\launcher_settings_game.png --exit"
 $l = Start-Process -FilePath $Launcher -ArgumentList $a -PassThru; $null = $l.WaitForExit(30000)
 $lnk = Get-ChildItem "$R\shortcut\*.lnk" | Select-Object -First 1
 if ($lnk) { $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName); "shortcut: $($lnk.Name) -> $($s.TargetPath) $($s.Arguments) (icon $($s.IconLocation))" } else { "no shortcut" }
 Get-Content "$R\launcher_g.log" | Select-String -NotMatch '^step '
 # 2. QUICK START cancelled by a key 1 s in
 Remove-Item "$R\launcher_h.log" -ErrorAction SilentlyContinue
-$a = "--settings $R\set_quick.json --local-data $R\localdata --log $R\launcher_h.log"
+$a = "--settings $R\set_quick.json --user-data $R\userdata_test --local-data $R\localdata --log $R\launcher_h.log"
 $l = Start-Process -FilePath $Launcher -ArgumentList $a -PassThru
 for ($i = 0; $i -lt 200 -and -not ((Get-Content "$R\launcher_h.log" -ErrorAction SilentlyContinue) -match 'countdown shown'); $i++) { Start-Sleep -Milliseconds 25 }
 "countdown shown $([int]((Get-Date) - $l.StartTime).TotalMilliseconds) ms after the start"

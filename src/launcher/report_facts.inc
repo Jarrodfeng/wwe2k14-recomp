@@ -15,15 +15,15 @@ R"RPT_TABLE(
 # WRITER (linted by tools\report\triage_selftest.py, a moved or renamed writer FAILS it):
 #   PATH            the file holds ARG;   PATH @ LIT  the file holds LIT;   -  not in our source (the SDK / a format of ours)
 #   for mod and switch rows: PATH holds `REXCVAR_DEFINE_...(CVAR,` (the switch exists: a misspelt flag is silently ignored by the game)
-build | [wwe2k14] version | version | src/wwe2k14_app.h
-build | [wwe2k14] exe built (file time, local): | exe built | src/wwe2k14_app.h
+build | [wwe2k14] version | version | src/app/app_post_setup.cpp
+build | [wwe2k14] exe built (file time, local): | exe built | src/app/app_post_setup.cpp
 build | [wwe2k14] quality tier: | quality tier | src/gfx_menu.h
 build | [host][boot-diag 1] | boot picture check 1 | src/renderer/present_probe.h
 build | [host][boot-diag 2] | boot picture check 2 | src/renderer/present_probe.h
 build | [host][present-safe] | present band-aid switched this run | src/renderer_host/boot_probe.h
 build | [wwe2k14][present-safe] BAND-AID on: | present band-aid on at start | src/present_safe.h
-renderer | [wwe2k14] built with WWE2K14_KEEP_STREAM=OFF | stream-free build: our scene host draws every frame | src/wwe2k14_app.h
-renderer | [rdr][live] owner mode: the old path draws nothing | owner mode: the old path draws nothing | src/wwe2k14_app.h
+renderer | [wwe2k14] built with WWE2K14_KEEP_STREAM=OFF | stream-free build: our scene host draws every frame | src/app/app_pre_setup.cpp
+renderer | [rdr][live] owner mode: the old path draws nothing | owner mode: the old path draws nothing | src/app/app_post_setup.cpp
 mod | wwe2k14_mods | mods folder | src/mods.h
 mod | wwe2k14_mods_lighting | lighting mods | src/mods.h
 mod | wwe2k14_mods_superstars | superstar mods | src/mods.h
@@ -39,7 +39,7 @@ problem# | [hang] HANG? | - | src/hang_guard.h @ HANG? no
 problem# | [hang] HANG: | - | src/hang_guard.h @ HANG: %s
 problem# | [hang] BLACK: | - | src/hang_guard.h @ BLACK: no present
 problem | [rdr][DEVICE_LOST] ===== | - | src/renderer/renderer_parts/lifetime_buffers.inc
-problem# | [wwe2k14][load] STALL: | - | src/load_probe.h
+problem# | [wwe2k14][load] STALL: | - | src/load_probe.hooks.cpp
 problem# | [wwe2k14][load] WATCH: | - | src/load_probe.h
 problem# | [log] async sink dropped | - | thirdparty/rexglue-sdk-src/include/rex/logging/async_sink.h
 shortfall | capped | rows / nodes cut at a constant (the rest has no row) | -
@@ -64,7 +64,7 @@ shortfall | no handle | no handle | -
 shortfall | no header | no header | -
 shortfall | no key | no key | -
 shortfall | no rule | a mesh the game draws its own way reached none of our rules for it: drawn the plain way | src/renderer_scene/cloth_rows.h @ cloth meshes no rule
-line | [wwe2k14] modified: | modified | src/wwe2k14_app.h
+line | [wwe2k14] modified: | modified | src/app/app_post_setup.cpp
 line | [wwe2k14][scene] | scene | src/session_log.h
 line | [wwe2k14][match] card ( | card | src/session_log.h
 line | [wwe2k14][match] titles ( | titles | src/session_log.h

@@ -25,9 +25,7 @@ static void Frames(uint64_t from, uint64_t to, uint32_t stamped) {
 }
 
 int main() {
-  static const int mode2 = 2;
-  sf::g_mode_cvar.store(&mode2);
-  sf::SnapshotMode();
+  sf::SnapshotMode();   // S115 STREAMDEL: the mode is the constant Ours (no cvar to point at)
   for (int b : {3, 4, 10}) sf::RequireInputLag(b, 0);
   sf::SetReady(true);
 
@@ -39,7 +37,8 @@ int main() {
   std::string l = mh::MissingLine();
   std::printf("%s\n", l.c_str());
   CHECK(Has(l, "hook frames 0-1289"));
-  CHECK(Has(l, "decided 1290, ours 40, inputs_missing 1250, other 0"));
+  // S115 STREAMDEL: the one build's rule (S103 ONF): a frame with inputs missing is still OURS (counted with its set, never walked); the stream build walked it (ours 40)
+  CHECK(Has(l, "decided 1290, ours 1290, inputs_missing 1250, other 0"));
   CHECK(Has(l, "sets {3,4}:900 {10}:300 {3,4,10}:50 (sum ok)"));
   CHECK(!Has(l, "SUM MISMATCH"));
   CHECK(!Has(l, "{3}:") && !Has(l, "{4}:"));
@@ -54,7 +53,8 @@ int main() {
   rdr_own::S(rdr_own::Pass::Scene3D).hold_until.store(2012);
   Frames(2010, 2012, 0);                        // hold: the inputs are missing too, but the first reason is the hold
   l = mh::MissingLine();
-  CHECK(Has(l, "decided 12, ours 0, inputs_missing 10, other 2; sets {4}:10 (sum ok)"));
+  std::printf("%s\n", l.c_str());
+  CHECK(Has(l, "decided 12, ours 10, inputs_missing 10, other 2; sets {4}:10 (sum ok)"));   // S115 STREAMDEL: the 10 frames missing {4} are OURS in the one build
 
   // 4. the planted twin: a set counted under the wrong key (its lowest bit) is caught: {3,4} merges into {3}
   mh::g_plant = 1;

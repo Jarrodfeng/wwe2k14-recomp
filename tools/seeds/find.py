@@ -13,6 +13,15 @@ import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT_MEASUREMENTS = {'out/seeds': 'sweep_csv'}   # tools\lint\out_reader_lint.py: the sweep (game runs) of the SCENARIO given
+
+
+def sweep_csv(scenario):
+    """out\\seeds\\SCENARIO.csv, the sweep tools\\seeds\\sweep.py wrote; loud when it is not there."""
+    path = os.path.join(REPO, 'out', 'seeds', scenario + '.csv')
+    if not os.path.isfile(path):
+        raise SystemExit('find.py: no sweep %s (py tools/seeds/sweep.py %s --seeds ... makes it; out\\ is cleared at session end)' % (path, scenario))
+    return path
 
 
 def main():
@@ -29,7 +38,7 @@ def main():
             cond['max_clock'] = hi
     if cond.get('finish') == 'pinfall':
         cond['finish'] = '1'
-    path = os.path.join(REPO, 'out', 'seeds', scenario + '.csv')
+    path = sweep_csv(scenario)
     with open(path, newline='') as f:
         rows = [r for r in csv.DictReader(f) if r['status'].startswith('ok')]
     hits = []

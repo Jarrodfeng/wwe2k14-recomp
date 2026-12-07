@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
   // (h) the hook's shape (argv[1] = the repo root)
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string hk = Slurp(root + "/src/gpu_window_overflow.h");
+    const std::string hk = Slurp(root + "/src/gpu_window_overflow.h") + Slurp(root + "/src/gpu_window_overflow.hooks.cpp");   // S115 SPLIT-4: header + hooks part
     CHECK(!hk.empty());
     CHECK(Count(hk, "REX_HOOK_RAW(sub_8225F650)") == 1);
     CHECK(Count(hk, "__imp__sub_8225F650(ctx, base);") == 2);
@@ -93,7 +93,8 @@ int main(int argc, char** argv) {
           held != std::string::npos && pool != std::string::npos);
     CHECK(gate < off_call && off_call < flag_on && flag_on < on_call && on_call < flag_off && flag_off < held && held < pool);
     CHECK(Count(hk, "REXLOG_") == 1);  // one line, the first overflow of a window
-    const std::string ko = Slurp(root + "/src/kernel_overrides.h");
+    const std::string ko = Slurp(root + "/src/kernel_overrides.h") + Slurp(root + "/src/kernel_overrides.hooks.cpp") +
+                           Slurp(root + "/src/kernel_alloc.cpp");  // S115 LONGPOLE: the override's body is that unit's
     CHECK(Count(ko, "#include \"gpu_window_overflow.h\"") == 1);
     CHECK(Count(ko, "#include \"mem_plan.h\"") == 1);
     CHECK(Count(ko, "!gpu_window_overflow::t_window_try") == 2);  // the REAL-failure line and the failure streak

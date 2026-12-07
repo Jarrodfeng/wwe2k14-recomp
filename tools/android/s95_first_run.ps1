@@ -4,7 +4,7 @@
 #   pwsh -File tools\android\s95_first_run.ps1 -First 200 -Only 4    (one step)
 # Every step goes through tools\android\run.ps1 (fresh test user data, test settings, args.txt; never Jarrod's folders). run.ps1 writes args.txt and the
 # game uses THAT LIST ONLY (GameActivity.java: the launcher's GameArgs() is not applied), so steps 2-7 pass the phone's flags themselves ($phoneArgs, mirroring
-# src\launcher_mobile\mobile_settings.h GameArgs: TRUE NATIVE, transcode, thermal, keep-warm, dynamic res, LOW crowd, by_load) plus the crowd rank diag.
+# src\launcher_mobile\mobile_settings.h GameArgs: TRUE NATIVE, transcode, thermal, dynamic res, LOW crowd, by_load) plus the crowd rank diag.
 # Step 1 is the RELEASED APK: it gets no phone flags (that APK does not know by_load).
 # Steps 1-3 run the match in a background job of this script: the run is started, then the script waits for your Enter ("the match is on screen") and drives
 # HOME / lock / recents / the icon itself over adb. No timeouts: nothing goes on until you press Enter. Each run folder gets apk_version.txt and notes.txt.
@@ -20,7 +20,7 @@ $run = $First
 $hold = "$ProjectRoot\tools\input_scripts\android\s95_hold.txt"   # to the match scene, then stays (run.ps1 -Seconds ends it)
 $chamber = "$ProjectRoot\tools\input_scripts\android\s95_chamber.txt"
 $matchArgs = "--wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=56 --wwe2k14_launch_participants=139,103"
-$phoneArgs = "--wwe2k14_d3d_owned=true --vulkan_texture_transcode=true --wwe2k14_android_thermal=true --wwe2k14_phys_alloc_fast_fail=true --wwe2k14_gpu_keep_warm=true " +
+$phoneArgs = "--wwe2k14_d3d_owned=true --vulkan_texture_transcode=true --wwe2k14_android_thermal=true --wwe2k14_phys_alloc_fast_fail=true " +
              "--wwe2k14_readback_char_window_by_load=true --wwe2k14_dynamic_res=true --gpu_scene_crowd_density=70 --wwe2k14_use_launcher_settings=false --gpu_scene_crowd_rank_diag=true"
 
 function Adb { & $Adb @args }

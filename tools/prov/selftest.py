@@ -5,9 +5,10 @@ r"""Lane 17 offline acceptance (Session 101): texture provenance accuracy (docs\
     (one per open item I1-I6, the Session 100 "unannounced writes" sequence R1, case 7041 R2, a 1000-run concurrency case).
  2. planted faults: for each fix, a mutated copy of the headers with that fix undone (the text replaced; a replacement that finds nothing FAILS
     the check) is built and run: the matching case(s) must FAIL. This is the "fails on the code before the change" proof, re-runnable.
- 3. source pins (the glue the harness cannot include): StartLive and StartCapture install the writer hook, ProvenanceOf uses prov::Classify, the
-    file reads use BytesRead, the binder uses ContentIsStale, native_fn.h's Dispatch goes through CallReporting. These are TEXT checks only (the
-    glue is not compiled by the harness); the reader and the game build are covered by the syntax check, not by this file.
+ 3. source pins (the glue the harness cannot include): the file reads use BytesRead, the binder uses ContentIsStale, native_fn.h's Dispatch goes
+    through CallReporting, the decoders report their output. These are TEXT checks only (the glue is not compiled by the harness). (S115 STREAMSRC: the
+    stream reader's pins, StartCapture / ProvenanceOf / OnHostWriteBy / the image stamps / the install at start, went with the reader; the install's
+    OnPreSetup call, InstallProvenanceAtStart, had already left wwe2k14_app.h.)
  4. the frame format is unchanged: src\renderer_adapter\names.h is byte-identical to the base branch (s101-renderer-arc).
 Exit 0 = all checks passed.
 """
@@ -75,24 +76,13 @@ MUTATIONS = [
 
 # (id, file, must contain, region start marker or None)
 PINS = [
-    ('StartCapture installs the writer hook', 'src/renderer_adapter/reader.h', 'wwe2k14::prov::InstallWriterHook(&OnHostWriteBy)', 'inline void StartCapture(uint32_t frames) {'),
-    ('ProvenanceOf uses prov::Classify', 'src/renderer_adapter/reader.h', 'wwe2k14::prov::Classify(f, e)', 'inline cap::TextureProvenance ProvenanceOf('),
-    ('OnHostWriteBy writes the flat map', 'src/renderer_adapter/reader.h', 'wwe2k14::prov::Map().Note(', 'inline void OnHostWriteBy(uint32_t addr, uint32_t length, wwe2k14::host_write::Writer writer, const char* file, uint32_t source) {'),
     ('NtReadFile reports the bytes read', 'src/file_trace.h', 'host_write::NoteBy(buffer.guest_address(), got,', None),
     ('NtReadFileScatter reports the bytes read', 'src/file_trace.h', 'std::min<uint32_t>(4096, got - done)', None),
     ('the binder uses ContentIsStale (case 7041)', 'src/renderer_adapter/binder.h', 'ContentIsStale(image_formats_, ref.image, texture.header.format)', None),
-    ('a copy records its source image', 'src/renderer_adapter/reader.h', 'dest.copy_source = source_id;', None),
     ('Dispatch goes through CallReporting (Source read before the call)', 'src/native_fn.h', 'host_write::CallReporting<Spec, Ranges>(', None),
     ('a pending read passes the block status', 'src/file_trace.h', 'int32_t(uint32_t(io_status_block->status))', None),
-    ('the first read of an image is stamped', 'src/renderer_adapter/reader.h', 'img.first_read_seq = wwe2k14::prov::Map().Stamp(', None),
     ('the BPE decoder reports its output', 'src/decode_probe.h', 'host_write::NoteDecoded(dst, expanded, block)', None),
     ('the zlib decoder reports its output', 'src/decode_probe.h', 'host_write::NoteDecoded(dst, dst_len, src)', None),
-    ('the hook is installed at app start, only when wanted', 'src/renderer_adapter/reader.h', 'wwe2k14::prov::WantedAtStart(', None),
-    ('OnPreSetup installs it', 'src/wwe2k14_app.h', 'InstallProvenanceAtStart();', None),
-    ('the hook guard is ShouldRecord', 'src/renderer_adapter/reader.h', 'wwe2k14::prov::ShouldRecord(g_prov_on', None),
-    ('FrameProvenance is gated', 'src/renderer_adapter/reader.h', 'if (!g_prov_on.load(std::memory_order_relaxed) && !g_cap.active) return;', None),
-    ('the census is logged', 'src/renderer_adapter/reader.h', 'memcpys into physical pages', None),
-    ('an unlock flush stamps the image', 'src/renderer_adapter/reader.h', 'img.flush_frame = uint32_t(', None),
 ]
 
 
@@ -177,7 +167,7 @@ def main():
     # 3
     for name, rel, needle, marker in PINS:
         sys.path.insert(0, str(REPO / 'tools' / 'split'))
-        from read_unit import read_path  # reader.h / binder.h are split: read them with their parts expanded (tools/split/read_unit.py)
+        from read_unit import read_path  # binder.h is split: read it with its parts expanded; a converted header with its hooks part (tools/split/read_unit.py)
         text = read_path(REPO / rel, crlf=True)
         region = text
         if marker:

@@ -2,6 +2,7 @@
 param([string]$Launcher, [string]$ArgsFile, [ValidateSet('close', 'crash')] [string]$How)
 . "$PSScriptRoot\winvis.ps1"
 $a = (Get-Content $ArgsFile -Raw).Trim()
+. "$PSScriptRoot\test_save.ps1"; Assert-TestSave $Launcher $a  # S115 SLOTPC review: never the real save folder
 $l = Start-Process -FilePath $Launcher -ArgumentList $a -PassThru -WorkingDirectory (Split-Path $Launcher)
 $g = $null
 for ($i = 0; $i -lt 40 -and -not $g; $i++) { Start-Sleep -Milliseconds 500; $g = Get-Process wwe2k14 -ErrorAction SilentlyContinue | Select-Object -First 1 }

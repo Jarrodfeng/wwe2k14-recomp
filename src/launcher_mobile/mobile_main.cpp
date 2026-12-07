@@ -67,6 +67,8 @@
 #include "../launcher/report_findings.h"  // S105 C0b: findings.txt in the shared zip (the C++ port of tools\report\triage.py, shared with the PC launcher)
 #include "../renderer/present_probe.h"  // S114 MALIDIAG: kFlagFile (the game's present band-aid; std only)
 #include "zip_writer.h"
+#include "save_slots_phone.h"  // S115 SLOTPHONE: the save slots (the SAVES page, PLAY's slot; on src\launcher\save_slots_core.h)
+#include "../importer/pack_fit.h"  // S115 SLOTPHONE review: the importer's pack id (superstars.txt `pack N`) for the slots' DLC lines
 #include "../launcher/report_redact.h"  // S108 MOB: every text the phone zips goes through the same redaction as the PC's (PhoneRules)
 #include "cpu_block.h"                  // S108 MOB: the CPU block of report.txt
 #include "../tron_zip.h"  // Session 98: IMPORT TRON PREVIEWS (ZIP), the PC launcher's EXPORT FOR PHONE
@@ -199,6 +201,7 @@ class App {
     }
     ec.clear();
     Log("user folder: %s %s (saves %s)", uf_.state.c_str(), U8(uf_.root).c_str(), U8(uf_.saves).c_str());
+    StartSlots();  // S115 SLOTPHONE (saves_page.inc): the save in the save folder moved into slot 1 once; the active slot
     s_ = LoadSettings(SettingsPath());
     if (!s_.tier_defaults_applied) {  // Session 95: once per file (a first run, or a file from before the key): AUTO is LOW on a phone, so LOW's starting crowd goes into the slider
       s_.tier_defaults_applied = true;
@@ -268,6 +271,7 @@ class App {
     TronsPoll();  // Session 98: a tron export running behind the launcher
     PollTronZipImport();  // Session 98 (IMPORT TRON PREVIEWS)
     PollStars();  // Session 101: the superstars pack built before a PLAY
+    PollSlotJob();  // S115 SLOTPHONE: an export / import / duplicate finished off the UI thread (saves_page.inc)
     PollMusic();  // Lane 297: the song library's worker, the preview player
     TronsPageTick();  // S114 TRONSPHONE: the TRONS card's picture and PLAY (trons_page.inc)
     // Session 93 (M6 step 2): the shader precompile has just ended and brought us back: the PLAY it was for goes on (after a
@@ -303,7 +307,7 @@ class App {
     MusicProgressCard(size);  // lane 297
     LogoLightbox(size);       // S113 ANDLOGO: a tapped logo, larger
     Drawer(size);
-    if (page_ == kHome || disk_card_ || stars_card_) DrawCard(size);  // Session 95 (LADDER); Session 101: the superstars build
+    if (page_ == kHome || disk_card_ || stars_card_ || dlc_card_) DrawCard(size);  // Session 95 (LADDER); Session 101: the superstars build; S115 SLOTPHONE: the save's DLC
     return true;
   }
 
@@ -332,6 +336,7 @@ class App {
     if (tronzip_ && !tronzip_->done) return true;  // Session 98: the import's progress bar moves
     if (MusicBusy()) return true;  // Lane 297: a preview's bars move, a song converts
     if (stars_job_) return true;  // Session 101 (review B1): the superstars build's bar moves, and its end starts the game / shows the card
+    if (slot_job_) return true;  // S115 SLOTPHONE: a save is being copied (PollSlotJob shows its end)
     if (tp_playing_ || tp_thumb_wait_) return true;  // S114 TRONSPHONE: the TRONS card plays, or its picture is on the way
     if (scroll_.Moving()) return true;  // S112 SCROLLFEEL: a flung page moves on after the finger lifts
     if (ImGui::GetCurrentContext()->InputEventsQueue.Size > 0) return true;
@@ -379,9 +384,10 @@ class App {
   // as files_); the app's working files (settings, logs, caches, markers) are beside them in files_.
   fs::path DlcDir() const { return uf_.root / "dlc"; }
   fs::path UsbGameDir() const { return uf_.root / "game"; }
-  // The game's save folder (GameActivity passes the same one as --user_data_root). In the app's own folder it is the SDK's default user
-  // folder, HOME/.local/share/wwe2k14 (the activity sets HOME to the app folder: SDK filesystem_posix.cpp GetUserFolder), as before.
-  fs::path SaveDir() const { return uf_.saves; }
+  // The game's save folder: S115 SLOTPHONE, the ACTIVE save slot's (<saves>/slots/NN, what PLAY passes as --user_data_root:
+  // saves_page.inc); before a slot exists (a 0.5.x folder still to be copied in), the save folder itself. The save folder (uf_.saves) is
+  // the SDK's default user folder in the app's own folder, HOME/.local/share/wwe2k14, and the slots' shared root (SlotRoot).
+  fs::path SaveDir() const { return slot_active_ > 0 ? saveslots::SlotDir(uf_.saves, slot_active_) : uf_.saves; }
   // Session 98 (importer review): the Superstar Importer edits this file's "superstars" key; every save reads it first (sync = false
   // only right after this launcher's own USE MY SUPERSTARS toggle, whose new value must win).
   void Save(bool sync = true) {
@@ -652,7 +658,8 @@ class App {
     const float play_h = D(76), play_w = std::min(hw - D(48), D(420));
     const float logo_w = std::min({hw - D(56), D(560), (hh - play_h - D(110)) * 1280.f / 617.f});
     const float logo_h = logo_px_.empty() ? D(64) : logo_w * float(logo_h_ > 0 ? logo_h_ : 617) / float(logo_w_ > 0 ? logo_w_ : 1280);
-    const float block = logo_h + D(28) + play_h + D(14) + ImGui::GetTextLineHeight();
+    // (S115 SLOTPHONE: + the save slot's line under PLAY)
+    const float block = logo_h + D(28) + play_h + D(14) + ImGui::GetTextLineHeight() + (slot_active_ > 0 ? ImGui::GetTextLineHeight() + D(4) : 0);
     float y = hero_min.y + std::max(D(16), (hh - block) / 2);
     DrawLogo(dl, ImVec2(hero_min.x + hw / 2, y), logo_w);
     if (!logo_px_.empty()) {  // Session 81 (Jarrod): the byline where the PC launcher has it, under "2K14"
@@ -663,6 +670,13 @@ class App {
     y += logo_h + D(28);
     if (SlantButton("PLAY", ImVec2(hero_min.x + (hw - play_w) / 2, y), ImVec2(play_w, play_h), !TronZipRunning(), D(44))) Play();
     y += play_h + D(14);
+    if (slot_active_ > 0) {  // S115 SLOTPHONE: the save slot PLAY starts (SAVES chooses it)
+      const std::string sl = "Save slot " + std::to_string(slot_active_) + ": " + slot_active_name_;
+      const ImVec2 ts = ImGui::CalcTextSize(sl.c_str());
+      ImGui::SetCursorScreenPos(ImVec2(hero_min.x + (hw - std::min(ts.x, hw)) / 2, y));
+      ImGui::TextColored(ImVec4(1, 1, 1, 0.85f), "%s", sl.c_str());
+      y += ImGui::GetTextLineHeight() + D(4);
+    }
     {
       const std::string st = game_ok_ ? "Game files: " + GameName() : "Choose your game files to play";
       const ImVec2 ts = ImGui::CalcTextSize(st.c_str());
@@ -1354,6 +1368,7 @@ class App {
 
 #include "logos_group.inc"  // S113 ANDLOGO: the LOGOS group of the MODS page (members of App)
 #include "launcher_revisit.inc"  // S112 LAUNCHOPT: what the pages read from disk, read on page open / app return, not per frame
+#include "saves_page.inc"  // S115 SLOTPHONE: the save slots (SAVES, PLAY's slot and DLC card, the slot jobs; members of App)
 
   // S112 MODSHOME: the MODS page = its home of category tiles (mods_home_group.inc: the tiles, the ARENA VIEWER) or one category's page,
   // which holds what the one MODS page held for it. "< MODS" at its top, or Back, returns to the home.
@@ -1545,6 +1560,7 @@ class App {
 
   void StartTronExport() {
     if (TronsBlock("BUILD TRON PREVIEWS")) return;
+    if (SlotBlock("BUILD TRON PREVIEWS")) return;  // S115 SLOTPHONE
     StopPreview();
     if (!game_ok_) {
       GoPage(kGameFiles);
@@ -1588,6 +1604,7 @@ class App {
     // The Play's graphics arguments (the phone's own: the game must boot as it does for a Play), no match to jump into, no Safe Mode
     // trial; sound off (the game is held still while it decodes).
     std::vector<std::string> args = GameArgs(s_, MakeContext(-1));
+    slotphone::AddSlotArgs(args, SlotRoot(), slot_active_);  // S115 SLOTPHONE: the active slot's save, the shared root, its logo count
     LogoSlotsBeforeRun(args);  // S113 LOGOSLOTS-F: the run's logo slot count (the one-time backup first)
     args.push_back("--wwe2k14_tron_export=" + U8(TronsDir()));
     args.push_back("--wwe2k14_tron_export_media_mp4=true");  // Session 98 (phone tron video): the stage movies as MP4 too (the PC's Build previews)
@@ -2456,9 +2473,12 @@ class App {
       }
     }
   }
+  // `more` names the mode (S115 TEPHONE): "--importer ..." = the Superstar Importer, "--tron-editor" = the TRON EDITOR, none = the Arena Viewer.
   void StartViewer(const std::vector<std::string>& more = {}) {
-    if (TronsBlock(more.empty() ? "The Arena Viewer" : "The Superstar Importer")) return;  // Session 98
-    if (FolderBlock(more.empty() ? "The Arena Viewer" : "The Superstar Importer")) return;  // S113 ANDSTORE
+    const bool importer = !more.empty() && more.front() == "--importer";
+    const char* what = importer ? "The Superstar Importer" : more.empty() ? "The Arena Viewer" : "The Tron Editor";
+    if (TronsBlock(what)) return;   // Session 98
+    if (FolderBlock(what)) return;  // S113 ANDSTORE
     StopPreview();  // lane 297: a song heard in the library does not play on into the viewer
     std::vector<std::string> args = {"--game", address_.rfind("content://", 0) == 0 ? std::string(kGameFdToken) : read_path_};
     for (const std::string& m : more) args.push_back(m);
@@ -2468,7 +2488,7 @@ class App {
     std::error_code mec;
     fs::create_directories(uf_.root / "mods", mec);
     args.push_back("--mods"), args.push_back(ModsDir());
-    if (!more.empty()) {  // Session 98 (Superstar Importer): its pack in the mods folder, its switch in this launcher's settings file
+    if (importer) {  // Session 98 (Superstar Importer): its pack in the mods folder, its switch in this launcher's settings file
       Save();
       args.push_back("--settings-file"), args.push_back(U8(SettingsPath()));
     }
@@ -2479,6 +2499,9 @@ class App {
       const std::string off = JoinIds(ParseIds(s_.dlc_off));
       if (!off.empty()) args.push_back("--dlc-off"), args.push_back(off);
     }
+    // S115 TEPHONE (as the PC's LaunchArenaViewer, S115 TECAA): the game's save folder (GameActivity's --user_data_root), so the viewer
+    // lists his created arenas (ids 200-249, read-only: src\assets\created_arenas.h). The importer takes none (nor on the PC).
+    if (!importer) args.push_back("--user-data"), args.push_back(U8(SaveDir()));
     std::string line;
     for (const auto& a : args) line += " " + a;
     Log("ARENA VIEWER:%s", line.c_str());
@@ -2528,18 +2551,6 @@ class App {
       Play(wm30_.matches[size_t(wm30_pick_)].index);
   }
 
-  // The save folder's size, counted when the page opens and after an import (Session 72: it was counted every frame).
-  void ScanSaves() {
-    ScanSnapshots();  // S112 LAUNCHOPT: SNAPSHOTS BEFORE PLAY, read here (it was read every frame)
-    std::error_code ec;
-    save_exists_ = fs::is_directory(SaveDir(), ec);
-    save_bytes_ = 0, save_files_ = 0;
-    if (!save_exists_) return;
-    for (const auto& e : fs::recursive_directory_iterator(SaveDir(), ec))
-      if (e.is_regular_file(ec) && U8(e.path()).find("/cache") == std::string::npos)
-        save_bytes_ += e.file_size(ec), ++save_files_;
-  }
-
   // ---------------------------------------------------------------- S113 ANDSTORE / S112 APPFOLDER: where the player's files are (UserFolder.java)
   void UserFolderGroup() {
     GroupTitle("WHERE YOUR FILES ARE");
@@ -2568,15 +2579,16 @@ class App {
     if (TronsBlock("Copying your files")) return;
     if (platform::GameAlive()) return ShowToast("The game is still running: close it, then copy your files.", 6000);
     StopPreview();
-    if (stars_job_ || (mlib_ && mlib_->Pending() > 0))
-      return ShowToast("Your superstars or songs are being prepared: copy your files when that is done.", 6000);
+    if (stars_job_ || slot_job_ || (mlib_ && mlib_->Pending() > 0))  // (S115 SLOTPHONE review: a save slot job too: the copy ends in StartSlots)
+      return ShowToast("Your superstars, songs or a save are being prepared: copy your files when that is done.", 6000);
     folder_busy_ = true;
     Log("user folder: change (%s) from %s %s", how, uf_.state.c_str(), U8(uf_.root).c_str());
     platform::ChangeUserFolder(how);
   }
   // (review) A copy asked for and not answered, or a 0.5.x folder not copied in yet: the buttons that copy into the player's folder (ADD
   // DLC FILES, IMPORT SAVE, the song and logo picks) stay off, so nothing lands where the copy is about to put the old files.
-  bool FolderChanging() const { return folder_busy_ || uf_.state == "migrate"; }
+  // S115 SLOTPHONE review: a save slot job (saves_page.inc slot_job_) counts too: an import writes the save folder and the mods folder's songs.
+  bool FolderChanging() const { return folder_busy_ || uf_.state == "migrate" || slot_job_; }
   // PLAY and the viewer wait while the old files are not copied in or skipped (a game now would start a second save). S112 FOLDERPOP: the
   // refusal brings the folder card back over HOME (its NOT NOW was for then), where the why and the buttons are.
   bool FolderBlock(const char* what) {
@@ -2627,140 +2639,12 @@ class App {
     mlib_.reset();  // (its worker keeps its own share of the state and ends by itself: musiclib::Library's destructor)
     lib_started_ = false, check_queued_.clear(), songs_checked_ = {}, lib_checked_ = {};
     stars_sig_.clear(), stars_fit_key_.clear();
+    StartSlots();  // S115 SLOTPHONE: the copied-in save moves into a slot now (it waited for the copy: state "migrate")
     ModsReadAgain();  // S112 LAUNCHOPT: the logo save, the themes and the tron count follow the new folder too
     RefreshGame();
     ScanDlc();
     ScanSaves();
   }
-
-  void SavesPage() {
-    UserFolderGroup();  // S113 ANDSTORE: where the player's files are, and the change
-    GroupTitle("YOUR SAVE");
-    if (save_exists_) ImGui::Text("%d files, %.1f MB", save_files_, double(save_bytes_) / (1024.0 * 1024.0));
-    else Note("No save yet (the game makes one the first time it saves).");
-    ImGui::Dummy(ImVec2(0, D(6)));
-    if (Button("EXPORT SAVE (.ZIP)", save_exists_)) platform::ExportSaves(SaveDir());
-    if (Button("IMPORT SAVE (.ZIP)", !FolderChanging())) platform::ImportSaves(SaveDir());  // (S113 ANDSTORE review: as ADD DLC FILES)
-    Note("Import replaces the current save; the old one is kept next to it as a backup.");
-    // Session 95 (LADDER): the launcher keeps the last two states of the save it saw before a PLAY.
-    GroupTitle("SNAPSHOTS BEFORE PLAY");
-    bool any = false;
-    for (int slot = 0; slot < 2; ++slot) {
-      if (!snap_have_[slot]) continue;  // S112 LAUNCHOPT: ScanSnapshots (page open, import, restore, folder change, a new snapshot)
-      any = true;
-      const std::string label = "RESTORE SNAPSHOT " + std::to_string(slot + 1) + " (" + snap_time_[slot] + ")";
-      if (restore_confirm_ == slot) {
-        if (Button(("TAP AGAIN TO RESTORE SNAPSHOT " + std::to_string(slot + 1)).c_str())) RestoreSnapshot(slot);
-        if (Button("CANCEL")) restore_confirm_ = -1;
-      } else if (Button(label.c_str())) {
-        restore_confirm_ = slot;
-      }
-    }
-    if (!any) Note("None yet: a copy of the save is kept each time you press PLAY and it has changed (two copies, at most 64 MB).");
-    else Note(("A restore keeps the current save next to it as " + U8(SaveDir().filename()) + ".before_restore.").c_str());
-  }
-
-  // ---------------------------------------------------------------- Session 95 (LADDER): save snapshots
-  fs::path SnapRoot() const { return files_ / "save_snapshots"; }
-  fs::path SnapDir(int slot) const { return SnapRoot() / ("snap" + std::to_string(slot)); }
-  // Count, bytes and newest modification time of the save (the cache folder left out), as one line.
-  std::string SaveSignature(unsigned long long* bytes = nullptr) const {
-    std::error_code ec;
-    unsigned long long total = 0, newest = 0, count = 0;
-    for (const auto& e : fs::recursive_directory_iterator(SaveDir(), ec)) {
-      if (!e.is_regular_file(ec) || U8(e.path()).find("/cache") != std::string::npos) continue;
-      total += e.file_size(ec), ++count;
-      newest = std::max<unsigned long long>(newest, (unsigned long long)e.last_write_time(ec).time_since_epoch().count());
-    }
-    if (bytes) *bytes = total;
-    return std::to_string(count) + " " + std::to_string(total) + " " + std::to_string(newest);
-  }
-  std::string SnapTime(int slot) const {
-    std::ifstream f(SnapRoot() / "state.txt");
-    std::string l0, l1, l2, l3;
-    std::getline(f, l0), std::getline(f, l1), std::getline(f, l2), std::getline(f, l3);
-    const std::string& t = slot == 0 ? l2 : l3;
-    return t.empty() ? std::string("saved earlier") : t;
-  }
-  void SnapshotSaves() {
-    std::error_code ec;
-    if (!fs::is_directory(SaveDir(), ec)) return;
-    unsigned long long bytes = 0;
-    const std::string sig = SaveSignature(&bytes);
-    std::ifstream in(SnapRoot() / "state.txt");
-    std::string last_sig, next, t0, t1;
-    std::getline(in, last_sig), std::getline(in, next), std::getline(in, t0), std::getline(in, t1);
-    in.close();
-    if (sig == last_sig) return;  // unchanged since the last snapshot
-    if (bytes > 64ull * 1024 * 1024) {
-      Log("saves: %.0f MB is over the 64 MB snapshot cap: no snapshot", double(bytes) / (1024.0 * 1024.0));
-      return;
-    }
-    const int slot = next == "1" ? 1 : 0;
-    // Copied beside the slot first and moved into place only when every copy worked: a full phone must not turn a good snapshot
-    // into a truncated one.
-    const fs::path tmp = SnapRoot() / ("snap" + std::to_string(slot) + ".tmp");
-    fs::remove_all(tmp, ec);
-    fs::create_directories(tmp, ec);
-    bool copy_ok = !ec;
-    for (const auto& e : fs::recursive_directory_iterator(SaveDir(), ec)) {
-      if (!copy_ok) break;
-      if (U8(e.path()).find("/cache") != std::string::npos) continue;
-      std::error_code cec;
-      const fs::path rel = fs::relative(e.path(), SaveDir(), cec);
-      if (e.is_directory(cec)) fs::create_directories(tmp / rel, cec);
-      else if (e.is_regular_file(cec)) fs::copy_file(e.path(), tmp / rel, fs::copy_options::overwrite_existing, cec);
-      if (cec) copy_ok = false;
-    }
-    if (!copy_ok || ec) {
-      Log("saves: snapshot copy failed (%s): the earlier snapshot is kept", ec ? ec.message().c_str() : "a file would not copy");
-      fs::remove_all(tmp, ec);
-      return;
-    }
-    fs::remove_all(SnapDir(slot), ec);
-    fs::rename(tmp, SnapDir(slot), ec);
-    if (ec) {
-      Log("saves: snapshot could not be put in place: %s", ec.message().c_str());
-      fs::remove_all(tmp, ec);
-      return;
-    }
-    char stamp[32] = "";
-    const std::time_t now = std::time(nullptr);
-    std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M", std::localtime(&now));
-    (slot == 0 ? t0 : t1) = stamp;
-    std::ofstream(SnapRoot() / "state.txt", std::ios::trunc) << sig << "\n" << (slot == 0 ? 1 : 0) << "\n" << t0 << "\n" << t1 << "\n";
-    Log("saves: snapshot %d kept (%.1f MB)", slot + 1, double(bytes) / (1024.0 * 1024.0));
-    ScanSnapshots();  // (S112 LAUNCHOPT)
-  }
-  void RestoreSnapshot(int slot) {
-    std::error_code ec;
-    if (!fs::is_directory(SnapDir(slot), ec)) return;
-    // The current save is set aside, never deleted: two sets are kept (the older one goes when a third restore needs the name).
-    const fs::path parent = SaveDir().parent_path();
-    const std::string base = SaveDir().filename().string() + ".before_restore";
-    fs::path before = parent / base;
-    if (fs::exists(before, ec)) {
-      fs::remove_all(parent / (base + "_old"), ec);
-      fs::rename(before, parent / (base + "_old"), ec);
-    }
-    if (fs::is_directory(SaveDir(), ec)) fs::rename(SaveDir(), before, ec);
-    if (ec) {
-      ShowToast("Could not set the current save aside: nothing restored", 8000);
-      return;
-    }
-    fs::create_directories(SaveDir(), ec);
-    fs::copy(SnapDir(slot), SaveDir(), fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    // The shader caches stay with the game, not the save (snapshots leave them out): bring them back, as SaveZip does for an import.
-    // Without them the launcher would think the precompile is done while the store is gone.
-    std::error_code rec;
-    for (const char* keep : {"cache", "cache_partition"})
-      if (fs::is_directory(before / keep, rec) && !fs::exists(SaveDir() / keep, rec)) fs::rename(before / keep, SaveDir() / keep, rec);
-    Log("saves: snapshot %d restored (%s)", slot + 1, ec ? ec.message().c_str() : "ok");
-    ShowToast(ec ? "Restore failed: the old save is in " + U8(before) : std::string("Snapshot restored"), 6000);
-    restore_confirm_ = -1;
-    ScanSaves();
-  }
-  int restore_confirm_ = -1;  // the slot whose RESTORE was pressed once (the second press does it)
 
   void HelpPage() {
     GroupTitle("PROBLEM REPORTS");
@@ -3070,6 +2954,7 @@ class App {
     LaunchContext pc = MakeContext(-1);
     pc.rung = 0;  // (Safe Mode steps are for the play: one shader worker would make the precompile overrun its deadline)
     std::vector<std::string> args = GameArgs(s_, pc);
+    slotphone::AddSlotArgs(args, SlotRoot(), slot_active_);  // S115 SLOTPHONE: the active slot (Play checked SlotBlock first)
     LogoSlotsBeforeRun(args);  // S113 LOGOSLOTS-F
     args.push_back("--wwe2k14_precompile=" + U8(PrecompileProgressPath()));
     std::error_code ec;
@@ -3443,11 +3328,15 @@ class App {
     StopPreview();  // Lane 297: a song heard in the library does not play into the game
     if (TronsBlock("PLAY")) return;  // Session 98
     if (FolderBlock("PLAY")) return;  // S113 ANDSTORE: never a game on a files folder that is moving or out of reach (it would start a new save)
+    if (SlotBlock("PLAY")) return;  // S115 SLOTPHONE: never a game on a half-moved save (saves_page.inc)
     if (!game_ok_) {
       GoPage(kGameFiles);
       ShowToast("Choose your game files first");
       return;
     }
+    // S115 SLOTPHONE: the active slot's save was written with packs this PLAY does not offer: a card, PLAY ANYWAY goes on (not asked again
+    // after a finished precompile brings PLAY back).
+    if (!precompile_skip_once_ && DlcCardBeforePlay(wm30)) return;
     const bool skip_precompile = precompile_skip_once_ || skip_precompile_after_card_;
     if (!disk_card_) skip_precompile_after_card_ = false;
     precompile_skip_once_ = false;
@@ -3493,14 +3382,15 @@ class App {
         std::ofstream(DriverAskPath(), std::ios::trunc) << s_.driver << "\n";
       }
     }
-    SnapshotSaves();  // Session 95 (LADDER)
     {  // Session 95 (LADDER): the boot trial - the game removes this after 600 frames, a quit also removes it
       std::ofstream(BootTrialPath(), std::ios::trunc) << "boot trial " << kVersion << "\n";
       c.boot_trial = U8(BootTrialPath());
     }
     std::vector<std::string> args = GameArgs(s_, c);
+    slotphone::AddSlotArgs(args, SlotRoot(), slot_active_);  // S115 SLOTPHONE: the active slot's save, the shared root, its logo count
     LogoSlotsBeforeRun(args);  // S113 LOGOSLOTS-F
     Save();
+    SlotPlayed();  // S115 SLOTPHONE: the slot's "last played"
     std::string line;
     for (const auto& a : args) line += " " + a;
     Log("PLAY:%s", line.c_str());
@@ -3529,10 +3419,8 @@ class App {
         if (e.ok && FindUserDriver(kUserDriverPrefix + e.b)) s_.driver = kUserDriverPrefix + e.b, Save();
         if (!e.a.empty()) ShowToast(e.a);
         break;
-      case E::kSavesImported:
-        ScanSaves();
-        ModsReadAgain();  // S112 LAUNCHOPT: the imported save's logos are read at the next MODS draw
-        if (!e.a.empty()) ShowToast(e.a);
+      case E::kSavesImported:  // S115 SLOTPHONE: the IMPORT picker copied a zip (a = where, b = its name), or why not (saves_page.inc)
+        OnSavePicked(e);
         break;
       case E::kSavesExported:
       case E::kMessage:
@@ -3559,6 +3447,7 @@ class App {
       case E::kSongsAdded:  // Lane 286 (custom music)
       case E::kTextEntered:
         if (e.kind == E::kTextEntered && e.b.rfind("tron", 0) == 0) OnTronText(e);  // S114 TRONSPHONE: "tronsearch" / "tronname:N"
+        else if (e.kind == E::kTextEntered && e.b.rfind("slotname:", 0) == 0) OnSlotText(e);  // S115 SLOTPHONE: SAVES' RENAME
         else MusicEvent(e);
         break;
       case E::kVideoPicked: OnTronVideoPicked(e); break;  // S114 TRONSPHONE (MODS > TRONS)
@@ -3705,8 +3594,9 @@ class App {
     }
   }
 
-  enum class Card { kNone, kDisk, kSafe, kEarly, kMemory, kFps, kStars, kFolder };
+  enum class Card { kNone, kDisk, kSafe, kEarly, kMemory, kFps, kStars, kFolder, kDlc };
   Card CurrentCard() const {
+    if (dlc_card_) return Card::kDlc;  // S115 SLOTPHONE: PLAY's question first (it is answered before anything starts)
     if (stars_card_) return Card::kStars;  // Session 101
     if (disk_card_) return Card::kDisk;
     if (FolderCardPlan().show) return Card::kFolder;  // S112 FOLDERPOP: before the run advice (PLAY waits on it)
@@ -3734,6 +3624,9 @@ class App {
     if (folder) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow()), TouchScroll();  // (above the scrim; a drag scrolls a tall card)
     char text[512];
     switch (card) {
+      case Card::kDlc:  // S115 SLOTPHONE (saves_page.inc DlcCardBeforePlay)
+        DlcCardUi();
+        break;
       case Card::kStars:  // Session 101 (lane 199)
         GroupTitle("YOUR SUPERSTARS");
         if (stars_job_) {
@@ -3895,9 +3788,6 @@ class App {
   };
   Band bands_[kBandSlots];
 
-  bool save_exists_ = false;
-  uintmax_t save_bytes_ = 0;
-  int save_files_ = 0;
   std::vector<bool> driver_bundled_;  // per kDrivers entry, looked up once (Start)
   std::vector<UserDriver> user_drivers_;
   std::vector<wwe2k14::dlc::Pack> packs_;

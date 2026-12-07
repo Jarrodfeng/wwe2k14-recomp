@@ -214,4 +214,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_rope_grid
 
-WWE2K14_NATIVE_FN(sub_824FB290, wwe2k14::nf_rope_grid::Spec)
+// hooks: rope_grid.hooks.cpp

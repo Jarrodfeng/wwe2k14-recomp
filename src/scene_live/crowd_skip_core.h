@@ -21,7 +21,6 @@
 #include <utility>
 #include <vector>
 
-#include "../keep_stream.h"  // WWE2K14_STREAM() (S112 DEADGATES; a macro only, no game or SDK includes)
 
 namespace wwe2k14::crowd_skip {
 
@@ -76,20 +75,9 @@ struct DrawDecider {
   void BeginRun() { kept_trigger = false; }
   // block = a block draw (op-15 return 0x82518578); card = a card draw (0x825130C8). True = do not record it.
   bool Drop(bool block, bool card, bool switch_on, bool scene_crowd_run_open, int64_t now_ms) {
-#if WWE2K14_STREAM()
-    if (!switch_on || scene_crowd_run_open || (!block && !card)) return false;
-    if (!g_gate.Proven(now_ms)) return false;
-    if (card) return g_gate.cards.load(std::memory_order_relaxed);
-    if (!kept_trigger) {
-      kept_trigger = true;
-      return false;
-    }
-    return true;
-#else
     // S112 DEADGATES: no binder proves ours drew the crowd, so P2b never drops a draw (the gate it would ask is never reported into in this build).
     (void)block, (void)card, (void)switch_on, (void)scene_crowd_run_open, (void)now_ms;
     return false;
-#endif
   }
 };
 
@@ -174,20 +162,13 @@ template <class Read32>
 inline bool SkipSkin(Read32&& read32, uint32_t manager, uint32_t buffer, bool switch_on, int64_t now_ms, bool stream_free = false) {
   if (!switch_on) return false;
   g_loops_total.fetch_add(1, std::memory_order_relaxed);
-#if WWE2K14_STREAM()
-  if (!stream_free && !g_gate.Proven(now_ms)) return false;
-#else
   (void)stream_free;   // S112 DEADGATES: the player build is always stream-free (crowd_skip.h SkipSkinLoop passes it); the gate and the read note are not compiled
-#endif
   if (!t_map.valid || t_map.manager != manager) BuildMap(read32, manager, t_map);
   const uint32_t g = MapLookup(t_map, buffer);
   if (g >= kGroups) {
     g_loops_unknown_group.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
-#if WWE2K14_STREAM()
-  if (!stream_free && g_reads.RecentlyRead(g, now_ms)) return false;
-#endif
   g_loops_skipped.fetch_add(1, std::memory_order_relaxed);
   g_last_skip_ms.store(now_ms, std::memory_order_relaxed);
   return true;

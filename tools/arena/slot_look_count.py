@@ -26,7 +26,7 @@ def wiring_ok():
         with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
             return f.read()
     bad = 0
-    for rel, needle in (('src/renderer_scene/live_assets.cpp', 'KeepLookSlots() = true'), ('src/assets/asset_load.h', 'if (!load_detail::KeepLookSlots())'), ('src/assets/load_plants.h', 'KeepLookSlots()')):
+    for rel, needle in (('src/renderer_scene/live_assets.cpp', 'KeepLookSlots() = true'), ('src/assets/asset_load_impl.h', 'if (!load_detail::KeepLookSlots())'), ('src/assets/load_plants.h', 'KeepLookSlots()')):   # S115 ASSETLOAD: the loader's bodies are in asset_load_impl.h
         if needle not in text(rel):
             print('FAIL: wiring: %s lacks %s' % (rel, needle))
             bad += 1

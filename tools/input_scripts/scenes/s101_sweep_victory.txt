@@ -20,7 +20,6 @@ mark 1 match_clock
 wait_event render roster_ready 2400
 wait_frames 60
 mark 2 roster_wait_done
-cvar wwe2k14_rdr_live_picture sc_sweep_vic_1
 screenshot sc_sweep_vic_1
 mark 3 shot1
 momentum 0 100
@@ -35,13 +34,11 @@ log scene=victory_begins
 wait_frames 300
 log_state seq
 log_state menu
-cvar wwe2k14_rdr_live_picture sc_sweep_vic_2
 screenshot sc_sweep_vic_2
 mark 5 victory_300
 wait_frames 600
 log_state seq
 log_state menu
-cvar wwe2k14_rdr_live_picture sc_sweep_vic_3
 screenshot sc_sweep_vic_3
 mark 6 victory_900
 wait_frames 600

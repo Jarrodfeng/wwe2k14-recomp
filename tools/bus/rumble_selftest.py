@@ -147,7 +147,9 @@ def main():
     mt = bus[i:bus.index('// The owner update')]
     check('#include "event_bus_rumble.h"' in bus and 'rumble::Tick(g_rumble, mem, frame,' in mt and 'MoveTick' not in bus,
           'TEXT CHECK: src/event_bus.h MatchTick calls rumble::Tick from the shipped header and no longer polls the move log')
-    hook = open(os.path.join(REPO, 'src', 'move_log_hook.h'), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
+    from module_text import module_text   # S115 SPLIT-3: the hooks live in move_log_hook.hooks.cpp; the module = header + part
+    hook = module_text(REPO, 'src/move_log_hook.h')
     ko = open(os.path.join(REPO, 'src', 'kernel_overrides.h'), encoding='utf-8').read()
     check('REX_HOOK_RAW(sub_825A14A8)' in hook and 'REX_HOOK_RAW(sub_826BB6F0)' in hook and 'REX_HOOK_RAW(sub_823CA4B0)' in hook
           and 'rumble::MoveLog(' in hook and 'rumble::MoveLatch(' in hook and hook.count('Emit(') == 1 and ko.count('#include "move_log_hook.h"') == 1,

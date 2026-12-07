@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S103 lane S2 check: builds tools/scene/s2_unit.cpp (bit 11's per-frame verdict, the sentinel walked frames on the real decision, the changes census per input: 0 game runs, no game,
+"""S103 lane S2 check: builds tools/scene/s2_unit.cpp (bit 11's per-frame verdict, the changes census per input; the sentinel went with the stream, S115 STREAMRIGS: 0 game runs, no game,
 no SDK), runs it, then its planted twins (each must exit 1 and fail its NAMED check), then the wiring lints (the switches exist and default off, the rules are called where they must be).
 Bit 10's presence rule is proved by tools/scene/crowd_snapshot_check.py (crowd_snapshot_s2_part.h, the shipped contributor).
   py -I tools/scene/s2_check.py [--root DIR]
@@ -15,7 +15,6 @@ PLANTS = {
     'part_blend_ignored': 'part.unproven_blend_no_stamp',
     'part_texture_ignored': 'part.unnamed_texture_no_stamp',
     'part_empty_drawn_ignored': 'part.empty_but_drawn_counted',
-    'sentinel_never': 'sentinel.walks',
     'changes_frame_counted': 'changes.frame_field_ignored',
 }
 
@@ -59,16 +58,12 @@ def main():
         ('src/scene_live/presence_rules.h', 'inline std::atomic<bool> g_particles{false};', 'the particle switch defaults off'),
         ('src/scene_live/presence_rules.h', 'inline std::atomic<bool> g_crowd{false};', 'the crowd switch defaults off'),
         ('src/scene_live/input_changes.h', 'inline std::atomic<bool> g_on{false};', 'the changes census defaults off'),
-        ('src/renderer_game/scene_frame.h', 'inline std::atomic<uint32_t> g_sentinel_every{0};', 'the sentinel defaults off'),
-        ('src/renderer_game/scene_frame.h', 'if (CurrentMode() == Mode::Ours) PlanSentinel(frame);', 'the decision plans the sentinel (mode 2 only)'),
         ('src/renderer_scene/live_scene.cpp', 'inputchanges::The().Note(*tables);', 'every built record feeds the changes census'),
-        ('src/renderer_adapter/live.cpp', 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_scene_sentinel, 0,', 'the sentinel cvar defaults 0'),
-        ('src/renderer_adapter/live.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_changes, false,', 'the changes cvar defaults off'),
-        ('src/renderer_adapter/live.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_particles_by_presence, true,', 'the particle presence cvar defaults ON (S103 L1C; --wwe2k14_rdr_scene_hold=11 turns it off)'),
-        ('src/renderer_adapter/live.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_crowd_by_presence, true,', 'the crowd presence cvar defaults ON (S103 L1C; --wwe2k14_rdr_scene_hold=10 turns it off)'),
-        ('src/start_settings.cpp', 'dev ? REXCVAR_GET(wwe2k14_rdr_scene_sentinel) : 0', 'the sentinel is dev only'),
-        ('src/start_settings.cpp', 'scene_frame::g_sentinel_every.store(a.sentinel_every', 'the sentinel reaches the frame global (S103 SPB review L6)'),
-        ('src/renderer_adapter/live.cpp', 'scene_frame::SentinelSheet(scene_frame::HookFrameOf(guest_frame), every)', 'the sentinel frames write mirror pairs'),
+        # S115 STREAMRIGS review: the game's definitions (start_settings.cpp), not the stream sink's copies (renderer_adapter/live.cpp: no game unit)
+        ('src/start_settings.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_changes, false,', 'the changes cvar defaults off'),
+        ('src/start_settings.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_particles_by_presence, true,', 'the particle presence cvar defaults ON (S103 L1C; --wwe2k14_rdr_scene_hold=11 turns it off)'),
+        ('src/start_settings.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_crowd_by_presence, true,', 'the crowd presence cvar defaults ON (S103 L1C; --wwe2k14_rdr_scene_hold=10 turns it off)'),
+        ('src/scene_live/scene_start_switches.h', 'inputchanges::g_on.store(s.changes', 'the changes switch reaches the census global at start'),
     ]
     for rel, needle, what in need:
         if needle not in text(rel):

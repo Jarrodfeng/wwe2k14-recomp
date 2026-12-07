@@ -62,7 +62,9 @@ MAIN = main_root()
 FILE = os.path.join(MAIN, 'out', 'harness', 'qlibonly.txt')
 PLANT = ''          # selftest twin only: 'off' = the switch never turns on (a code verb then answers; the selftest must catch it)
 
-ALLOW = ('multi', 'read', 'fact', 'db', 'note', 'show', 'exam', 'missed')
+LIBRARY = ('read', 'fact', 'db', 'note')        # the library verbs: the only answers here; refused under the blind switch (tools\q\qblind.py refusal)
+OUR_CODE = ('ours', 'py', 'find')               # our own code / docs (find searches docs and facts too): refused here (not on ALLOW) and under blind
+ALLOW = ('multi',) + LIBRARY + ('show', 'exam', 'missed')
 READ_SUBS = ('show', 'system', 'systems', 'unit', 'open', 'curiosities', 'stats')
 EXAM_SUBS = ('ask', 'answer', 'reask', 'status')
 SHOW_ROOTS = ('docs', 'db')

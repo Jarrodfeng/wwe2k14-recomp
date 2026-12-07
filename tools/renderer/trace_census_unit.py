@@ -39,6 +39,9 @@ def main():
             if f.endswith(('.h', '.cpp')):
                 p = os.path.join(dp, f)
                 srcs[os.path.relpath(p, root).replace('\\', '/')] = open(p, encoding='utf-8', errors='replace').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import fold_parts   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
+    fold_parts(srcs)
     bad = 0
     for fn in FUNCS:
         hits = sorted(p for p, s in srcs.items() if re.search(r'^\s*REX_HOOK(_RAW)?\(%s\)' % fn, s, re.M))
@@ -52,8 +55,8 @@ def main():
     print(('ok   ' if ok else 'FAIL ') + 'the shadow node hook carries the census line before its scene test')
     bad += 0 if ok else 1
     hook = srcs['src/scene_live/trace_census_hook.h']
-    ok = 'mode == ::scene_frame::Mode::Off) return;' in hook and 'REXCVAR_GET(wwe2k14_rdr_scene_census)' in hook
-    print(('ok   ' if ok else 'FAIL ') + 'census counts only while the scene mode is not Off')
+    ok = 'if (!dev || !REXCVAR_GET(wwe2k14_rdr_scene_census)) return;' in hook   # S115 STREAMLEFT: the scene mode is Ours always (no Off to test)
+    print(('ok   ' if ok else 'FAIL ') + 'census counts only on a +dev build with --wwe2k14_rdr_scene_census on')
     bad += 0 if ok else 1
     print('lints: %d failed' % bad)
     return 1 if bad else 0

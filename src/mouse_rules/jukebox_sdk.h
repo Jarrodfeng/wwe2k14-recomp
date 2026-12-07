@@ -26,12 +26,15 @@
 #include <cstdint>
 #include <mutex>
 
-#include "../frame_stats.h"                // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../jukebox_custom.h"             // g_obj, kVtable, PageIsOurs, SwitchPage, kPressLt / kPressRt (the core, S112 JUKEBOX)
 #include "../jukebox_legend_core.h"        // ClickTab: the legend's PREVIOUS TAB / NEXT TAB (S112 JUKELEGEND)
+#include "../mouse_ask.h"                  // AskCell / CountCell: the goal, the tab turn and the legend press, each one word (S115 TIPGREEN3)
 #include "../mouse_hit.h"                  // Word, ElementAt, Shown, Box, Name (the game's own element boxes)
 #include "../mouse_ingame_legend_core.h"   // TapAt: the bottom legend's item under the point and its button
 #include "../mouse_press.h"                // Arm, Live: the press at the mixin's own fill
+#include "../mouse_script_core.h"          // ArmedBy: who armed a word
 #include "jukebox.h"
 
 REXCVAR_DECLARE(bool, wwe2k14_mouse_menus_log);
@@ -47,10 +50,10 @@ struct State {
   View view;             // game thread -> UI thread (under mutex)
   uint32_t frame = 0, mixin = 0;
   std::atomic<int64_t> seen_ms{0};
-  // UI -> game: the goal (jukebox.h Pack), a tab turn (+1 next, -1 previous), a legend button's press bit
-  std::atomic<uint64_t> goal{0};
-  std::atomic<int> tab{0};
-  std::atomic<uint32_t> legend{0};
+  // UI -> game, each ONE mouse_ask word with who armed it and its serial (S115 TIPGREEN3: the mouse_arm lint's cross rule; a step
+  // drops only the word it read): the goal (GoalAsk), a tab turn (+1 next, -1 previous), a legend button's press bit
+  mouse_ask::AskCell goal;
+  mouse_ask::CountCell tab, legend;
   // game thread
   uint64_t step_next = 0;
   int tries = 0;
@@ -73,6 +76,9 @@ inline int64_t NowMs() {
 }
 inline uint32_t Rd(uint32_t a) { return mouse_hit::Word(a); }
 inline Box ToBox(const mouse_hit::Rect& r) { return r.set ? Box{r.x0, r.y0, r.x1, r.y1, true} : Box{}; }
+
+// The goal's word: jukebox.h GoalAsk / GoalOf (unit tools\input_scripts\mouse_jukebox_unit.cpp).
+inline bool GoalPending() { return GoalOf(S().goal.Load()).live; }
 
 // The layout page's node (sub_82B44C78: node [page + 576] of the 272-byte array at [[page + 8] + 8] + 704, count +140), 0 = none.
 inline uint32_t NodeOf(uint32_t page) {
@@ -140,26 +146,26 @@ inline uint32_t Step(PPCContext& ctx, uint8_t* base, uint32_t m, bool& done) {
   State& s = S();
   const uint32_t self = FrameOfMixin(m);
   if (!self || Rd(self + kFrameBusy) == 1) {  // gone, or a PLAY preview runs (the page takes no input then)
-    s.goal = 0, s.tab = 0, s.legend = 0;
+    s.goal.Clear(), s.tab.Clear(), s.legend.Clear();
     done = true;
     return 0;
   }
   if (const uint32_t serial = mouse_press::Serial(); serial != s.serial) s.serial = serial, s.tries = 0;
-  if (const int tab = s.tab.exchange(0)) {
+  if (const int tab = s.tab.Take().n) {
     // the core's own gates on a tab turn (its input hook: our page, main list)
     if (jukebox_custom::PageIsOurs(base, self) && Rd(self + kFrameListMode) == 0) {
-      s.goal = 0;
+      s.goal.Clear();
       jukebox_custom::SwitchPage(ctx, base, self, tab > 0 ? jukebox_custom::kPressRt : jukebox_custom::kPressLt);
     }
-    done = !s.goal.load() && !s.legend.load();
+    done = !GoalPending() && !s.legend.Load().n;
     return 0;
   }
-  if (const uint32_t bit = s.legend.exchange(0)) {
-    done = !s.goal.load();
+  if (const uint32_t bit = uint32_t(s.legend.Take().n)) {
+    done = !GoalPending();
     return bit;
   }
-  const uint64_t w = s.goal.load();
-  const Goal g = Unpack(w);
+  const mouse_ask::Ask w = s.goal.Load();  // the goal and who armed it, one load
+  const Goal g = GoalOf(w);
   if (!g.live) {
     done = true;
     return 0;
@@ -167,18 +173,16 @@ inline uint32_t Step(PPCContext& ctx, uint8_t* base, uint32_t m, bool& done) {
   const uint64_t frame = g_guest_frame.load(std::memory_order_relaxed);
   if (frame < s.step_next) return 0;
   if (++s.tries > 4) {  // the move never landed (a page we read wrong): given up
-    uint64_t seen = w;
-    s.goal.compare_exchange_strong(seen, 0);
-    done = !s.goal.load();
+    s.goal.ClearIf(w);
+    done = !GoalPending();
     return 0;
   }
   const Plan p = PlanStep(int(Rd(self + kFrameCount)), int(Rd(self + kFrameCursor)), int(Rd(self + kFrameFirst)), g);
   if (p.first >= 0) rex::memory::store_and_swap<uint32_t>(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(self + kFrameFirst), uint32_t(p.first));
   if (p.cursor >= 0) rex::memory::store_and_swap<uint32_t>(REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(self + kFrameCursor), uint32_t(p.cursor));
   if (p.done) {
-    uint64_t seen = w;
-    s.goal.compare_exchange_strong(seen, 0);  // (a newer goal the mouse set since the load stays)
-    done = !s.goal.load();
+    s.goal.ClearIf(w);  // (a newer goal the mouse set since the load stays, an identical one too: its serial differs)
+    done = !GoalPending();
   }
   s.step_next = frame + 2;
   uint32_t press = p.press;
@@ -197,7 +201,7 @@ inline void Arm(uint32_t m) {
   if (m) mouse_press::Arm(m, &Step);
 }
 inline void SetGoal(uint32_t m, const Goal& g) {
-  S().goal = Pack(g);
+  S().goal.Click(GoalAsk(g), mouse_script::ArmedBy());  // the goal and who armed it: one store
   Arm(m);
 }
 
@@ -211,7 +215,7 @@ inline bool OnMove(float ux, float uy) {
   const int row = HitRow(v, ux, uy);
   if (row >= 0 && row != s.hover) {
     // a pending click wins while its step can still spend it
-    const Goal pending = Unpack(s.goal.load());
+    const Goal pending = GoalOf(s.goal.Load());
     if (!(pending.live && pending.act && mouse_press::Live(m))) SetGoal(m, {row, -1, 0, true});
   }
   s.hover = row;
@@ -225,7 +229,7 @@ inline bool OnClick(float ux, float uy) {
   s.drag_kind = 0;
   if (const auto src = g_arrow_source.load()) {  // the header's tab arrows (lane JUKEHEAD's boxes)
     if (const int dir = ArrowAt(src(), ux, uy)) {
-      s.tab = dir;
+      s.tab.Set(dir, mouse_script::ArmedBy());
       Arm(m);
       if (REXCVAR_GET(wwe2k14_mouse_menus_log)) REXLOG_INFO("[wwe2k14][mouse] jukebox tab arrow: {}", dir > 0 ? "next" : "previous");
       return true;
@@ -235,7 +239,7 @@ inline bool OnClick(float ux, float uy) {
   // arrows do: one click or tap (a button: nothing to select first)
   if (const int dir = jukebox_legend::ClickTab(ux, uy, Rd(mouse_ingame_legend::kSdFlag) != 0,
                                                mouse_back::OpenPopupId([](uint32_t a) { return Rd(a); }) != 0)) {
-    s.tab = dir;
+    s.tab.Set(dir, mouse_script::ArmedBy());
     Arm(m);
     if (REXCVAR_GET(wwe2k14_mouse_menus_log)) REXLOG_INFO("[wwe2k14][mouse] jukebox legend tab: {}", dir > 0 ? "NEXT TAB" : "PREVIOUS TAB");
     return true;
@@ -244,7 +248,7 @@ inline bool OnClick(float ux, float uy) {
   const mouse_ingame_legend::Tap t = mouse_ingame_legend::TapAt(ux, uy, [](uint32_t a) { return Rd(a); });
   if (t.item >= 0) {
     if (const uint32_t bit = MixinBitOfPad(t.button)) {
-      s.legend = bit;
+      s.legend.Set(int(bit), mouse_script::ArmedBy());
       Arm(m);
     }
     if (REXCVAR_GET(wwe2k14_mouse_menus_log))
@@ -286,7 +290,7 @@ inline bool OnWheel(int detents) {
   if (!detents) return true;
   uint32_t m = 0;
   const View v = Seen(&m);
-  const Goal g = Unpack(S().goal.load());
+  const Goal g = GoalOf(S().goal.Load());
   const int from = g.live && g.first >= 0 ? g.first : v.first;  // notches add up before the game took the last
   const int f = ClampFirst(from + kWheelRows * detents, v.count);
   SetGoal(m, {CursorInWindow(g.live && g.target >= 0 ? g.target : v.cursor, f, v.count), f, 0, true});

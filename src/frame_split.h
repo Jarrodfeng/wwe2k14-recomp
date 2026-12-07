@@ -26,7 +26,7 @@ inline uint64_t NowNs() {
 struct ReaderNs {
   uint64_t draw = 0, present = 0;  // cumulative ns, the reader's g_times.draw / g_times.present
 };
-inline ReaderNs (*g_reader_read)() = nullptr;  // registered by reader.h (a plain pointer: frame_stats.h does not include the reader)
+inline ReaderNs (*g_reader_read)() = nullptr;  // registered by reader.h (a plain pointer: frame_stats.cpp does not include the reader)
 
 struct ThreadSums {
   Counters c;

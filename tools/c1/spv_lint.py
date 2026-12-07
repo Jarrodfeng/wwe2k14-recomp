@@ -12,6 +12,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
+sys.path.insert(0, os.path.join(HERE, '..', 'shaders'))
+import spv_files  # noqa: E402  S115 SHADERSOUT: the words in either form (the tree's .spv files, a base's .inc / header text)
 OWN = {'kFx_yPreLight_base_layered_vert', 'kFx_yPreLight_base_layered_swap_vert'}
 ARRAY = re.compile(r'(?:inline constexpr|extern const) uint32_t (kFx_\w+)\[\d*\] = \{(.*?)\};', re.S)   # S105 SPV: both forms
 FAILS = 0
@@ -47,15 +49,11 @@ def main():
     ap.add_argument('--root', default=ROOT)
     ap.add_argument('--base', default='21b39eb5d')   # S103 LNT3: the last commit that changed SPIR-V on purpose (TQ2 searchlight uv; before it RFL's reflect cube mirror, FXF's ghost, MIP's LOD bias daf91b9fe))
     a = ap.parse_args()
-    now, base, total = {}, {}, 0
-    for path in sorted(glob.glob(os.path.join(a.root, 'src', 'renderer', 'shaders', 'spv', 'fx_*.h')) + glob.glob(os.path.join(a.root, 'src', 'renderer', 'shaders', 'spv', 'fx_*_data.inc'))):  # S105 SPV: the words are in fx_<effect>_data.inc now (the .h only declares)
-        rel = 'src/renderer/shaders/spv/' + os.path.basename(path)
-        if os.path.basename(path) == 'fx_registry.h':
-            continue
-        now.update(arrays(open(path, encoding='utf-8', errors='replace').read()))
-        g = subprocess.run(['git', '-C', a.root, 'show', '%s:%s' % (a.base, rel)], capture_output=True, text=True, encoding='utf-8', errors='replace')
-        if g.returncode == 0:
-            base.update(arrays(g.stdout))
+    now = spv_files.fx_text(a.root)   # S115 SHADERSOUT: fx_<effect>\<symbol>.spv now; the base's text form (S105 .inc, or the headers before it)
+    try:
+        base = spv_files.fx_text(a.root, a.base)
+    except RuntimeError:
+        base = {}
     if not base:
         say(False, 'cannot read the base shaders from %s' % a.base)
         return 1

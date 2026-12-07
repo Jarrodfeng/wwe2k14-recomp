@@ -11,7 +11,7 @@
 // One line BEFORE the original (with the guest stack above: which game function chose the act) and one AFTER (the act that stuck).
 // Read only: every guest read is table-checked and fault-guarded (guest_read.h); -1 = unreadable. Writes no guest memory.
 // --wwe2k14_table_act_log=true (+dev builds only); off: the original and nothing else.
-// Included from kernel_overrides.h after GuestCallerForLog (and frame_stats.h's g_guest_frame) are defined.
+// Included from kernel_overrides.h; compiles on its own (S115 SPLIT-3: its hook is in table_act_log.hooks.cpp).
 #pragma once
 
 #include <atomic>
@@ -25,6 +25,9 @@
 
 #include "dev_build.h"   // wwe2k14::IsDevBuild
 #include "guest_read.h"  // wwe2k14::GuestWordReadable, GuestLoadBe32Guarded
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#include "guest_caller_log.h"  // wwe2k14::GuestCallerForLog
 
 REXCVAR_DECLARE(bool, wwe2k14_table_act_log);
 
@@ -107,19 +110,4 @@ inline void Log(uint8_t* base, uint32_t w, uint32_t lr, bool before) {
 
 }  // namespace wwe2k14::table_act_log
 
-// sub_825E1960 (r3 = the object): the dev log's line before and after the original, for tables only, when --wwe2k14_table_act_log is on
-// in a +dev build; otherwise the original and nothing else. The bus's `break what=table` is NOT emitted here: it comes from the latch
-// writers (src/table_break.h, S110 TABLELATCH).
-REX_HOOK_RAW(sub_825E1960) {
-  static const bool dev = wwe2k14::IsDevBuild();  // the log is DEV ONLY
-  if (!dev || !REXCVAR_GET(wwe2k14_table_act_log)) {
-    __imp__sub_825E1960(ctx, base);
-    return;
-  }
-  namespace tal = wwe2k14::table_act_log;
-  const uint32_t w = ctx.r3.u32, lr = uint32_t(ctx.lr);
-  const bool table = tal::IsTable(base, w);
-  if (table) tal::Log(base, w, lr, true);
-  __imp__sub_825E1960(ctx, base);
-  if (table) tal::Log(base, w, lr, false);
-}
+// hooks: table_act_log.hooks.cpp

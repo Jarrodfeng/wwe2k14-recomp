@@ -154,16 +154,13 @@
       }
     }
 
-    const bool dlss = !kStreamFreeTarget && ((s.upscale >= 2 && s.upscale <= 4) || s.upscale == 6 || s.upscale == 7);  // S33: or FSR Q / P (S105 A1b: not sent in the stream-free build)
     static constexpr const char* kRes[] = {"720P", "1440P", "4K"};
     const int sug = SuggestResolution(hw_);
     char rnote[200];
     std::snprintf(rnote, sizeof(rnote), "%sYour monitor: %dx%d at %d Hz; the default is %s, raise it if your PC has room.",
-                  s.original_look ? "Original look is on (Advanced): 720p. "
-                  : dlss          ? "The upscaler picks the size itself (Graphics). "
-                                  : "",
+                  s.original_look ? "Original look is on (Advanced): 720p. " : "",
                   hw_.screen_w, hw_.screen_h, hw_.refresh_hz, kRes[sug]);
-    ResolutionRow(s, !dlss && !s.original_look, rnote);
+    ResolutionRow(s, !s.original_look, rnote);
 
     FrameRateRow(s);
     // Session 100 settings parity S13 (Jarrod 2026-11-11 08:1x: "vsync should get an explicit toggle"): how pictures reach the screen,
@@ -249,100 +246,9 @@
   // only"): no RENDERER row - NATIVE always; --wwe2k14_renderer=light|accurate in Advanced -> Extra flags for
   // troubleshooting (launcher_core.h BuildFlags, gfx_settings.h RendererFromFlags).
 
-  // S105 A1b: the UPSCALING row (DLAA / DLSS / FSR) and its NVIDIA files notes. Not in the stream-free build: the scene host has no upscaler
-  // path (start_settings.cpp RefuseSetting "DLSS / DLAA" / "FSR"), so the row would choose a picture the game then refuses.
-  void SettingsUpscaling() {
-    if (kStreamFreeTarget) return;  // S105 A1b: hidden in the stream-free build (settings_reader_lint.py checks this guard)
-    const float d = Dpi();
-    // Shown in Jarrod's order (Session 31): DLAA, then DLSS from the fastest to the sharpest. Session 33: then AMD FSR 3
-    // (native, quality, performance) on every card (AMD's runtime ships next to the game). kUpValue = the stored
-    // s.upscale (0 off, 1 DLAA, 2 DLSS performance, 3 quality, 4 ultra performance, 5 FSR native, 6 FSR quality, 7 FSR
-    // performance; launcher_core.h).
-    static constexpr int kUpValue[] = {0, 1, 4, 2, 3, 5, 6, 7};
-    static constexpr const char* kUp[] = {"OFF",          "DLAA",        "DLSS ULTRA PERFORMANCE", "DLSS PERFORMANCE",
-                                          "DLSS QUALITY", "FSR NATIVE",  "FSR QUALITY",            "FSR PERFORMANCE"};
-    static constexpr const char* kUpNote[] = {"No upscaling.", "NVIDIA anti-aliasing at your resolution.",
-                                              "720p drawn, shown as 4K.", "720p drawn, shown as 1440p.",
-                                              "1440p drawn, shown as 4K.", "AMD anti-aliasing at your resolution.",
-                                              "AMD FSR 3: 1440p drawn, shown as 4K.",
-                                              "AMD FSR 3: 720p drawn, shown as 1440p."};
-    const bool rtx = hw_.rtx || force_rtx_;
-    const bool fsr = Ship().fsr;  // (S112 FRAMEIOCLEAR: the DLL beside the exe, looked at once until ReadAgain; it was every frame)
-    // Session 37: the card the game will use (Display -> GRAPHICS CARD).
-    const wwe2k14::vkdev::Device dev = ChosenDevice(s.gpu);
-    // Session 37 (FSR never breaks a game; only where it works): no FSR on integrated graphics (AMD's FSR 3.1 list
-    // starts at Radeon RX 5000 / GeForce RTX 20, no integrated GPUs; a playtester's UHD 620 shook and hung with it).
-    // Every FSR mode on any monitor otherwise (Jarrod, 2026-10-20: a bigger output than the screen is a choice, like a
-    // render scale above 100%). A saved choice stays visible.
-    const bool fsr_card = fsr && !dev.integrated();
-    std::vector<int> idx{0};
-    if (rtx) idx.insert(idx.end(), {1, 2, 3, 4});
-    if (fsr_card) idx.insert(idx.end(), {5, 6, 7});
-    else if (fsr && wwe2k14::gfxs::IsFsr(s.upscale)) idx.push_back(s.upscale == 5 ? 5 : s.upscale == 6 ? 6 : 7);
-    std::vector<const char*> names;
-    int ui = 0;
-    for (size_t i = 0; i < idx.size(); ++i) {
-      names.push_back(kUp[idx[i]]);
-      if (kUpValue[idx[i]] == s.upscale) ui = int(i);
-    }
-    if (idx.size() > 1) {
-      std::string note = kUpNote[idx[size_t(ui)]];
-      if (!rtx && ui == 0)
-        note += " DLSS needs an NVIDIA RTX card (found: " + (hw_.gpu.empty() ? std::string("unknown") : hw_.gpu) + ").";
-      if (wwe2k14::gfxs::IsFsr(s.upscale) && dev.integrated())
-        note += " Not offered on integrated graphics (" + dev.name + "): FSR does not support it.";
-      if (OptionRow("UPSCALING", ui, names.data(), int(names.size()), true, note.c_str())) {
-        s.upscale = kUpValue[idx[size_t(ui)]];
-        s.fsr_note.clear();  // a new choice: the old note no longer applies
-      }
-    } else {
-      int off = 0;
-      const std::string why = "DLSS needs an NVIDIA RTX card (found: " + (hw_.gpu.empty() ? std::string("unknown") : hw_.gpu) +
-                              (!fsr ? "); FSR needs amd_fidelityfx_vk.dll next to the game (missing)."
-                                    : "); FSR is not offered on integrated graphics (" + dev.name + ").");
-      OptionRow("UPSCALING", off, names.data(), 1, false, why.c_str());
-    }
-    if (!s.fsr_note.empty()) {  // Session 37: the game turned FSR off on this PC (src\upscale_guard.h)
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14 * d);
-      ImGui::PushTextWrapPos(ImGui::GetContentRegionMax().x);
-      ImGui::TextColored(kWarn, "Last time FSR could not run on this graphics card, so the game turned it off: %s",
-                         s.fsr_note.c_str());
-      ImGui::PopTextWrapPos();
-    }
-    if (rtx && wwe2k14::gfxs::IsNvidia(s.upscale)) {
-      // Session 31 (Jarrod: the bundled files should just work): with NVIDIA's files next to the launcher (a release)
-      // or in the project's Streamline SDK (a development build), nothing to set up; another folder is optional.
-      const bool own = StreamlineIn(s.dlss_dir), included = !paths_.nvidia.empty();
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14 * d);
-      if (included && !own && !nv_other_) {
-        if (paths_.nvidia_bundled) ImGui::TextColored(kGood, "Using the NVIDIA DLSS files included with this build.");
-        else ImGui::TextColored(kGood, "Using NVIDIA's DLSS files from the project's Streamline SDK (development build).");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Use other files...")) nv_other_ = true;
-        if (!s.dlss_dir.empty())
-          ImGui::TextDisabled("    Your folder %s has no NVIDIA files, so these are used.", s.dlss_dir.c_str());
-      } else {
-        ImGui::SetNextItemWidth(-110 * d);
-        ImGui::InputTextWithHint("##sl", "folder with sl.interposer.dll (NVIDIA's Streamline runtime)", &s.dlss_dir);
-        ImGui::SameLine();
-        if (ImGui::Button("Browse...##sl", ImVec2(-1, 0)))
-          if (auto f = PickFolder(hwnd_, L"Pick the folder with sl.interposer.dll")) s.dlss_dir = PathStr(*f);
-        if (StreamlineIn(s.dlss_dir)) ImGui::TextColored(kGood, "Using the NVIDIA files in this folder.");
-        else if (included) ImGui::TextColored(kWarn, "No NVIDIA files in this folder: the included ones are used.");
-        else {
-          ImGui::TextColored(kWarn, "NVIDIA runtime folder not set.");
-          Note("Where to get these files: DLSS needs NVIDIA's Streamline runtime, a free download from NVIDIA's "
-               "developer site (the Streamline SDK; use its bin\\x64 folder).");
-        }
-        if (included && ImGui::SmallButton("Back to the included files")) s.dlss_dir.clear(), nv_other_ = false;
-      }
-      ImGui::Dummy(ImVec2(0, 6 * d));
-    }
-  }
-
+  // S105 A1b / S115 STREAMDEL: no UPSCALING row (DLAA / DLSS / FSR): the game has no upscaler path (start_settings.cpp RefuseSetting "DLSS / DLAA" / "FSR").
   void SettingsGraphics() {
-    SettingsUpscaling();  // S105 A1b (the stream build only)
-    // Session 85 (Jarrod's order: UPSCALING, SHADOWS, CROWD DENSITY, DEPTH OF FIELD, POST EFFECTS, TEXTURE FILTERING).
+    // Session 85 (Jarrod's order: SHADOWS, CROWD DENSITY, DEPTH OF FIELD, POST EFFECTS, TEXTURE FILTERING; the UPSCALING row went with the stream build).
     // The three are NATIVE-only flags (gfx_settings.h GraphicsFlags); crowd density is read when the game starts.
     OptionToggle("SHADOWS", s.shadows, true,
                  "Dynamic shadows from wrestlers, ropes and props. Turning them off is faster on weaker graphics cards; "
@@ -506,7 +412,10 @@
     if (ImGui::IsItemDeactivatedAfterEdit()) RepickGameExe(paths_, s);  // S102 W1: --wwe2k14_build=avx2|base takes effect without a reload
     bool changed = false;
     ImGui::SetNextItemWidth(-200 * dpi);
-    changed |= ImGui::InputTextWithHint("Save folder", PathStr(DefaultUserRoot()).c_str(), &s.user_data_dir);
+    ImGui::InputTextWithHint("Save folder", PathStr(DefaultUserRoot()).c_str(), &s.user_data_dir);
+    // S115 SLOTPC: where the save slots live (SAVES). Read again (an old save found there moved into a slot) once the typing is done, never
+    // at each key (a half-typed folder would be searched for a save)
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SetNextItemWidth(-200 * dpi);
     changed |= ImGui::InputTextWithHint("Mods folder", PathStr(paths_.mods).c_str(), &s.mods_dir);
     ImGui::SetNextItemWidth(-200 * dpi);
@@ -522,7 +431,8 @@
       ImGui::TextDisabled("%-12s %s %s", what, PathStr(p).c_str(), There(p) ? "" : "(missing)");
     };
     row("Game data", paths_.game_data);
-    row("Saves", paths_.user_data);
+    row("Save slots", paths_.save_root);  // S115 SLOTPC
+    row("Active save", paths_.user_data);
     row("Mods", paths_.mods);
     row("Logs", paths_.logs);
     row("Scenarios", paths_.scenarios);

@@ -192,4 +192,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_frustum_cull
 
-WWE2K14_NATIVE_FN(sub_8250E110, wwe2k14::nf_frustum_cull::Spec)
+// hooks: frustum_cull.hooks.cpp

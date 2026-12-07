@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """S103 lane L2d check (every frame kind needs an owner: the flat frame kind + the per-scene required-input masks, src/renderer_game/scene_kind.h).
 Builds tools/scene/l2d_unit.cpp (scene_kind.h, the REAL scene_frame.h DecideNow, inputs_core.h RegisterAll / kCawDrop; 0 game runs, no game, no SDK), runs it, then its planted
-twins (each must exit 1 and fail its NAMED check), then the wiring lints (the decision reads the kind's mask; RegisterAll registers the scene masks; the switch is dev only).
+twins (each must exit 1 and fail its NAMED check), then tools/scene/cw1_off_unit.cpp (host_core.h SceneFeed: the never-fed hold of the CAW kind) and its twin, then the wiring lints (the
+decision reads the kind's mask; RegisterAll registers the scene masks; the switch is dev only). S115 STREAMRIGS: l2d_unit's decision checks assert the one build's rule (a missing input
+never walks; the kind's mask shows in the host's stale set, StaleBits); the lints that read the stream's sink (renderer_adapter/live.cpp, no game unit) are deleted.
   py -I tools/scene/l2d_check.py [--root DIR]
 Exit 0 = pass, 1 = fail."""
 import argparse
@@ -39,9 +41,9 @@ def main():
         print('twin %d %-26s %s' % (plant, name, 'caught' if ok else 'NOT CAUGHT'))
         bad += 0 if ok else 1
 
-    # S103 CW1 review fix 1: the OFF (stream-free) arm. cw1_off_unit.cpp is built with -DWWE2K14_KEEP_STREAM=0 (its static_assert refuses any other build): in OFF the Caw mask only changes the never_fed hold (host_core.h SceneFeed::Note).
+    # S103 CW1 review fix 1: the never-fed hold. The Caw mask changes the never_fed hold (host_core.h SceneFeed::Note) besides the stale set l2d_unit checks.
     off_exe = os.path.join(out, 'cw1_off_unit.exe')
-    ob = subprocess.run([CLANG, '-std=c++20', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-pthread', '-DWWE2K14_KEEP_STREAM=0', '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX', '-fuse-ld=lld',
+    ob = subprocess.run([CLANG, '-std=c++20', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-pthread', '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX', '-fuse-ld=lld',
                          os.path.join(root, 'tools', 'scene', 'cw1_off_unit.cpp'), '-o', off_exe], capture_output=True, text=True)
     if ob.returncode:
         print('FAIL: cw1_off_unit did not compile\n' + ob.stdout + ob.stderr)
@@ -55,9 +57,7 @@ def main():
     ook = op.returncode != 0 and any(ln.startswith('FAIL off.caw_feed ') for ln in op.stdout.splitlines())
     print('twin off1 %-24s %s' % ('off.caw_feed', 'caught' if ook else 'NOT CAUGHT'))
     bad += 0 if ook else 1
-    lint = subprocess.run([sys.executable, '-I', os.path.join(root, 'tools', 'scene', 'off_unit_lint.py'), '--root', root, '--selftest'], capture_output=True, text=True)
-    print(lint.stdout.strip())
-    bad += 1 if lint.returncode else 0
+    # (S115 STREAMDEL: off_unit_lint.py left with the stream build: every unit is the one build's)
 
     def text(rel):
         with open(os.path.join(root, *rel.split('/')), encoding='utf-8') as f:
@@ -70,15 +70,10 @@ def main():
         ('src/start_settings.cpp', 'a.flat = dev && REXCVAR_GET(wwe2k14_rdr_scene_flat)', 'the flat switch is dev only'),
         ('src/start_settings.cpp', 'scene_kind::g_flat.store(a.flat', 'the flat switch reaches the kind global (S103 SPB review L6)'),
         ('src/start_settings.cpp', 'scene_kind::g_caw_enabled.store(a.caw', 'the CAW drop reaches the kind global (S103 SPB review L6)'),
-        ('src/renderer_adapter/live.cpp', 'scene_kind::CensusLine()', 'the [scene][kind] census line is logged'),
         ('src/renderer_scene/live_scene.cpp', 'row.pad = st.pad;', 'the record carries the stamp\'s scene kind'),
-        ('src/renderer_adapter/live.cpp', 'scene_kind::StaleBits(kind,', 'the render side\'s freshness check asks the kind\'s mask (StaleBits = RequiredFor, unit-tested)'),
-        ('src/renderer_adapter/live.cpp', 'scene_kind::Apply2DAllowed(flat_why)', 'a flat frame takes Apply2D only after an Ours verdict'),
-        ('src/start_settings.cpp', 'a.caw = dev && REXCVAR_GET(wwe2k14_rdr_scene_caw)', 'the CAW drop is dev only'),
         ('src/renderer_game/scene_frame.h', 'st.pad = uint8_t(kind);', 'the decision stamps its kind'),
         ('src/renderer_game/scene_skip_core.h', 'rdr_own::g_board.OrPad(rdr_own::Pass::Scene3D, frame, scene_kind::kWalkBit);', 'S103 WB: the walk hooks set the walk bit at ask time'),
         ('src/renderer_scene/live_scene_draw.cpp', 'scene_kind::ApplyWalk(walked, f);', 'S103 WB: FlatFacts3D applies the walk bit (the shared pure step)'),
-        ('src/renderer_adapter/live.cpp', 'kind = scene_kind::KindOfPad(s.pad);', 'S103 WB: the render side masks the walk bit off the kind'),
         ('src/renderer_host/scene_host.cpp', 'kind = scene_kind::KindOfPad(s.pad);', 'S103 WB: the host masks the walk bit off the kind'),
         ('src/step_rate.h', 'scene_skip::walk_log::StepLog(', 'S103 WB: the [scene][walk] line is logged once per presented frame'),
         ('src/step_rate.h', 'classifier.Step(frame, seq_id);', 'S103 CW1: the CAW classifier is wired into the per-frame step (an unwired classifier publishes nothing: the editor stays a match frame)'),

@@ -53,7 +53,9 @@
 #include <rex/system/kernel_state.h>
 
 #include "d3d_shader_bind.h"  // F3: Plan / Commit, the shader bind read from the device
-#include "frame_stats.h"  // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#include "half2_cp.h"  // S115 SPLIT-3: wwe2k14::half2::Cp() (this header was compiled only after half2_hooks.h)
 
 REXCVAR_DECLARE(bool, wwe2k14_d3d_layer);
 REXCVAR_DECLARE(bool, wwe2k14_rdr_owner);  // (renderer_adapter/reader.h)
@@ -63,7 +65,7 @@ REX_EXTERN(__imp__sub_82CB19E0);
 REX_EXTERN(sub_82CB70E0);
 REX_EXTERN(sub_82CB6EA8);
 
-// (wwe2k14::half2::Cp(), the command processor lookup, is defined by half2_hooks.h, which includes this file after it.)
+// (wwe2k14::half2::Cp(), the command processor lookup, is defined by half2_cp.h, included above.)
 
 namespace wwe2k14::d3d_layer {
 

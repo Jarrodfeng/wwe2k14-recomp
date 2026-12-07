@@ -537,10 +537,10 @@ def preview_exe(exe):
     """The exe --print lowers on: a file as given; `tip` = the exe the tip pointer names (out\\exe\\tip.json of the main checkout), when there."""
     if os.path.isfile(exe):
         return exe, exe
-    if exe in ('tip', 'tip-stream'):
+    if exe == 'tip':   # S115 STREAMDEL: tip-stream (the stream-keeping exe) is gone
         sys.path.insert(0, os.path.join(ROOT, 'tools', 'goto'))
         import scene_ids
-        ptr = os.path.join(scene_ids.main_checkout(), 'out', 'exe', 'tip.json' if exe == 'tip' else 'tip-stream.json')
+        ptr = os.path.join(scene_ids.main_checkout(), 'out', 'exe', 'tip.json')
         try:
             with open(ptr, encoding='utf-8') as fh:
                 p = json.load(fh).get('exe') or ''

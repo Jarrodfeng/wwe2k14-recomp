@@ -144,7 +144,7 @@ def unit(root):
 
 
 # ---- wiring ---------------------------------------------------------------------------------------------------------------------------------------------------------
-FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer_adapter/binder.h', 'src/renderer_adapter/copy_alias.h',
+FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/binder.h', 'src/renderer_adapter/copy_alias.h',
          'src/renderer/renderer.cpp', 'src/renderer/copy_batch.h', 'src/fview/main.cpp', 'src/renderer/player/rplay.cpp')
 
 
@@ -191,19 +191,6 @@ def lint(fs):
         m = re.search(r'X\(%s, "%s", (\w+), (\d+)\)' % (name, cvar), t)
         if not m or m.group(1) != 'PerFrame' or m.group(2) != '0':
             bad.append('table line %s (PerFrame, default 0)' % name)
-    r = fs['src/renderer_adapter/reader.h']
-    if 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_alias_small, 0,' not in r:
-        bad.append('cvar alias_small default 0')
-    if 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_copy_batch, false,' not in r:
-        bad.append('cvar copy_batch default false')
-    lv = fs['src/renderer_adapter/live.cpp']
-    if 'copy_alias::g_small = copy_alias::ClampSmall(int(rdr_sw::IntSeen(rdr_sw::kAliasSmall' not in lv:
-        bad.append('live.cpp reads alias_small every frame')
-    # S102 main 07:2x: R21-B (fcda9b68) moved the per-frame read into the frame's render globals (read on the swap thread, stored on the render
-    # thread from the frame params): either form is a per-frame read.
-    if 'rdr::g_copy_batch.store(rdr_sw::BoolSeen(rdr_sw::kCopyBatch' not in lv and not (
-            'render_globals.copy_batch = rdr_sw::BoolSeen(rdr_sw::kCopyBatch' in lv and 'rdr::g_copy_batch.store(p.copy_batch' in lv):
-        bad.append('live.cpp reads copy_batch every frame')
     b = fs['src/renderer_adapter/binder.h']
     if 'facts.small_level = copy_alias::ClampSmall(copy_alias::g_small);' not in b:
         bad.append('binder carries the small level into the planner')
@@ -246,8 +233,6 @@ def lint(fs):
         bad.append('PostClaimPlanned sees state 1 and 2')
     if 'facts.small_mask = copy_alias::g_small_bake_off.load' not in b:
         bad.append('binder carries the bake exclusion into the planner (F2)')
-    if 'copy_alias::g_small_bake_off.store(REXCVAR_GET(wwe2k14_rdr_crowd_bake_skip) >= 2' not in r:
-        bad.append('reader.h clears the bake class of alias small while crowd_bake_skip >= 2, per frame (F2)')
     for path in ('src/fview/main.cpp', 'src/renderer/player/rplay.cpp'):
         for flag in ('--alias-small', '--copy-batch'):
             if flag not in fs[path]:
@@ -265,9 +250,6 @@ def wiring(root):
     line(not bad, 'wiring: both switches are in the table (PerFrame, default 0), defined, read per frame, carried to their readers ' + ('' if not bad else 'MISSING: ' + '; '.join(bad)))
     twins = [('src/renderer_adapter/rdr_switches.h', 'X(CopyBatch, "wwe2k14_rdr_copy_batch", PerFrame, 0)', 'X(CopyBatch, "wwe2k14_rdr_copy_batch", StartOnly, 0)'),
              ('src/renderer_adapter/rdr_switches.h', 'X(AliasSmall, "wwe2k14_rdr_alias_small", PerFrame, 0)', 'X(AliasSmall, "wwe2k14_rdr_alias_small", PerFrame, 1)'),
-             ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_copy_batch, false,', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_copy_batch, true,'),
-             ('src/renderer_adapter/live.cpp', 'rdr_sw::BoolSeen(rdr_sw::kCopyBatch', 'rdr_sw::BoolSeen(rdr_sw::kCardCut'),
-             ('src/renderer_adapter/live.cpp', 'rdr_sw::IntSeen(rdr_sw::kAliasSmall', 'rdr_sw::IntSeen(rdr_sw::kAliasFullsize'),
              ('src/renderer/renderer.cpp', 'if (copy_batch_on && readback_taking.empty()) {', 'if (copy_batch_on) {'),
              ('src/renderer/renderer.cpp', 'const uint32_t n = rdr::BatchSpan(views, cand);', 'const uint32_t n = cand;'),
              ('src/renderer/copy_batch.h', 'if (batch[i].dest_sub == next.dest_sub) return false;', 'if (false) return false;'),
@@ -280,8 +262,7 @@ def wiring(root):
              ('src/renderer_adapter/binder.h', 'if (PostClaimPlanned(frame.ops.count)) ctx.others', 'if (post_state_ == 2 && post_claim_.drop.size() >= frame.ops.count) ctx.others'),
              ('src/renderer_adapter/binder.h', 'if (PostClaimsOp(frame.ops.count, p)) return true;', 'if (post_state_ == 2 && post_claim_.drop[p]) return true;'),
              ('src/renderer_adapter/binder.h', 'int DirectCheck(const LoadedFrame& frame, uint32_t p, const rdr::CopyOp& copy) {', 'int DirectCheck(const LoadedFrame& frame, uint32_t p, const rdr::CopyOp& copy) { if (post_state_ == 2) return 0;'),   # S102 C5 review F5
-             ('src/renderer_adapter/binder.h', 'facts.small_mask = copy_alias::g_small_bake_off.load', 'facts.small_mask = copy_alias::kClassAll; (void)copy_alias::g_small_bake_off.load'),
-             ('src/renderer_adapter/reader.h', 'g_small_bake_off.store(REXCVAR_GET(wwe2k14_rdr_crowd_bake_skip) >= 2', 'g_small_bake_off.store(REXCVAR_GET(wwe2k14_rdr_crowd_bake_skip) >= 9')]
+             ('src/renderer_adapter/binder.h', 'facts.small_mask = copy_alias::g_small_bake_off.load', 'facts.small_mask = copy_alias::kClassAll; (void)copy_alias::g_small_bake_off.load')]
     for path, old, new in twins:
         if old not in files[path]:
             line(False, 'wiring twin: the text %r is not in %s (the lint is stale: DID NOT APPLY)' % (old[:40], path))

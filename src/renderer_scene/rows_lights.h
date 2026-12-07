@@ -14,6 +14,7 @@ inline constexpr uint32_t kLsDir = 4;       // R+16: 5 light directions, 4 float
 inline constexpr uint32_t kLsCol = 24;      // R+96: 5 light colours rgbw (w = the lobe weight), 4 floats each; light 4 = the KeyLight
 inline constexpr uint32_t kLsBlockA = 88;   // R+352 = light object +400: the sky colour, SkyCol [C sub_82BE06B8 / sub_82BDB460, SKYGROUND.md]
 inline constexpr uint32_t kLsBlockB = 92;   // R+368 = light object +416: the ground colour, GroundCol [C]
+inline constexpr uint32_t kLsFall = 80;     // R+320: the cube falloffs of lights 0-4, one float each (the 896-byte set's +0x140): the yPreLight pass sub_82C1FBE0 reads the block's +320..+336 into PS c16..c20.x [C, S115 V3WLIGHT]
 struct LightState {
   float light[kLsLightFloats];   // R+0..895 as floats (word-swapped from the guest)
   float shadow_m[3][16];         // R+912, R+976, R+1040: three 4x4 matrices of the shadow fields

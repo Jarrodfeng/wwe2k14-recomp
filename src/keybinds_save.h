@@ -17,6 +17,8 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
+#include "shared_root.h"
+
 REXCVAR_DECLARE(bool, wwe2k14_save_keybinds);
 
 namespace wwe2k14::keybinds_save {
@@ -105,10 +107,11 @@ inline void Load() {
   REXLOG_INFO("[wwe2k14][keybinds] loaded {} bind(s) from {}{}{}", n, g_file.string(), n ? ": " : "", applied);
 }
 
-// OnPostSetup (the overlays' own binds are registered by then): read the file, then save on every change.
-inline void Install(const fs::path& user_data_root) {
-  if (!REXCVAR_GET(wwe2k14_save_keybinds) || user_data_root.empty()) return;
-  g_file = user_data_root / "keybinds.toml";
+// OnPostSetup (the overlays' own binds are registered by then): read the file, then save on every change. `shared` = the machine's folder
+// (S115 GAMEROOT: --wwe2k14_shared_root, default the save folder): the keyboard binds are the player's, not one save slot's.
+inline void Install(const fs::path& shared) {
+  if (!REXCVAR_GET(wwe2k14_save_keybinds) || shared.empty()) return;
+  g_file = shared_root::KeybindsFile(shared);
   Load();
   for (const std::string& name : Names())
     rex::cvar::RegisterChangeCallback(name, [](std::string_view, std::string_view) { Save(); });

@@ -12,12 +12,19 @@
 // Set once per window (Android makes a new ANativeWindow when the app comes back from the background) and logged with
 // the screen's rate before and a few seconds after: "[wwe2k14][frame_rate]". Functions by dlsym (the APK's minimum is
 // Android 9). --wwe2k14_android_frame_rate=false leaves the screen's rate to the phone.
+// S115 DISPMODE: the screen's rate is the panel's, read by the renderer (VK_GOOGLE_display_timing, rdr::g_display_refresh_ns); SDL's figure
+// is taken only at a surface change and said 90 Hz on an OPPO whose panel ran 60. The fixed-rate vote is a hint: an ITEL P661N panel stayed at
+// 90 and then flipped 90 / 60 every few seconds under it. So from the 3 s check on, the first time the panel is not at a whole multiple of the
+// declared rate, GameActivity.jAskMultipleMode asks for a display MODE at a multiple (the window's preferredDisplayModeId, the stronger
+// request), once per process, logged with the rate before and 3 s after. A phone whose panel is at a multiple never makes that call.
 
 #if defined(__ANDROID__)
 
 #include <SDL3/SDL.h>
 #include <android/native_window.h>
 #include <dlfcn.h>
+
+#include <jni.h>
 
 #include <chrono>
 #include <cstdint>
@@ -28,6 +35,8 @@
 #include <rex/logging.h>
 
 #include "blackbox.h"
+#include "renderer/overlay.h"  // S115 DISPMODE: rdr::g_display_refresh_ns
+#include "renderer_adapter/display_rate.h"  // S115 DISPMODE: rdr_adapter::rate::IsMultiple
 #include "renderer/surface_lifecycle.h"
 
 REXCVAR_DECLARE(bool, wwe2k14_android_frame_rate);
@@ -61,15 +70,42 @@ class FrameRate {
       // 1 = ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, 1 = ANATIVEWINDOW_CHANGE_FRAME_RATE_ALWAYS (a
       // non-seamless switch, once at the start, rather than staying at a rate 60 does not divide).
       const int result = with_strategy_ ? with_strategy_(window, want_hz, 1, 1) : plain_(window, want_hz, 1);
-      REXLOG_INFO("[wwe2k14][frame_rate] asked for a fixed {:.0f} fps source (result {}); the screen was {:.2f} Hz",
-                  want_hz, result, before);
+      REXLOG_INFO("[wwe2k14][frame_rate] asked for a fixed {:.0f} fps source (result {}); the screen was {:.2f} Hz (SDL's figure {:.2f})",
+                  want_hz, result, before, SdlHz(sdl_window));
       blackbox::Note("screen %.2f Hz, asked for %.0f fps (result %d)", double(before), double(want_hz), result);
       check_at_ = now + std::chrono::seconds(3);
       checked_ = false;
     }
     if (!checked_ && set_for_ && now >= check_at_) {
       checked_ = true;
-      REXLOG_INFO("[wwe2k14][frame_rate] the screen now runs at {:.2f} Hz", ScreenHz(sdl_window));
+      REXLOG_INFO("[wwe2k14][frame_rate] the screen now runs at {:.2f} Hz (SDL's figure {:.2f})", ScreenHz(sdl_window),
+                  SdlHz(sdl_window));
+    }
+    // S115 DISPMODE: the panel left at a rate the declared one does not divide (the vote was not taken, or the panel moved later): ask for
+    // a display mode at a multiple, once per process. Only the renderer's reading decides (0 = none: no ask on SDL's figure).
+    if (checked_ && set_for_ && !mode_asked_) {
+      const float hz = PanelHz();
+      if (hz > 0.0f && !Multiple(hz, declared_hz_)) {
+        mode_asked_ = true;
+        const float picked = AskMultipleMode(declared_hz_);
+        if (picked > 0.0f) {
+          REXLOG_INFO("[wwe2k14][frame_rate] the screen runs at {:.2f} Hz, not a multiple of {:.0f}: asked for its {:.2f} Hz display mode",
+                      hz, declared_hz_, picked);
+          mode_check_at_ = now + std::chrono::seconds(3);
+          mode_checked_ = false;
+        } else {
+          REXLOG_INFO("[wwe2k14][frame_rate] the screen runs at {:.2f} Hz, not a multiple of {:.0f}: no display mode at a multiple, "
+                      "left as it is", hz, declared_hz_);
+        }
+        blackbox::Note("screen %.2f Hz, not a multiple of %.0f: display mode %.2f Hz asked (0 = none)", double(hz),
+                       double(declared_hz_), double(picked));
+      }
+    }
+    if (!mode_checked_ && now >= mode_check_at_) {
+      mode_checked_ = true;
+      const float after = PanelHz();
+      REXLOG_INFO("[wwe2k14][frame_rate] after the display-mode request the screen runs at {:.2f} Hz", after);
+      blackbox::Note("after the display-mode request: screen %.2f Hz", double(after));
     }
   }
 
@@ -111,12 +147,50 @@ class FrameRate {
     return first;
   }
 
-  static float ScreenHz(SDL_Window* window) {
+  // SDL's figure: Display.getRefreshRate() at the last surface change (SDLSurface.surfaceChanged); a mode switch does not update it.
+  static float SdlHz(SDL_Window* window) {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
     return mode ? mode->refresh_rate : 0.0f;
   }
 
+  // S115 DISPMODE: the panel's rate from the renderer's display timing; 0 = no reading.
+  static float PanelHz() {
+    const uint64_t ns = rdr::g_display_refresh_ns.load(std::memory_order_relaxed);
+    return ns ? float(1e9 / double(ns)) : 0.0f;
+  }
+
+  // The panel's rate when the renderer has one, else SDL's figure (a renderer without display timing).
+  static float ScreenHz(SDL_Window* window) {
+    const float panel = PanelHz();
+    return panel > 0.0f ? panel : SdlHz(window);
+  }
+
+  // A whole multiple of the declared rate (59.94 and 121.02 are; 90 is not a multiple of 60, 144 not of 120): rdr_adapter::rate::IsMultiple.
+  static bool Multiple(float hz, float want) { return rdr_adapter::rate::IsMultiple(hz, want); }
+
+  // GameActivity.jAskMultipleMode(float): the slowest display mode at a multiple, asked on the UI thread; its refresh, 0 = none / failed.
+  // Called on the frame thread: SDL's Android_JNI_GetEnv attaches it on demand.
+  static float AskMultipleMode(float want_hz) {
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return 0.0f;
+    float picked = 0.0f;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID m = cls ? env->GetMethodID(cls, "jAskMultipleMode", "(F)F") : nullptr;
+    if (m) picked = env->CallFloatMethod(activity, m, jfloat(want_hz));
+    if (env->ExceptionCheck()) {
+      env->ExceptionDescribe();
+      env->ExceptionClear();
+      picked = 0.0f;
+    }
+    if (cls) env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    return picked;
+  }
+
   bool loaded_ = false, off_ = false, checked_ = true;
+  bool mode_asked_ = false, mode_checked_ = true;  // S115 DISPMODE: the display-mode request (once per process) and its after-check
+  std::chrono::steady_clock::time_point mode_check_at_{};
   WithStrategyFn with_strategy_ = nullptr;
   PlainFn plain_ = nullptr;
   ANativeWindow* set_for_ = nullptr;

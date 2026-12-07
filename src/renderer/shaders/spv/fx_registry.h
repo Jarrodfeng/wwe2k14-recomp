@@ -93,7 +93,7 @@ const uint32_t* Words(size_t variant, bool alpha);   // kVariants[variant]'s SPI
 struct HashEntry { uint64_t hash; uint32_t variant; };
 // S110 RDRPREP: our own shaders (kSpv_<name> of src\renderer\shaders\*.vert|*.frag, test_* left out): the pipeline store's shader catalog holds them beside kVariants (pipeline_catalog.h).
 struct OwnShader { const char* name; const uint32_t* words; size_t bytes; };
-extern const OwnShader kOwnShaders[39];   // defined in fx_own_shaders.cpp
+extern const OwnShader kOwnShaders[42];   // defined in fx_own_shaders.cpp
 
 inline constexpr Attribute kA_yAfterImage_quad_vertex[] = {{0, 0, 0}, {1, 1, 0}};
 inline constexpr ConstantRange kC_yAfterImage_alpha_fragment[] = {{0, 1, 0, 0}};

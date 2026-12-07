@@ -13,7 +13,8 @@ the wiring lint below. This check adds what T13 needs:
        honest   the record of a FULL frame (one the hook recorded in full) is removed: ours falls back, the game's members stay in the stream: holes 0, picture still equal to the full arm.
        PLANT    the record of a THIN frame (members the hook dropped) is removed: nothing replaces the dropped members: the binder must count a hole on EVERY stripped frame and the picture must move. CAUGHT only when both hold.
   4. WIRING (text lint with plants): the switch is a per-frame table entry (rdr_switches.h), read through BoolSeen with the guest frame ONCE per run in OnCrowdDraw; the observers and DropMember use the run's mode (t_dec.mode),
-     never a cvar; the binder reads members_thin_now every frame (live.cpp -> CrowdOurs::MembersThin); the old census cvar at 2 still means the cut. Each plant removes one piece and must fail.
+     never a cvar; CrowdOurs::MembersThin is the per-frame OR the binder reads; the old census cvar at 2 still means the cut. Each plant removes one piece and must fail.
+     (S115 STREAMSRC: the stream sink's hand-over of the hook's per-frame mode to the binder, co.members_thin_at / cards_thin_at, went with the sink.)
 A check that cannot read its input fails loudly."""
 import argparse
 import os
@@ -50,7 +51,7 @@ def stream_counts(zip_path):
 
 SRC = {
     'sw': ('src', 'renderer_adapter', 'rdr_switches.h'), 'hook': ('src', 'scene_live', 'member_thin_hook.h'), 'core': ('src', 'scene_live', 'member_thin_core.h'),
-    'live': ('src', 'renderer_adapter', 'live.cpp'), 'co': ('src', 'renderer_scene', 'crowd_ours.cpp'), 'coh': ('src', 'renderer_scene', 'crowd_ours.h'),
+    'co': ('src', 'renderer_scene', 'crowd_ours.cpp'), 'coh': ('src', 'renderer_scene', 'crowd_ours.h'),
     'hooks': ('src', 'scene_live', 'crowd_hooks.h'), 'sc': ('src', 'scene_crowd.h'), 'cardhook': ('src', 'scene_live', 'card_thin_hook.h'), 'cardcore': ('src', 'scene_live', 'card_thin_core.h'),
 }
 
@@ -80,16 +81,13 @@ def wiring(s):
         if needle in text:
             bad.append('forbidden: ' + what)
     need('sw', 'X(MemberCut, "wwe2k14_rdr_member_cut", PerFrame, 0)', 'the switch is a per-frame table entry, default off')
-    need('hook', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_member_cut, false', 'the cvar defaults false')
+    need('cvars', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_member_cut, false', 'the cvar defaults false (its definition is in a cvar shard, src\\cvars)')
     need('hook', 'rdr_sw::BoolSeen(rdr_sw::kMemberCut, CutRequested(), guest_frame)', 'the switch is read through the table with the guest frame')
-    need('hook', 'const Mode m = EffectiveMode(cut);\n  t_dec.mode = m;', "the run's mode is taken once, in OnCrowdDraw")
+    need('hook', 'EffectiveMode(cut);\n  t_dec.mode = m;', "the run's mode is taken once, in OnCrowdDrawBegin")   # S102 K3: `auto_off ? ... : EffectiveMode(cut)`
     need('hook', 'if (BinderFlag(m)) g_counts.MarkSkip(guest_frame);', "the binder's per-frame flag comes from the run's mode (Skip), via the CountRing slot (F1 / F2)")
-    need('hook', 'const Mode m = t_dec.mode;   // S102 T13', "DropMember uses the run's mode")
     need('core', 'inline constexpr bool BinderFlag(Mode m) { return m == Mode::Skip; }', 'BinderFlag is the mode, not the switch')
     need('core', 'bool SkipAt(uint64_t frame) const', 'the CountRing slot carries the skip bit')
     need('core', 'const bool cut = cut_switch || raw >= 2;', 'the old census cvar at 2 still means the cut')
-    need('live', 'co.members_thin_at = [](uint64_t f) { return wwe2k14::member_thin::g_counts.SkipAt(f); };', "live.cpp hands the binder the hook's per-frame mode (members)")
-    need('live', 'co.cards_thin_at = [](uint64_t f) { return wwe2k14::card_thin::g_counts.SkipAt(f); };', "live.cpp hands the binder the hook's per-frame mode (cards)")
     need('coh', 'bool MembersThin() const { return options_.members_thin || mthin_live_; }', 'CrowdOurs::MembersThin is the per-frame OR')
     need('co', 'RefreshMembersThin(in.frame ? in.frame->header.guest_frame : 0);', 'Inject refreshes the flag once per frame with its frame')
     need('co', '(options_.member_probe || MembersThin()) && options_.member_counts && !signal', 'F4a: the stamp probe also runs on the live path')
@@ -105,14 +103,21 @@ def wiring(s):
             forbid(b, tok, '%s inside %s' % (tok, name))
     forbid(s['hooks'], 'member_thin::RawMode', 'member_thin::RawMode in crowd_hooks.h')
     forbid(s['sc'], 'member_thin::RawMode', 'member_thin::RawMode in scene_crowd.h')
-    for key in ('hook', 'core', 'live', 'cardhook', 'cardcore', 'coh', 'co'):
+    for key in ('hook', 'core', 'cardhook', 'cardcore', 'coh', 'co'):
         forbid(s[key], 'g_cut_seen', 'the sticky g_cut_seen (%s)' % key)
         forbid(s[key], 'members_thin_now', 'members_thin_now (%s)' % key)
     return bad
 
 
 def wiring_main(root):
-    s = {k: open(os.path.join(root, *v), encoding='utf-8').read() for k, v in SRC.items()}
+    # S115 SPLIT-4 review: each file is read as its module (a header + its <stem>.hooks.cpp: the hook bodies moved there); the cvar's
+    # definition is read from the cvar shards (src\cvars\*.cpp). The row "DropMember uses the run's mode" and its plant are gone: S115
+    # STREAMDEL folded DropMember to `return false` (S112 DEADGATES: every run is Off), so no build has the mode read it pinned.
+    sys.path.insert(0, os.path.join(HERE, '..', 'compile'))
+    from module_text import module_text
+    s = {k: module_text(root, '/'.join(v)) for k, v in SRC.items()}
+    cv = os.path.join(root, 'src', 'cvars')
+    s['cvars'] = ''.join(module_text(root, 'src/cvars/' + n) for n in sorted(os.listdir(cv)) if n.endswith('.cpp'))
     bad = wiring(s)
     for b in bad:
         print('FAIL  wiring: ' + b)
@@ -120,9 +125,10 @@ def wiring_main(root):
         print('ok    wiring: every needle holds and no forbidden text is present')
     plants = [
         ('RawMode( inside OnOp14', 'hook', lambda x: x.replace('if (site < 0 || !Observing()) return;', 'if (site < 0 || RawMode() <= 0) return;', 1)),
-        ('REXCVAR_GET inside DropMember', 'hook', lambda x: x.replace('const Mode m = t_dec.mode;   // S102 T13', 'const Mode m = REXCVAR_GET(wwe2k14_rdr_member_cut) ? Mode::Skip : Mode::Off;   // S102 T13', 1)),
+        ('the cvar defaults true', 'cvars', lambda x: x.replace('REXCVAR_DEFINE_BOOL(wwe2k14_rdr_member_cut, false', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_member_cut, true', 1)),
+        ('scene_crowd asks DropMember with no run mode', 'sc', lambda x: x.replace('wwe2k14::member_thin::IsMemberSite(uint32_t(ctx.lr)) && wwe2k14::member_thin::Observing()', 'wwe2k14::member_thin::IsMemberSite(uint32_t(ctx.lr))', 1)),
         ('member_thin::RawMode in crowd_hooks.h', 'hooks', lambda x: x.replace('wwe2k14::member_thin::Observing()', 'wwe2k14::member_thin::RawMode() > 0', 1)),
-        ('the sticky flag back (live.cpp)', 'live', lambda x: x.replace('g_counts.SkipAt(f); };   // S102 T13', 'g_counts.SkipAt(f) || wwe2k14::member_thin::g_cut_seen.load(); };   // S102 T13', 1)),
+        ('the sticky flag back (crowd_ours.h)', 'coh', lambda x: x.replace('bool MembersThin() const { return options_.members_thin || mthin_live_; }', 'bool MembersThin() const { return options_.members_thin || mthin_live_ || g_cut_seen; }', 1)),
         ('the binder flag set from the switch (flag_from_cut)', 'hook', lambda x: x.replace('if (BinderFlag(m)) g_counts.MarkSkip(guest_frame);', 'if (cut) g_counts.MarkSkip(guest_frame);', 1)),
         ('F4a reverted (probe without the live flag)', 'co', lambda x: x.replace('(options_.member_probe || MembersThin()) && options_.member_counts && !signal', 'options_.member_probe && options_.member_counts && !signal', 1)),
     ]

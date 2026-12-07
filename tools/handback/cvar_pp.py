@@ -7,8 +7,8 @@ macros, guard-less headers, `#include MACRO`, a unit's own #define of its mode m
 `REXCVAR_DECLARE(type, name)`, `REXCVAR_GET(name)` / `REXCVAR_SET(name`. Those, plus a hand-written `FLAGS_<name>_storage_() {` (an inline definition) and a call of a macro whose
 body reads a literal cvar (src\replay_guard.h W3_GUARD_TEST_FRAME), are what this scans. Directive lines and string literals are not scanned (clang already drops comments).
 
-Units: the game target per the TREE's lists (CMakeLists.txt `set(WWE2K14_SOURCES ...)` + `target_sources(wwe2k14 ...)`, minus tools\scene\keep_stream_sources.txt in the OFF
-build, plus keep_stream_off_sources.txt there). A unit the configured build compiles uses its own flags; one it does not compile and the TREE's CMakeLists.txt does not
+Units: the game target per the TREE's lists (CMakeLists.txt `set(WWE2K14_SOURCES ...)` + `target_sources(wwe2k14 ...)`). S115 STREAMDEL: the one game build is mode 0 (OFF);
+modes 1 (the stream build) and 2 (an OFF-only unit in an ON tool build) hold no unit any more. A unit the configured build compiles uses its own flags; one it does not compile and the TREE's CMakeLists.txt does not
 name either (new in this tree) borrows src\start_settings.cpp's (as game_syntax does); one the tree's CMakeLists.txt names that the configured build skips is NOT JUDGED (a platform
 branch; S106 GSMAINF N12: the configured builds are the tree's own configure, so its CMakeLists decides). A unit whose preprocess fails is BLOCKED (its first error line), never clean. Mode 2 ("ON tool build"): an OFF-only game unit that a tool build compiles in ON
 (tools\**\build*.ps1 / .bat), preprocessed with start_settings.cpp's ON flags; only its undeclared reads are judged (S103 SCS).
@@ -333,7 +333,7 @@ class Flags:
             if not self.main:
                 raise RuntimeError('not a git tree: no main checkout for the configured builds')
             self.main = self.main.replace('\\', '/')
-            for mode, b in ((1, 'on'), (0, 'off')):
+            for mode, b in ((0, 'off'),):   # S115 STREAMDEL: the one game build
                 self.lines[mode] = gs.build_lines_for(tree, self.main, b)   # S106 GSMAIN: the tree's own configure (syntax_cfg); RuntimeError: the tree does not configure / no ninja (the caller: BLOCKED)
             try:
                 self.main_cmake = open(os.path.join(self.tree, 'CMakeLists.txt'), encoding='utf-8', errors='replace').read().replace('\\', '/')   # S106 GSMAINF N12: the TREE's (the configured builds are the tree's own configure now; the attribute keeps its old name)
@@ -354,7 +354,7 @@ class Flags:
     def args(self, unit, mode):
         """(args, None) or (None, why it is not judged). Mode 2 = an OFF-only unit as an ON tool build compiles it (start_settings.cpp's ON flags)."""
         if self.stub:
-            return ['-x', 'c++', '-std=c++20', '-I' + self.tree + '/src', '-I' + self.tree + '/sdk', '-DWWE2K14_KEEP_STREAM=%d' % (1 if mode else 0)], None
+            return ['-x', 'c++', '-std=c++20', '-I' + self.tree + '/src', '-I' + self.tree + '/sdk'], None
         gs = self.gs
         bmode = 1 if mode else 0
         try:
@@ -364,10 +364,8 @@ class Flags:
         except RuntimeError:
             if mode != 2 and re.search(r'(?<![\w/.-])' + re.escape(unit) + r'(?![\w.])', self.main_cmake):
                 return None, 'the configured %s build does not compile it (a platform branch of CMakeLists.txt)' % ('ON' if mode else 'OFF')
-            fl = gs.flags_for(self.lines[bmode], self.main, 'src/start_settings.cpp')   # new in this tree / a tool build: start_settings.cpp's flags (all units but main.cpp / build_stamp.cpp share them)
-        want = '-DWWE2K14_KEEP_STREAM=%d' % bmode
-        if want not in fl:
-            return None, 'the configured %s build\'s flags for it carry no %s (the wrong build was read)' % ('ON' if mode else 'OFF', want)
+            # new in this tree / a tool build: start_settings.cpp's flags (all plain units share them); a new unit of the main group (a hook part, S115 SPLIT): main.cpp's
+            fl = gs.flags_for(self.lines[bmode], self.main, 'src/main.cpp' if mode != 2 and gs.is_main_unit(self.tree, unit) else 'src/start_settings.cpp')
         return gs.with_pch(self.tree, unit, gs.tree_args(self.tree, self.main, fl)), None
 
 
@@ -497,31 +495,14 @@ def _worker_main():
 
 
 def game_units(tree):
-    """{mode: sorted units} the tree's lists give the game target (cmake_sources + the keep_stream lists)."""
+    """{mode: sorted units} the tree's lists give the game target (cmake_sources). S115 STREAMDEL: one game build (mode 0); modes 1 / 2 are empty."""
     def rd(rel):
         try:
             return open(os.path.join(tree, rel), encoding='utf-8', errors='replace').read()
         except OSError:
             return ''
     cm = cmake_sources(rd('CMakeLists.txt'))
-    off_only = {x.strip() for x in rd('tools/scene/keep_stream_off_sources.txt').splitlines() if x.strip().startswith('src/')}
-    on_only = {x.strip() for x in rd('tools/scene/keep_stream_sources.txt').splitlines() if x.strip().startswith('src/')}
-    have = lambda u: os.path.isfile(os.path.join(tree, u))   # noqa: E731
-    on = sorted(u for u in cm - off_only if have(u))
-    off = sorted(u for u in (cm - on_only) | off_only if have(u))
-    # TOOL (mode 2): an OFF-only game unit a tool build compiles in ON (tools\**\build*.ps1 / .bat; S103 SCS: host_start.cpp):
-    # a read there that the unit does not declare is a compile error of that tool build. (Tool-only units, e.g. the viewers, are not judged.)
-    texts = []
-    for dp, _dn, fn in os.walk(os.path.join(tree, 'tools')):
-        if os.path.basename(dp) == 'handback':
-            continue
-        for f in fn:
-            low = f.lower()
-            if low.startswith('build') and low.endswith(('.ps1', '.bat')):
-                t = rd(os.path.relpath(os.path.join(dp, f), tree))
-                texts.append(t.replace('\\', '/'))
-    tool = sorted(u for u in set(off) - set(on) if any(u[4:] in t for t in texts))
-    return {1: on, 0: off, 2: tool}
+    return {1: [], 0: sorted(u for u in cm if os.path.isfile(os.path.join(tree, u))), 2: []}
 
 
 def judge_tree(tree, overlay=None, stats=None):
@@ -605,12 +586,12 @@ def judge_tree(tree, overlay=None, stats=None):
 # ---------------------------------------------------------------------------------------------------------- the judgement (moved from check.py, S108)
 
 def cmake_sources(text):
-    """{src/..cpp|.cc} the GAME target compiles per CMakeLists.txt (LNK review item 3): the paths inside `set(WWE2K14_SOURCES ...)` and `target_sources(wwe2k14 ...)`, in code only
+    """{src/..cpp|.cc} the GAME target compiles per CMakeLists.txt (LNK review item 3): the paths inside `set(WWE2K14_SOURCES ...)`, `set(WWE2K14_MAIN_SOURCES ...)` (S115 SPLIT: the main group, main.cpp and the *.hooks.cpp parts) and `target_sources(wwe2k14 ...)`, in code only
     (a `#` comment is not a source; before, a substring test on the whole text counted a commented-out .cpp and the launcher's sources as game units). The keep_stream lists are
     read apart (cvar_findings). Not read: generator expressions, list(APPEND ...) of other variables; every `if(ANDROID)` / `if(WIN32)` branch counts."""
     code = '\n'.join(ln.split('#', 1)[0] for ln in text.replace('\\', '/').splitlines())
     out = set()
-    for m in re.finditer(r'\b(?:set\s*\(\s*WWE2K14_SOURCES|target_sources\s*\(\s*wwe2k14)(?=[\s)])', code):
+    for m in re.finditer(r'\b(?:set\s*\(\s*WWE2K14_(?:MAIN_)?SOURCES|target_sources\s*\(\s*wwe2k14)(?=[\s)])', code):
         depth, i = 1, code.index('(', m.start()) + 1
         start = i
         while i < len(code) and depth:

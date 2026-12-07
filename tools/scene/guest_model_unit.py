@@ -185,7 +185,9 @@ def read_tree(root):
                 rel = os.path.relpath(full, root).replace('\\', '/')
                 with open(full, encoding='utf-8', errors='replace') as fh:
                     files[rel] = fh.read()
-    return files
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import fold_parts   # S115 SPLIT-4 review: draw_origin.h's raw hook and fp_probe.h's mid-asm entry live in their hooks parts
+    return fold_parts(files)
 
 
 HARNESS = r"""
@@ -324,7 +326,8 @@ def main():
     for rel in ('src/scene_live/guest_model_reader.h', 'src/scene_live/guest_model_contrib.h', 'src/scene_live/guest_model_tex.h', 'src/scene_live/guest_model_emit.h', 'src/scene_live/guest_model_store.h',
                 'src/scene_live/buffer_unlock_log.h', 'src/renderer_scene/guest_model_draw.h', 'src/renderer_scene/guest_model_rows.h', 'src/renderer_scene/guest_model_absent.h'):
         need('getenv' not in files.get(rel, ''), '%s reads no environment variable' % rel)
-    need('sub_82CACF10' in files.get('src/vb_unlock_report.h', ''), 'the IB unlock sub_82CACF10 is hooked beside the VB one (buffer_unlock_log.h is told by both)')
+    vb = files.get('src/vb_unlock_report.h', '')   # S115 SPLIT-3: the hooks live in the part (read_tree folds it into the header's text)
+    need('sub_82CACF10' in vb, 'the IB unlock sub_82CACF10 is hooked beside the VB one (buffer_unlock_log.h is told by both)')
     rw = files.get('src/renderer_scene/rf_wrestlers.cpp', '')
     need('guestmodel::KeptBuildStands(cs, t, key)' in rw and 'guestmodel::NoteBuild(cs, key, bs);' in rw, 'S110 STOREABSENT: GuestModelFor asks the provisional-build gate before reusing a kept build and notes every build it keeps')
 

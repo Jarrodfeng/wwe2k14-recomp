@@ -194,6 +194,10 @@ try {
                     Say "generated sources exist but $bdir was configured without them: reconfigure"
                     cmake -S $Worktree -B $bdir *>&1 | Out-File -Append -LiteralPath $Log
                 }
+                # S115 CODEGEN (docs\research\s115\CODEGEN.md): codegen as its own pass first, so the build pass is planned from the generated
+                # headers it wrote (not checked: an old commit may lack the target; the build pass below runs either way).
+                Say "codegen pass in $bdir"
+                cmake --build $bdir --target wwe2k14_codegen -j 1 *>&1 | Out-File -Append -LiteralPath $Log
                 Say "build $full in $bdir"
                 cmake --build $bdir -j 16 *>&1 | Out-File -Append -LiteralPath $Log
                 $code = $LASTEXITCODE

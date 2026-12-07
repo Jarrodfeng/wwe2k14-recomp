@@ -120,6 +120,9 @@ def refresh(root, force=False, log=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if force and os.path.exists(path):
         os.remove(path)
+    if not force:
+        import qcontent     # S115 QTAIL: a worktree without the store starts from main's copy; the per-file stamps rescan only what differs
+        qcontent.seed(root, path)
     con = sqlite3.connect(path, timeout=60)
     con.row_factory = sqlite3.Row
     con.executescript(SQL)

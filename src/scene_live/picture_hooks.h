@@ -14,15 +14,4 @@
 REX_EXTERN(__imp__sub_822951F0);
 REX_EXTERN(__imp__sub_82BAF210);
 
-REX_HOOK_RAW(sub_822951F0) {
-  const uint32_t pair = ctx.r3.u32, site = uint32_t(ctx.lr) - 4;   // (the call site of the creator: lr is the return address, one instruction past the `bl`)
-  __imp__sub_822951F0(ctx, base);
-  wwe2k14::picture_tap::OnBorn(pair, site);
-}
-
-REX_HOOK_RAW(sub_82BAF210) {
-  const bool on = wwe2k14::picture_tap::Active();
-  const uint32_t manager = ctx.r3.u32, key = on ? wwe2k14::picture_tap::KeyOfPtr(ctx.r4.u32) : 0u;   // (read before the original: it stores the next counter into the slot, not the key word, but nothing is assumed)
-  __imp__sub_82BAF210(ctx, base);
-  if (on) wwe2k14::picture_tap::OnSlotFreed(manager, key, ctx.r3.u32);
-}
+// hooks: picture_hooks.hooks.cpp

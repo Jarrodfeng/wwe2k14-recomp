@@ -14,6 +14,7 @@ descriptions and short command labels):
 
     py -I tools\harness\lane_time.py [--session ID_OR_JSONL] [--utc-offset 11] [--top 10] [--chains] [--reviewer] [--runs] [--admit]
         [--reaction] [--repeats] [--agents] [--classes] [--handoffs] [--serial] [--all]
+    py -I tools\harness\lane_time.py --proof LOG [LOG ...]   (S115: a proof log's step times sorted, BUILD / TEST, SLOW: tools\handback\prove_times.py)
 With no section flag, prints the chain table (S109 LT): one row per chain, first spawn -> last sheet in the chat / last merge, minutes, each minute
 given ONE label (probe, wait on Jarrod, builder, reviewer own, merge wait, exe build, run, sheet, other), the chains whose wait exceeds their own
 work ("drifting"), and every row that cannot be derived named as "not derivable: <what is missing>". The other sections sit behind their flags:
@@ -1361,7 +1362,16 @@ def run(a):
     return 0
 
 
+def proof_times(argv):
+    """S115 PROVETOOLS: `--proof LOG [LOG ...]` = tools\\handback\\prove_times.py's step times (sorted, BUILD / TEST, SLOW), one block per log."""
+    sys.path.insert(0, os.path.join(HERE, '..', 'handback'))
+    import prove_times
+    return prove_times.main(argv)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--proof']:
+        sys.exit(proof_times(sys.argv[1:]))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--session')
     ap.add_argument('--utc-offset', type=float, default=11)

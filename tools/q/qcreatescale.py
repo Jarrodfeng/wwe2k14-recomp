@@ -92,6 +92,12 @@ def _read(root, rel):
         return None
 
 
+def _loader_text(root):
+    """S115 ASSETLOAD: the asset loader's bodies are in src/assets/asset_load_impl.h (asset_load.h keeps the declarations); a tree before the split
+    (and the selftest's planted tree) has them in asset_load.h."""
+    return _read(root, 'src/assets/asset_load_impl.h') or _read(root, 'src/assets/asset_load.h')
+
+
 def _body(text, head):
     """the text of the function whose head line starts at `head` up to the first line that is a lone closing brace"""
     i = text.find(head)
@@ -133,10 +139,10 @@ def _scaled(root, tok, where):
 def ours_value(rule, root):
     """-> (value or None, text, found): value = the scale our loader applies (None: none applied = 1); found False = no rule source."""
     if rule == 'blood':
-        a = _read(root, 'src/assets/asset_load.h')
-        body = _body(a, 'inline bool LoadBloodEntry(') if a else None
+        a = _loader_text(root)
+        body = _body(a, 'bool LoadBloodEntry(') if a else None   # the definition: `bool ...` (asset_load_impl.h) or `inline bool ...` (before the split)
         if body is None:
-            return None, 'LoadBloodEntry not found in src/assets/asset_load.h', False
+            return None, 'LoadBloodEntry not found in src/assets/asset_load_impl.h / asset_load.h', False
         m = re.search(r'ApplyCreateScale\(\s*\w+\s*,\s*(' + TOKEN + r')\s*\)', body)
         if not m:
             return None, 'asset_load.h LoadBloodEntry: no create scale applied (file floats)', True
@@ -156,7 +162,7 @@ def ours_value(rule, root):
             return None, txt + ' (unresolved or the two disagree)', True
         return vals[0][0], txt, True
     if rule == 'crowd_skel':
-        a = _read(root, 'src/assets/asset_load.h') or ''
+        a = _loader_text(root) or ''
         m = re.search(r'const float sc = (' + TOKEN + r') \*', a)
         if not m:
             return None, 'no crowd member scale `sc = SCALE *` in asset_load.h', False

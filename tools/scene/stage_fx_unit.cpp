@@ -11,7 +11,6 @@
 //   inv_swapped        [model+192] and [model+224] hold each other's pointers              -> "slot.skin_rule"
 //   stage_off          the model array starts one slot late                                -> "slot.model_join"
 //   motion_zero        every motion id is 0 (a wrong stage object looks like this)          -> "slot.motion_gate"
-//   mode_ignored       the latch ignores --wwe2k14_rdr_scene = 0                            -> "mode.off_reads_nothing"
 //   swap_uv            the planes are handed over Cb <-> Cr                                 -> "yuv.values"
 //   chroma_swapped     the two chroma texels of a row are handed over in the other order    -> "yuv.chroma_halved"
 //   lose_section       the round trip loses the stage rows                                  -> "record.roundtrip"
@@ -161,7 +160,6 @@ static void BuildGuest() {
 static void Moving(std::vector<uint16_t>& out) { out = {101, 102, 103, 104, 105, 111, 112}; }
 static int32_t g_arena = 4;
 static int32_t ArenaNow() { return g_arena; }
-static int g_mode = 2;
 
 static const StageFxRow* RowOf(const std::vector<StageFxRow>& v, uint16_t slot) {
   for (const StageFxRow& r : v)
@@ -188,7 +186,6 @@ int main(int argc, char** argv) {
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
     else if (!std::strcmp(argv[i], "--write-rows") && i + 1 < argc) write_rows = argv[++i];
   }
-  scene_frame::g_mode_cvar.store(&g_mode);
   BuildGuest();
 
   // ---------------------------------------------------------------- 1. the slot rows
@@ -458,25 +455,6 @@ int main(int argc, char** argv) {
         std::fclose(fp);
       }
     }
-  }
-  {   // the mode gate: --wwe2k14_rdr_scene = 0 reads nothing and writes nothing, latched or not
-    g_mode = Plant("mode_ignored") ? 2 : 0;
-    sfx::StageFxContributor off;
-    off.SetReader(ReadThunk);
-    off.SetMoving(kMovingFn);
-    off.SetScreens(kScreensFn);
-    off.SetStage(kStage);
-    FrameInfo f;
-    f.guest_frame = 600;
-    const bool latched = off.Latch(f);
-    SceneTables t;
-    Counters c;
-    off.Emit(f, t, c);
-    FrameInfo f2;
-    f2.guest_frame = 601;   // and an unlatched Emit
-    off.Emit(f2, t, c);
-    Check(latched && t.stage_fx.empty() && off.SlotStats().frames == 0, "mode.off_reads_nothing", "rows " + std::to_string(t.stage_fx.size()) + " frames " + std::to_string(off.SlotStats().frames));
-    g_mode = 2;
   }
   {   // S111 CUTREACH2 (docs\research\s111\CUTREACH2.md): record r carries the slot worlds read at latch r - 1 (the slot models are posed by update tasks before the walk, sub_82C302A0 +120 then +1AC, and that
       // walk's draws land in stream r). The real Latch / Emit over latches 600, 601, 602 and 604 (after a skipped 603: the record's own read).

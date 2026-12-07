@@ -42,7 +42,8 @@
 #include <string>
 #include <vector>
 
-#include "frame_stats.h"            // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "game_files.h"             // the player's fontHD.pac (the font's glyph widths)
 #include "guest_read.h"
 #include "jukebox_custom.h"         // g_obj, g_page, Active, kVtable, W / Put, CallGuest, GuestNameLocked, the saved choice
@@ -447,12 +448,4 @@ inline mouse_jukebox::Arrows ArrowsForMouse() {
 
 }  // namespace wwe2k14::jukebox_header
 
-// The UI node walker: the game's elements, then (on the open jukebox page's node only) our header copies inside the node's draw.
-REX_HOOK_RAW(sub_82B3F260) {
-  const uint32_t node = ctx.r3.u32;
-  __imp__sub_82B3F260(ctx, base);
-  if (wwe2k14::jukebox_custom::g_obj.load(std::memory_order_relaxed) == 0) return;
-  const PPCContext saved = ctx;
-  wwe2k14::jukebox_header::AfterWalk(ctx, base, node);
-  ctx = saved;
-}
+// hooks: jukebox_header.hooks.cpp

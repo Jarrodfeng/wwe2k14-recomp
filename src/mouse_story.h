@@ -288,7 +288,8 @@ inline StepResult StepAsk(const mouse_ask::Keyed& a, uint32_t m, const Words& w,
 
 #include <atomic>
 
-#include "frame_stats.h"  // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "guest_read.h"
 #include "input_script.h"  // g_mouse_user, g_input_script (a script runs)
 #include "mouse_hit.h"     // Word / Float (the page-checked guest read)

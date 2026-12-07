@@ -57,8 +57,9 @@ MAX_ATTIRES = 20
 
 class Link:
     """One viewer process on a named pipe; stderr to a file. send() times out through a watchdog that kills the process."""
-    def __init__(self, exe, backend, game, name, errfile, env):
+    def __init__(self, exe, backend, game, name, errfile, env, args=()):
         self.exe, self.backend, self.game, self.name, self.errfile, self.env = exe, backend, game, name, errfile, env
+        self.args = list(args)   # S115 GETENVARGS: the viewer's own switches (--rdr-validation N, --plant-no-palette, ...), after the census's
         self.proc = None
         self.pipe = None
         self.starts = 0
@@ -75,7 +76,7 @@ class Link:
         err.write(('\n=== census: start %d of the %s process ===\n' % (self.starts, self.backend)).encode())
         err.flush()
         self.proc = subprocess.Popen([self.exe, '--backend', self.backend, '--game', self.game, '--pipe', self.name, '--size', '%dx%d' % SIZE,
-                                      '--parent', str(os.getpid()), '--hidden', '--no-dlc'],
+                                      '--parent', str(os.getpid()), '--hidden', '--no-dlc'] + self.args,
                                      stdout=subprocess.DEVNULL, stderr=err, env=dict(os.environ, **self.env))
         err.close()
         path = r'\\.\pipe\%s' % self.name
@@ -226,16 +227,15 @@ class Census:
                 env['WWE_CENSUS_PLANT_HANG'] = p[5:]
             else:
                 raise SystemExit('unknown --plant %s' % p)
-        if env:
-            env['WWE_RDR_VALIDATION'] = '1'
         # S106 FCN: the vk reference follows the game's record cull (one-sided stage meshes, the mirrored `r` copy swapped per copy); rdr ignores it. The Arena Viewer's own default stays two-sided.
-        self.env = dict(env, WWE_RDR_VALIDATION='1', WWE_VIEWER_RECORD_CULL='1')
+        self.env = dict(env, WWE_VIEWER_RECORD_CULL='1')
         for kv in a.env:
             k, _, v = kv.partition('=')
             self.env[k] = v
+        self.vargs = ['--rdr-validation', '1'] + list(a.viewer_arg)   # S115 GETENVARGS: the viewer's switches are arguments, not environment variables
         self.errs = {'vk': os.path.join(self.out, 'vk.err.txt'), 'rdr': os.path.join(self.out, 'rdr.err.txt')}
         pid = os.getpid()
-        self.links = {b: Link(self.exe, b, self.game, 'cen_%s_%d_%s' % (a.tag, pid, b), self.errs[b], self.env) for b in ('vk', 'rdr')}
+        self.links = {b: Link(self.exe, b, self.game, 'cen_%s_%d_%s' % (a.tag, pid, b), self.errs[b], self.env, self.vargs) for b in ('vk', 'rdr')}
         self.stage_loaded = {'vk': False, 'rdr': False}
         self.nm = names()
         self.rows = []
@@ -553,7 +553,8 @@ def main():
     ap.add_argument('--plant', default='')
     ap.add_argument('--timeout', type=float, default=120.0, help='seconds per command (a load gets twice)')
     ap.add_argument('--resume', action='store_true')
-    ap.add_argument('--env', action='append', default=[], help='KEY=VALUE for both viewer processes (e.g. WWE_RDR_NO_PALETTE=1)')
+    ap.add_argument('--env', action='append', default=[], help='KEY=VALUE for both viewer processes (e.g. WWE_RDR_NO_LIVE_SCREEN=1)')
+    ap.add_argument('--viewer-arg', action='append', default=[], help='one viewer argument for both viewer processes (e.g. --viewer-arg=--plant-no-palette)')
     ap.add_argument('--report', action='store_true', help='sheets + board.md from board.json only')
     ap.add_argument('--no-sheets', action='store_true')
     a = ap.parse_args()

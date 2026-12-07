@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-TUS = ['src/main.cpp', 'src/renderer_adapter/live.cpp']
+TUS = ['src/main.cpp']
 GAME_FLAGS = ['-DNOMINMAX', '-DRDR_HAS_STREAMLINE=1', '-DREXGLUE_BUILD_CONFIG="Release"', '-DREX_HAS_D3D12=1', '-DREX_HAS_VULKAN=1', '-DSPDLOG_COMPILED_LIB',
               '-DSPDLOG_FMT_EXTERNAL', '-DWIN32_LEAN_AND_MEAN', '-DWWE2K14_HAS_ICON=1', '-msse4.1', '-D_DLL', '-D_MT', '-O1', '-std=gnu++23', '-fsyntax-only', '-Wno-everything']
 PLANTS = [1, 2, 3, 4, 5]
@@ -97,22 +97,12 @@ from read_unit import read_path  # a split file is read with its parts expanded 
 
 
 def lint_reader(root):
-    """The reader.h glue the offline test cannot reach: both getters read the epoch once and pass it to Find AND Remember; the switches are set every frame; the census names exist."""
-    text = read_path(os.path.join(root, 'src', 'renderer_adapter', 'reader.h'))
-    checks = [('vertex Find takes the epoch', 'g_vs_memo.Find(memo_key, source, serial_epoch)'), ('pixel Find takes the epoch', 'g_ps_memo.Find(memo_key, source, serial_epoch)'),
-              ('vertex Remember takes the epoch', 'g_vs_memo.Remember(memo_key, source, info, serial_epoch)'), ('pixel Remember takes the epoch', 'g_ps_memo.Remember(memo_key, source, found, serial_epoch)'),
-              ('origin index switch read every frame', 'g_index_on.store(rdr_sw::BoolSeen(rdr_sw::kOriginIndex'), ('shader serial switch read every frame', 'g_shader_serial_on.store(rdr_sw::BoolSeen(rdr_sw::kShaderSerial'),
-              ('origin census line', '[rdr][origin_index]'), ('shader census line', '[rdr][shader_serial]')]
-    for what, pat in checks:
-        if pat not in text:
-            return fail('lint DID NOT APPLY / glue missing: %s (%s)' % (what, pat))
-    if text.count('g_shader_repeat_epoch : 0;') != 2:
-        return fail('lint: the two shader getters must each read g_shader_repeat_epoch once (found %d)' % text.count('g_shader_repeat_epoch : 0;'))
+    """The switches the memos answer to (S115 STREAMSRC: the stream reader's glue these lints read went with the reader)."""
     sw = open(os.path.join(root, 'src', 'renderer_adapter', 'rdr_switches.h'), encoding='utf-8').read()
     for name in ('wwe2k14_rdr_origin_index', 'wwe2k14_rdr_shader_serial'):
         if not re.search(r'"%s", PerFrame, 0\)' % name, sw):
             return fail('lint: %s is not a PerFrame default-off switch in rdr_switches.h' % name)
-    print('PASS lint: reader.h glue (the epoch is read once per getter and reaches Find and Remember, switches read every frame, census lines present, both switches PerFrame default off)')
+    print('PASS lint: both switches PerFrame default off')
     return 0
 
 

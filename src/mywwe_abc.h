@@ -89,9 +89,4 @@ inline bool Reorder(PPCContext& ctx, uint8_t* base, uint32_t page) {
 
 }  // namespace wwe2k14::mywwe_abc
 
-// ---------------------------------------------------------------------------------------------------------------- the hook
-REX_HOOK_RAW(sub_82B32B38) {
-  const uint32_t page = ctx.r3.u32;
-  __imp__sub_82B32B38(ctx, base);
-  if (wwe2k14::roster_abc::AbcOn()) wwe2k14::mywwe_abc::Reorder(ctx, base, page);  // Caller restores ctx after every guest call: r3 / f1 as returned
-}
+// hooks: mywwe_abc.hooks.cpp

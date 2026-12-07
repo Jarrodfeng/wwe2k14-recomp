@@ -113,16 +113,12 @@ def main():
         rel = os.path.relpath(p, root).replace('\\', '/')
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
         from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-        text = read_path(p)
+        text = read_path(p, header_only=True)   # each file alone: a hooks part is walked as its own .cpp (S115 READPATH review)
         n += 1
         bad += rule_a(rel, text)
         if rel.startswith(('src/renderer_adapter/', 'src/renderer_scene/')) or rel == 'src/renderer_game/fallback_census.h':
             bad += rule_b(rel, text)
-        if rel == 'src/renderer_adapter/live.cpp':
-            if apply2d_body(text) is None:
-                bad.append('C %s: Apply2D not found' % rel)
-            bad += rule_c_d(rel, text)
-        elif 'SetSkip2DRows(true' in text and rel != 'src/renderer_adapter/binder.h':
+        if 'SetSkip2DRows(true' in text and rel != 'src/renderer_adapter/binder.h':   # (S115 STREAMSRC: the stream sink's Apply2D went with it)
             bad += rule_c_d(rel, text)
     for b in bad:
         print('FAIL: ' + b)

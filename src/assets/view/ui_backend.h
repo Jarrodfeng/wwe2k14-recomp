@@ -38,6 +38,10 @@ class Backend {
   // Own textures (font sheet, PNG frames). bc3 = true: `px` is the DXT5 blocks of a w x h sheet, else straight RGBA8.
   virtual ImTextureID MakeTexture(const uint8_t* px, int w, int h, bool bc3) = 0;
   virtual void FreeTexture(ImTextureID id) = 0;
+  // S115 TEFIX: rewrite a texture this backend's MakeTexture made from straight RGBA8 (bc3 = false) with new RGBA8 of the SAME size, in
+  // place, with no device-wide wait (the TRON EDITOR's UV bar: a new video picture ~30 times a second). Outside the ImGui frame only
+  // (Ui::Pump, before DrawFrame). False = not rewritten (not such a texture, another size, a failed upload): free it and make a new one.
+  virtual bool UpdateTexture(ImTextureID id, const uint8_t* rgba, int w, int h) = 0;
   // The shown models and their textures (the scene's own GPU textures).
   virtual void ListModels(std::vector<ModelMeta>& out) = 0;
   virtual bool LookLit() = 0;

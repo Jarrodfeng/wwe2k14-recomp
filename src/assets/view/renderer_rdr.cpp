@@ -13,6 +13,7 @@
 #include "../../renderer_scene/front_end.h"
 #include "../../renderer_scene/shader_reload.h"  // S101 lane24
 #include "renderer.h"
+#include "viewer_switches.h"  // S115 GETENVARGS: --rdr-validation, --plant-no-textures, --plant-no-palette
 #include "loader_seam.h"   // S111 OLDCHAIN: ViewerGameFiles (the viewer's own --game files)
 #include "stb_image.h"     // (declarations only: pac.h's zlib; the implementation is the seam's)
 #include "../../renderer_scene/effect_table_build.h"   // S111 OLDCHAIN: the game's effect tables, published from those files
@@ -80,12 +81,12 @@ class RendererRdr final : public Renderer {
       return false;
     }
     rdr::RendererOptions o;
-    o.validation = std::getenv("WWE_RDR_VALIDATION") ? std::atoi(std::getenv("WWE_RDR_VALIDATION")) : 0;
+    o.validation = Switches().rdr_validation;   // S115 GETENVARGS: --rdr-validation N (viewer_switches.h)
     r_ = rdr::Renderer::Create(o, err);
     if (!r_) { err = "rdr backend: " + err; return false; }
     rdr_scene::FrontEndOptions fo;
-    if (const char* t = std::getenv("WWE_RDR_NO_TEXTURES")) fo.textures = std::atoi(t) == 0;  // the selftest's planted fault
-    if (const char* t = std::getenv("WWE_RDR_NO_PALETTE")) no_palette_ = std::atoi(t) != 0;    // S101 lane 13: the wrestler selftest's planted fault (bind pose)
+    if (Switches().plant_no_textures) fo.textures = false;   // the selftest's planted fault (--plant-no-textures)
+    no_palette_ = Switches().plant_no_palette;                // S101 lane 13: the wrestler selftest's planted fault, bind pose (--plant-no-palette)
     rdr_scene::ShaderReload::ConfigureFromEnvironment();  // S101 lane24: --shader_dir DIR (viewer_main sets WWE_SHADER_DIR); null in every normal run
     fe_ = std::make_unique<rdr_scene::FrontEnd>(*r_, fo);
     adapter_ = r_->device_name();

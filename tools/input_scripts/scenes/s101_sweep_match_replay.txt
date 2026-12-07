@@ -34,35 +34,30 @@ wait_frames 300
 log_state seq
 log_state menu
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_sweep_rep_300
 screenshot sc_sweep_rep_300
 mark 5 finish_300
 wait_frames 600
 log_state seq
 log_state menu
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_sweep_rep_900
 screenshot sc_sweep_rep_900
 mark 6 finish_900
 wait_frames 600
 log_state seq
 log_state menu
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_sweep_rep_1500
 screenshot sc_sweep_rep_1500
 mark 7 finish_1500
 wait_frames 1200
 log_state seq
 log_state menu
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_sweep_rep_2700
 screenshot sc_sweep_rep_2700
 mark 8 finish_2700
 wait_frames 1500
 log_state seq
 log_state menu
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_sweep_rep_4200
 screenshot sc_sweep_rep_4200
 log scene=end
 mark 9 end

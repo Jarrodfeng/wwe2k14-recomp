@@ -16,6 +16,7 @@
 
 #include "asset_model.h"
 #include "pac.h"
+#include "../diag_log.h"   // S115 DIAGLOG
 
 namespace assets {
 
@@ -179,7 +180,7 @@ class TexSet {
     }
     if (!why.empty()) m.warnings.push_back("texture '" + name + "': " + why);
     if (borrowed_.count(key))   // S103 WMB: one line per model that uses a borrowed texture
-      std::fprintf(stderr, "[asset] %s: '%s' borrowed from another arena's directory 400 (not in its own dirs; the game binds nothing)\n", m.label.c_str(), name.c_str());
+      wwe2k14::diag::Print("[asset] %s: '%s' borrowed from another arena's directory 400 (not in its own dirs; the game binds nothing)", m.label.c_str(), name.c_str());
     t.name = e.name;
     t.game_levels = e.levels;   // S111 MIPLEVELS: the count of the directory the name was found in (S111 ARENALEVELS: of its record)
     t.borrowed = borrowed_.count(key) != 0;   // S112 R100POOLS: a reader that follows the game's own-list lookup (the entrance pool sprite) skips it

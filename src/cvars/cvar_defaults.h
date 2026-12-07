@@ -8,7 +8,7 @@
 
 // Session 100 (Jarrod 2026-11-11 07:2x: "we're probably due a new phone build anyway it's not seen the new owners renderer"): phone builds
 // of this branch start in owner mode, PC builds do not (yet). Not a player default: an Android release decides it again. (wwe2k14_rdr_owner)
-// The case ring's byte cap in MB (wwe2k14_case_mb): 192 on phones. (src\case\case_hook.h; defined in cvars_hand.cpp)
+// The case ring's byte cap in MB (wwe2k14_case_mb): 192 on phones. (declared in src\bookmark.h; defined in cvars_hand.cpp)
 // S105 ADEV: Android has no settings file (the phone launcher passes its choices as flags), so the default is off there even in a release
 // (a release APK is !IsDevBuild(); an args.txt run would otherwise read a file that does not exist). (wwe2k14_use_launcher_settings)
 #if defined(__ANDROID__)

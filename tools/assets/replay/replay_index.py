@@ -39,57 +39,9 @@ EYE_PS = 'BBB2E028DCF36E8D'
 # ------------------------------------------------------------------------------------------------ material classes
 
 def material_table():
-    """Guest PS hash -> (class, name), from our own src\\scene_swap.h (one table, ours)."""
-    path = os.path.join(REPO, 'src', 'scene_swap.h')
-    text = open(path, encoding='utf-8', errors='replace').read()
-    out = {}
-    named = {
-        'kWrestlerBodyMatch': ('wrestler gear', 'body / gear material (match)'),
-        'kWrestlerBodyEntrance': ('wrestler gear', 'body / gear material (entrance)'),
-        'kWrestlerSkinMatch': ('wrestler skin', 'skin (match)'),
-        'kWrestlerSkinEntrance': ('wrestler skin', 'skin (entrance)'),
-        'kWrestlerHeadMatch': ('wrestler skin head', 'head skin (match)'),
-        'kWrestlerHeadEntrance': ('wrestler skin head', 'head skin (entrance)'),
-        'kWrestlerHair': ('wrestler hair', 'hair / anisotropic'),
-        'kWrestlerSkinDecal': ('wrestler skin', 'skin decal (match)'),
-        'kWrestlerSkinDecalEntrance': ('wrestler skin', 'skin decal (entrance)'),
-        'kWrestlerSkinPlain': ('wrestler skin', 'skin plain (match)'),
-        'kWrestlerSkinPlainEntrance': ('wrestler skin', 'skin plain (entrance)'),
-        'kCrowdMatch': ('crowd', 'crowd (match)'),
-        'kCrowdEntrance': ('crowd', 'crowd (entrance)'),
-    }
-    for m in re.finditer(r'inline constexpr uint64_t (k\w+) = 0x([0-9A-Fa-f]{16})ull;', text):
-        if m.group(1) in named:
-            out[m.group(2).upper()] = named[m.group(1)]
-    for m in re.finditer(r'\{0x([0-9A-Fa-f]{16})ull,\s*(\w+)_spv,[^{}]*?"([^"]+)"\}', text, re.S):
-        h, sym, name = m.group(1).upper(), m.group(2), m.group(3)
-        if h in out:
-            continue
-        low = name.lower()
-        if sym.startswith('wrestler_reflect'):
-            cls = 'wrestler eyes / reflect'
-        elif sym.startswith('wrestler_trans'):
-            cls = 'wrestler trans (hair / lids)'
-        elif sym.startswith('wrestler_skin'):
-            cls = 'wrestler skin'
-        elif sym.startswith('arena') or 'yprop' in low or 'ybg' in low:
-            cls = 'arena / stage' + (' lightmap' if 'lit' in low else '')
-        elif 'crowd' in low or 'audience' in low:
-            cls = 'crowd'
-        elif 'movie' in low or 'titantron' in low:
-            cls = 'screen / movie'
-        elif 'sprite' in low:
-            cls = 'sprite / overlay'
-        elif any(k in low for k in ('bloom', 'depth of field', 'glare')):
-            cls = 'post'
-        elif any(k in low for k in ('shadow', 'rim light', 'prelight', 'lighting cubes', 'sweat', 'liquid')):
-            cls = 'lighting build (shadow / rim / cubes)'
-        elif any(k in low for k in ('blur', 'downscale')):
-            cls = 'blur / downscale'
-        else:
-            cls = 'other'
-        out[h] = (cls, name)
-    return out
+    """Guest PS hash -> (class, name), from swap_shaders.json `material` (S115 DEADSWAP: the frozen table of the deleted src\\scene_swap.h)."""
+    rows = json.load(open(os.path.join(HERE, 'swap_shaders.json'), encoding='utf-8'))['material']
+    return {h: tuple(v) for h, v in rows.items()}
 
 
 # ------------------------------------------------------------------------------------------------ probe

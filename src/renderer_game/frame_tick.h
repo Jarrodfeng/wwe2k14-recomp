@@ -211,7 +211,8 @@ inline void StreamFreePresentCore(uint64_t guest_frame, uint32_t present_interva
 // ---- the game part: guest memory reads (the hooks in half2_hooks.h call these) -------------------------------------------------------------------
 #include <rex/logging.h>
 #include <rex/system/xmemory.h>   // PhysicalHostOffset
-#include "../frame_stats.h"       // wwe2k14::g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 
 namespace wwe2k14::frame_tick {
 

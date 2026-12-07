@@ -36,7 +36,8 @@
 #include "platform/compat.h"  // <windows.h> on Windows (Session 63)
 #endif
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "flight_recorder.h"  // NtReadFile events for --wwe2k14_flight_recorder (Session 8 task 11)
 #include "host_write.h"       // Session 100 strip-360 E2 / E3: file reads reported to the new renderer's reader
 #include "load_watch.h"       // S105 A6W: the loader watch counters
@@ -282,5 +283,4 @@ inline uint32_t NtReadFileScatterOverride(uint32_t file_handle, uint32_t event_h
 
 }  // namespace wwe2k14
 
-REX_HOOK(__imp__NtReadFile, wwe2k14::NtReadFileTraceOverride)
-REX_HOOK(__imp__NtReadFileScatter, wwe2k14::NtReadFileScatterOverride)
+// hooks: file_trace.hooks.cpp

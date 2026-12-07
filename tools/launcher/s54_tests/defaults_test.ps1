@@ -7,6 +7,9 @@ $R = Join-Path (Resolve-Path "$PSScriptRoot\..\..\..").Path 'out\s54'
 New-Item -ItemType Directory -Force "$R\localdata" | Out-Null
 function Run($name, $json, $extra) {
     $set = "$R\def_$name.json"
+    # S115 SLOTPC review: a test save folder in the test settings file (the launcher moves a save it finds into a save slot; the file
+    # still names it rather than --user-data, which would stop the launcher saving the settings file this test reads back)
+    $json = $json -replace '^\{', ('{ "user_data_dir": ' + (ConvertTo-Json "$R\userdata") + ',')
     $json | Set-Content -Encoding utf8NoBOM $set
     $log = "$R\launcher_def_$name.log"
     Remove-Item $log -ErrorAction SilentlyContinue

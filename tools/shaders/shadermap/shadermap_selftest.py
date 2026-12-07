@@ -75,7 +75,7 @@ def sheet_fixture(tmp, words):
     open(os.path.join(ldir, '1234567890ABCDEF.txt'), 'w').write('/*    0.0 */       exec\n/*    2   */          mul r1.xyz_, r1.xyzz, c184.zzzz\n')
     f = game(i=0, dwords=len(words), bool=[], loop=[], vfetch_bitmap=[], float_count=3, interp_written=0, special_exports=0, memexport=0, cf_pairs=2, labels=0)
     ctx = {'shaders': {key: {'ctab': [('g_f4Foo', 'float4', 184, 1)], 'lits': [], 'pacs': {'_startup'}, 'effects': {'yFoo'}, 'code': b''.join(struct.pack('>I', w) for w in words)}},
-           'facts': {key: f}, 'bind': {}, 'ours': {}, 'setters': {}, 'diff': {}, 'pages': {}, 'listing_dir': ldir, 'swap': {}, 'picked': {key: True}}
+           'facts': {key: f}, 'bind': {}, 'ours': {}, 'setters': {}, 'diff': {}, 'pages': {}, 'listing_dir': ldir, 'picked': {key: True}}
     return ss.make_sheet(1, {'effect': 'yFoo', 'g': 1, 'members': [key]}, ctx)
 
 

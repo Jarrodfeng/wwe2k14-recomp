@@ -2,6 +2,8 @@
 //   sign_pictures_unit GAME_ROOT      exit 0 = pass. Reads only; prints the counts and the decoded memory.
 // Checks (docs\agents\s103\CS.md section 2, scanned 2026-11-19): 525 pictures, every one 64x64 DXT1 with 2048 mip-0 bytes, keys unique and below 65000, the 16 generic keys 60001, 60011 ... 60151 present,
 // a second call returns the same set from the once-per-boot cache, and Load(arena) carries the same sign set beside the arena's own pictures (keys 40000-42999 only).
+// check-args: {game}
+// check-needs: {game}\pac\audience.pac
 #include <cstdio>
 #include <cstdlib>
 #include <set>

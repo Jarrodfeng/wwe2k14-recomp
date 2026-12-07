@@ -84,6 +84,7 @@ struct Params {
   float gap = 12;                  // units, between tiles and above the wide button
   float min_fit = 120;             // units: a height-limited tile never goes below this (the page scrolls instead)
   float wide_h = 84;               // units: the wide button's height
+  int wides = 1;                   // S115 TELAUNCH: wide buttons stacked under the tiles, one gap apart (PC: ARENA VIEWER, TRON EDITOR)
 };
 
 struct Rect {
@@ -95,8 +96,16 @@ struct Grid {
   float side = 0, gap = 0;
   float x0 = 0;      // the grid's left edge (centred in the width)
   float width = 0;   // cols * side + (cols - 1) * gap
-  float height = 0;  // tiles + gap + wide button
-  Rect wide;         // the wide button under the tiles, as wide as the grid
+  float height = 0;  // tiles + gap + the wide buttons
+  Rect wide;         // the (first) wide button under the tiles, as wide as the grid
+  int wides = 1;     // how many wide buttons (Params::wides, at least 1)
+
+  // Wide button i (0 = `wide`): each directly under the one before, one gap apart, the same size.
+  Rect Wide(int i) const {
+    Rect r = wide;
+    r.y += float(i) * (wide.h + gap);
+    return r;
+  }
 
   // Tile i: row-major; a last row with fewer tiles is centred under the full rows.
   Rect Tile(int i) const {
@@ -127,9 +136,11 @@ inline Grid Layout(const Params& p) {
   g.rows = g.count > 0 ? (g.count + g.cols - 1) / g.cols : 0;
   g.gap = p.gap * u;
   const float wide_h = p.wide_h * u;
+  g.wides = std::max(p.wides, 1);
+  const float wides_h = float(g.wides) * wide_h + float(g.wides - 1) * g.gap;  // (one wide button: wide_h, as before)
   float side = std::max(0.f, (p.width - float(g.cols - 1) * g.gap) / float(g.cols));
   if (p.height > 0 && g.rows > 0) {  // the whole home in the room down (the PC window), never below min_fit
-    const float fit = (p.height - wide_h - float(g.rows) * g.gap) / float(g.rows);
+    const float fit = (p.height - wides_h - float(g.rows) * g.gap) / float(g.rows);
     side = std::min(side, std::max(fit, p.min_fit * u));
   }
   g.side = std::floor(side);
@@ -138,7 +149,7 @@ inline Grid Layout(const Params& p) {
   const float tiles_h = g.rows > 0 ? float(g.rows) * g.side + float(g.rows - 1) * g.gap : 0.f;
   g.wide.x = g.x0, g.wide.w = g.width, g.wide.h = wide_h;
   g.wide.y = tiles_h + (g.rows > 0 ? g.gap : 0.f);
-  g.height = g.wide.y + wide_h;
+  g.height = g.wide.y + wides_h;
   return g;
 }
 

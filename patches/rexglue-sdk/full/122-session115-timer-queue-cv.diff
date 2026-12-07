@@ -1,0 +1,413 @@
+# ReXGlue SDK changes for WWE 2K14 (session115-timer-queue-cv): 4a38dcd204a5..9e981c6ed93e on wwe2k14-local
+# Apply in order on upstream rexglue/rexglue-sdk f5337cd (git apply). Commits (first parent):
+#  9e981c6e S115 SDKTIMERQ: the timer queue sleeps on a condition variable off Windows (timer_queue_sleep)
+
+diff --git a/src/core/timer_queue.cpp b/src/core/timer_queue.cpp
+index 832a77c491a93e101ed9e9518b7db10cbb40fcd3..95e09e9b3c99c31890fcc8becbb65e1c9d761911 100644
+--- a/src/core/timer_queue.cpp
++++ b/src/core/timer_queue.cpp
+@@ -23,6 +23,8 @@
+ #include <rex/thread.h>
+ #include <rex/thread/timer_queue.h>
+ 
++#include "timer_queue_wake.h"
++
+ #if REX_PLATFORM_WIN32
+ #ifndef WIN32_LEAN_AND_MEAN
+ #define WIN32_LEAN_AND_MEAN
+@@ -44,10 +46,13 @@
+ // a high-resolution waitable timer until the next item is due, or on an event until a new one is
+ // queued. Same due times and callbacks. Defined before timer_queue_ below (same file: constructed
+ // first) and read every loop iteration, so it can be flipped at any time.
++// Session 115 (SDKTIMERQ, docs\research\s115\SDKTIMERQ.md): off Windows (Android: the tick and every
++// guest timer) the thread sleeps on a condition variable instead (timer_queue_wake.h); it spun there,
++// about 1,000 sleeps and 19,000 yields a second that kept a phone's core out of deep idle.
+ REXCVAR_DEFINE_BOOL(timer_queue_sleep, false, "Kernel",
+-                    "wwe2k14 (Session 41): the timer queue's dispatch thread sleeps until its next "
+-                    "timer is due or a new one is queued, instead of spin-waiting (Windows 10 1803+; "
+-                    "otherwise it keeps spinning)");
++                    "wwe2k14 (Session 41, 115): the timer queue's dispatch thread sleeps until its next "
++                    "timer is due or a new one is queued, instead of spin-waiting (Windows 10 1803+: a "
++                    "high-resolution waitable timer, else it keeps spinning; elsewhere: a condition variable)");
+ 
+ namespace dp = disruptorplus;
+ 
+@@ -111,6 +116,11 @@ class TimerQueue {
+         if (REXCVAR_GET(timer_queue_sleep) && SleepAvailable()) {
+           available = SleepUntilWork(next_sequence);
+         } else
++#else
++        // wwe2k14 (Session 115, SDKTIMERQ): the condition-variable twin (SleepUntilWork below).
++        if (REXCVAR_GET(timer_queue_sleep)) {
++          available = SleepUntilWork(next_sequence);
++        } else
+ #endif
+         {
+           available = claim_strategy_.wait_until_published(
+@@ -186,6 +196,10 @@ class TimerQueue {
+     if (wake_event_) {
+       SetEvent(wake_event_);
+     }
++#else
++    // wwe2k14 (Session 115, SDKTIMERQ): wake a sleeping dispatch thread, after the publish (guest
++    // timers are queued here too off Windows; an uncontended lock + notify when nobody sleeps).
++    wake_.Kick();
+ #endif
+ 
+     return wait_item_weak;
+@@ -239,6 +253,22 @@ class TimerQueue {
+   // Before dispatch_thread_ (members are initialised in declaration order).
+   HANDLE sleep_timer_ = CreateSleepTimer();
+   HANDLE wake_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++#else
++  // wwe2k14 (Session 115, SDKTIMERQ): the sleeping wait everywhere else. Sleeps until the front item
++  // is due or a new item is published (with no deadline if none is waiting), then returns what
++  // claim_strategy_.wait_until_published returns: the last published sequence, next_sequence - 1 if
++  // nothing new. A due time already past returns at once.
++  dp::sequence_t SleepUntilWork(dp::sequence_t next_sequence) {
++    const auto has_new = [&] {
++      return claim_strategy_.last_published_after(next_sequence - 1) != next_sequence - 1;
++    };
++    wake_.WaitUntil(wait_queue_.empty() ? clock::time_point::max() : wait_queue_.front()->due_,
++                    has_new);
++    return claim_strategy_.last_published_after(next_sequence - 1);
++  }
++
++  // Before dispatch_thread_: constructed before the thread starts, destroyed after it joins.
++  detail::TimerQueueWake wake_;
+ #endif
+ 
+   // This ring buffer will be used to introduce timers queued by the public API
+diff --git a/src/core/timer_queue_wake.h b/src/core/timer_queue_wake.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e140a4fdb5cff758711757d341a749c5c3a29b48
+--- /dev/null
++++ b/src/core/timer_queue_wake.h
+@@ -0,0 +1,143 @@
++/**
++ * @file        src/core/timer_queue_wake.h
++ * @brief       wwe2k14 patch (Session 115, SDKTIMERQ): the timer queue's sleeping wait off Windows.
++ *
++ * The timer queue's dispatch thread (timer_queue.cpp, TimerQueue::TimerThreadMain) waited with disruptorplus's
++ * spin_wait_strategy on every platform but Windows: busy rounds, then yields with a 1 ms sleep every 20th round, until
++ * its next item was due (the kernel's KeTimeStampBundle tick every kernel_timestamp_tick_ms, guest timers). On a phone
++ * that is about 1,000 sleeps and 19,000 yields a second that keep a core out of deep idle. With timer_queue_sleep on,
++ * the thread now sleeps here: until the front item is due, or until a producer publishes a new item.
++ *
++ * The contract the dispatch loop relies on:
++ *  - WaitUntil never returns before `deadline` unless has_work() is true: it re-waits on a spurious wake and reports a
++ *    timeout only once `clock` has reached the deadline. (The loop re-checks every item's due time against
++ *    clock::now() anyway, so an early return could not fire a timer early.)
++ *  - A publish is never lost: the producer publishes first, then calls Kick(), which takes the mutex before it
++ *    notifies. The waiter evaluates has_work() under the same mutex, so a publish either happens before that check
++ *    (the check sees it) or the notify finds the waiter asleep (it wakes and checks again).
++ *  - deadline == clock::time_point::max() waits with no deadline (an empty queue): passing max() to wait_until can
++ *    overflow inside the library's clock conversion and return at once, which would turn the sleep back into a spin.
++ *
++ * Android: a pthread condition variable whose clock is CLOCK_MONOTONIC (pthread_condattr_setclock, API 21+), not
++ * std::condition_variable. The NDK's libc++ (`__config`) defines _LIBCPP_HAS_COND_CLOCKWAIT only for __ANDROID_API__
++ * >= 30 (pthread_cond_clockwait is API 30); the app builds for API 28, where std::condition_variable::wait_until on a
++ * steady_clock time point becomes a wait_for, i.e. a pthread_cond_timedwait on a system_clock (CLOCK_REALTIME)
++ * deadline: a backward wall-clock step during the wait would lengthen it by the step. The timed wait here is
++ * re-derived from the time left on `clock` each round, so it assumes nothing about steady_clock's epoch.
++ * Everywhere else (Windows, where only the unit test uses it; desktop POSIX): std::mutex + std::condition_variable.
++ */
++
++#pragma once
++
++#include <chrono>
++
++#if defined(__ANDROID__)
++#include <cerrno>
++#include <cstdint>
++#include <pthread.h>
++#include <time.h>
++#else
++#include <condition_variable>
++#include <mutex>
++#endif
++
++namespace rex::thread::detail {
++
++#if defined(__ANDROID__)
++
++class TimerQueueWake {
++ public:
++  using clock = std::chrono::steady_clock;
++
++  TimerQueueWake() {
++    pthread_condattr_t attr;
++    pthread_condattr_init(&attr);
++    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
++    pthread_cond_init(&cv_, &attr);
++    pthread_condattr_destroy(&attr);
++  }
++  ~TimerQueueWake() {
++    pthread_cond_destroy(&cv_);
++    pthread_mutex_destroy(&mutex_);
++  }
++  TimerQueueWake(const TimerQueueWake&) = delete;
++  TimerQueueWake& operator=(const TimerQueueWake&) = delete;
++
++  // Producers: call after the item is published.
++  void Kick() {
++    pthread_mutex_lock(&mutex_);
++    pthread_mutex_unlock(&mutex_);
++    pthread_cond_signal(&cv_);
++  }
++
++  // The consumer: returns when has_work() is true (returns true) or clock::now() >= deadline (returns has_work()).
++  template <typename Pred>
++  bool WaitUntil(clock::time_point deadline, Pred has_work) {
++    Locked lock(&mutex_);
++    if (deadline == clock::time_point::max()) {
++      while (!has_work()) {
++        pthread_cond_wait(&cv_, &mutex_);
++      }
++      return true;
++    }
++    for (;;) {
++      if (has_work()) {
++        return true;
++      }
++      const auto left = deadline - clock::now();
++      if (left <= clock::duration::zero()) {
++        return false;
++      }
++      // The CLOCK_MONOTONIC deadline for the time left, rounded up (so a timeout is never early on `clock`).
++      const int64_t left_ns = std::chrono::ceil<std::chrono::nanoseconds>(left).count();
++      timespec at;
++      clock_gettime(CLOCK_MONOTONIC, &at);
++      int64_t nsec = static_cast<int64_t>(at.tv_nsec) + left_ns % 1000000000;
++      at.tv_sec += static_cast<time_t>(left_ns / 1000000000 + nsec / 1000000000);
++      at.tv_nsec = static_cast<long>(nsec % 1000000000);
++      pthread_cond_timedwait(&cv_, &mutex_, &at);  // a timeout, a kick or a spurious wake: the loop decides
++    }
++  }
++
++ private:
++  struct Locked {
++    explicit Locked(pthread_mutex_t* m) : m_(m) { pthread_mutex_lock(m_); }
++    ~Locked() { pthread_mutex_unlock(m_); }
++    pthread_mutex_t* m_;
++  };
++
++  pthread_mutex_t mutex_ = PTHREAD_MUTEX_INITIALIZER;
++  pthread_cond_t cv_;
++};
++
++#else
++
++class TimerQueueWake {
++ public:
++  using clock = std::chrono::steady_clock;
++
++  // Producers: call after the item is published.
++  void Kick() {
++    { std::lock_guard<std::mutex> lock(mutex_); }
++    cv_.notify_one();
++  }
++
++  // The consumer: returns when has_work() is true (returns true) or clock::now() >= deadline (returns has_work()).
++  template <typename Pred>
++  bool WaitUntil(clock::time_point deadline, Pred has_work) {
++    std::unique_lock<std::mutex> lock(mutex_);
++    if (deadline == clock::time_point::max()) {
++      cv_.wait(lock, has_work);
++      return true;
++    }
++    return cv_.wait_until(lock, deadline, has_work);
++  }
++
++ private:
++  std::mutex mutex_;
++  std::condition_variable cv_;
++};
++
++#endif
++
++}  // namespace rex::thread::detail
+diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
+index c1d73ea79df0543743b950a45163a3f4548a64e8..253a6e0e456120e47ad589c009a5e19a1d1c2b74 100644
+--- a/tests/unit/CMakeLists.txt
++++ b/tests/unit/CMakeLists.txt
+@@ -10,6 +10,7 @@ add_executable(unit_tests
+     core/hash_test.cpp
+     core/stream_test.cpp
+     core/chrono_test.cpp
++    core/timer_queue_wake_test.cpp
+     ppc/import_function_test.cpp
+     ppc/stack_test.cpp
+     system/guest_path_test.cpp
+diff --git a/tests/unit/core/timer_queue_wake_test.cpp b/tests/unit/core/timer_queue_wake_test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a5fe5622d8e1ad852a494e52ac3abe6c7dc2aff
+--- /dev/null
++++ b/tests/unit/core/timer_queue_wake_test.cpp
+@@ -0,0 +1,166 @@
++/**
++ * @file        tests/unit/core/timer_queue_wake_test.cpp
++ * @brief       wwe2k14 (Session 115, SDKTIMERQ): the timer queue's sleeping wait off Windows (TimerQueueWake, run
++ *              here on any host), and the due-time contract of QueueTimerOnce / QueueTimerRecurring that every wait
++ *              path keeps (on a Windows host the queue runs its waitable-timer path, elsewhere the TimerQueueWake one).
++ */
++
++#include <atomic>
++#include <chrono>
++#include <mutex>
++#include <thread>
++#include <vector>
++
++#include <catch2/catch_test_macros.hpp>
++
++#include <rex/cvar.h>
++#include <rex/thread/timer_queue.h>
++
++#include "core/timer_queue_wake.h"
++
++using namespace std::chrono_literals;
++using rex::thread::detail::TimerQueueWake;
++using Clock = TimerQueueWake::clock;
++
++TEST_CASE("TimerQueueWake: a kick from another thread ends a wait with no deadline", "[timer_queue]") {
++  TimerQueueWake wake;
++  std::atomic<bool> published{false};
++  std::atomic<bool> returned{false};
++  std::thread waiter([&] {
++    wake.WaitUntil(Clock::time_point::max(), [&] { return published.load(); });
++    returned = true;
++  });
++  std::this_thread::sleep_for(20ms);
++  REQUIRE_FALSE(returned.load());  // still asleep: max() did not turn into an immediate return
++  published = true;
++  wake.Kick();
++  waiter.join();
++  REQUIRE(returned.load());
++}
++
++TEST_CASE("TimerQueueWake: a publish while it sleeps toward a deadline wakes it at once", "[timer_queue]") {
++  TimerQueueWake wake;
++  std::atomic<bool> published{false};
++  const auto deadline = Clock::now() + 5s;
++  bool result = false;
++  Clock::time_point woke;
++  std::thread waiter([&] {
++    result = wake.WaitUntil(deadline, [&] { return published.load(); });
++    woke = Clock::now();
++  });
++  std::this_thread::sleep_for(20ms);
++  published = true;
++  wake.Kick();
++  waiter.join();
++  REQUIRE(result);
++  REQUIRE(woke < deadline - 4s);  // woke on the kick, not at the deadline
++}
++
++TEST_CASE("TimerQueueWake: a deadline in the past returns at once", "[timer_queue]") {
++  TimerQueueWake wake;
++  const auto before = Clock::now();
++  REQUIRE_FALSE(wake.WaitUntil(before - 1ms, [] { return false; }));
++  REQUIRE(Clock::now() - before < 1s);
++}
++
++TEST_CASE("TimerQueueWake: never returns before its deadline without work", "[timer_queue]") {
++  TimerQueueWake wake;
++  for (int i = 0; i < 20; ++i) {
++    const auto deadline = Clock::now() + 3ms;
++    REQUIRE_FALSE(wake.WaitUntil(deadline, [] { return false; }));
++    REQUIRE(Clock::now() >= deadline);
++  }
++}
++
++TEST_CASE("TimerQueueWake: a publish before the wait is not lost", "[timer_queue]") {
++  TimerQueueWake wake;
++  std::atomic<bool> published{true};
++  wake.Kick();  // nobody waiting yet
++  REQUIRE(wake.WaitUntil(Clock::time_point::max(), [&] { return published.load(); }));
++}
++
++TEST_CASE("TimerQueueWake: many publishes from other threads, none lost", "[timer_queue]") {
++  // A lost wake-up with no deadline hangs here (ctest's TIMEOUT 60 then fails the test).
++  TimerQueueWake wake;
++  constexpr int kPerProducer = 2000;
++  constexpr int kProducers = 3;
++  std::atomic<int> published{0};
++  std::vector<std::thread> producers;
++  for (int p = 0; p < kProducers; ++p) {
++    producers.emplace_back([&] {
++      for (int i = 0; i < kPerProducer; ++i) {
++        published.fetch_add(1);
++        wake.Kick();
++        if ((i & 63) == 0) std::this_thread::yield();
++      }
++    });
++  }
++  int seen = 0;
++  while (seen < kPerProducer * kProducers) {
++    wake.WaitUntil(Clock::time_point::max(), [&] { return published.load() != seen; });
++    seen = published.load();
++  }
++  for (auto& t : producers) t.join();
++  REQUIRE(seen == kPerProducer * kProducers);
++}
++
++TEST_CASE("timer queue: one-shot timers from several threads fire in due order, never early", "[timer_queue]") {
++  rex::cvar::SetFlagByName("timer_queue_sleep", "true");
++  struct Fired {
++    Clock::time_point due;
++    Clock::time_point at;
++  };
++  constexpr int kCount = 64;
++  std::mutex m;
++  std::vector<Fired> fired;
++  std::vector<Clock::time_point> dues(kCount);
++  const auto base = Clock::now() + 100ms;
++  for (int i = 0; i < kCount; ++i) {
++    dues[i] = base + std::chrono::milliseconds((i * 37) % 97);  // distinct, queued out of order
++  }
++  dues[0] = Clock::now() - 50ms;  // a due time in the past fires at once (QueueTimer clamps it to its queue time)
++  std::vector<std::thread> producers;
++  for (int t = 0; t < 4; ++t) {
++    producers.emplace_back([&, t] {
++      for (int i = t; i < kCount; i += 4) {
++        rex::thread::QueueTimerOnce(
++            [&, i](void*) {
++              std::lock_guard<std::mutex> lock(m);
++              fired.push_back({dues[i], Clock::now()});
++            },
++            nullptr, dues[i]);
++      }
++    });
++  }
++  for (auto& t : producers) t.join();
++  const auto give_up = Clock::now() + 5s;
++  for (;;) {
++    {
++      std::lock_guard<std::mutex> lock(m);
++      if (fired.size() == kCount) break;
++    }
++    REQUIRE(Clock::now() < give_up);
++    std::this_thread::sleep_for(5ms);
++  }
++  std::lock_guard<std::mutex> lock(m);
++  for (size_t k = 0; k < fired.size(); ++k) {
++    REQUIRE(fired[k].at >= fired[k].due);
++    if (fired[k].due >= base) {
++      REQUIRE(fired[k].at - fired[k].due < 50ms);  // late only by the OS's wake latency
++    }
++    if (k) REQUIRE(fired[k - 1].due <= fired[k].due);
++  }
++}
++
++TEST_CASE("timer queue: a 4 ms recurring timer fires on its period", "[timer_queue]") {
++  rex::cvar::SetFlagByName("timer_queue_sleep", "true");
++  std::atomic<int> count{0};
++  const auto start = Clock::now();
++  auto item = rex::thread::QueueTimerRecurring([&](void*) { ++count; }, nullptr, start, 4ms);
++  std::this_thread::sleep_for(1s);
++  if (auto p = item.lock()) p->Disarm();  // no callback runs after Disarm returns
++  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
++  const int n = count.load();
++  REQUIRE(n <= ms / 4 + 1);         // never ahead of its due times
++  REQUIRE(n >= (ms / 4) * 8 / 10);  // and not starved
++}

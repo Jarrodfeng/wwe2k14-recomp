@@ -3,7 +3,7 @@
 //
 // One decision per guest frame (scene_frame::Decide, on the frame clock below); every scene hook asks Ours(hook) and gets the same answer for the
 // whole frame on every thread. A hook never decides on its own (scene_frame::DecideNow is not called here: it is the board's job, node_switch.h
-// Board::Once). Mode 0 / 1 never skip: Ours() returns false after one relaxed load.
+// Board::Once). A frame the decision gives the game (GameWalks): Ours() is false and the hook calls the original.
 //
 // THE FRAME CLOCK (SCENE_SKIPS.md section 2, [C]; FRAME_CONTRACT.md 3 "decision clock", S103 CLK2): the clock is the HOOK clock, wwe2k14::g_guest_frame as the walks read it (frame_stats.h: published by
 // FrameStats::OnSwap on the swap thread while the update thread is parked). A model-class hook asks decision g; a walk-time hook (kWalkTime: ring, ring2, plane) asks g - 1 = scene_frame::HookFrameOf(g).
@@ -125,9 +125,8 @@ inline bool StepLog(State& st, uint64_t now, int64_t seq, std::string& line) {
 inline State g_state;
 }  // namespace walk_log
 
-// The one test every scene hook makes first. Free (one relaxed load) when the mode is not Ours.
+// The one test every scene hook makes first.
 inline bool Ours(Hook h) {
-  if (scene_frame::CurrentMode() != scene_frame::Mode::Ours) return false;
   const uint64_t g = Frame();
   const uint64_t frame = kWalkTime[int(h)] ? scene_frame::HookFrameOf(g) : g;   // S103 CLK2: the decision this hook's draws belong to (per-hook phase above); it never reads the latch
   if (t_answer.frame != frame) t_answer = ThreadAnswer{frame, scene_frame::Ours(frame), 0u, scene_frame::OnSwapThread()};
@@ -136,41 +135,20 @@ inline bool Ours(Hook h) {
   if (!(t_answer.seen & bit)) {   // first ask of this hook on this thread for this frame: the thread census (asks counted per frame) and the stream slot
     t_answer.seen |= bit;
     (t_answer.swap ? g_counts.clock_swap : g_counts.clock_other)[int(h)].fetch_add(1, std::memory_order_relaxed);
-#if WWE2K14_STREAM()   // S103 OFFT: the stream census (a CAS on the hook's hot path) exists only where the stream does
-    scene_frame::NoteHook(frame, int(h), t_answer.ours);
-#else
     if (IsWalkHook(h)) {   // S103 WB: the scene-walk bit, at ASK time (an OURS-skipped walk counts), on the stamp this ask just read or made (the stamp's frame is `frame`: the hook's own phase)
       rdr_own::g_board.OrPad(rdr_own::Pass::Scene3D, frame, scene_kind::kWalkBit);
       walk_log::Note(frame, h);
     }
-#endif
   }
   return t_answer.ours;
 }
 // A hook that asked Ours() but then ran the original (its own early-out: the walk would have done nothing): the call counts as walked, not skipped.
 inline void NotSkipped(Hook h) {
-#if WWE2K14_STREAM()
-  scene_frame::UnnoteSkip(t_answer.frame, int(h));
-#endif
   g_counts.ours[int(h)].fetch_sub(1, std::memory_order_relaxed);
   g_counts.walks[int(h)].fetch_add(1, std::memory_order_relaxed);
 }
 
 // The census line (logged every 600 frames by the post hook, mode Ours only): skipped calls and walked calls per hook, in Mode Ours only.
-#if WWE2K14_STREAM()   // S103 OFFT: the stream census line (and its 16-bit hook slot) leave with the stream
-static_assert(kHookCount <= scene_frame::kStreamHooks, "the stream slot holds 16 hook bits");
-// The per-hook stream census (logged beside [scene][frame]): per hook, skip+draw / skip-only (a HOLE) / walked-while-drawn (a DOUBLE).
-inline std::string StreamHookLine() {
-  std::string s = "[scene][stream_hooks] skip+draw/skip-only/walk+draw:";
-  char b[96];
-  for (int i = 0; i < kHookCount; ++i) {
-    std::snprintf(b, sizeof b, " %s %llu/%llu/%llu", HookName(Hook(i)), (unsigned long long)scene_frame::g_hook_skip_draw[i].load(std::memory_order_relaxed),
-                  (unsigned long long)scene_frame::g_hook_skip_only[i].load(std::memory_order_relaxed), (unsigned long long)scene_frame::g_hook_walk_draw[i].load(std::memory_order_relaxed));
-    s += b;
-  }
-  return s;
-}
-#endif  // WWE2K14_STREAM()
 inline std::string CensusLine() {
   std::string s = "[scene][skips]";
   char b[64];

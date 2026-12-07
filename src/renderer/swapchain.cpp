@@ -8,6 +8,7 @@
 #include "problem.h"
 #include "output_switches.h"  // S102 G2: g_out_blit_plant
 #include "breadcrumbs.h"  // S102 D1: rdr::DeviceLost
+#include "overlay.h"  // S115 DISPMODE: rdr::g_display_refresh_ns
 
 namespace rdr {
 
@@ -629,6 +630,7 @@ bool Swapchain::Build() {
     if (vkGetRefreshCycleDurationGOOGLE(dev, swapchain_, &refresh) == VK_SUCCESS) refresh_ns_ = refresh.refreshDuration;
     Log(RDR_LOG_DISPLAY_TIMING_FMT, double(refresh_ns_) / 1e6);
   }
+  g_display_refresh_ns.store(refresh_ns_, std::memory_order_relaxed);  // S115 DISPMODE: the panel's rate for src/android_frame_rate.h
   if (old) vkDestroySwapchainKHR(dev, old, nullptr);
   uint32_t count = 0;
   vkGetSwapchainImagesKHR(dev, swapchain_, &count, nullptr);
@@ -794,6 +796,7 @@ bool Swapchain::Present(uint32_t image_index, VkSemaphore finished, uint64_t des
         (refresh.refreshDuration * 100 < refresh_ns_ * 97 || refresh.refreshDuration * 97 > refresh_ns_ * 100)) {
       Log(RDR_LOG_DISPLAY_TIMING_NOW_FMT, double(refresh.refreshDuration) / 1e6, double(refresh_ns_) / 1e6);
       refresh_ns_ = refresh.refreshDuration;
+      g_display_refresh_ns.store(refresh_ns_, std::memory_order_relaxed);  // S115 DISPMODE
       stale_ = true;
     }
   }

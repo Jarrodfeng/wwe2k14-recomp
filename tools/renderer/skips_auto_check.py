@@ -5,7 +5,7 @@
 
 Capture: Check B (the Brock match, out\\s101\\thin\\case_brock\\capture, 341 frames; the main checkout's), arena chain (--thin arena --d3 arena), two passes as tools\\d3\\d3_check.py (pass 1 writes the offline ledger).
 fview's emulated hook runs DecideCall for every object call; skips_auto::Allows() is read there (d3_guest_core.h), and fview latches the schedule `D3_AUTO_SCHED` ("0:on,100:off,160:on") at each frame
-boundary exactly as frame_stats.h latches the controller's word. Arms:
+boundary exactly as frame_stats.cpp latches the controller's word. Arms:
   ours     the --arena-ours picture, the reference
   on       the shipped D3 (no schedule: Allows() is true): markers > 0, picture equal to ours
   alloff   schedule "0:off": 0 markers (every call recorded in full, SwitchOff), picture equal to ours

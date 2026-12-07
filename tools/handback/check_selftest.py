@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,6 +20,10 @@ FAILS = []
 ENV = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
 TMP = None
 _N = [0]
+# S115 TIPGREEN3: the rows whose OWN function says SKIP in a scratch repo (no gate: check_gates has none for them): tip (the repo is its own main checkout:
+# nothing to merge into, tools\handback\check_tip.py) and coverage (no note with a `## What I read` section, tools\handback\check_coverage.py). A docs-only run
+# SKIPs exactly the gated rows and these; a new row that SKIPs on its own fails the cases below until it is named here.
+OWN_SKIP = ('tip', 'coverage')
 
 
 def ok(cond, text):
@@ -148,6 +153,21 @@ def t_new_src():
     put(r, 'CMakeLists.txt', 'set(WWE2K14_SOURCES\n  src/a.cpp\n  src/b.cpp\n)\n')
     v, _ = run(r, base, 'new_src')
     ok(v['new_src'].verdict == 'PASS', 'new_src: the same unit named in CMakeLists.txt PASSES (%s)' % v['new_src'].reason)
+    # S115 LINTBLIND: a path in a CMake comment is not a list entry (TIPGREEN115: a comment in WWE2K14_SOURCES named src/assets/view/pick_own.cpp)
+    r, base = new_repo('nsc')
+    put(r, 'src/v/c.cpp', 'void C() {}\n')
+    put(r, 'CMakeLists.txt', 'set(WWE2K14_SOURCES\n  src/a.cpp\n  # the viewer\'s owner src/v/c.cpp (see build_viewer.ps1)\n)\n')
+    v, _ = run(r, base, 'new_src')
+    ok(v['new_src'].verdict == 'FAIL' and 'src/v/c.cpp' in v['new_src'].reason, 'new_src: a unit named only in a # comment of CMakeLists.txt FAILS (%s)' % v['new_src'].reason)
+    put(r, 'CMakeLists.txt', 'set(WWE2K14_SOURCES\n  src/a.cpp\n  # "a quoted # and src/a.cpp" in a comment\n  src/v/c.cpp\n)\n')
+    v, _ = run(r, base, 'new_src')
+    ok(v['new_src'].verdict == 'PASS', 'new_src: the same unit as a WWE2K14_SOURCES entry PASSES (%s)' % v['new_src'].reason)
+    r, base = new_repo('nss', files={'src/v/d.cpp': 'void D() {}\n', 'tools/v/build_v.ps1': "$units = @('d')\n",
+                                      'CMakeLists.txt': 'set(WWE2K14_SOURCES\n  src/a.cpp\n  #[[ src/v/d.cpp is the viewer\'s ]]\n)\n'})
+    put(r, 'src/v/e.cpp', 'void E() {}\n')
+    put(r, 'tools/v/build_v.ps1', "$units = @('d', 'e')\n")
+    v, _ = run(r, base, 'new_src')
+    ok(v['new_src'].verdict == 'PASS', 'new_src: a sibling named only in a CMake bracket comment is not a game unit: a viewer unit PASSES (%s)' % v['new_src'].reason)
 
 
 def t_log_readers():
@@ -185,8 +205,8 @@ def t_runs_all():
     gated = set(hb.check_gates.GATES)
     not_run = [row.name for row in hb.LINT_ROWS if row.name not in gated and v[row.name].verdict != 'FAIL']
     ok(not not_run, 'runs all: a docs-only diff still runs every ungated lint row (%d rows; not run: %s)' % (len(hb.LINT_ROWS) - len(gated), not_run or 'none'))
-    ok({n for n, x in v.items() if x.verdict == 'SKIP'} == gated and s['counts']['SKIP'] == len(gated),
-       'runs all: on a docs-only diff exactly the gated rows are SKIP (%s)' % sorted(n for n, x in v.items() if x.verdict == 'SKIP'))
+    ok({n for n, x in v.items() if x.verdict == 'SKIP'} == gated | set(OWN_SKIP) and s['counts']['SKIP'] == len(gated) + len(OWN_SKIP),
+       'runs all: on a docs-only diff exactly the gated rows and the rows that SKIP on their own (%s) are SKIP (%s)' % (', '.join(OWN_SKIP), sorted(n for n, x in v.items() if x.verdict == 'SKIP')))
     v, s = run(r, base, all_rows=True)
     ok(not [n for n in gated if n in SCRIPTS and v[n].verdict != 'FAIL'] and not [n for n in gated if n.startswith('cd_') and v[n].verdict == 'SKIP'],
        'runs all: all_rows runs the gated rows too')
@@ -198,10 +218,13 @@ def t_runs_all():
     j = handback_json(out)
     rows = j.get('rows', {})
     not_run = [row.name for row in hb.LINT_ROWS if row.name not in hb.check_gates.GATES and rows.get(row.name) != 'FAIL']
-    ok(rc == 1 and not not_run and j.get('counts', {}).get('SKIP') == len(hb.check_gates.GATES) and j.get('partial') is False,
-       'runs all (CLI): a `git mv` docs diff runs every ungated lint row, skips the gated ones, exit 1, not partial (exit %d; not run: %s; partial %r)' % (rc, not_run or 'none', j.get('partial')))
+    # S115 TIPGREEN3 review: the SKIP rows by NAME (a count would let a gated row's SKIP hide behind an OWN_SKIP row that ran)
+    skips = sorted(n for n, x in rows.items() if x == 'SKIP')
+    ok(rc == 1 and not not_run and set(skips) == set(hb.check_gates.GATES) | set(OWN_SKIP) and j.get('counts', {}).get('SKIP') == len(skips) and j.get('partial') is False,
+       'runs all (CLI): a `git mv` docs diff runs every ungated lint row, skips the gated ones, exit 1, not partial (exit %d; not run: %s; partial %r; SKIP %s)' % (rc, not_run or 'none', j.get('partial'), skips))
     rc, out = cli(r, base, '--all-rows')
-    ok(handback_json(out).get('counts', {}).get('SKIP') == 0, 'runs all (CLI): --all-rows runs the gated rows too')
+    skips = sorted(n for n, x in handback_json(out).get('rows', {}).items() if x == 'SKIP')
+    ok(skips == sorted(OWN_SKIP), 'runs all (CLI): --all-rows runs the gated rows too (SKIP only the rows that skip on their own: %s)' % skips)
     rc, out = cli(r, base, '--only', 'aniso')
     j = handback_json(out)
     ok(j.get('partial') is True and j.get('rows', {}).get('mask') == 'SKIP', 'runs all (CLI): an --only run says partial in its HANDBACK line (partial %r)' % j.get('partial'))
@@ -221,7 +244,7 @@ def t_gates():
                   'src/renderer_adapter/tail_release.h': 'inline int FlushIfPending() { return 0; }\n', 'src/frame_stats.h': '// game part only\n',
                   'src/half2_hooks.h': '// h\n#include "half2_hooks/present.inc"  // split: present\n', 'src/half2_hooks/present.inc': '// part\n',
                   'src/e.h': enum_h, 'src/plain.cpp': 'void P() {}\n',
-                  'src/renderer_adapter/reader/p.inc': '// p\n',
+                  'src/tail_release_hook/p.inc': '// p\n',
                   'tools/renderer/pseed_catalog.cpp': '#include "../../src/renderer/pipeline_store.h"\n', 'src/renderer/pipeline_store.h': '// store\n'}
 
     def verdicts(name, mutate):
@@ -241,7 +264,7 @@ def t_gates():
     v = verdicts('g_plain', lambda r: put(r, 'src/plain.cpp', 'void P() { int x = 1; }\n'))
     ok(ran(v, coarse) == coarse and skipped(v, ['frame_tick', 'kind_last']) == ['frame_tick', 'kind_last'],
        'gates: an edit of a src .cpp with no enum / kXxLast / boundary call runs the four whole-tree rows and SKIPs frame_tick and kind_last')
-    for rel in ('src/renderer_game/frame_tick.h', 'src/half2_hooks.h', 'src/renderer_adapter/reader/p.inc'):
+    for rel in ('src/renderer_game/frame_tick.h', 'src/half2_hooks.h', 'src/tail_release_hook/p.inc'):
         v = verdicts('g_ft', lambda r, rel=rel: put(r, rel, '// changed\n'))
         ok(ran(v, ['frame_tick']) == ['frame_tick'], 'gates: a change of %s RUNS frame_tick' % rel)
     v = verdicts('g_ft_call', lambda r: put(r, 'src/plain.cpp', 'void P() { rdr_scene::live::EndFrame(1, 2); }\n'))
@@ -325,8 +348,8 @@ def t_list_complete():
     r, base = new_repo('list_all')
     put(r, 'docs/a.md', '# a\nmore\n')
     v, _ = run(r, base)
-    bad = [n for n in listed if n not in v or v[n].verdict not in (('PASS', 'FAIL', 'BLOCKED', 'SKIP') if n in hb.check_gates.GATES else ('PASS', 'FAIL', 'BLOCKED'))]
-    ok(len(listed) == len(hb.ROWS) and not bad, 'list: all %d rows of --list have a verdict in a plain run (a gated row may be SKIP; bad: %s)' % (len(listed), bad or 'none'))
+    bad = [n for n in listed if n not in v or v[n].verdict not in (('PASS', 'FAIL', 'BLOCKED', 'SKIP') if n in hb.check_gates.GATES or n in OWN_SKIP else ('PASS', 'FAIL', 'BLOCKED'))]
+    ok(len(listed) == len(hb.ROWS) and not bad, 'list: all %d rows of --list have a verdict in a plain run (a gated row or an OWN_SKIP row may be SKIP; bad: %s)' % (len(listed), bad or 'none'))
 
 
 def t_verdicts():
@@ -391,12 +414,14 @@ def main():
                          ('runs_all', t_runs_all), ('gates', t_gates), ('cdfields', t_cdfields), ('list', t_list_complete), ('verdicts', t_verdicts), ('clean', t_clean), ('rename', t_rename_delete)):
             if only and only != name:
                 continue
+            t0 = time.time()
             try:
                 fn()
             except Exception as e:   # a case that crashes is a FAIL, never a skip
                 import traceback
                 traceback.print_exc()
                 ok(False, '%s: crashed: %s' % (name, e))
+            print('time  %s: %.1f s' % (name, time.time() - t0), flush=True)   # S115 TIPGREEN3: where the run's minutes go (each case runs check.py whole on scratch repos)
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     print('PASS: every case' if not FAILS else 'FAIL: %d case(s)' % len(FAILS))

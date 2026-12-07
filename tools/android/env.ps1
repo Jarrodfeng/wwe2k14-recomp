@@ -37,9 +37,9 @@ $AndroidOut = Join-Path $ProjectRoot "out\android"
 $AndroidDirs = [ordered]@{
     SdkBuild   = "$AndroidOut\sdk-build-arm64"
     SdkInstall = "$AndroidOut\sdk-install-arm64"
-    Game       = "$AndroidOut\game-arm64"
+    Game       = "$AndroidOut\game-arm64-off"   # S115 STREAMDEL: the one game build's tree (the stream-free player tree since S103 ANS; out\android\game-arm64 was the stream build's, nothing builds it now)
     Apk        = "$AndroidOut\apk"
-    Symbols    = "$AndroidOut\symbols"
+    Symbols    = "$AndroidOut\symbols-off"   # S115 STREAMDEL: the one game build's unstripped libraries (a -Release build: symbols-off-release, as before)
     Runs       = "$AndroidOut\runs"
 }
 

@@ -1,5 +1,6 @@
 // The scene front-end: scene record tables -> renderer frames. See front_end.h and docs\renderer\SCENE_FRONTEND.md.
 #include "front_end.h"
+#include "draw_place_rows.h"   // S115 HUBSPLIT2: draw_place::StampItems / TakeLateBodies (the header no longer includes it)
 #include "../renderer_host/wide_frame.h"   // S105 A2: Box / BoxOf (pure)
 #include "bone_tag_rows.h"   // S103 W2B: g_spring_census
 #include "splat_state.h"   // S108 BLD2: DepthWriteOf
@@ -14,7 +15,6 @@
 #include "model_group.h"  // S103 GSTP: GroupOfLabel (the fallback group of a model nobody named)
 #include "card_atlas_rule.h"  // S103 CB1
 #include "family_cull.h"  // S105 C3: the one cull rule for every model family
-#include "../keep_stream.h"  // S103 GT: WWE2K14_STREAM()
 
 #include <algorithm>
 #include <atomic>  // S103 E6
@@ -30,6 +30,7 @@
 #include <unordered_map>
 
 #include "../renderer/problem.h"
+#include "../renderer/rig_dump.h"   // S115 RIGTOOLS: draw labels and image names for the offline rigs (who.py, q lifetime)
 #include "../renderer/shaders/spv/fx_registry.h"
 #include "fx_tables.h"
 #include "yuv_rgba.h"   // S112 MOVIEYUV: rf::c::YuvPlanes and kMovieMatrix (the screens' movie frames go to the GPU as planes)
@@ -1179,7 +1180,7 @@ int FrontEnd::AddModelImpl(const assets::Model& model, std::vector<std::string>&
       if (shared && id != rdr::kNoImage) (*shared)[skey] = id;
     }
     if (id == rdr::kNoImage && !w.empty()) warnings.push_back("texture '" + t.name + "': " + w), upload::ReportUploadRefusal("texture_upload", model.label, "texture '" + t.name + "'", w);   // (S103 RFL: a cube skipped with the switch off says nothing); S108 AL1: the shared draw_shortfall
-    if (static const bool dump_tex = std::getenv("WWE_RDR_DUMP_MATS") != nullptr; dump_tex) std::fprintf(stderr, "[texs] %-16s format=%d %ux%u mips=%u\n", t.name.c_str(), int(t.format), t.width, t.height, t.mips);  // lane 257 (dev)
+    if (static const bool dump_tex = std::getenv("WWE_RDR_DUMP_MATS") != nullptr; dump_tex) rdr::Log("[texs] %-16s format=%d %ux%u mips=%u", t.name.c_str(), int(t.format), t.width, t.height, t.mips);  // lane 257 (dev)
     if (texdump::Active() && texdump::Wanted(t.name))   // S111 TEXDUMP (dev): the image we are handed, level 0 (the game's copy: rf_c_core.cpp EnsureArenaImpl, same set build)
       texdump::Dump("ours", t, "model " + model.label + (id != rdr::kNoImage ? std::string() : ", NOT UPLOADED (" + (w.empty() ? std::string("no image made") : w) + "): no image of ours holds it"));
     m->images.push_back(id);
@@ -1354,7 +1355,7 @@ uint16_t FrontEnd::ProgramFor(int vs, int ps, bool alpha) {
   }
   // A reloaded module is checked (the driver may refuse it; the id table is 16 bit and never shrinks): the compiled program stands in, said once per program.
   if (!overridden || !renderer_.AddProgramChecked(desc, id)) {
-    if (overridden) std::fprintf(stderr, "[reload] %s: the reloaded shader was refused (driver or program table): the compiled one is used\n", desc.name);
+    if (overridden) rdr::Log("[reload] %s: the reloaded shader was refused (driver or program table): the compiled one is used", desc.name);
     desc.vertex_spirv = rdr::fx::Words(size_t(vs), false), desc.vertex_bytes = vertex.bytes;
     desc.fragment_spirv = rdr::fx::Words(size_t(ps), twin), desc.fragment_bytes = twin ? fragment.bytes_alpha : fragment.bytes;
     id = renderer_.AddProgram(desc);
@@ -1641,7 +1642,7 @@ const FrontEnd::Bound& FrontEnd::BindMaterial(ModelData& m, int material, bool s
   EffectCoverage& cov = coverage_[mat.shader];
   cov.effect = mat.shader;
   if (b->choice.Ok()) {
-    if (b->choice.layer_fallback) { ++layer_fallbacks_; cov.reason = "multi-layer pick fell back to one layer (counted)"; std::fprintf(stderr, "[front_end] layer fallback: %s technique %u (%d total)\n", mat.shader.c_str(), unsigned(mat.technique), layer_fallbacks_); }   // S103 LAY
+    if (b->choice.layer_fallback) { ++layer_fallbacks_; cov.reason = "multi-layer pick fell back to one layer (counted)"; rdr::Log("[front_end] layer fallback: %s technique %u (%d total)", mat.shader.c_str(), unsigned(mat.technique), layer_fallbacks_); }   // S103 LAY
     if (b->choice.vlm_fallback) cov.reason = "vertex-LM pick fell back to the per-pixel page pair (counted)";   // S103 L10: said in the coverage list
     if (cov.bound_to.empty()) {
       cov.bound_to = std::string(kVariants[b->choice.vs].name) + " + " + kVariants[b->choice.ps].name;
@@ -1695,7 +1696,7 @@ const FrontEnd::Bound& FrontEnd::BindMaterial(ModelData& m, int material, bool s
     }
   } else {
     b->debug = true;
-    if (std::getenv("WWE_RDR_DUMP_MATS")) std::fprintf(stderr, "[mats] UNBOUND %s tex=%s wants: diffuse=%d lightmap=%d normal=%d specmap=%d spec=%d atest=%d skinned=%d (material slots: normal=%d lm=%d specular=%d has_lm_slot=%d)\n", mat.shader.c_str(), mat.diffuse_name.c_str(), int(w.diffuse), int(w.lightmap), int(w.normal), int(w.specmap), int(w.spec), int(w.alpha_test), int(w.skinned), mat.normal, mat.lightmap, mat.specular, int(mat.has_lm_slot));  // lane 257 (dev)
+    if (std::getenv("WWE_RDR_DUMP_MATS")) rdr::Log("[mats] UNBOUND %s tex=%s wants: diffuse=%d lightmap=%d normal=%d specmap=%d spec=%d atest=%d skinned=%d (material slots: normal=%d lm=%d specular=%d has_lm_slot=%d)", mat.shader.c_str(), mat.diffuse_name.c_str(), int(w.diffuse), int(w.lightmap), int(w.normal), int(w.specmap), int(w.spec), int(w.alpha_test), int(w.skinned), mat.normal, mat.lightmap, mat.specular, int(mat.has_lm_slot));  // lane 257 (dev)
     if (cov.reason.empty() && !w.screen_shadow && !w.light_shadow) cov.reason = b->choice.why_not;   // S103 L9: a failed plane bind falls back to the plain one
     if (debug_vs_ >= 0) {
       b->program = ProgramFor(debug_vs_, debug_ps_, false);
@@ -1846,7 +1847,7 @@ bool Resolve(FieldKey name, uint32_t vec4s, const Ctx& c, float* out, bool vs_st
       for (int i = 0; i < 4; ++i) out[i] = sp[i];
     } else if (mt.shader.find("UVScrol") != std::string::npos) {
       static std::atomic<uint32_t> absent{0};
-      if (absent.fetch_add(1) == 0) std::fprintf(stderr, "[uvscroll absent: a scrolling material (%s) has no g_fScroll parameter: speeds 0]\n", mt.shader.c_str());
+      if (absent.fetch_add(1) == 0) rdr::Log("[uvscroll absent: a scrolling material (%s) has no g_fScroll parameter: speeds 0]", mt.shader.c_str());
     }
     return true;
   }
@@ -2138,6 +2139,7 @@ void FrontEnd::EnsureTargets(uint32_t w, uint32_t h, bool wait_idle) {
     depth_ = renderer_.CreateImage(d);
     if (targets_scaled_ && g_a1_plant_scaled_alloc_fail.load(std::memory_order_relaxed) && depth_ != rdr::kNoImage) renderer_.DestroyImage(depth_), depth_ = rdr::kNoImage;   // RIG-ONLY planted failure (F2)
     if (depth_sampled_) post_out_ = renderer_.CreateImage(c);  // S101 lane 34: the post pass's output (the scene colour's description)
+    rdr::rigdump::NameImage(color_, "FrontEnd::color_"), rdr::rigdump::NameImage(depth_, "FrontEnd::depth_"), rdr::rigdump::NameImage(live_screen_, "FrontEnd::live_screen_"), rdr::rigdump::NameImage(post_out_, "FrontEnd::post_out_");   // S115 RIGTOOLS: the names the rigs' lifetime view prints
     const bool ok = color_ != rdr::kNoImage && depth_ != rdr::kNoImage && live_screen_ != rdr::kNoImage && (!depth_sampled_ || post_out_ != rdr::kNoImage);
     if (ok || !targets_scaled_ || attempt == 1) break;
     // S105 A1 review F2: a scaled target could not be made (4K memory): log once and fall back to unscaled targets (the picture is then the 720p one blitted up, as before the fix), never a black 3D for the run
@@ -2151,12 +2153,10 @@ void FrontEnd::EnsureTargets(uint32_t w, uint32_t h, bool wait_idle) {
   }
   // S103 GT: the GPU role of each scene image (the per-pass stamps' table; the stream-free host has no capture records to name them from): the scene colour + depth = colour, the post output = post, the big screen's copy = copies
   // (only in the stream-free build: in the stream build a class also steers the binder's per-frame levers, and its capture images are named from the records)
-#if !WWE2K14_STREAM()
   if (color_ != rdr::kNoImage) renderer_.SetImageClass(color_, rdr::kGpuColor);
   if (depth_ != rdr::kNoImage) renderer_.SetImageClass(depth_, rdr::kGpuColor);
   if (post_out_ != rdr::kNoImage) renderer_.SetImageClass(post_out_, rdr::kGpuPost);
   if (live_screen_ != rdr::kNoImage) renderer_.SetImageClass(live_screen_, rdr::kGpuCopies);
-#endif
   target_w_ = w, target_h_ = h;
   {   // S105 A1: the REAL created sizes, once per (re)make: a check reads them (a scaled scene at 1440p prints 2560x1440 for colour and depth; an ignored choice prints 1280x720 with scaled=0)
     uint32_t cw = 0, ch = 0, dw = 0, dh = 0;
@@ -2191,7 +2191,7 @@ void FrontEnd::ReloadPrograms(const std::vector<int>& changed) {
     else ++it;
   }
   if (post_pass_) post_pass_->Reload(changed);  // S101 lane 34 review F: the post pass caches program ids the same way
-  std::fprintf(stderr, "[reload] %zu of %zu programs forgotten (they use one of the %zu changed variants); the rest keep their ids\n", before - programs_.size(), before, changed.size());
+  rdr::Log("[reload] %zu of %zu programs forgotten (they use one of the %zu changed variants); the rest keep their ids", before - programs_.size(), before, changed.size());
   for (ModelData* m : models_)
     if (m) {
       for (auto& b : m->bound) b.reset();
@@ -2200,7 +2200,8 @@ void FrontEnd::ReloadPrograms(const std::vector<int>& changed) {
     }
 }
 
-bool FrontEnd::RenderToPixels(const SceneFrame& frame, std::vector<uint8_t>& rgba, std::string& error, uint32_t* out_w, uint32_t* out_h) {
+bool FrontEnd::RenderToPixels(const SceneFrame& frame, std::vector<uint8_t>& rgba, std::string& error, uint32_t* out_w, uint32_t* out_h,
+                              const std::function<void(rdr::FrameBuilder&, rdr::ImageId)>& before_finish) {
   if (ShaderReload* reload = ShaderReload::Get())  // S101 lane24: adopts a finished reload before the frame is built
     if (std::vector<int> changed; reload->Poll(&changed)) ReloadPrograms(changed);
   if (frame.width == 0 || frame.height == 0 || frame.width > 16384 || frame.height > 16384) { error = "rdr: bad frame size"; return false; }
@@ -2232,6 +2233,7 @@ bool FrontEnd::RenderToPixels(const SceneFrame& frame, std::vector<uint8_t>& rgb
   own.color = color_, own.depth = depth_, own.width = frame.width, own.height = frame.height;
   builder_.Begin(0);
   if (!Record(frame, builder_, own, error)) return false;
+  if (before_finish) before_finish(builder_, frame.post ? post_out_ : color_);   // S115 V3LIGHTPOST review (front_end.h; the seed frame above passes none)
   renderer_.RenderFrame(builder_.Finish());
   renderer_.WaitIdle();
   uint32_t w = 0, h = 0;
@@ -2635,7 +2637,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
   if (static const bool order_log = std::getenv("WWE_RDR_ORDER_LOG") != nullptr; order_log) {
     for (const Item& it : blended) {
       const assets::Material* mt = it.mesh->material >= 0 ? &it.model->materials[size_t(it.mesh->material)] : nullptr;
-      std::fprintf(stderr, "[order] blended %-18s part=%-10s blend=%d dw=%d pass=%d dist=%.1f\n", mt ? mt->shader.c_str() : "(none)", it.mesh->part.c_str(), int(it.blend), int(it.depth_write), int(it.pass), std::sqrt(it.dist2));
+      rdr::Log("[order] blended %-18s part=%-10s blend=%d dw=%d pass=%d dist=%.1f", mt ? mt->shader.c_str() : "(none)", it.mesh->part.c_str(), int(it.blend), int(it.depth_write), int(it.pass), std::sqrt(it.dist2));
     }
   }
 
@@ -3057,11 +3059,11 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
         mats_line_due = true;
           // S111 TOOLFIX3: the [mats] line itself is printed below, where the draw state is final (after the blend / alpha-test state is built), so it shows the draw's real state
         // S103 L (dev, WWE_RDR_DUMP_MATS): the whole light set this mesh is fed (set id, 4 colours, sky, ground) + the light-map gain, to compare with the game's draw constants
-        std::fprintf(stderr, "[mats-lit] %s part=%s set_idx=%d id=%d col=[%.4f %.4f %.4f|%.4f %.4f %.4f|%.4f %.4f %.4f|%.4f %.4f %.4f] sky=%.4f %.4f %.4f gnd=%.4f %.4f %.4f lmgain=%.2f stage_lm=%d\n", mat.shader.c_str(), me.part.c_str(), set_index, set_index >= 0 && size_t(set_index) < sets.size() ? sets[size_t(set_index)].id : -9,
+        rdr::Log("[mats-lit] %s part=%s set_idx=%d id=%d col=[%.4f %.4f %.4f|%.4f %.4f %.4f|%.4f %.4f %.4f|%.4f %.4f %.4f] sky=%.4f %.4f %.4f gnd=%.4f %.4f %.4f lmgain=%.2f stage_lm=%d", mat.shader.c_str(), me.part.c_str(), set_index, set_index >= 0 && size_t(set_index) < sets.size() ? sets[size_t(set_index)].id : -9,
                      ls.col[0][0], ls.col[0][1], ls.col[0][2], ls.col[1][0], ls.col[1][1], ls.col[1][2], ls.col[2][0], ls.col[2][1], ls.col[2][2], ls.col[3][0], ls.col[3][1], ls.col[3][2], ls.sky[0], ls.sky[1], ls.sky[2], ls.ground[0], ls.ground[1], ls.ground[2], m.lm_gain, m.stage_lm);
         float v[16] = {};   // S103 RL (dev): the DifLghVec this draw binds (after the camera-attached turn), in the draw's space
         Resolve("DifLghVec", 4, ctx, v);
-        std::fprintf(stderr, "[mats-vec] part=%s id=%d follow=%d%d%d%d/%d amb=%.2f dif=%.2f v0=%.3f %.3f %.3f v1=%.3f %.3f %.3f v2=%.3f %.3f %.3f v3=%.3f %.3f %.3f\n", me.part.c_str(), ls.id, int(ls.follow[0]), int(ls.follow[1]), int(ls.follow[2]), int(ls.follow[3]),
+        rdr::Log("[mats-vec] part=%s id=%d follow=%d%d%d%d/%d amb=%.2f dif=%.2f v0=%.3f %.3f %.3f v1=%.3f %.3f %.3f v2=%.3f %.3f %.3f v3=%.3f %.3f %.3f", me.part.c_str(), ls.id, int(ls.follow[0]), int(ls.follow[1]), int(ls.follow[2]), int(ls.follow[3]),
                      int(ls.follow_view), mat.ambient[0], mat.diffuse_color[0], v[0], v[1], v[2], v[4], v[5], v[6], v[8], v[9], v[10], v[12], v[13], v[14]);
       }
     }
@@ -3438,7 +3440,7 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
         const rdr::DynamicState md = at_on ? alpha_dyn(pcls) : dynamic;
         // at / aref255 / afunc = the draw's real alpha test (at_on; the reference x 255 and the VkCompareOp of its pass class); ben / bsrc / bdst = the blend the draw item gets (DrawState); mat_flag_atest = the LOADER's
         // material flag (Material::alpha_test: NOT the draw's test); list_blend / list_sorted = the draw-list flags of the item (it.blend 0 / 1 / 2, it.sorted): NOT the draw's blend state
-        std::fprintf(stderr, "[mats] %-14s part=%-10s tex=%-14s vs=%s ps=%s spec_lev=%.2f pow=%.0f spec_col=%.1f light0=%.2f lm=%d at=%d aref255=%d afunc=%d ben=%d bsrc=%d bdst=%d cull=%d mat_flag_atest=%d list_blend=%d list_sorted=%d inl=%d ambw=%.2f difw=%.2f det=%s\n", mat.shader.c_str(), me.part.c_str(), mat.diffuse_name.c_str(),
+        rdr::Log("[mats] %-14s part=%-10s tex=%-14s vs=%s ps=%s spec_lev=%.2f pow=%.0f spec_col=%.1f light0=%.2f lm=%d at=%d aref255=%d afunc=%d ben=%d bsrc=%d bdst=%d cull=%d mat_flag_atest=%d list_blend=%d list_sorted=%d inl=%d ambw=%.2f difw=%.2f det=%s", mat.shader.c_str(), me.part.c_str(), mat.diffuse_name.c_str(),
                      kVariants[b.choice.vs].name, kVariants[b.choice.ps].name, mat.spec_lev, mat.spec_pow, mat.spec_col[0], ls.col[0][0], int(mat.lightmap >= 0), at_on ? 1 : 0, at_on ? int(md.system[8] * 255.f + 0.5f) : 0, at_on ? int(md.system[9]) : 7,
                      int(state.blend[0].enable), int(state.blend[0].src_color), int(state.blend[0].dst_color), int(state.cull), int(mat.alpha_test), int(it.blend), int(it.sorted), int(mat.blend_inline), mat.ambient[3], mat.diffuse_color[3], det < 0 ? "NEG" : "pos");
       }
@@ -3447,6 +3449,8 @@ bool FrontEnd::Record(const SceneFrame& frame, rdr::FrameBuilder& fb, const Live
     // S103 GSTP: this draw's group (a character mesh is a wrestler whatever its model says). The plant is read only while the stamps are on (TEST ONLY, host_rig --plant group_nolabel: the model draws are labelled `other`).
     const uint8_t group = fb.GroupsOn() && rdr::g_gpu_group_plant.load(std::memory_order_relaxed) == 3 ? uint8_t(rdr::kGrpOther) : is_char ? uint8_t(rdr::kGrpWrestler) : m.group;
     fb.Draw(op, group);
+    if (rdr::rigdump::LabelsOn())   // S115 RIGTOOLS (RDR_DEV rigs only: compiled out of the game): what this draw is, by its index in the frame (who.py, q lifetime)
+      rdr::rigdump::Label(fb.DrawCount() - 1, m.label + " | " + me.part + " | " + (me.material >= 0 ? m.materials[size_t(me.material)].shader + " | " + m.materials[size_t(me.material)].diffuse_name : std::string("(no material)")));
   };
   for (const Item& it : opaque) emit(it);
   run_stage(Stage::AfterOpaque);
@@ -3571,9 +3575,9 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
     if (dump_crowd_light) {   // S103 L4 (dev, tools\scene\l4_check.py): the set this instanced draw is lit with, once per model
       static std::set<int> said;
       if (said.insert(d.model).second)
-        std::fprintf(stderr, "[crowd-var] model %d vs %s ps %s\n", d.model, kVariants[b.choice.vs].name, kVariants[ps].name);
+        rdr::Log("[crowd-var] model %d vs %s ps %s", d.model, kVariants[b.choice.vs].name, kVariants[ps].name);
       if (said.insert(d.model + 100000).second)
-        std::fprintf(stderr, "[crowd-lit] model %d set_idx %d id %d col=%.5f %.5f %.5f|%.5f %.5f %.5f|%.5f %.5f %.5f|%.5f %.5f %.5f sky=%.5f %.5f %.5f gnd=%.5f %.5f %.5f dir0=%.5f %.5f %.5f dir3=%.5f %.5f %.5f\n", d.model, set_index, ls.id,
+        rdr::Log("[crowd-lit] model %d set_idx %d id %d col=%.5f %.5f %.5f|%.5f %.5f %.5f|%.5f %.5f %.5f|%.5f %.5f %.5f sky=%.5f %.5f %.5f gnd=%.5f %.5f %.5f dir0=%.5f %.5f %.5f dir3=%.5f %.5f %.5f", d.model, set_index, ls.id,
                      ls.col[0][0], ls.col[0][1], ls.col[0][2], ls.col[1][0], ls.col[1][1], ls.col[1][2], ls.col[2][0], ls.col[2][1], ls.col[2][2], ls.col[3][0], ls.col[3][1], ls.col[3][2], ls.sky[0], ls.sky[1], ls.sky[2],
                      ls.ground[0], ls.ground[1], ls.ground[2], ls.dir[0][0], ls.dir[0][1], ls.dir[0][2], ls.dir[3][0], ls.dir[3][1], ls.dir[3][2]);
     }
@@ -3691,6 +3695,7 @@ uint32_t FrontEnd::DrawInstanced(const InstancedDraw& d, const StageCtx& sctx, r
       fdump::StateLine(fdf, state, tested, tested ? AlphaDynamic(dynamic, pcls, options_.plant_old_alpha_ref) : dynamic, int(pcls), mat.diffuse_alpha_clear, int(fv.out_alpha));   // S103 B2 (dev)
     }
     fb.Draw(op, d.group);   // S103 GSTP: the caller's group (InstancedDraw::group)
+    if (rdr::rigdump::LabelsOn()) rdr::rigdump::Label(fb.DrawCount() - 1, "instanced " + m.label + " | " + me.part + " | " + mat.shader);   // S115 RIGTOOLS (RDR_DEV rigs only)
     EffectCoverage& cov = me.material >= 0 ? CoverageOf(m, me.material) : coverage_[mat.shader];   // S112 SMALLREPEATS (8b)
     cov.effect = mat.shader;
     ++cov.meshes_bound;

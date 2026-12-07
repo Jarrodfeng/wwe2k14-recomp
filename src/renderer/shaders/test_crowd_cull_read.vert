@@ -1,4 +1,5 @@
 #version 450
+// FLIP-EXEMPT: test shader (crowd_cull_unit only): each float lands on a fixed pixel of the offscreen target's own clip space, no FxSystem push constant bound; a flip would mirror the rows the unit reads back.
 // S112 CROWDCULL-GPU: the cull unit's read-back draw (tools\renderer\crowd_cull_unit.cpp). Drawn INDIRECT from the cull pass's record, as the crowd's instanced draws are: each
 // instance is one bucket row (3 vec4, the pass's Rows buffer bound as vertex binding 1), each of the draw's 12 points one of its floats; point (instance i, float f) lands on
 // pixel base + 12 i + f of a 1024-wide target and carries the float's four bytes (RGBA8 = bit for bit). Binding 0 per vertex: {f, base}.

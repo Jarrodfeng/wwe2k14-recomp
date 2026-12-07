@@ -1,7 +1,7 @@
 // S110 CVARSHARD: the case ring's five cvars, DEFINED by hand. They used to be defined in src\case\case_hook.h under `#ifdef WWE2K14_CASE_CVARS` (bookmark.h defined the macro: "defined here, once"; the
 // standalone builds, case_selftest and the phone's case code, include case_hook.h without the SDK and never saw them). The generator (tools\compile\cvar_shard.py) would have copied that
 // macro into a shard, where nothing defines it, so these five are not generated: the shards are always built into the game target, which is the one unit that defined them.
-// case_hook.h keeps `#ifdef WWE2K14_CASE_CVARS` for the declarations and ConfigFromCvars (the includer that reads them: bookmark.h).
+// S115 S3 review: the macro is gone; src\bookmark.h (their one reader) declares them and holds ConfigFromCvars.
 // Every other cvar of the headers is in src\cvars\cvars_<n>.cpp (generated: do not edit those).
 #include <cstdint>
 #include <string>
@@ -27,3 +27,10 @@ REXCVAR_DEFINE_BOOL(wwe2k14_menu_touch, true, "wwe2k14",
                     "S114 (Android): touch on the menus (tap to pick, tap again to go in); the touch controls hide on the menus and a corner icon "
                     "brings them back, the pause keeps them. Off = the touch controls show everywhere and touching the menus does nothing. The "
                     "phone launcher's MENU TOUCH");
+
+// S115 GAMEROOT (save slots): declared by src\shared_root.h; defined here by hand (as ENTRWAIT2 above).
+REXCVAR_DEFINE_STRING(wwe2k14_shared_root, "", "wwe2k14",
+                      "S115 GAMEROOT (save slots): the machine's folder, for what every save slot shares: cache_partition (MATCH HIGHLIGHTS), "
+                      "achievements, keybinds.toml and, when --cache_root is not given, the SDK's cache (shaders, pipelines). Each slot's save stays "
+                      "under --user_data_root. Empty (default) = the save folder, as before. Give it on the command line (the cache is placed before "
+                      "the settings file is read)");

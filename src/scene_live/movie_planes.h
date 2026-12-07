@@ -297,7 +297,7 @@ class MovieStore {
 };
 
 // MovieOurs reads this at every draw: true = take the planes from the store (the plane flush's copies), never from the stream draw's images. Set once at start (wwe2k14_app.h OnPostSetup, from
-// --wwe2k14_rdr_movie_planes) or by an offline tool (fview / the unit). Default false: the player path is unchanged.
+// movie_planes_tap Active()) or by an offline tool (fview / the unit). Default false until then.
 inline std::atomic<bool> g_guest_planes{false};
 
 inline MovieStore& Store() {

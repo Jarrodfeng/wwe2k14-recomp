@@ -127,9 +127,7 @@ static NodeCall CallOf(uint32_t node, uint32_t rows) {
   ReadNodeWords(&SrcRead, node, c);   // the words are read AT THE CALL (S103 MPBF 2), as the entry hook does
   return c;
 }
-static int g_mode = 1;
-static ParticleSource* NewSource() {
-  scene_frame::g_mode_cvar.store(&g_mode, std::memory_order_relaxed);
+static ParticleSource* NewSource() {   // S115 STREAMRIGS: ran in mode Mirror; the particle path tells only Off from not-Off, and the mode is the constant Ours now
   auto* s = new ParticleSource();
   s->SetReader(&SrcRead);
   return s;

@@ -254,7 +254,9 @@
 #endif
 #endif
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#include "renderer_adapter/rdr_switches_cvar.h"  // S115 HUBSPLIT: rdr_sw::NoteWriteCvar (a route's cvar step; it came through frame_stats.h before)
 #include "guest_watch.h"
 #include "game_state.h"
 #include "render_signal.h"  // lane 147: wait_event render
@@ -3245,6 +3247,4 @@ inline uint32_t XamInputGetKeystrokeExOverride(mapped_u32 user_index_ptr, uint32
 
 }  // namespace wwe2k14
 
-REX_HOOK(__imp__XamInputGetState, wwe2k14::XamInputGetStateOverride)
-REX_HOOK(__imp__XamInputGetKeystrokeEx, wwe2k14::XamInputGetKeystrokeExOverride)
-REX_HOOK(__imp__XamInputGetCapabilities, wwe2k14::XamInputGetCapabilitiesOverride)
+// hooks: input_script.hooks.cpp

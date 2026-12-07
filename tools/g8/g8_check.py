@@ -142,7 +142,7 @@ def wiring(root):
 
     def rd(p):
         return read_path(os.path.join(root, p))
-    files = {k: rd(k) for k in ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer_adapter/binder.h',
+    files = {k: rd(k) for k in ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/binder.h',
                                 'src/renderer_adapter/copy_alias.h', 'src/fview/main.cpp', 'src/renderer/player/rplay.cpp')}
 
     def lint(fs):
@@ -150,10 +150,6 @@ def wiring(root):
         t = re.search(r'X\(AliasFullsize, "wwe2k14_rdr_alias_fullsize", (\w+), (\d+)\)', fs['src/renderer_adapter/rdr_switches.h'])
         if not t or t.group(1) != 'PerFrame' or t.group(2) != '0':
             bad.append('table line (PerFrame, default 0)')
-        if 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_alias_fullsize, 0,' not in fs['src/renderer_adapter/reader.h']:
-            bad.append('cvar definition (default 0)')
-        if 'copy_alias::g_fullsize = copy_alias::ClampLevel(int(rdr_sw::IntSeen(rdr_sw::kAliasFullsize' not in fs['src/renderer_adapter/live.cpp']:
-            bad.append('live.cpp reads the switch every frame')
         b = fs['src/renderer_adapter/binder.h']
         if 'facts.fullsize = (g_dlss || g_velocity_census) ? 0 : copy_alias::ClampLevel(copy_alias::g_fullsize)' not in b:
             bad.append('binder carries the level into the planner (and refuses it under DLSS)')
@@ -180,11 +176,8 @@ def wiring(root):
     bad = lint(files)
     line(not bad, 'wiring: the switch is in the table, defined, read per frame, carried to the planner, alias ended before Map() ' + ('' if not bad else 'MISSING: ' + '; '.join(bad)))
     twins = [('src/renderer_adapter/rdr_switches.h', 'PerFrame, 0)  /* S102 G8', 'StartOnly, 0)  /* S102 G8'),
-             ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_alias_fullsize, 0,', 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_alias_fullsize, 1,'),
-             ('src/renderer_adapter/live.cpp', 'rdr_sw::kAliasFullsize', 'rdr_sw::kCardCut'),
              ('src/renderer_adapter/binder.h', 'facts.fullsize = (g_dlss || g_velocity_census) ? 0 : copy_alias::ClampLevel(copy_alias::g_fullsize)', 'facts.fullsize = 0'),
              ('src/renderer_adapter/binder.h', 'if ((!persist_only_bind && !frame_part_open) ||', 'if (true ||'),
-             ('src/renderer_adapter/live.cpp', 'copy_alias::g_fullsize = copy_alias::ClampLevel(', 'copy_alias::g_fullsize = ('),
              ('src/renderer_adapter/binder.h', 'if (alias_on_ && g_own_plane_fault != OwnPlaneFault::NoAliasEnd && EndAliasOf(copy.dest.image)) return;', 'if (alias_on_) {}'),  # S102 main: P3 moved the alias end into IssueCopy
              ('src/renderer_adapter/binder.h', 'copy_alias::g_mode <= 0 && copy_alias::g_fullsize <= 0', 'copy_alias::g_mode <= 0'),
              ('src/renderer_adapter/copy_alias.h', 'g_fault != Fault::IgnoreReadback && WasReadBack(D)', 'WasReadBack(D) && false')]

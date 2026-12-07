@@ -228,9 +228,66 @@ def real():
     twin('B real: the stores run only when [+8] == 0 (the parser before PARSEFX)', any(x['guards'] == (('[in_r3+8] != 0', False),) for x in ws))
 
 
+def memo_cases():
+    """S115 QTAIL2: Eval.resolve is memoised; on loop-carried (cyclic) phis one Eval asked many texts in turn answers exactly what a fresh Eval per
+    text answers, and a chain of phis that re-expanded per use (the 120 s `q slots g:0x835E4CD8`) resolves in a bounded number of expansions"""
+    class Fx:
+        events = []
+        defs = {'a': 'b + 4', 'c': 'a * 2', 'd': 'e + a'}
+        phis = {'b': [('L1', '0x10'), ('L2', 'b + 8')], 'e': [('L3', 'd'), ('L4', 'c - 4')]}
+    texts = ['c + a', 'd', 'e', 'b', 'a + e + 4', 'd + d']
+    one = dl.Eval(Fx())
+    got = [one.alts(t) for t in texts]
+    fresh = [dl.Eval(Fx()).alts(t) for t in texts]
+    check('memo: one Eval asked in turn = a fresh Eval per text (cyclic phis)', got == fresh, (got, fresh))
+
+    class Chain:
+        events = []
+        defs = {}
+        phis = {'v%d' % i: [('A%d' % i, 'v%d + 4' % (i + 1)), ('B%d' % i, 'v%d + 8' % (i + 1))] for i in range(14)}
+    calls = [0]
+    ev = dl.Eval(Chain())
+    real = ev.alts
+
+    def counted(text):
+        calls[0] += 1
+        return real(text)
+    ev.alts = counted
+    ev.alts('v0')
+    check('memo: a 14-deep phi chain parses each arm once (%d texts; per use it was 2^15)' % calls[0], calls[0] <= 2 * 15 + 1, calls[0])
+
+    # QTAIL2 review: the reference is the UNMEMOISED resolve (main's code), not a fresh memo Eval. Cyclic phis whose expansion overflows MAX_ALTS
+    # (an Opaque raised before the cut was reached): a result kept by plain name after "no cycle met" was reused under another busy set
+    # (fuzz: 2 of 16,000 random graphs; these are the two found)
+    class Ref(dl.Eval):
+        def resolve(self, name):
+            if name in self.busy:
+                return None
+            return self._resolve(name)
+    graphs = [
+        ({'v3': 'v0 - 0x3B', 'v6': 'v5 * 2 + v5 + v1 * 4'},
+         {'v0': [('Lv0_0', 'v2 + v5 + v2')], 'v1': [('Lv1_0', 'v6 - 0x24'), ('Lv1_1', 'v0 * 3 + v2'), ('Lv1_2', 'v6 + 0x1E + v5 * 2')],
+          'v2': [('Lv2_0', 'v1 * 2 + 0x1F'), ('Lv2_1', '0x2A + v2')], 'v4': [('Lv4_0', 'v3'), ('Lv4_1', 'v0 - v5'), ('Lv4_2', '0x14 + 0x2')],
+          'v5': [('Lv5_0', 'v6 + v0 + v0 * 4')]},
+         ['v6', 'v3', 'v4 + v3', 'v1 + v0']),
+        ({'v0': 'v8 * 4', 'v3': 'v1', 'v6': 'v4', 'v7': 'v2'},
+         {'v1': [('Lv1_0', 'v0 * 2 - v2'), ('Lv1_1', 'v8 + v0'), ('Lv1_2', '0xD + v7 * 3 + v4')],
+          'v2': [('Lv2_0', '0x2D + v0 * 2 + v1'), ('Lv2_1', 'v3'), ('Lv2_2', 'v1 * 3 + v3')],
+          'v4': [('Lv4_0', 'v2 * 3 + v0 + v1'), ('Lv4_1', 'v0 + v5 + 0x37'), ('Lv4_2', 'v4 + v6')], 'v5': [('Lv5_0', 'v5')],
+          'v8': [('Lv8_0', 'v4 + v4 + v3')]},
+         ['v0', 'v5 + v5', 'v7', 'v2', 'v4', 'v8', 'v7 + v7', 'v3']),
+    ]
+    for gi, (defs, phis, asked) in enumerate(graphs):
+        G2 = type('G2', (), {'events': [], 'defs': defs, 'phis': phis})
+        one = dl.Eval(G2())
+        diff = [t for t in asked if one.alts(t) != Ref(G2()).alts(t)]
+        check('memo: cyclic phis past MAX_ALTS, one Eval asked in turn = the unmemoised resolve (graph %d)' % gi, not diff, diff)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     planted()
+    memo_cases()
     if '--no-real' not in argv:
         real()
     print('qdecomp_lines_selftest: %d failed, %d twins not caught' % (len(FAILS), len(TWINS)))

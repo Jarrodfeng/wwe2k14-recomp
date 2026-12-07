@@ -4,7 +4,6 @@
 // -> RGB step is ours) [U: no live feed exists yet; offline a driver feeds a picture]. The big screen (slot 800) also shows the previous frame's scene in the match look
 // (the front-end's own rule, SCENE_FRONTEND "live screen"): unchanged.
 // Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause.
-#include "../keep_stream.h"
 #include "rows_stage_fx.h"   // S106 G4-2
 #include <deque>
 #include "rf_c.h"
@@ -12,6 +11,7 @@
 #include "screen_idle_rows.h"
 #include "stage_look.h"
 #include "stage_show.h"   // S103 SCF
+#include "tween_planes_log.h"   // S115 TWEENPLANES: the stage screens' movie images for the [wwe2k14][tween] planes line (log only)
 
 namespace rdr_scene::rf::c {
 
@@ -44,7 +44,7 @@ bool ApplyScreens(BuildCtx& ctx) {
       for (int sl : parts[pj]->mesh_slot)
         if (sl >= 800 && sl <= 809) pres[pj][size_t(sl - 800)] = true;
   }
-  const bool enabled = !WWE2K14_STREAM() && !PlantsRef().stale_movie_kept;   // S103 HN: OFF only (the stream build draws the walked frames' screens itself); Plants::stale_movie_kept = the old rule
+  const bool enabled = !PlantsRef().stale_movie_kept;   // S103 HN; Plants::stale_movie_kept = the old rule
   for (size_t pi = 0; pi < 2; ++pi) {
     FamilyModel& fm = *parts[pi];
     const bool entrance_part = pi == 1;
@@ -157,6 +157,15 @@ bool ApplyScreens(BuildCtx& ctx) {
       pend.push_back(Pending{sc, r.seq, ScreenPic{sc->texture, w, h, mine, pid, mine_planes}});
     }
     flush();
+    if (tween_planes::On())   // S115 TWEENPLANES (log only, --wwe2k14_timing_log): every shown screen of this model with a sized movie row this tick: the serial its texture shows, the row's, the image it is bound to
+      for (const FamilyModel::Screen& sx : fm.screens) {
+        if (sx.slot < 800 || sx.slot > 809 || !present[size_t(sx.slot - 800)] || !drawn_key(sx.slot) || sx.black || sx.seq == 0xFFFFFFFFu) continue;
+        for (const StageFxRow& r : ctx.t.stage_fx)
+          if (r.kind == kFxScreen && int(r.slot) == sx.slot && !(r.flags & kFxfScreenIdle) && r.w && r.h) {
+            tween_planes::NoteScreen(uint32_t(sx.slot), sx.seq, r.seq, ctx.models.front_end().TextureImage(fm.model, sx.texture));
+            break;
+          }
+      }
     // S103 SCF [C, SCM.md sub_8276AEF8 -> sub_8276A808]: a SHOWN screen with no movie draws the live frame grab, never black. A shown movie-key screen with no SIZED row this frame (no row at all, or an idle row) is marked in the
     // model's idle mask (FrontEnd::SetIdleScreens): the front end binds the one pre-post scene copy it already makes every frame (the 360's on-demand resolve is a dropped 360 habit: no extra copy) in place of its own picture. A spurious
     // S110 MINITRON: idle = IdleNow(shown, sized row) at once, in every frame, no debounce (S112 FREEZETRON: the store keeps a row while the game's titan record shows the movie, PlaneStore::TitanShowsMovie; the old two-frame count restarted on every guest-frame jump and a phone

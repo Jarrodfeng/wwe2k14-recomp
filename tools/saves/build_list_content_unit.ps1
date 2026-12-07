@@ -30,6 +30,8 @@ if (-not $Mirror) {
   $Mirror = Join-Path $repo 'out\bench\userdata_tester_roh'
   if (-not (Test-Path $Mirror)) { $Mirror = Join-Path $main 'out\bench\userdata_tester_roh' }
 }
+# S115 TIPGREEN3: no mirror = built, NOT run (said here; the units row's check-needs lists the unit "not run: needs ..."), never a failed build
+if (-not (Test-Path $Mirror)) { Write-Host "NOT RUN: no save mirror at $Mirror (built only)"; exit 0 }
 $env:PATH = "$lib;$env:PATH"   # rexruntime.dll + TracyClient.dll, where the SDK build left them (not copied)
 & $exe $Mirror
 exit $LASTEXITCODE

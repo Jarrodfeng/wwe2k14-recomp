@@ -3,10 +3,10 @@
 includes: fview and rplay compiled, the game exe did not, and nobody saw it until the build).
 
   py -I tools\\compile\\game_syntax.py [--root DIR] [--files src/a.cpp,src/b.cpp] [--no-twin]
-  py -I tools\\compile\\game_syntax.py --changed [BASE] [--build off|on|both] [--root DIR]     (S103 GSB: the main session runs it after every merge)
+  py -I tools\\compile\\game_syntax.py --changed [BASE] [--build off|cov] [--root DIR]     (S103 GSB: the main session runs it after every merge)
 
-S111 COMPILEOFF: the default build is `off`, the stream-free build the players run (WWE2K14_KEEP_STREAM=OFF + KEEP_STREAM_RUN=ON, preset win-amd64-release-off). The stream build (`on`) is only
-compiled when asked for by name (`--build on` / `--build both`): the code stays for history, nobody compiles it by default (Jarrod, 2026-11-27: "we should not be compiling into it").
+S115 STREAMDEL: `off` is the ONE game build (the stream-free build the players run, preset win-amd64-release-off); the command-stream build and its `on` / `both` variants are gone
+(docs\\research\\s115\\STREAMDEL.md). The name `off` stays for the tools and folders that use it.
 --changed: every src\\*.cpp unit the change touched (the file itself, or a unit that includes a changed header, found by a quoted-#include scan of THIS tree's src) is syntax-checked in the requested
 build (default off), with that build's own flags (read from the tree's own configure; the fallback reads main's out\\build\\win-amd64-release-off for off); a unit a build
 does not compile is skipped for that build only. BASE default: HEAD^1 when HEAD is a merge commit, else the merge-base with the main checkout's current branch (the rule of only_base below); the changed set also holds uncommitted edits. Without --changed the old fixed list runs (the off build since S111 COMPILEOFF; it was the stream build).
@@ -39,6 +39,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -46,6 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import syntax_store as _store   # S105 CC: per-key result files shared by every worktree
 import syntax_cfg as _cfg   # S106 GSMAIN: the flags come from the checked tree's own configure-only CMake run
 import syntax_pch as _pch   # S105 PCH: precompiled STL + fx_registry.h for the per-unit check (key text = the parse's text, see syntax_pch.py)
+import syntax_deps as _deps   # S115 CHECKBUILD: the store's key from the files a parse read (clang -MD), no per-unit preprocess
 import proc as _proc   # QTF: every child runs under a Windows Job Object + hard timeout (a 10-hour hang happened with none)
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'admit'))
 import admit_py as _admit   # CQW: the machine-wide compile queue (nothing runs at import)
@@ -55,30 +58,77 @@ T_PP = int(os.environ.get('GAME_SYNTAX_PP_TIMEOUT', '300'))
 T_UNIT = int(os.environ.get('GAME_SYNTAX_UNIT_TIMEOUT', '900'))
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-DEFAULT_FILES = ['src/main.cpp', 'src/renderer_adapter/live.cpp']
-def _free_ram_gb():
-    try:
-        class MS(ctypes.Structure):
-            _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong),
-                        ('ullAvailPhys', ctypes.c_ulonglong), ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
-                        ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong), ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
-        m = MS()
-        m.dwLength = ctypes.sizeof(MS)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-        return m.ullAvailPhys / 2**30
-    except Exception:
-        return None
-
-
+DEFAULT_FILES = ['src/main.cpp']
 def _syntax_workers():
-    """Parallel clang parses: at most 8, one per 2.5 GB of FREE RAM above a 6 GB reserve, at least 1 (S103 11:38 RAM 0.0 GB)."""
-    free = _free_ram_gb()
-    by_ram = 8 if free is None else int((free - 6) // 2.5)
-    return max(1, min(8, by_ram))
+    """The parse pool's WANT: 8. How many run at once is decided per parse, as it starts (S115 ADMITDYN, tools\\admit\\admit_py.py Gate): a parse starts
+    when its unit's own last recorded peak fits above the 4 GB floor in free physical memory AND commit, less what the compilers already running still
+    have to reach; at least one always runs. That keeps the S103 11:38 "RAM 0.0 GB" safety (several game_syntax runs of 8 parses each) without a
+    hand-measured price: S115's split left the old table at 4.0 GB a parse against a real 1.96 GB."""
+    return 8
+
+
+_ADMIT_CTX = threading.local()   # S115 ADMITLEDGER: (the pool's Gate, the tree root) of the job this thread runs (_gated sets it; _parse / _pch_run reserve at the clang start)
+
+
+PCH_KIND = 'syntax.worker.pch'   # S115 ADMITDYN review: a parse through a PCH is priced apart from a plain parse of the same unit (main.cpp: 0.13 GB vs pch_main.h's text)
+PCH_BUILD_KIND = 'syntax.pch_build'   # S115 ADMITLEDGER: the PCH's own build (syntax_pch ensure), priced by its header's own last peak
+WORKER_KIND = 'syntax.worker'   # S115 ANDROIDLEDGER: the parse pool's admission kind (run_jobs); set_target gives another compiler's parses kinds of their own
+
+
+def _gated(gate, root, fn):
+    """fn() with the pool's per-launch admission armed (tools\\admit\\admit_py.py Gate, on the machine-wide ledger tools\\admit\\admit_ledger.py):
+    every clang fn starts reserves its price at its start and releases it at its end (_parse for a parse, _pch_run for a PCH build). A store hit, a
+    wait for another thread's PCH build and the store write hold nothing (S115 ADMITLEDGER: a reservation held across them was counted at its whole
+    price by every process while no compiler ran)."""
+    _ADMIT_CTX.v = (gate, root)
+    try:
+        return fn()
+    finally:
+        _ADMIT_CTX.v = None
+
+
+def _clean_peak(r):
+    """a run's peak commit (GB) when it ran clean (exit 0, no timeout, no crash text), else 0: a failed parse (a fatal missing include stops clang
+    early) would price the fixed unit low (S115 ADMITDYN review)"""
+    peak = getattr(r, 'peak_job_commit', None)   # (None: no job object, or a test's fake result)
+    if not peak or r.returncode or r.timed_out:
+        return 0.0
+    text = (r.stdout or '') + (r.stderr or '')
+    if isinstance(text, bytes):
+        text = text.decode('utf-8', 'replace')
+    return 0.0 if CRASH_RX.search(text) else peak / 2**30
+
+
+def _parse(cmd, args, unit_path, pch):
+    """one clang parse of unit_path (cmd = its whole command line) under the job _gated armed, if any: it starts when its own last peak of its kind
+    (PCH_KIND through a PCH: its peak never prices a plain parse of the same unit, --no-cache / --no-pch / the fixed list, which reads the PCH's
+    headers as text) fits in the memory free then, a never-seen unit priced up front from its #include closure read with the parse's own flags
+    (_kargs: the PCH's header, else the build's forced include as text); a clean parse's job peak (proc.run) is recorded as the unit's next price."""
+    ctx = getattr(_ADMIT_CTX, 'v', None)
+    if ctx is None:
+        return _proc.run(cmd, timeout=T_UNIT)
+    gate, root = ctx
+    with gate.launch(unit_path, root, _kargs(args, pch, unit_path), kind=PCH_KIND if pch else None, precompiled=bool(pch)) as slot:
+        r = _proc.run(cmd, timeout=T_UNIT)
+        slot.peak_gb(_clean_peak(r))
+    return r
+
+
+def _pch_run(cmd, timeout, text=True):
+    """syntax_pch's runner: the PCH BUILD (its command writes -o) reserves under the job _gated armed, kind PCH_BUILD_KIND (its unit: the header), and
+    records a clean build's peak; the key's -E run (no -o) and a build outside any pool run as before"""
+    ctx = getattr(_ADMIT_CTX, 'v', None)
+    if ctx is None or '-o' not in cmd:
+        return _proc.run(cmd, timeout=timeout, text=text)
+    gate, root = ctx
+    with gate.launch(_admit._source_of(cmd[1:]) or 'pch', root, kind=PCH_BUILD_KIND) as slot:
+        r = _proc.run(cmd, timeout=timeout, text=text)
+        slot.peak_gb(_clean_peak(r))
+    return r
 
 
 BUILD_DIR = os.path.join('out', 'build', 'win-amd64-release')
-BUILD_DIRS = {'on': BUILD_DIR, 'off': os.path.join('out', 'build', 'win-amd64-release-off'), 'cov': os.path.join('out', 'build', 'win-amd64-coverage-off')}
+BUILD_DIRS = {'off': os.path.join('out', 'build', 'win-amd64-release-off'), 'cov': os.path.join('out', 'build', 'win-amd64-coverage-off')}
 COV_UNITS = ('src/main.cpp',)   # S111 GSCOV: the units the cov build always holds (main.cpp: the host halves of src\coverage.h's block, census_host.h, probe_plugin.h, equiv_cov.h, icall_observe / store_watch / feed_seen); cov_units adds every unit whose text names WWE2K14_COVERAGE
 
 
@@ -111,7 +161,7 @@ def build_commands(main, build_rel=BUILD_DIR):
     r = _proc.run([ninja, '-C', bd, '-t', 'commands'], timeout=T_NINJA)
     if r.returncode:
         raise RuntimeError('ninja -t commands failed: ' + r.stderr[:500])
-    return [ln for ln in r.stdout.splitlines() if ' -c ' in ln]
+    return [_cfg.strip_launcher(ln) for ln in r.stdout.splitlines() if ' -c ' in ln]   # S115 GAMELAUNCH: the compiler's own line
 
 
 class Blocked(RuntimeError):
@@ -119,8 +169,9 @@ class Blocked(RuntimeError):
 
 
 def cov_lines(main_dir, why=None, root=None):
-    """S111 GSCOV: the compile lines of the coverage build = main's own out\\build\\win-amd64-coverage-off (`ninja -t commands`; main.cpp's own command), not the tree's configure: the coverage preset is not
-    one syntax_cfg resolves. Blocked (naming tools\\coverage\\configure.ps1) when main never configured it. The reasons the tree's CMake inputs differ from main's go to `why` (NEEDS-MAIN, as the fallback)."""
+    """S111 GSCOV: the compile lines of the coverage build from main's own out\\build\\win-amd64-coverage-off (`ninja -t commands`). Since the S115 CHECKBUILD review only the FALLBACK of
+    build_lines_for (syntax_cfg configures the tree's own coverage build). Blocked (naming tools\\coverage\\configure.ps1) when main never configured it. The reasons the tree's CMake inputs
+    differ from main's go to `why` (NEEDS-MAIN, as the off build's fallback)."""
     bd = os.path.join(main_dir, BUILD_DIRS['cov'])
     if not os.path.isfile(os.path.join(bd, 'build.ninja')):
         raise Blocked('BLOCKED: the coverage build (WWE2K14_COVERAGE) cannot be checked: %s has no build.ninja; configure it once with tools\\coverage\\configure.ps1 (under the run lock, see its header)' % bd)
@@ -173,26 +224,16 @@ def with_auto_cov(builds, units, auto=True, cov_set=None):
 def build_lines_for(root, main_dir, b, why=None):
     """S106 GSMAIN: the compile command lines of build `b` ('on' | 'off') for the tree `root`: its own configure (syntax_cfg), the root rewritten to main's. ConfigureFailed (the tree does not
     configure) propagates: a real FAIL, never stale flags. Only when cmake / ninja / main's cache are missing does it fall back to main's out\\build (loudly) and append cmake_state's reasons to `why`."""
-    if b == 'cov':
-        return cov_lines(main_dir, why, root)
     try:
-        return _cfg.commands(root, main_dir, b)
+        return _cfg.commands(root, main_dir, b)   # S115 CHECKBUILD review: cov too (it read main's configured coverage build, so any CMake change in a lane that reached main.cpp exited 4)
     except _cfg.Unavailable as e:
+        if b == 'cov':   # main never configured the coverage build (no cache to carry): its out\build lines, or BLOCKED naming tools\coverage\configure.ps1
+            print('note: syntax_cfg unavailable for the cov build (%s): FALLING BACK to the main checkout\'s coverage build' % e)
+            return cov_lines(main_dir, why, root)
         print('note: syntax_cfg unavailable (%s): FALLING BACK to the main checkout\'s out\\build flags for the %s build (they may not describe this tree: exit 4 NEEDS-MAIN when they differ)' % (e, b))
         if why is not None:
             why.extend(w for w in cmake_state(root, main_dir, [b]) if w not in why)
-        _check_folder_variant(main_dir, b)
         return build_commands(main_dir, BUILD_DIRS[b])
-
-
-def _check_folder_variant(main_dir, b):
-    """S111: the fallback reads main's folder as build `b`; refuse when that folder's own cache says it is the other variant (out\\build\\win-amd64-release is the stream-FREE player build since 2026-11-26,
-    so it is no 'on' reference). RuntimeError = the same channel as a missing build.ninja."""
-    cache = _cfg.parse_cache(os.path.join(main_dir, BUILD_DIRS[b], 'CMakeCache.txt'))
-    got = (cache or {}).get('WWE2K14_KEEP_STREAM', (None, None))[1]
-    want = _cfg.VARIANT[b]['WWE2K14_KEEP_STREAM']
-    if got is not None and got != want:
-        raise RuntimeError('main\'s %s is configured WWE2K14_KEEP_STREAM=%s, not the %s build\'s %s: it is no reference for the %s build' % (BUILD_DIRS[b], got, b, want, b))
 
 
 def flags_for(lines, main, tu_rel):
@@ -216,6 +257,18 @@ def flags_for(lines, main, tu_rel):
             i += 1
         return out
     raise RuntimeError('the main build has no compile command for %s: only units it compiles can be checked' % tu_rel)
+
+
+def unit_build_flags(lines, main, u, b, root):
+    """(flags, borrowed) of unit `u` in build `b`. S115 SPLIT-4 review: main's coverage build (its own configure, cov_lines) has no line for a hook part
+    added after that configure, so the part was skipped in cov (66 parts on SPLIT-4); it takes main.cpp's coverage flags instead, as the off build's borrow
+    in run_changed does for a unit its configure lacks. RuntimeError (flags_for's) for any other unit the build does not compile."""
+    try:
+        return flags_for(lines, main, u), False
+    except RuntimeError:
+        if b == 'cov' and u != 'src/main.cpp' and is_main_unit(root, u):
+            return flags_for(lines, main, 'src/main.cpp'), True
+        raise
 
 
 def tree_args(root, main, flags):
@@ -242,10 +295,35 @@ def tree_args(root, main, flags):
     return kept + ['-I' + wt + s for s in order] + anchor
 
 
+def main_group(root):
+    """S115 SPLIT: the units of the MAIN GROUP of the tree `root` = src/main.cpp + `set(WWE2K14_MAIN_SOURCES ...)` of its CMakeLists.txt (the hook parts
+    src/**/<stem>.hooks.cpp, tools/compile/hook_units.py). Every one is compiled with src/pch_main.h as its precompiled header, as main.cpp is."""
+    out = {'src/main.cpp'}
+    try:
+        with open(os.path.join(root, 'CMakeLists.txt'), encoding='utf-8', errors='replace') as f:
+            text = f.read()
+    except OSError:
+        return out
+    code = '\n'.join(ln.split('#', 1)[0] for ln in text.replace('\\', '/').splitlines())   # (the same reading as hook_units.main_group)
+    for m in re.finditer(r'\bset\s*\(\s*WWE2K14_MAIN_SOURCES(?=[\s)])', code):
+        depth, i = 1, code.index('(', m.start()) + 1
+        start = i
+        while i < len(code) and depth:
+            depth += {'(': 1, ')': -1}.get(code[i], 0)
+            i += 1
+        out.update(re.findall(r'(?<![\w/.-])src/[\w/.-]+\.(?:cpp|cc)(?![\w.])', code[start:i]))
+    return out
+
+
+def is_main_unit(root, unit):
+    u = unit.replace('\\', '/')
+    return u == 'src/main.cpp' or u in main_group(root)
+
+
 def with_pch(root, unit, flags):
-    """main.cpp gets the tree's own pch_main.h first (the build's PCH pair is dropped from the flags by flags_for; the G12 macro-order class: the PCH's headers come before main.cpp's
-    own). Shared with tools/handback/cvar_pp.py."""
-    if unit == 'src/main.cpp':
+    """A unit of the main group (main.cpp, a hook part) gets the tree's own pch_main.h first (the build's PCH pair is dropped from the flags by flags_for; the G12
+    macro-order class: the PCH's headers come before the unit's own). Shared with tools/handback/cvar_pp.py, tools/memory/syntax_worker.py."""
+    if is_main_unit(root, unit):
         return flags + ['-include', os.path.abspath(os.path.join(root, 'src', 'pch_main.h')).replace('\\', '/')]
     return flags
 
@@ -260,8 +338,9 @@ def compile_unit(root, main, flags, unit_path, label, cache_fail=False):
 
 
 def run_jobs(jobs, root, main, workers=None, pch_refs=None):
-    """[(label, flags, unit_path)] -> [(label, rc, text, key, hit)] in order. S105 CC: phase 1 looks every unit up in the store (a preprocess each, no compile-queue admission, at most 4 at once);
+    """[(label, flags, unit_path)] -> [(label, rc, text, key, hit)] in order. S105 CC: phase 1 looks every unit up in the store (no clang since S115 CHECKBUILD: its manifest's files hashed; no compile-queue admission, at most 4 at once);
     only the misses go through the admitted parse pool, held only when there is one: a pool of all hits never waits for the queue."""
+    _deps.snapshot()   # S115 CHECKBUILD: one reading of the trees per pool (each file hashed once, one file-list signature)
     res = [None] * len(jobs)
     args = [_clean(tree_args(root, main, j[1])) for j in jobs]
     roots = _roots(root, main)
@@ -277,9 +356,9 @@ def run_jobs(jobs, root, main, workers=None, pch_refs=None):
             res[i] = (jobs[i][0],) + hit
         else:
             todo.append(i)
-    if todo:
-        with _admit.hold('syntax.worker', workers or _syntax_workers()) as nw, ThreadPoolExecutor(max_workers=nw) as ex:
-            for i, r in zip(todo, ex.map(lambda i: syntax_run(args[i], jobs[i][2], roots, looked[i][0], pch[i]), todo)):
+    if todo:   # S115 ADMITDYN: each parse admitted as it starts, priced by its unit's own last peak (no hand table); a pool grows when memory frees
+        with _admit.Gate(WORKER_KIND, workers or _syntax_workers()) as gate, ThreadPoolExecutor(max_workers=gate.width) as ex:
+            for i, r in zip(todo, ex.map(lambda i: _gated(gate, root, lambda: syntax_run(args[i], jobs[i][2], roots, looked[i][0], pch[i])), todo)):
                 res[i] = (jobs[i][0],) + r
     return res
 
@@ -300,6 +379,66 @@ NO_MAIN_PCH = False   # S110 SYNTAXPCH: --no-pch
 KEY_SALT = 'syntax-v2:-w'   # S105 CC: the parse now runs with -w (not -Wno-everything, which also hid clang's default-error diagnostics such as -Wc++11-narrowing): old stored passes must not be served
 FAIL_RX = re.compile(r':\d+:\d+: (?:fatal )?error:')
 CRASH_RX = re.compile(r'PLEASE submit a bug report|Stack dump|LLVM ERROR|out of memory|bad_alloc|Assertion|Segmentation|frontend command failed|error in backend|timed out')
+PART_DIAG = ['-Werror=undefined-inline']   # S115 SPLIT-4: the diagnostics a hook part (`*.hooks.cpp`) is parsed with, instead of -w
+PLAIN_DIAG = ['-w']   # every other unit's (diag_flags); S115 ANDROIDLEDGER review: set_target(plain_diag=[]) for a build whose own flags raise a warning to an error (the NDK's -Werror=format-security), which -w hides
+
+
+def _tree_of(unit_path):
+    """the tree a unit belongs to: the nearest folder above it holding CMakeLists.txt and src\\ (None outside a tree)."""
+    p = os.path.dirname(os.path.abspath(str(unit_path)))
+    while True:
+        if os.path.isfile(os.path.join(p, 'CMakeLists.txt')) and os.path.isdir(os.path.join(p, 'src')):
+            return p
+        up = os.path.dirname(p)
+        if up == p:
+            return None
+        p = up
+
+
+def is_part(unit_path):
+    """a hook part, or any other unit of its tree's main group but src/main.cpp (S115 S3: the App's units; S115 LONGPOLE review: every carved unit,
+    src/kernel_*.cpp and src/frame_stats.cpp included, by the group's own list, not by name): each includes only what its body names, so an inline it
+    calls may be only declared there, the same link failure as a part's. main.cpp, the hub, keeps -w."""
+    u = str(unit_path).replace('\\', '/')
+    if u.endswith('.hooks.cpp'):
+        return True
+    root = _tree_of(unit_path)
+    if root is None:
+        return False
+    rel = os.path.relpath(os.path.abspath(str(unit_path)), root).replace('\\', '/')
+    return rel != 'src/main.cpp' and rel in main_group(root)
+
+
+def diag_flags(unit_path):
+    """PLAIN_DIAG (['-w']; the Android check: none) for every unit; for a hook part (tools\\compile\\hook_units.py) PART_DIAG instead. S115 SPLIT-3 review: a part that calls an inline function
+    its closure only DECLARES (d3d_layer.h's d3d_noring::TakeRecord, d3d_noring.h's owner_timing::Submit) compiles with a warning only and leaves an external
+    reference nothing defines: the link fails (main.cpp used to include the defining header later). -w would hide that error too (it drops every warning
+    raised to an error that is not an error by default), so a part's parse runs without -w and the warnings it prints are not judged; only errors count."""
+    return list(PART_DIAG) if is_part(unit_path) else list(PLAIN_DIAG)
+
+
+_DIAG_HEAD = re.compile(r':\d+:\d+: (fatal error|error|warning|note|remark):')
+
+
+def errors_only(text):
+    """clang's output without its warning / remark diagnostics (each with its `In file included from` lines, source and caret lines and notes); errors,
+    their notes and anything that is not a diagnostic (a crash text, a timeout line) are kept."""
+    out, pending, keep = [], [], True
+    for ln in text.splitlines(keepends=True):
+        if ln.startswith('In file included from'):
+            pending.append(ln)
+            continue
+        m = _DIAG_HEAD.search(ln)
+        if m and m.group(1) != 'note':
+            keep = m.group(1) in ('error', 'fatal error')
+        if re.match(r'^\d+ warnings? generated\.', ln):
+            pending = []
+            continue
+        if keep:
+            out += pending
+            out.append(ln)
+        pending = []
+    return ''.join(out)
 
 
 def storable(rc, text):
@@ -307,20 +446,6 @@ def storable(rc, text):
     if rc == 0:
         return True
     return rc == 1 and bool(FAIL_RX.search(text or '')) and not CRASH_RX.search(text or '')
-
-
-def pp_key(args, unit_path, roots):
-    """Key of one unit: hash of `clang -E -P` of it with the full flag list + the placeholder-normalised flags + the clang + KEY_SALT. None when the preprocess fails or the cache is off.
-    S105 CC measured one unit (src/start_settings.cpp, stream build): preprocess 0.35 s (-fdirectives-only 0.26 s, -M deps 0.50 s) vs the parse 3.2 s, so keying on the preprocessed text
-    is the cheaper safe key (a -MD header-hash scheme costs the same preprocess plus re-hashing the headers); the preprocess is the only unconditional cost of a hit."""
-    if os.environ.get('GAME_SYNTAX_NO_CACHE'):
-        return None
-    pp = _proc.run([CLANG] + args + ['-E', '-P', '-w', unit_path], timeout=T_PP, text=False)
-    if pp.returncode != 0:
-        return None
-    d = hashlib.sha256(pp.stdout)
-    d.update(('\0'.join(norm_args(args, roots)) + '\0' + CLANG_ID + '\0' + KEY_SALT).encode())
-    return d.hexdigest()
 
 
 def _clean(args):
@@ -343,8 +468,10 @@ LAUNCHER_PREFIXES = ('src/launcher/', 'src/importer/', 'src/audio_import/audio_i
 
 
 def force_units(root, rels):
-    """The set of _norm(abs path) of the game-target units among `rels` (repo-relative): every unit but src/main.cpp and the launcher target's (LAUNCHER_PREFIXES). Shared with keep_stream_off_link --syntax."""
-    return set(_norm(os.path.join(root, u)) for u in rels if u != 'src/main.cpp' and not u.replace(chr(92), '/').startswith(LAUNCHER_PREFIXES))
+    """The set of _norm(abs path) of the game-target units among `rels` (repo-relative): every unit but the main group's (main_group: main.cpp, the hook parts) and the launcher
+    target's (LAUNCHER_PREFIXES). Shared with keep_stream_off_link --syntax."""
+    mg = main_group(root)
+    return set(_norm(os.path.join(root, u)) for u in rels if u.replace(chr(92), '/') not in mg and not u.replace(chr(92), '/').startswith(LAUNCHER_PREFIXES))
 
 
 def set_force(root, rels):
@@ -384,7 +511,7 @@ def _strip_main_inc(args, header):
 
 def main_pch_ref(root, main, flags):
     """S110 SYNTAXPCH: main.cpp's PCH reference for one build = src/pch_main.h (the file the real build precompiles) built with main.cpp's own flags + -fpch-instantiate-templates (as CMake's
-    PCH_INSTANTIATE_TEMPLATES does). One per build: clang refuses to share one across WWE2K14_KEEP_STREAM values. Same key rule as every PCH (syntax_pch._key): the expanded closure of the header
+    PCH_INSTANTIATE_TEMPLATES does). One per build (off, cov): clang refuses to share one across define sets. Same key rule as every PCH (syntax_pch._key): the expanded closure of the header
     (-E -P -dD) + the flags + the build-only extra flag + clang + tree root; clang's own input check (mtime / size) rejects a touched one and the existing rebuild-once / loud-fallback rules apply."""
     ref = _pch.make_ref(root, _clean(tree_args(root, main, flags)), header=os.path.abspath(os.path.join(root, 'src', 'pch_main.h')).replace('\\', '/'))
     ref['extra'] = ['-fpch-instantiate-templates']
@@ -418,85 +545,133 @@ def assign_pch(jobs, args, pch_refs):
     return out
 
 
+def unit_key(args, unit_path, roots, pch=None):
+    """S115 CHECKBUILD: the store's unit key (tools\\compile\\syntax_deps.py): the flags the unit is parsed with (_kargs: the PCH's -include, else
+    the build's force-include) with every tree root as ONE placeholder, the unit's placeholder path, the clang, KEY_SALT, a part's diagnostics
+    (PART_DIAG: a -w verdict never answers for a part), the PCH header and its build-only flags. No file content: the content key adds it from
+    the files the last stored parse read. None with --no-cache."""
+    if os.environ.get('GAME_SYNTAX_NO_CACHE'):
+        return None
+    kr = tuple((p, _deps.PH) for p, _ph in roots if p)
+    extra = [' '.join(PART_DIAG)] if is_part(unit_path) else ([] if PLAIN_DIAG == ['-w'] else ['plain ' + ' '.join(PLAIN_DIAG)])   # (KEY_SALT names -w; another plain diag keys apart)
+    if pch is not None:
+        extra.append('pch ' + _deps.ph(pch['header'], roots) + ' ' + ' '.join(pch['extra']))
+    return _deps.unit_key(norm_args(_kargs(args, pch, unit_path), kr), _deps.ph(unit_path, roots), CLANG_ID, KEY_SALT, extra)
+
+
 def syntax_lookup(args, unit_path, roots=(), pch=None):
-    """(key, result): result = (rc, text, key, True) when the store holds the unit's verdict, else None. A cached failure's text names the bypass."""
+    """(key, result): key = the unit key; result = (rc, text, content key, True) when the store holds the verdict for the files the unit's last
+    stored parse read, with their bytes as they are now (syntax_deps: no clang runs for a lookup), else None. A cached failure's text names the bypass."""
     args = _clean(args)
-    key = pp_key(_kargs(args, pch, unit_path), unit_path, roots)
+    key = unit_key(args, unit_path, roots, pch)
     if key is not None:
-        c = _store.get(key)
+        man = _store.get_manifest(key)
+        ck = _deps.content_key(key, man['deps'], roots, _deps.search_dirs(args)) if man else None
+        c = _store.get(ck) if ck else None
         if c is not None:
             STATS['hit'] += 1
             rc, text = c
-            return key, (rc, (('pp-cache: cached failure replayed (same preprocessed text and flags as an earlier run; bypass: --no-cache or GAME_SYNTAX_NO_CACHE=1)\n' + text) if rc else 'pp-cache hit (cached pass)'), key, True)
+            return key, (rc, (('pp-cache: cached failure replayed (the same bytes in every file the parse read, the same flags; bypass: --no-cache or GAME_SYNTAX_NO_CACHE=1)\n' + text) if rc else 'pp-cache hit (cached pass)'), ck, True)
     return key, None
 
 
 def _pch_path(pch, roots, force=False, seen_gen=None):
-    return _pch.ensure(pch, _store.store_dir(), _proc.run, CLANG, CLANG_ID, norm_args, roots, T_UNIT, force=force, seen_gen=seen_gen)
+    return _pch.ensure(pch, _store.store_dir(), _pch_run, CLANG, CLANG_ID, norm_args, roots, T_UNIT, force=force, seen_gen=seen_gen)
 
 
-def _pch_parse(args, unit_path, path):
-    return _proc.run([CLANG] + args + ['-Xclang', '-include-pch', '-Xclang', path, '-fsyntax-only', '-w', unit_path], timeout=T_UNIT)
+def _pch_parse(args, unit_path, path, dep, pch):
+    return _parse([CLANG] + args + ['-Xclang', '-include-pch', '-Xclang', path, '-fsyntax-only'] + diag_flags(unit_path) + list(dep) + [unit_path], args, unit_path, pch)
 
 
 def _pch_bad(r):
     return bool(r.returncode) and bool(_pch.BAD_RX.search((r.stdout or '') + (r.stderr or '')))
 
 
+def _dep_file():
+    """S115 CHECKBUILD: a fresh temp path for one parse's -MD list (an empty file until clang writes it; read_deps treats empty as none)."""
+    fd, p = tempfile.mkstemp(prefix='gs_', suffix='.d')
+    os.close(fd)
+    return p
+
+
 def syntax_run(args, unit_path, roots, key, pch=None):
-    """The parse of a unit the store did not hold: (rc, text, key, False). Stores the verdict (storable() only, and only when the unit preprocesses to the same key again).
-    pch = a syntax_pch reference: the parse uses the .pch (built here the first time, under the pool's admission), the key is of the text with the PCH's -include. A PCH that cannot be built,
+    """The parse of a unit the store did not hold: (rc, text, content key, False). Stores the verdict (storable() only; S115 CHECKBUILD: under the content
+    key of the files the parse itself listed (-MD), and only when none of them was written after the parse or its snapshot began, see _finish).
+    pch = a syntax_pch reference: the parse uses the .pch (built here the first time, under the pool's admission). A PCH that cannot be built,
     or that clang rejects after one rebuild, makes this unit fall back to a plain parse under its plain key (a loud PCH FALLBACK line); a failure is never a pass."""
     args = _clean(args)
-    if pch is not None:
-        path, gen = _pch_path(pch, roots)   # S106 G4-4F (m1): gen = which build of the .pch this parse used, read under the ref's lock with the path; a rejection rebuilds only if nobody rebuilt it since
-        r = _pch_parse(args, unit_path, path) if path else None
-        if r is not None and _pch_bad(r):   # a touched header: clang rejects the .pch -> rebuild once
-            PCH_STATS['rebuilt'] += 1
-            path, _g = _pch_path(pch, roots, force=True, seen_gen=gen)
-            r = _pch_parse(args, unit_path, path) if path else None
-            if r is not None and _pch_bad(r):
-                pch['dead'] = True   # a rebuilt PCH is rejected too: later units parse plainly without rebuilding again
-                pch['note'] = 'clang rejects the rebuilt PCH: ' + ((r.stdout or '') + (r.stderr or ''))[:300].replace('\n', ' | ')
-                r = None
-        if r is None:
-            PCH_STATS['fallback'] += 1
-            print('PCH FALLBACK: %s parsed without the PCH (%s)' % (unit_path, pch['note'] or 'the PCH was evicted by another run or lost a build race'), flush=True)
-            if pch.get('main'):
-                args = args + ['-include', pch['header']]   # the plain parse of today: pch_main.h as text (a main.cpp PCH never drops the header from the parse)
-            k2, hit = syntax_lookup(args, unit_path, roots)
-            if hit is not None:
-                return hit
-            return syntax_run(args, unit_path, roots, k2)
-        PCH_STATS['used'] += 1
+    dfile = _dep_file() if key is not None else None
+    dep = ['-MD', '-MF', dfile, '-MT', 'gsdeps'] if dfile else []
+    t0, t0_ns = time.time(), time.time_ns()
+    try:
+        if pch is not None:
+            path, gen = _pch_path(pch, roots)   # S106 G4-4F (m1): gen = which build of the .pch this parse used, read under the ref's lock with the path; a rejection rebuilds only if nobody rebuilt it since
+            r = _pch_parse(args, unit_path, path, dep, pch) if path else None
+            if r is not None and _pch_bad(r):   # a touched header: clang rejects the .pch -> rebuild once
+                PCH_STATS['rebuilt'] += 1
+                path, _g = _pch_path(pch, roots, force=True, seen_gen=gen)
+                r = _pch_parse(args, unit_path, path, dep, pch) if path else None
+                if r is not None and _pch_bad(r):
+                    pch['dead'] = True   # a rebuilt PCH is rejected too: later units parse plainly without rebuilding again
+                    pch['note'] = 'clang rejects the rebuilt PCH: ' + ((r.stdout or '') + (r.stderr or ''))[:300].replace('\n', ' | ')
+                    r = None
+            if r is None:
+                PCH_STATS['fallback'] += 1
+                print('PCH FALLBACK: %s parsed without the PCH (%s)' % (unit_path, pch['note'] or 'the PCH was evicted by another run or lost a build race'), flush=True)
+                if pch.get('main'):
+                    args = args + ['-include', pch['header']]   # the plain parse of today: pch_main.h as text (a main.cpp PCH never drops the header from the parse)
+                k2, hit = syntax_lookup(args, unit_path, roots)
+                if hit is not None:
+                    return hit
+                return syntax_run(args, unit_path, roots, k2)
+            PCH_STATS['used'] += 1
+            STATS['miss'] += 1
+            return _finish(args, unit_path, roots, key, r, pch, dfile, t0_ns)
         STATS['miss'] += 1
-        return _finish(args, unit_path, roots, key, r, pch)
-    STATS['miss'] += 1
-    r = _proc.run([CLANG] + _kargs(args, None, unit_path) + ['-fsyntax-only', '-w', unit_path], timeout=T_UNIT)   # S106 G4-4: a plain parse carries the build's force-include too
-    return _finish(args, unit_path, roots, key, r, None)
+        r = _parse([CLANG] + _kargs(args, None, unit_path) + ['-fsyntax-only'] + diag_flags(unit_path) + dep + [unit_path], args, unit_path, None)   # S106 G4-4: a plain parse carries the build's force-include too
+        return _finish(args, unit_path, roots, key, r, None, dfile, t0_ns)
+    finally:
+        PARSE_S.append((unit_path, time.time() - t0))
+        if dfile:
+            try:
+                os.remove(dfile)
+            except OSError:
+                pass
 
 
-def _finish(args, unit_path, roots, key, r, pch):
+def _finish(args, unit_path, roots, key, r, pch, dfile=None, t0_ns=0):
+    """(rc, text, content key, False). S115 CHECKBUILD: the verdict is stored under the content key of the files clang listed for THIS parse (its -MD
+    file, the PCH's closure included) and the unit's manifest (that list + the tree's file-list signature) under the unit key; not stored when the list
+    is missing (clang writes none after a fatal missing include) or a listed file was written after the parse / snapshot began (NOT_STORED)."""
     if r.timed_out:
         r.stderr = (r.stderr or '') + '\nerror: game_syntax: clang timed out after %d s on %s (process tree killed)' % (T_UNIT, unit_path)
     text = r.stdout + r.stderr
-    if key is not None and not r.timed_out and storable(r.returncode, text):
-        if pp_key(_kargs(args, pch, unit_path), unit_path, roots) == key:
-            _store.put(key, r.returncode, text)
-        else:
-            NOT_STORED.append(unit_path)
-    return r.returncode, text, key, False
+    if is_part(unit_path):
+        text = errors_only(text)   # a part parses without -w: its warnings would bury the error in the printed excerpt
+    ck = None
+    deps = _deps.read_deps(dfile, unit_path) if (key is not None and dfile) else None
+    if deps:
+        man = sorted(set(_deps.ph(p, roots) for p in deps))
+        guard = set()   # the nearest existing folder of every include probe place: a file created there during the parse writes its mtime
+        ck = _deps.content_key(key, man, roots, _deps.search_dirs(args), guard)
+        if ck and not r.timed_out and storable(r.returncode, text):
+            if _deps.changed_since(list(deps) + sorted(guard), t0_ns or time.time_ns()):
+                NOT_STORED.append(unit_path)
+            else:
+                _store.put(ck, r.returncode, text)
+                _store.put_manifest(key, man)
+    return r.returncode, text, ck, False
 
 
 def syntax_check(args, unit_path, roots=(), cache_fail=False, pch=None):
-    """clang -fsyntax-only of one unit with the full flag list `args`, served by the preprocessed-text store (tools\\compile\\syntax_store.py). Returns (rc, text, key, hit).
+    """clang -fsyntax-only of one unit with the full flag list `args`, served by the result store (tools\\compile\\syntax_store.py). Returns (rc, text, key, hit).
     A pass AND a source failure are stored (S105 CC; `cache_fail` is kept for old callers and ignored), each the moment its unit ends; a hit replays the verdict and the diagnostics
     (a cached failure is a failure with its text, never a pass). A crash, an OOM or a timeout is never stored. Shared with tools/scene/keep_stream_off_link.py --syntax.
-    S103 H3: the key is the hash of `clang -E -P` of the same unit with the same flags + the clang: identical preprocessed text + identical flags + the same clang = the same verdict.
-    The preprocess always runs, so an edited header can never hit. Only an exit-0 preprocess is keyed.
-    GSP2 review bug 6: the preprocess and the parse are two reads of the tree; after the parse the unit is preprocessed AGAIN and the verdict is stored only when that key equals the
-    first (a changed key = not stored, counted in NOT_STORED). The flags' tree paths are placeholders in the key (roots), so worktrees share hits.
+    S115 CHECKBUILD: the key is no longer the hash of `clang -E -P` of the unit (two whole preprocesses of the pch_main.h closure per miss, one per hit):
+    it is the unit key (flags, path, clang) + the bytes of every file the unit's last stored parse read (clang's own -MD list) + the tree's file list
+    (tools\\compile\\syntax_deps.py has the rules and why they are sound). A lookup runs no clang. Each call is its own snapshot of the tree.
     Not in the key: the contents of a response file named in the flags (`@$DYNDEP_MODULE_MAP_FILE`; theoretical, noted)."""
+    _deps.snapshot()
     if pch is not None and (os.environ.get('GAME_SYNTAX_NO_CACHE') or not _pch.unit_ok(_clean(args), pch['args'], unit_path, force=_forced(unit_path))[0]):
         pch = None   # S105 PCH: a unit whose flags differ / that defines before its includes skips it; --no-cache means no PCH either
     key, hit = syntax_lookup(args, unit_path, roots, pch)
@@ -524,8 +699,24 @@ def _clang_id():
 
 
 CLANG_ID = _clang_id()
-NOT_STORED = []   # units whose verdict was not stored because the tree changed between the first preprocess and the parse (bug 6)
+
+
+def set_target(compiler, kind_prefix, plain_diag=None):
+    """S115 ANDROIDLEDGER: parse with another compiler (tools\\android\\android_syntax.py: the NDK clang++ the Android build's own lines name). Its id keys
+    the store and the PCHs (CLANG_ID), and its parses and PCH builds are admitted and priced under kinds of their own (kind_prefix + each PC kind), so
+    the other compiler's peaks never price a PC parse of the same unit, nor the reverse. plain_diag (a list): a plain unit's diagnostics in place of -w
+    (PLAIN_DIAG; keyed apart). For the process: call it before the first parse."""
+    global CLANG, CLANG_ID, PCH_KIND, PCH_BUILD_KIND, WORKER_KIND, PLAIN_DIAG
+    CLANG = compiler
+    CLANG_ID = _clang_id()
+    PCH_KIND, PCH_BUILD_KIND, WORKER_KIND = (kind_prefix + k for k in ('syntax.worker.pch', 'syntax.pch_build', 'syntax.worker'))
+    if plain_diag is not None:
+        PLAIN_DIAG = list(plain_diag)
+
+
+NOT_STORED = []   # units whose verdict was not stored because a file the parse read was written during the check (bug 6; S115 CHECKBUILD: syntax_deps.changed_since)
 STATS = {'hit': 0, 'miss': 0}   # this process's store hits / parses (S105 CC)
+PARSE_S = []   # S115 CHECKBUILD: (unit path, seconds) of every parse this process ran (the --changed summary prints the sum and the slowest)
 
 
 def git_lines(root, *args):
@@ -608,9 +799,9 @@ def units_for_changed(root, changed):
             hit = [q for q in cands if os.path.isfile(q)]
             for q in (hit[:1] if hit else cands[:2]):
                 rev.setdefault(_norm(q), []).append(p)
-    main_cpp = os.path.join(src, 'main.cpp')
-    rev.setdefault(_norm(os.path.join(src, 'pch_main.h')), []).append(main_cpp)
-    rev.setdefault(_norm(os.path.join(src, 'pch_units.h')), []).extend(p for p in files if p.endswith('.cpp') and _norm(p) != _norm(main_cpp))   # S106 G4-4: the build force-includes it into every plain unit
+    mains = set(_norm(os.path.join(root, u)) for u in main_group(root)) | {_norm(os.path.join(src, 'main.cpp'))}   # S115 SPLIT: the main group (main.cpp, the hook parts) has pch_main.h
+    rev.setdefault(_norm(os.path.join(src, 'pch_main.h')), []).extend(p for p in files if _norm(p) in mains)
+    rev.setdefault(_norm(os.path.join(src, 'pch_units.h')), []).extend(p for p in files if p.endswith('.cpp') and _norm(p) not in mains)   # S106 G4-4: the build force-includes it into every plain unit
     seen = set(_norm(os.path.join(root, c)) for c in changed)
     todo = list(seen)
     while todo:
@@ -743,7 +934,7 @@ def cmake_content_unchanged_since(main_dir, t, rel='CMakeLists.txt'):
 
 def _refresh_stale(main_dir, builds):
     """S112 (main session; the second landing stalled the same day on 'build.ninja is older than VERSION / CMakeLists.txt (reconfigure)' after a version bump):
-    the main COVERAGE build, when its build.ninja is merely OLDER than an input main itself holds, is re-configured here (tools\coverage\configure.ps1, a few
+    the main COVERAGE build, when its build.ninja is merely OLDER than an input main itself holds, is re-configured here (tools\\coverage\\configure.ps1, a few
     seconds), instead of every landing stopping for a manual reconfigure (the off / on builds are refreshed by every tools\build.ps1 run). A CONTENT difference between this tree and main is not
     touched (that is a real NEEDS-MAIN: main must merge first)."""
     for b in builds:
@@ -814,7 +1005,7 @@ def run_changed(a, root, main_dir):
     for c, ps in sorted(tool_build_notes(root, ch).items()):
         print('note: %s is also compiled by tool builds (%s): build those tools (game_syntax cannot see them)' % (c, ', '.join(ps[:3])))
     covset = cov_units(root, units)
-    builds = with_auto_cov(['on', 'off'] if a.build == 'both' else [a.build], units, not a.no_auto_cov, covset)
+    builds = with_auto_cov([a.build], units, not a.no_auto_cov, covset)
     if 'cov' in builds and a.build != 'cov':
         print('note: src/main.cpp is in the unit set: the coverage build (cov) is checked too (--no-auto-cov to skip)')
     why = []   # S106 GSMAIN: filled by build_lines_for only on the fallback to main's out\build (cmake_state's reasons)
@@ -838,7 +1029,7 @@ def run_changed(a, root, main_dir):
     cm_changed = [f for f in _cfg.REAL_INPUTS if f in ch]
     if cm_changed:
         added = set()
-        for b in (x for x in builds if x != 'cov'):   # the coverage build's flags are main's, no base configure to compare
+        for b in (x for x in builds if x != 'cov'):   # the off build's comparison names the units a CMake change moves (cov adds one define to the same lines)
             try:
                 base_lines = _cfg.commands(_cfg.RevTree(root, base), main_dir, b)
             except (_cfg.Unavailable, _cfg.ConfigureFailed) as e:
@@ -855,50 +1046,32 @@ def run_changed(a, root, main_dir):
             units = sorted(set(units) | set(extra))
             per_unit.update({u: 0 for u in extra})
     for b in builds:
-        want, other = ('-DWWE2K14_KEEP_STREAM=1', '-DWWE2K14_KEEP_STREAM=0') if b == 'on' else ('-DWWE2K14_KEEP_STREAM=0', '-DWWE2K14_KEEP_STREAM=1')
         for u in units:
             if b == 'cov' and (u not in covset or u.startswith(LAUNCHER_PREFIXES)):
                 continue   # a unit whose text (with its includes) never names WWE2K14_COVERAGE is the same text as in off; the launcher target is not in the coverage game build
             try:
-                fl = flags_for(build_lines[b], main_dir.replace('\\', '/'), u)
+                fl, borrowed = unit_build_flags(build_lines[b], main_dir.replace('\\', '/'), u, b, root)
                 per_unit[u] += 1
             except RuntimeError:
                 skipped.append((u, b))
                 continue
-            # S103: a launcher unit (src/launcher/*) is the wwe2k14_launcher target: its own flags from the same build.ninja carry no KEEP_STREAM define (it is not the game), so the
-            # wrong-build check below is for game units only (S103 DLF: also src/audio_import/audio_import.cpp, launcher-only per CMakeLists; its sibling lookup.cpp is a game unit and stays checked); the launcher unit is compiled with its target's own flags (one job per build: the same flags in both).
-            if not u.startswith(LAUNCHER_PREFIXES) and (want not in fl or other in fl):
-                print('FAIL: the %s build\'s flags for %s do not carry %s (or carry %s): the wrong build was read' % (b, u, want, other))
-                return 1
             if (b == 'cov') != ('-DWWE2K14_COVERAGE=1' in fl):
                 print('FAIL: the %s build\'s flags for %s %s -DWWE2K14_COVERAGE=1: the wrong build was read' % (b, u, 'lack' if b == 'cov' else 'carry'))
                 return 1
             fl = with_pch(root, u, fl)
             unit_flags.setdefault(u, fl)
-            jobs.append(('%s [%s]' % (u, b), fl, os.path.join(root, u)))
+            jobs.append(('%s [%s]%s' % (u, b, ' (not in the configured build: main.cpp\'s flags borrowed)' if borrowed else ''), fl, os.path.join(root, u)))
     # a unit NO requested build compiles: if the tree's CMakeLists.txt names it, borrow src/start_settings.cpp's flags (all units but main.cpp / build_stamp.cpp share them) and
     # compile it in every requested build; one the CMake file does not name is tool-only (fview, viewers): left to its own lane, listed below
     notdone = []
-    # S111 COMPILEOFF follow-up: a STREAM-ONLY unit (tools/scene/keep_stream_sources.txt, the list CMakeLists.txt drops from the off build)
-    # is not compiled unless the stream build is asked for by name (Jarrod 2026-11-27: "we should not be compiling into it"); borrowing the
-    # off build's flags for it compiled it in the wrong build and failed on stream-only names.
-    stream_only = set()
-    if 'on' not in builds:
-        for ln in (_read(os.path.join(root, 'tools', 'scene', 'keep_stream_sources.txt')) or b'').decode('utf-8', 'replace').splitlines():
-            ln = ln.strip().replace('\\', '/')
-            if ln.startswith('src/'):
-                stream_only.add(ln)
-    stream_skipped = []
     for u in units:
         if per_unit[u]:
             continue
-        if u in stream_only:
-            stream_skipped.append(u)
-            continue
         if u in cmake_txt:
+            borrow = 'src/main.cpp' if is_main_unit(root, u) else 'src/start_settings.cpp'   # S115 SPLIT: a new hook part is compiled as main.cpp is
             for b in (x for x in builds if x != 'cov'):
-                fl = flags_for(build_lines[b], main_dir.replace('\\', '/'), 'src/start_settings.cpp')
-                jobs.append(('%s [%s] (not in the configured build: start_settings.cpp\'s flags borrowed)' % (u, b), fl, os.path.join(root, u)))
+                fl = with_pch(root, u, flags_for(build_lines[b], main_dir.replace('\\', '/'), borrow))
+                jobs.append(('%s [%s] (not in the configured build: %s\'s flags borrowed)' % (u, b, os.path.basename(borrow)), fl, os.path.join(root, u)))
         else:
             notdone.append(u)
     shown = [s for s in skipped if per_unit[s[0]]]
@@ -906,17 +1079,18 @@ def run_changed(a, root, main_dir):
         print('skipped (that build does not compile the unit): ' + ', '.join('%s [%s]' % s for s in shown))
     if notdone:
         print('not compiled by any game build (tool-only; run its own lane): ' + ', '.join(notdone))
-    if stream_skipped:
-        print('stream-only (not compiled: ask for --build on by name): ' + ', '.join(stream_skipped))
     bad = 0
     refs = []
-    set_force(root, [u for u in units if u != 'src/main.cpp'])   # S106 G4-4 / 4F: every GAME unit (not the launcher target, not main.cpp) parses with the build's force-include (PCH or plain text)
+    set_force(root, [u for u in units if not is_main_unit(root, u)])   # S106 G4-4 / 4F: every GAME unit (not the launcher target, not the main group) parses with the build's force-include (PCH or plain text)
     if jobs and not NO_MAIN_PCH and not os.environ.get('GAME_SYNTAX_NO_CACHE') and os.path.isfile(os.path.join(root, 'src', 'pch_main.h')):
+        # S115 SPLIT: a hook part's flags differ from main.cpp's by main.cpp's own WWE2K14_VERSION define, so the parts get a reference of their own (one part's flags)
+        part = next((u for u in units if u != 'src/main.cpp' and is_main_unit(root, u)), None)
         for b in builds:   # S110 SYNTAXPCH: main.cpp parses through a PCH of src/pch_main.h (one per build), like the real build; --no-pch = the plain-text parse
-            try:
-                refs.append(main_pch_ref(root, main_dir, flags_for(build_lines[b], main_dir.replace('\\', '/'), 'src/main.cpp')))
-            except RuntimeError:
-                pass   # a build that does not compile main.cpp
+            for who in ['src/main.cpp'] + ([part] if part else []):
+                try:
+                    refs.append(main_pch_ref(root, main_dir, flags_for(build_lines[b], main_dir.replace('\\', '/'), who)))
+                except RuntimeError:
+                    pass   # a build that does not compile it
     if jobs and not os.environ.get('GAME_SYNTAX_NO_CACHE') and os.path.isfile(_pch.header_path(root)):
         for b in builds:   # S105 PCH: one reference per build = start_settings.cpp's flags (every plain game unit has them); launcher / importer units and main.cpp differ and skip the PCH
             refs.append(_pch.make_ref(root, _clean(tree_args(root, main_dir, flags_for(build_lines[b], main_dir.replace('\\', '/'), 'src/start_settings.cpp')))))
@@ -931,11 +1105,15 @@ def run_changed(a, root, main_dir):
                 bad += 1
                 print(text[:2000])
         save_cache(cache_file)
+        if PARSE_S:   # S115 CHECKBUILD: what the parses cost, so the next pool decision reads it from a log instead of guessing
+            slow = sorted(PARSE_S, key=lambda x: -x[1])[:5]
+            print('parse seconds: %d parses, %.0f s summed, slowest %s' % (len(PARSE_S), sum(s for _u, s in PARSE_S),
+                  ', '.join('%s %.1f' % (os.path.relpath(u, root).replace('\\', '/'), s) for u, s in slow)))
         if refs:
             print('PCH: %d units parsed with it, %d rebuilt after a clang rejection, %d fell back, %d PCH builds (%s)' % (
                 PCH_STATS['used'], PCH_STATS['rebuilt'], PCH_STATS['fallback'], sum(r['builds'] for r in refs), '+'.join(builds)))
             for r in (r for r in refs if r.get('main')):
-                print('main.cpp PCH (pch_main.h, %s build): %s' % ('cov' if '-DWWE2K14_COVERAGE=1' in r['args'] else 'on' if '-DWWE2K14_KEEP_STREAM=1' in r['args'] else 'off',
+                print('main.cpp PCH (pch_main.h, %s build): %s' % ('cov' if '-DWWE2K14_COVERAGE=1' in r['args'] else 'off',
                       ('built in %.1f s' % r['build_s']) if r['builds'] else ('reused' if r['path'] else 'not needed (store hit) or not built')))
             for r in refs:
                 if r['note']:
@@ -973,7 +1151,7 @@ def run_changed(a, root, main_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--changed', nargs='?', const='auto', default=None, metavar='BASE')
-    ap.add_argument('--build', choices=('on', 'off', 'both', 'cov'), default='off', help="default off = the stream-free build the players run; on = the stream build, both = on + off (only by name); cov = the coverage build (main.cpp + the units whose text names WWE2K14_COVERAGE, main's out\\build\\win-amd64-coverage-off flags; --changed adds it by itself when such a unit is in the unit set)")
+    ap.add_argument('--build', choices=('off', 'cov'), default='off', help="default off = the one game build (S115 STREAMDEL); cov = the coverage build (main.cpp + the units whose text names WWE2K14_COVERAGE, main's out\\build\\win-amd64-coverage-off flags; --changed adds it by itself when such a unit is in the unit set)")
     ap.add_argument('--no-auto-cov', action='store_true', help='--changed: do not add the cov build when a WWE2K14_COVERAGE unit is in the unit set')
     ap.add_argument('--root', default='.')
     ap.add_argument('--files', default='')
@@ -1031,8 +1209,8 @@ def main():
         twin = os.path.join(d, 'plant_small.cpp')
         open(twin, 'w').write('#include "%s/src/main.cpp"\nstruct PlantSmall { int small; };   // planted: `small` is a macro of the Windows RPC headers main.cpp pulls in\n' % root.replace('\\', '/'))
         jobs.append(('planted twin (a member named small after main.cpp)', flags['src/main.cpp'], twin, True))
-    with _admit.hold('syntax.worker', 4) as nw, ThreadPoolExecutor(max_workers=nw) as ex:   # CQW: the fixed-list path's pool (4 = the want and the fall-open value)
-        res = list(ex.map(lambda j: (compile_unit(root, main_dir, j[1], j[2], j[0], cache_fail=j[3]), j[3]), jobs))
+    with _admit.Gate('syntax.worker', 4) as gate, ThreadPoolExecutor(max_workers=gate.width) as ex:   # S115 ADMITDYN: the fixed-list path's pool, each unit admitted as it starts (4 = the want)
+        res = list(ex.map(lambda j: (_gated(gate, root, lambda: compile_unit(root, main_dir, j[1], j[2], j[0], cache_fail=j[3])), j[3]), jobs))
     bad = bad_units
     hits = sum(1 for (r, _t) in res if r[4])
     for (label, rc, text, key, hit), is_twin in res:
@@ -1050,7 +1228,7 @@ def main():
     save_cache(cache_file)
     if bad:
         return 1
-    print('pp-cache: %d of %d units served by the preprocess hash (no parse)' % (hits, len(res)))
+    print('pp-cache: %d of %d units served by the result store (no parse)' % (hits, len(res)))
     return fixed_list_verdict(why, len(files), not a.no_twin)
 
 

@@ -1,16 +1,12 @@
 # S103 RL F1: today's getenv("WWE_... or WWE2K14_...") reads in src/** (tools\scene\getenv_lint.py), to BURN DOWN. Never add a line: put a planted fault in a Plants struct the rig sets.
-src/assets/asset_load.h|WWE_STEPS|2
+src/assets/asset_load_impl.h|WWE_STEPS|2
 src/assets/jboy.h|WWE_RDR_L10_PLANT|1
 src/assets/jboy.h|WWE_RDR_L5_PLANT|1
 src/assets/jboy.h|WWE_RDR_P1_PLANT|1
-src/assets/stage_media.h|WWE_STAGE_MEDIA_LOG|1
 src/assets/view/lightmatch_plant.h|WWE_LM_PLANT|1
 src/assets/view/mods_android.cpp|WWE2K14_FILES_DIR|1
 src/assets/view/platform_sdl.cpp|WWE2K14_FILES_DIR|1
 src/assets/view/renderer.cpp|WWE_VIEWER_RECORD_CULL|1
-src/assets/view/renderer_rdr.cpp|WWE_RDR_NO_PALETTE|1
-src/assets/view/renderer_rdr.cpp|WWE_RDR_NO_TEXTURES|1
-src/assets/view/renderer_rdr.cpp|WWE_RDR_VALIDATION|2
 src/assets/view/renderer_vk.cpp|WWE_VK_VALIDATION|1
 src/assets/view/tron_video.h|WWE_TRON_LOG|1
 src/gfx_settings.h|WWE2K14_DECOUPLE_120|1
@@ -47,7 +43,6 @@ src/renderer_scene/live_map_chain.cpp|WWE_RDR_NO_MAP_CHAIN|1
 src/renderer_scene/live_map_plane.cpp|WWE_RDR_PLANE_COPY_DOWNSCALE|1
 src/renderer_scene/live_map_plane.cpp|WWE_RDR_PLANE_NO_CHAIN|1
 src/renderer_scene/live_map_plane.cpp|WWE_RDR_PLANE_NO_HALF_PIXEL|1
-src/renderer_scene/live_map_rope.cpp|WWE_RDR_B2F_LOG|1
 src/renderer_scene/live_maps.h|WWE_RDR_NO_PLANE_READER|1
 src/renderer_scene/live_scene_draw.cpp|WWE_RDR_NO_SCENE_POST|1
 src/renderer_scene/rf_arena.cpp|WWE_RDR_STAGE_VIS|1

@@ -7,8 +7,9 @@ Needs under --root: out\\tools\\arena_rec.exe (tools\\scene\\build_arena_rec.ps1
 viewer (wwe2k14_assets_rdr.exe, tools\\assets\\build_viewer.ps1 -Backend rdr) is taken from --root or, failing that, the main checkout's out\\tools.
 Output in out\\s101\\arena\\ of --root.
  1. The viewer records the arena (camera) and shoots it on the vk backend. arena_rec builds the arena contributor's record from the FILES (evaluated
-    light sets at --time, the slot text) through the real Emit, with that camera. rsc_draw (rdr) draws it: validation 0, the tile check against the
-    viewer's vk shot, and the picture equals what rsc_draw makes of the viewer's own whole-arena record (the contributor loses nothing).
+    light sets at --time, the slot text) through the real Emit, with that camera. rsc_draw (rdr) draws it: validation 0 and the tile check against the
+    viewer's vk shot. (S115 V2ROWS, main session's decision: the old "the contributor loses nothing" arm is removed: its reference, the viewer's whole-arena
+    record, no longer exists (the viewer writes the arena through this same contributor); tools\\scene\\v2rows_check.py pairs the rows with a game record.)
  2. Content: one object per slot, every 50001 r / y twin present (count equals the text's), 6 lights per set (4 directional + sky + ground), the screens listed as unknown + counted.
  3. Planted faults, each a class of past bug, each must FAIL the same comparison: swap_sets (every slot lit by the wrong set: the "guessing what a
     thing is" class), dirs (every light direction negated: Session 98's entrance light direction), no_twins (the r / y twins dropped: Session 97's
@@ -26,8 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = os.environ.get('RDR_MAIN_CHECKOUT') or os.path.normpath(os.path.join(HERE, '..', '..'))
 # the picture bars (calibrated on arena 5, see the runs in docs\systems\arena_look.md "What is live"):
-SAME_MAX = 0.05    # mean |difference| (0..255 per channel) between the contributor draw and the viewer-record draw: the rdr draw is deterministic (measured 0.000)
-NO_CROWD = 3   # S103 GRF: rsc_draw --drop-src-kind 3: the meshes of the crowd (Mesh::src_kind 3), also inside the viewer's whole-arena model
+NO_CROWD = 3   # S103 GRF: rsc_draw --drop-src-kind 3: the meshes of the crowd (Mesh::src_kind 3)
 PLANT_MIN = 0.5    # a planted fault must move the picture by at least this much from the clean contributor draw, or fail the tile check (measured 1.4-28)
 
 
@@ -83,7 +83,7 @@ def main():
     fails = []
     P = lambda *n: os.path.join(out, *n)
 
-    # ---- 1. the viewer: a record (camera + the whole-arena object) and the vk shot ----
+    # ---- 1. the viewer: a record (its camera: arena_rec takes it from there) and the vk shot ----
     look = {'cmd': 'look', 'mode': 'lit', 'shadows': False, 'dof': False, 'fxaa': False, 'bloom': False, 'glare': False, 'gamma': False, 'haze': False}
     viewer_rsc, shot = P('viewer.rsc'), P('vk.png')
     for p in (viewer_rsc, shot):
@@ -167,13 +167,9 @@ def main():
     print(('PASS' if t_ok else 'FAIL') + '  tile check, contributor record drawn by rsc_draw vs the viewer vk shot: ' + '; '.join(notes))
     if not t_ok:
         fails.append('tile check')
-    # S103 GRF: the viewer's whole-arena record carries the crowd (lane D draws it from record rows); the contributor never does. Both sides are drawn without the crowd meshes (rsc_draw --drop-src-kind 3: the crowd is baked into the viewer's whole-arena model, not a family of its own).
-    base, _, _ = draw_pic('viewer_record', viewer_rsc, NO_CROWD)
-    if base is None:
-        return 1
     # S103 CR (docs\research\s103\CR_c_check_ring.md Q2): since lane RL the contributor turns the camera-attached arena lights by the frame camera
-    # (MarkFollowView); the viewer's whole-arena record (one object, no lights) is drawn without the follow. Compare like with like (follow off), and
-    # check separately that the follow is still applied (it must change the contributor draw), so the RL behaviour stays covered.
+    # (MarkFollowView): the follow on vs off must change the contributor draw, so the RL behaviour stays covered (S115 V2ROWS: the follow-off draw was
+    # also the like-for-like side of the removed "loses nothing" arm).
     clean_nc, _, _ = draw_pic('clean_nocrowd', clean_rsc, NO_CROWD, {'WWE_RDR_NO_ARENA_FOLLOW': '1'})
     if clean_nc is None:
         return 1
@@ -185,11 +181,6 @@ def main():
     print(('PASS' if f_ok else 'FAIL') + f'  the arena light follow (lane RL) is applied: follow on vs off differ by {d_follow:.3f} (must be > 0.5; CR measured 2.036)')
     if not f_ok:
         fails.append('arena light follow not applied')
-    d_same = mean_abs(base, clean_nc)
-    ok = d_same is not None and d_same <= SAME_MAX
-    print(('PASS' if ok else 'FAIL') + f'  the contributor loses nothing: mean |diff| to the draw of the viewer\'s own whole-arena record = {d_same:.3f} (bar <= {SAME_MAX}; both drawn without the crowd meshes)')
-    if not ok:
-        fails.append('contributor differs from the viewer record')
 
     # ---- 3. planted faults ----
     for plant, why in (('swap_sets', 'every slot lit by the wrong light set (the "guessing what a thing is" class, ledger RENDERER_ARC.md 2.1)'),

@@ -12,6 +12,12 @@ static void Case(const char* name, double panel, int requested, uint32_t want_hz
   if (!ok) ++fails;
 }
 
+static void Multiple(const char* name, double hz, double want, bool expect) {
+  const bool got = rdr_adapter::rate::IsMultiple(hz, want);
+  std::printf("%s %-46s %8.2f Hz / %3.0f -> multiple %d\n", got == expect ? "PASS" : "FAIL", name, hz, want, got);
+  if (got != expect) ++fails;
+}
+
 int main() {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   Case("60 Hz panel, 120 asked", 60.0, 120, 60, false, true);
@@ -27,6 +33,20 @@ int main() {
   Case("wrong read 9999 Hz: unknown", 9999.0, 120, 120, true, false);
   Case("wrong read NaN: unknown", nan, 120, 120, true, false);
   Case("wrong read negative: unknown", -60.0, 120, 120, true, false);
+  // S115 DISPMODE: IsMultiple, the panel reading against the declared rate (FrameRate asks for a display mode when it is false).
+  Multiple("59.94 Hz panel, 60 declared", 59.94, 60, true);
+  Multiple("ITEL 16.678 ms (59.96 Hz), 60 declared", 1000.0 / 16.678, 60, true);
+  Multiple("ITEL 11.107 ms (90.03 Hz), 60 declared", 1000.0 / 11.107, 60, false);
+  Multiple("r124 8.263 ms (121.02 Hz), 60 declared", 1000.0 / 8.263, 60, true);
+  Multiple("8.2 ms (121.95 Hz, a 120 panel), 60 declared", 1000.0 / 8.2, 60, true);
+  Multiple("8.2 ms (121.95 Hz, a 120 panel), 120 declared", 1000.0 / 8.2, 120, true);
+  Multiple("120 Hz panel, 60 declared", 120.0, 60, true);
+  Multiple("60 Hz panel, 120 declared", 60.0, 120, false);
+  Multiple("144 Hz panel, 120 declared", 144.0, 120, false);
+  Multiple("165 Hz panel, 60 declared", 165.0, 60, false);
+  Multiple("72 Hz panel, 60 declared", 72.0, 60, false);
+  Multiple("30 Hz reading, 60 declared", 30.0, 60, false);
+  Multiple("0 reading, 60 declared", 0.0, 60, false);
   std::printf("%s\n", fails ? "FAILED" : "all passed");
   return fails;
 }

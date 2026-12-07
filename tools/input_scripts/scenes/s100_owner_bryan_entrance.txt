@@ -26,15 +26,12 @@ wait_file 324.bik2 7200
 log scene=tron_324
 mark 1 tron_324
 wait_frames 200
-cvar wwe2k14_rdr_live_picture sc_bryan_200
 screenshot sc_bryan_200
 wait_state entrance_step_0 >=15 3600 2
 log scene=step15 (Bryan's entrance step 15)
 mark 2 step15
-cvar wwe2k14_rdr_live_picture sc_bryan_s15
 screenshot sc_bryan_s15
 wait_frames 240
-cvar wwe2k14_rdr_live_picture sc_bryan_s15_240
 screenshot sc_bryan_s15_240
 wait_frames 60
 log scene=end (step 15 + 300 frames)

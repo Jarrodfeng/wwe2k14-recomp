@@ -6,7 +6,7 @@ out\\shadermap\\sheets\\ only (rule 1); nothing here is ever written to a tracke
   slim(listing, ctab)         -> [line] mnemonic / destination / sources with CTAB names, one instruction per line, no `/* n */` margin, no literal values
 
 ctx: {'shaders': {key: rec}, 'facts': {key: facts}, 'bind': {hash: [text]}, 'ours': {hash: [text]}, 'setters': {key: [text]}, 'diff': {key: [text]},
-      'pages': {key: text}, 'listing_dir': path, 'swap': {hash: [file]}, 'picked': {key: bool}}"""
+      'pages': {key: text}, 'listing_dir': path, 'picked': {key: bool}}"""
 import os
 import re
 
@@ -181,8 +181,7 @@ def make_sheet(gid, g, ctx, tail_cap=60):
         f['cf_pairs'], f['labels'], c['exec'], c['alu'], c['tfetch'], c['vfetch'], c['loop'], c['call'], c['jmp'], c['pred'], len(rec['lits'])))
     body.append('alpha test: CPU side (pass_state.h)')
     body.append('picked: %s' % ({True: 'yes', False: 'no (qfxjoin PASS-NEVER)', None: 'unknown'}[ctx['picked'].get(lead)]))
-    body.append('ours: ' + ('; '.join(ctx['ours'].get(lead[1], [])[:3]) or 'no fx.json variant names this hash') +
-                (' | swap: ' + ','.join(ctx['swap'].get(lead[1], [])[:2]) if ctx['swap'].get(lead[1]) else ''))
+    body.append('ours: ' + ('; '.join(ctx['ours'].get(lead[1], [])[:3]) or 'no fx.json variant names this hash'))
     if ctx['setters'].get(lead):
         body.append('setters: ' + ' | '.join(ctx['setters'][lead][:8]))
     if ctx['diff'].get(lead):

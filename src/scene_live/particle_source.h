@@ -182,7 +182,7 @@ class ParticleSource {
   void NoteNode(uint32_t node, uint64_t hook_frame) {
     NodeCall c;
     c.node = node;
-    if (scene_frame::CurrentMode() != scene_frame::Mode::Off) ReadNodeWords(read_, node, c);   // mode 0: no guest read at all
+    ReadNodeWords(read_, node, c);
     NoteCall(c, hook_frame);
   }
   // S103 MP (B): EVERY call of the frame is kept (menus draw two groups a frame), in call order, with the q2d tap's row count at the call and the node's own camera. A call of another frame starts a new list.
@@ -194,7 +194,7 @@ class ParticleSource {
       for (const NodeCall& o : calls_)
         if (o.node == c.node) { same_node_twice_.fetch_add(1, std::memory_order_relaxed); break; }   // S103 MPBF: the same r3 called twice in one frame
     }
-    if (calls_frame_ != hook_frame) calls_.clear(), calls_frame_ = hook_frame, calls_over_flag_ = false, (scene_frame::CurrentMode() != scene_frame::Mode::Off ? ReadEntryList() : void());   // the entry list: once a frame, at its first call (under the lock)
+    if (calls_frame_ != hook_frame) calls_.clear(), calls_frame_ = hook_frame, calls_over_flag_ = false, ReadEntryList();   // the entry list: once a frame, at its first call (under the lock)
     if (calls_.size() < kMaxCallsPerFrame) calls_.push_back(c);
     else calls_over_.fetch_add(1, std::memory_order_relaxed), calls_over_flag_ = true;
     node_.store(c.node, std::memory_order_relaxed);
@@ -222,7 +222,7 @@ class ParticleSource {
   // Decided under calls_mu_ (S103 MPBF 3): a call in the frame (calls_frame_ == want) is never empty. EMPTY only when the node has never been called, or the last call is at least TWO frames behind (noted + 1 < want):
   // the frame right after the particles stop (noted == want - 1) and a note from a later frame (the draw task is ahead: the frame's own list is gone) stay NotRecorded (fail closed).
   bool TakeEmpty(uint64_t writer_frame, ParticleSnapshot& out) {
-    if (scene_frame::CurrentMode() == scene_frame::Mode::Off || !read_) return false;
+    if (!read_) return false;
     const uint64_t want = g_source_plant == 2 ? scene_frame::HookFrameOf(writer_frame) : writer_frame;
     if (g_source_plant != 3) {   // (plant 3: a node call in the frame is ignored)
       std::lock_guard<std::mutex> lock(calls_mu_);
@@ -248,7 +248,6 @@ class ParticleSource {
   // The writer's call. True = `out` holds this frame's snapshot (possibly empty, possibly with a not-whole status), stamped HookFrameOf(writer_frame). False = nothing taken (mode 0, no node yet,
   // the pass did not run in the paired hook frame).
   bool Take(uint64_t writer_frame, ParticleSnapshot& out) {
-    if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return false;   // one relaxed load
     wwe2k14::safe_pages::PassLines pass_lines;   // S108 RDS review: the texture namer's handle walks of this pass (WalkTextureHandle through its own long-lived FnGuestMem = the game's ReadGuest) share this pass's line copy; TakeScreen runs inside it
     out.Clear();
     const uint64_t hook = scene_frame::HookFrameOf(writer_frame);

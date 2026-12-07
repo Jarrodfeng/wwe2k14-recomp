@@ -4,7 +4,7 @@
 // every frame. Most `wwe2k14_rdr_*` options were copied once at start (reader.h StartLive -> LiveOptions). Now:
 //   - a table (WWE2K14_RDR_SWITCHES below) names each switch, its cvar, whether it can change mid-run ("per-frame") or builds something
 //     at start ("start-only"), its type and its default. ADDING A SWITCH IS ONE LINE in that table.
-//   - once per guest frame the glue (rdr_switches_cvar.h, called from frame_stats.h) re-reads the cvars into `rdr_sw::g`. A change of a
+//   - once per guest frame the glue (rdr_switches_cvar.h, called from frame_stats.cpp) re-reads the cvars into `rdr_sw::g`. A change of a
 //     per-frame switch bumps `generation` and logs ONCE:       [switch] frame N NAME=VALUE
 //     A change of a start-only switch is refused (the struct keeps the start value), logged once per distinct value:
 //                                                              [switch] refused frame N NAME=VALUE start-only (stays X until a restart)
@@ -293,7 +293,7 @@ inline int64_t IntSeen(Id id, int64_t fallback, uint64_t frame) {
 }
 inline bool BoolSeen(Id id, bool fallback, uint64_t frame) { return IntSeen(id, fallback ? 1 : 0, frame) != 0; }
 
-// Once per guest frame (frame_stats.h via rdr_switches_cvar.h). `changes` is the registry's change counter (rex::cvar::ChangeCount()): when it has
+// Once per guest frame (frame_stats.cpp via rdr_switches_cvar.h). `changes` is the registry's change counter (rex::cvar::ChangeCount()): when it has
 // not moved since the last refresh nothing was written, and the refresh returns at once with ZERO reads (review MUST A: 33 registry lookups a
 // frame under the FrameStats mutex was the cost). The first call fills the table silently and logs one summary line.
 // Returns the number of accepted changes in this call.

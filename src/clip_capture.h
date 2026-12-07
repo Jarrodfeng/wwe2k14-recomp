@@ -92,7 +92,8 @@
 #include <thread>
 #include <vector>
 
-#include "frame_stats.h"  // CurrentLogNumber (the run's log number: file name prefix)
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 
 REXCVAR_DECLARE(std::string, wwe2k14_clip_dir);
 REXCVAR_DECLARE(std::string, wwe2k14_clip_ffmpeg);

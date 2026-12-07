@@ -40,7 +40,7 @@
   }
 
   void LoadKeys() {
-    keys_file_ = paths_.user_data / "keybinds.toml";
+    keys_file_ = saveslots::SharedRoot(paths_.save_root) / "keybinds.toml";  // S115 SLOTPC: shared by every slot (the game's --wwe2k14_shared_root)
     keys_ = keys::LoadBindFile(keys_file_);
   }
   void SaveKeys(const std::string& what) {

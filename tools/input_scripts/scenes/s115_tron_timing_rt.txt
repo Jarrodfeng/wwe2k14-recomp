@@ -1,0 +1,30 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_timing_log=true
+# intent: performance BinkWait re-anchors and movie-thread pass microseconds at real-time pacing
+# S115 Part 2 TRONTIMING round 2, run C (docs\research\s115\TRON_TIMING.md "Round 2"): the ONE normal-speed run, alone on the machine (-Exclusive), the player's
+# pacing (no replay mode: the guest clock is the wall clock). Only two peeks, the tron's BinkWait anchor time / start frame (ca0 / cb0: each change after the
+# first is one re-anchor = one slip), and the TIMINGDIAG movie-thread pass lines (dur_us per pass, BinkWait result, pend = read pending, f = frame: the
+# streamed wraps 725 -> 1 and 657 -> 1). Questions: (7) slips at real-time pacing; (a) the wall-clock cost of a streamed loop wrap.
+# Ends at the match hand-off (each tron wraps at least once before it).
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s115_tron_timing_rt.txt') -Exclusive -WaitSeconds 900
+on_fail quit
+log trontiming_rt: start
+include boot_to_menu
+cvar wwe2k14_peek ca0=83924704>2172>12>1140,cb0=83924704>2172>12>1144
+log trontiming_rt: peeks on
+wait_file INGAMELUA.PAC 3600
+mark 1 match_load
+wait_file 324.bik2 3600
+wait_state 0x8392477C>72 >=4 3600 1 optional
+mark 2 tron1_play
+wait_file 343.bik2 21600
+wait_state 0x8392477C>72 3 1200 1 optional
+wait_state 0x8392477C>72 >=4 3600 1 optional
+mark 3 tron2_play
+wait_state 0x8392477C>72 5 600 1 optional
+wait_state 0x8392477C>72 !=5 30000 1 optional
+mark 4 handoff_stop
+wait_state 0x8392477C>72 0 1200 1 optional
+mark 5 handoff_idle
+log trontiming_rt: done
+wait_frames 10
+quit

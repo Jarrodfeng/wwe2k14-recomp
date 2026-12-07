@@ -269,6 +269,10 @@ struct FrameSlot {
   std::vector<uint32_t> occ_meta;    // pass, op of each query (pairs)
   uint64_t occ_serial = 0;
   bool occ_pending = false;
+  VkQueryPool who = VK_NULL_HANDLE;   // S115 RIGTOOLS (offline rigs only, rig_dump.inc): one occlusion query per draw, its scissor cut to the who box
+  uint32_t who_count = 0, who_overflow = 0;
+  uint64_t who_serial = 0;
+  std::vector<rigdump::WhoMeta> who_meta;
   std::vector<uint32_t> ts_pass;   // S102 G11 (frame trace only): a pass step's number in the frame's plan (0xFFFFFFFF = not a pass)
   uint64_t ts_serial = 0;          // S102 G11 (frame trace only): the frame's serial
   bool ts_trace = false;           // S102 G11 (F9): this frame's per-pass numbers are kept (the trace file was open when it began)

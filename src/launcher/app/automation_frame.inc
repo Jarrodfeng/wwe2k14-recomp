@@ -7,13 +7,14 @@
   int wizard_mode_ = 0;  // --wizard 1, --no-wizard -1
   std::string override_game_data, override_user_data;  // --game-data / --user-data (this run only)
   void OpenAdvanced() { advanced_open_ = true; }
-  void ForceRtx() { force_rtx_ = true; }
   void FakeIntegratedGpu() { fake_igpu_ = true; }  // Session 37: --fake-igpu
   void FakeNoInterlock() { fake_no_interlock_ = true; }  // Session 54: --fake-no-interlock
   void NoOpen() { open_folders_ = false; }
 
   void Reload() {
     paths_ = FindPaths(s);
+    MigrateSlots();  // S115 SLOTPC (saves.inc): an old save in the Save folder moves into a slot (once); it reads paths_.mods (MigrateRefusal)
+    SetSaveSlot(paths_, SaveRoot(s));  // the paths name the active slot as it is after the move (the move may make or pick one)
     if (!paths_.exe_note.empty()) Status(paths_.exe_note);  // S102 W1: an explicit AVX2 exe on a CPU that cannot run it
     std::string err;
     chars_ = LoadCharacters(paths_.ids, err);
@@ -81,7 +82,7 @@
       else if (st.a == "settings") s.page = 2;
       else s.page = 1, want_mods_tab_ = st.a == "titles" ? 1 : st.a == "logos" ? 2 : st.a == "music" ? 3 : 0;
     } else if (st.op == "page") {  // Session 31: + about, quick (Play -> Quick Match), advanced (Play -> Advanced)
-      GoPage(st.a == "mods" ? 1 : st.a == "settings" ? 2 : st.a == "about" ? 3 : 0);
+      GoPage(st.a == "mods" ? 1 : st.a == "settings" ? 2 : st.a == "about" ? 3 : st.a == "saves" ? 4 : 0);  // (S115 SLOTPC: saves)
       play_view_ = st.a == "quick" ? 1 : st.a == "advanced" ? 2 : st.a == "wm30" ? 3 : 0;
     }
     else if (st.op == "mods_tab")
@@ -118,7 +119,6 @@
       PhoneExportProgress(false);  // (its result line, also when the Trons tab is not shown)
     }
     else if (st.op == "wizard_step") wizard_step_ = std::clamp(std::atoi(st.a.c_str()), 0, 2);
-    else if (st.op == "no_rtx") hw_.rtx = false, force_rtx_ = false;
     else if (st.op == "quick_match") LaunchQuickMatch();
     else if (st.op == "quick_type") s.quick_mode = 0, s.quick_type = std::atoi(st.a.c_str());  // Session 31
     else if (st.op == "wm30_era") wm30_era_ = std::clamp(std::atoi(st.a.c_str()), 0, 4), wm30_sel_ = -1;  // Session 34
@@ -193,6 +193,7 @@
     if (s.page == 1) ModsPage();
     else if (s.page == 2) SettingsPage();
     else if (s.page == 3) AboutPage();
+    else if (s.page == 4) SavesPage();  // S115 SLOTPC
     else PlayPage();
     // Status line at the bottom.
     if (!status_.empty() && std::chrono::steady_clock::now() - status_time_ < std::chrono::seconds(12)) {
@@ -205,6 +206,9 @@
     CrashPopup();
     PrecompilePopup();  // Session 70
     StarsPopup();       // Session 101
+    SavesTick();        // S115 SLOTPC: a finished export / import / duplicate; the import's songs to the MUSIC step
+    DlcPopup();         // S115 SLOTPC: PLAY on a save that needs DLC this PC does not offer
+    SlotsErrorPopup();  // S115 SLOTPC: the save could not be moved into a slot
     MusicTick();        // lane 283: finished conversions, the PLAY that waited, the close button
     MusicPopup();
     QuickStartPopup();  // Session 53
@@ -239,11 +243,12 @@
       if (gd_.ok) {
         want_wizard_ = false;  // the files are there: the player asked for the game, not the wizard
         LaunchPlain();
-        if (precompile_proc_ || stars_job_ || music_start_pending_) {  // Session 70 (review): the precompile first - the window shows its SKIP; Session 101: or
+        if (precompile_proc_ || stars_job_ || music_start_pending_ || dlc_pending_) {  // Session 70 (review): the precompile first - the window shows its SKIP; Session 101: or
                                                // the superstars build (its progress)
           direct_after_precompile_ = true;
           ShowWindow(hwnd_, SW_SHOWDEFAULT);
           Log(precompile_proc_ ? "direct start: preparing shaders first, the game follows"
+                               : dlc_pending_ ? "direct start: asking about the save's DLC first (S115 SLOTPC)"
                                : music_start_pending_ ? "direct start: converting songs first, the game follows"
                                                       : "direct start: building the superstars first, the game follows");
           return;
@@ -297,6 +302,7 @@
       if (precompile_proc_) direct_after_precompile_ = true, Log("quick start: preparing shaders first");  // Session 70
       else if (stars_job_) direct_after_precompile_ = true, Log("quick start: building the superstars first");  // Session 101
       else if (music_start_pending_) direct_after_precompile_ = true, Log("quick start: converting songs first");  // lane 283
+      else if (dlc_pending_) direct_after_precompile_ = true, Log("quick start: asking about the save's DLC first");  // S115 SLOTPC
       if (game_proc_) exit_with_game_ = true, ShowWindow(hwnd_, SW_HIDE), Log("quick start: the game started");
     }
     ImGui::EndPopup();
@@ -355,6 +361,7 @@
     // Session 101 (review N2): a superstars build still running finishes first (at most 3 minutes), so a closed launcher never
     // leaves a half-written pack (an abandoned one: pack6.building and a stale lock, both cleared by the next build).
     for (int i = 0; stars_job_ && stars_job_->state == 1 && i < 1800; ++i) Sleep(100);
+    for (int i = 0; saves_.Busy() && i < 1800; ++i) Sleep(100);  // S115 SLOTPC: an export / import / duplicate finishes first (at most 3 minutes)
     if (game_proc_) CloseHandle(game_proc_), game_proc_ = nullptr;
     RECT r;
     if (GetWindowRect(hwnd_, &r)) s.window_w = r.right - r.left, s.window_h = r.bottom - r.top;

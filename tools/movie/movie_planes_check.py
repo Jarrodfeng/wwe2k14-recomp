@@ -66,15 +66,16 @@ def main():
         if rel == 'src/cvars':  # S110 CVARSHARD: the cvar definitions live in the generated shard units, whichever one holds it
             d = os.path.join(root, 'src', 'cvars')
             return ''.join(text('src/cvars/' + f) for f in sorted(os.listdir(d)) if f.endswith('.cpp'))
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        sys.path.insert(0, os.path.join(root, 'tools', 'compile'))
+        from module_text import module_text   # S115 SPLIT-4 review: a header's hooks (d3d_textures.h's sub_827FB540) live in its hooks part
+        return module_text(root, rel)
     need = [
         ('src/d3d_textures.h', 'movie_planes_tap::OnFlush(set)', 'the existing sub_827FB540 hook hands the display set to the movie planes store'),
-        ('src/cvars', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_movie_planes, false', 'the dev switch defaults to false'),
-        ('src/scene_live/movie_planes_tap.h', 'wwe2k14::IsDevBuild() && REXCVAR_GET(wwe2k14_rdr_movie_planes)', 'the switch is DEV ONLY: a release build never copies'),
+        # S115 SPLIT-4 review: the row "the switch is DEV ONLY: a release build never copies" (IsDevBuild() && the cvar) is gone: S115 STREAMDEL
+        # folded movie_planes_tap Active() to its stream-free side (armed always, S103 PN4), so no build reads the switch there any more
         ('src/scene_live/movie_planes_tap.h', 'if (!Active()) return;', 'the flush entry returns at once with the switch off'),
         ('src/scene_live/movie_planes.h', 'std::atomic<bool> g_guest_planes{false}', 'MovieOurs takes guest planes only when the switch is on'),
-        ('src/wwe2k14_app.h', 'if (wwe2k14::movie_planes_tap::Active()) {', 'OnPostSetup arms MovieOurs from the same predicate the flush copy runs on (outside the scene-records block)'),
+        ('src/scene_live/register_contributors.cpp', 'if (wwe2k14::movie_planes_tap::Active()) {', 'OnPostSetup arms MovieOurs from the same predicate the flush copy runs on (outside the scene-records block)'),
         ('src/renderer_scene/movie_ours.cpp', 'g_guest_planes.load', 'MovieOurs reads the switch at every draw'),
         ('src/renderer_scene/movie_ours.cpp', 'mp::ServeGuest(mp::Store()', 'MovieOurs asks the plane store through ServeGuest, not the stream draw'),
         ('src/renderer_scene/movie_ours.cpp', 'mp::MakeQuery(h, guest_frame)', 'MovieOurs builds its Query with the shared MakeQuery'),

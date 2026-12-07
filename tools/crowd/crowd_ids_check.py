@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-TUS = ['src/main.cpp', 'src/renderer_adapter/live.cpp', 'src/scene_live/crowd_contrib.cpp', 'src/renderer_scene/record_io.cpp', 'src/renderer_scene/crowd_ours.cpp']
+TUS = ['src/main.cpp', 'src/scene_live/crowd_contrib.cpp', 'src/renderer_scene/record_io.cpp', 'src/renderer_scene/crowd_ours.cpp']
 GAME_FLAGS = ['-DNOMINMAX', '-DRDR_HAS_STREAMLINE=1', '-DREXGLUE_BUILD_CONFIG="Release"', '-DREX_HAS_D3D12=1', '-DREX_HAS_VULKAN=1', '-DSPDLOG_COMPILED_LIB',
               '-DSPDLOG_FMT_EXTERNAL', '-DWIN32_LEAN_AND_MEAN', '-DWWE2K14_HAS_ICON=1', '-msse4.1', '-D_DLL', '-D_MT', '-O1', '-std=gnu++23', '-fsyntax-only', '-Wno-everything']
 

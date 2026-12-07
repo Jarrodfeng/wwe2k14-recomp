@@ -29,11 +29,9 @@ wait_event render roster_ready 2400
 wait_frames 60
 mark 2 roster_wait_done
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_roster6_1
 screenshot sc_roster6_1
 mark 3 shot1
 wait_frames 1500
-cvar wwe2k14_rdr_live_picture sc_roster6_2
 screenshot sc_roster6_2
 mark 4 shot2
 wait_frames 700

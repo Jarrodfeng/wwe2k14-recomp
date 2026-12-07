@@ -1,7 +1,7 @@
 """tools/bisect: which flag(s) or which commit changes a route's outcome (Session 8, task 14). Docs: tools/bisect/README.md
 
     py tools\\bisect\\autobisect.py flags --route determinism_lesnar.txt --until d_match0900 ^
-        --base="--wwe2k14_fixed_seed=1234 --wwe2k14_s7_defaults=false" --preset 4k60 --check shot:d_match0900 --aa
+        --base="--wwe2k14_fixed_seed=1234" --preset 4k60 --check shot:d_match0900 --aa
     py tools\\bisect\\autobisect.py flags --route selftest_title.txt --flags="--a=1 --b=2 --c=3" --check "log:some regex"
     py tools\\bisect\\autobisect.py commits --repo ours --good f5808a9 --bad 5d93fb2 --route selftest_title.txt ^
         --base="--wwe2k14_fixed_seed=1234" --check "log:modified: wwe2k14_fixed_seed = '1234'" --hold-lock
@@ -71,10 +71,8 @@ OFF_LEVEL = 32
 
 # --------------------------------------------------------------------------------------------------- presets
 # Parsed from src/wwe2k14_app.h (OnPreSetup), so they follow the code. base = flags that make every component a real
-# change (the component flags are otherwise already on by default: S6/S7 defaults).
+# change. (S115 DEADPATH: the s6 / s7 command-processor lists left the app with the command stream.)
 PRESET_BLOCKS = collections.OrderedDict([
-    ('s6', dict(marker='if (REXCVAR_GET(wwe2k14_s6_defaults))', base='--wwe2k14_s6_defaults=false')),
-    ('s7', dict(marker='if (REXCVAR_GET(wwe2k14_s7_defaults))', base='--wwe2k14_s7_defaults=false')),
     ('1440p60', dict(marker='if (REXCVAR_GET(wwe2k14_preset_1440p60) || REXCVAR_GET(wwe2k14_preset_4k60))',
                      base='')),
 ])

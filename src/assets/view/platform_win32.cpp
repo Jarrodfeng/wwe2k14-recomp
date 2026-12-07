@@ -15,6 +15,10 @@
 #include "platform.h"
 #include "renderer_d3d11.h"
 #include "ui_backend_win32_dx11.h"
+#include "viewer_switches.h"  // S115 GETENVARGS: --background-window
+#ifdef WWE_VIEWER_RDR
+#include "ui_backend_rdr.h"  // S115 V1WINDOW: --backend own
+#endif
 
 namespace view {
 
@@ -44,12 +48,22 @@ class Win32Platform : public Platform {
     rc.right = (LONG)(w * ds), rc.bottom = (LONG)(h * ds);
     AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
     self_ = this;
-    hwnd_ = CreateWindowA(wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left,
-                          rc.bottom - rc.top, nullptr, nullptr, wc.hInstance, nullptr);
+    // S115 V1WINDOW (tests): --background-window (viewer_switches.h) opens the window off-screen, shown without taking the focus, at the bottom of the z-order and
+    // without a taskbar button, so a proof run never comes up in front of the user (ui_shot reads the renderer's own pictures, not the screen).
+    const bool behind = Switches().background_window;
+    hwnd_ = CreateWindowExA(behind ? (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) : 0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | (behind ? 0 : WS_VISIBLE),
+                            behind ? -20000 : CW_USEDEFAULT, behind ? -20000 : CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top, nullptr, nullptr,
+                            wc.hInstance, nullptr);
     if (!hwnd_) { err = "CreateWindow failed"; return false; }
+    if (behind) SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     return true;
   }
-  Surface MakeSurface() override { Surface s; s.hwnd = hwnd_; return s; }
+  Surface MakeSurface() override {
+    Surface s;
+    s.hwnd = hwnd_;
+    s.native_window = hwnd_, s.native_instance = GetModuleHandleW(nullptr);  // S115 V1WINDOW: our renderer's window (--backend own)
+    return s;
+  }
   void ClientSize(int& w, int& h) override {
     RECT cr;
     GetClientRect(hwnd_, &cr);
@@ -124,6 +138,9 @@ class Win32Platform : public Platform {
     if (timer_) CloseHandle(timer_), timer_ = nullptr;
   }
   std::unique_ptr<ui::Backend> MakeUiBackend(Renderer* r, std::string& err) override {
+#ifdef WWE_VIEWER_RDR
+    if (ui::AsOwnUiHost(r)) return ui::MakeOwnBackend(ui::OwnInput::kWin32, hwnd_, r, err);  // S115 V1WINDOW: --backend own
+#endif
     auto* d3d = dynamic_cast<RendererD3D11*>(r);
     if (!d3d) { err = "the Win32 window's UI needs the d3d11 renderer"; return nullptr; }
     return ui::MakeWin32Dx11Backend(hwnd_, d3d);

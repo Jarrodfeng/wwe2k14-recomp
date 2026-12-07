@@ -37,11 +37,8 @@
 #include <rex/ppc/context.h>
 #include <rex/system/xmemory.h>
 
-#include "../frame_stats.h"  // g_guest_frame
-#include "../keep_stream.h"  // S103 P9
-#if WWE2K14_STREAM()
-#include "../renderer_adapter/d3_arena.h"  // d3::g_caster_d3 (the refusal below); the stream's header: not in a build without it
-#endif
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../renderer_adapter/own_group.h"      // Refusal()
 #include "../renderer_adapter/rdr_switches.h"
 #include "../renderer_game/own_shadow_rim.h"
@@ -70,11 +67,7 @@ inline uint32_t Rd(uint8_t* base, uint32_t a) {
 // The D3 caster skip drops the same passes at another place: refused (one line per run), the game walks. own_group::Refusal is the text the offline tools print too.
 inline bool Refused(bool shadow, bool rim) {
   static std::atomic<bool> said{false};
-#if WWE2K14_STREAM()
-  const bool caster_d3 = rdr_adapter::d3::g_caster_d3;
-#else
   constexpr bool caster_d3 = false;   // a build without the stream has no D3 caster skip: nothing to refuse
-#endif
   const char* why = rdr_adapter::own_group::Refusal(caster_d3, shadow, rim);
   if (!why) return false;
   if (!said.exchange(true)) REXLOG_ERROR("[own] {}", why);
@@ -111,61 +104,4 @@ inline void MaybeLog(const char* what, const rdr_own::OwnedPassStamp& st) {
 
 }  // namespace wwe2k14::own_node
 
-// SKIP-ORIGINAL: on an OURS frame, or when the shadow module is ours this frame, the node does not walk and only the install pair runs (KeepShadowInstall: OWN_THE_PASS.md 12 item 2); otherwise the original runs
-REX_HOOK_RAW(sub_827E9740) {
-  using namespace wwe2k14::own_node;
-  wwe2k14::trace_census_hook::Note(trace_census::Site::ShadowNode, ctx, 0, 0);   // S103 T: census line (trace_census_hook.h), only while --wwe2k14_rdr_scene is not 0
-  if (wwe2k14::scene_skip::Ours(::scene_skip::Hook::ShadowModule)) {   // S103 H: the frame is OURS: the install pair alone (OWN_THE_PASS.md 12 item 2), no draw. The game's own off tests first (the node does nothing then)
-    const uint32_t scene_node = ctx.r3.u32;
-    if (!(Rd(base, scene_node + 22692) == 0 || Rd(base, scene_node + 284) == 2)) KeepShadowInstall(ctx, base, scene_node - 4);
-    return;
-  }
-  const uint64_t guest_frame = Frame();
-  if (!rdr_sw::BoolSeen(rdr_sw::kOwnShadowModule, REXCVAR_GET(wwe2k14_rdr_own_shadow_module), guest_frame)) {
-    __imp__sub_827E9740(ctx, base);
-    return;
-  }
-  const uint32_t node = ctx.r3.u32;   // saved: the original reuses r3
-  // the game's own off switch first (the original's first two tests): the node does not walk, so there is nothing to decide
-  if (Rd(base, node + 22692) == 0 || Rd(base, node + 284) == 2) {
-    __imp__sub_827E9740(ctx, base);
-    return;
-  }
-  if (Refused(true, false)) {
-    __imp__sub_827E9740(ctx, base);
-    return;
-  }
-  rdr_own::shadow_rim::RegisterInputs();
-  const rdr_own::OwnedPassStamp st = rdr_own::DecideNode(rdr_own::Pass::ShadowModule, guest_frame, true);
-  MaybeLog("shadow_module", st);
-  if (st.decision != uint8_t(rdr_own::Decision::Ours)) {
-    __imp__sub_827E9740(ctx, base);
-    return;
-  }
-  KeepShadowInstall(ctx, base, node - 4);
-}
-
-// SKIP-ORIGINAL: on an OURS frame, or when the rim map is ours this frame, the rim walker does not run (OWN_SHADOW_RIM.md); otherwise the original runs
-REX_HOOK_RAW(sub_827EA7B8) {
-  using namespace wwe2k14::own_node;
-  if (wwe2k14::scene_skip::Ours(::scene_skip::Hook::RimMap)) return;   // S103 H: the frame is OURS: the rim walker writes no R word and restores the device state it touches (OWN_SHADOW_RIM.md)
-  const uint64_t guest_frame = Frame();
-  if (!rdr_sw::BoolSeen(rdr_sw::kOwnRimMap, REXCVAR_GET(wwe2k14_rdr_own_rim_map), guest_frame)) {
-    __imp__sub_827EA7B8(ctx, base);
-    return;
-  }
-  const uint32_t node = ctx.r3.u32;
-  if (Rd(base, node + 76) == 0 || Rd(base, node + 84) != 0) {   // the game's own off switch (the original's first two tests)
-    __imp__sub_827EA7B8(ctx, base);
-    return;
-  }
-  if (Refused(false, true)) {
-    __imp__sub_827EA7B8(ctx, base);
-    return;
-  }
-  rdr_own::shadow_rim::RegisterInputs();
-  const rdr_own::OwnedPassStamp st = rdr_own::DecideNode(rdr_own::Pass::Rim, guest_frame, true);
-  MaybeLog("rim_map", st);
-  if (st.decision != uint8_t(rdr_own::Decision::Ours)) __imp__sub_827EA7B8(ctx, base);
-  // Ours: the node does not walk. Nothing else to run (see the header).
-}
+// hooks: own_node_hook.hooks.cpp

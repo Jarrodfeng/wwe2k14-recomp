@@ -4,7 +4,7 @@
 # passive limit, throttle reasons / performance limit flags where the machine has them, and the 3D engine's busy share.
 # GPU frequency: Windows has no counter for it (checked at the first sample: counters.txt lists every counter set whose
 # name says intel / gpu / freq / power / energy / thermal / throttle). The game's gpu_mhz CSV column is empty on Windows
-# because src\frame_stats.h GpuClockMhz() returns -1 under _WIN32 (the kgsl / devfreq sysfs reader is Android only).
+# because src\frame_stats.cpp GpuClockMhz() returns -1 under _WIN32 (the kgsl / devfreq sysfs reader is Android only).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File power_log.ps1 -Out <dir>\power.csv [-WaitForStart 120]
 #   ... -Seconds 60 -NoGame      a test sample without a game running
 # Columns: time (HH:mm:ss.fff, the Surface's clock = the run log's), t_s, then one column per counter instance

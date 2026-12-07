@@ -19,11 +19,7 @@ SKIP_DIRS = {'fview', 'player'}
 # (file name, snippet of the gate line) -> why it is not a census line
 NOT_CENSUS = {
     ('crowd_rank.h', '% 600 == 0'): 'a position-map sweep, not a census',
-    ('reader.h', '% 600 != 300'): 'a record-frame sampling gate for a probe, not a lever census',
-    ('live.cpp', 'ko_dropped % 600'): 'the knock-out test counter',
     ('binder.h', 'frames_unnamed >= 600'): 'a one-time "no draw origins" warning',
-    ('reader.h', 'g_record_frame'): 'the memo sweep window',
-    ('live.cpp', 'guest_frame > want + 600'): 'S103 stage_page give-up timeout (a one-time warning per pending stage frame, not a lever census; found by LNT2)',
 }
 
 

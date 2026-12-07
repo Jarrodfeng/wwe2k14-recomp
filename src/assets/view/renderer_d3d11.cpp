@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "viewer_hlsl.h"
+#include "../../renderer_scene/sampler_table.h"   // S115 VKGAMERULES: AnisoWanted (the game renderer's texture filtering setting)
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -97,7 +98,10 @@ bool RendererD3D11::Init(const Surface& surf, int w, int h, std::string& err) {
   if (FAILED(hr = dev_->CreateBuffer(&bd, nullptr, &cb_draw_))) { err = HrStr("CreateBuffer cb", hr); return false; }
 
   D3D11_SAMPLER_DESC sm = {};
-  sm.Filter = D3D11_FILTER_ANISOTROPIC; sm.MaxAnisotropy = 8;
+  {  // S115 VKGAMERULES: the game renderer's anisotropy (sampler_table.h AnisoWanted; STANDARD = the game's own 1x = plain trilinear), as renderer_vk.cpp Init
+    const uint8_t aniso_want = rdr_scene::sampler_table::AnisoWanted();
+    sm.Filter = aniso_want > 1 ? D3D11_FILTER_ANISOTROPIC : D3D11_FILTER_MIN_MAG_MIP_LINEAR; sm.MaxAnisotropy = aniso_want > 1 ? aniso_want : 1;
+  }
   sm.AddressU = sm.AddressV = sm.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
   sm.MaxLOD = D3D11_FLOAT32_MAX;
   dev_->CreateSamplerState(&sm, &sampler_);

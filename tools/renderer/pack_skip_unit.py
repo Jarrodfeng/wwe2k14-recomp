@@ -46,7 +46,9 @@ def main():
         print(('ok   ' if caught else 'FAIL ') + 'planted twin %d (%s) is caught' % (n, name))
         if not caught:
             bad.append('plant %d' % n)
-    cp = open(os.path.join(root, 'src', 'renderer_game', 'caw_portrait.h'), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import module_text   # S115 SPLIT-4 review: the sub_82CFA318 hook lives in caw_portrait.hooks.cpp; the module = header + part
+    cp = module_text(root, 'src/renderer_game/caw_portrait.h')
     i = cp.index('REX_HOOK_RAW(sub_82CFA318)')
     body = cp[i:cp.index('}', cp.index('__imp__sub_82CFA318(ctx, base);', i))]
     first = body.split('{', 1)[1].strip().splitlines()[0] if '{' in body else ''
@@ -59,9 +61,11 @@ def main():
         for f in fs:
             if f.endswith(('.h', '.cpp', '.inc')):
                 n_hooks += open(os.path.join(dp, f), encoding='utf-8', errors='replace').read().count('REX_HOOK_RAW(sub_82CFD8F0)')
-    ps = open(os.path.join(root, 'src', 'renderer_game', 'pack_skip.h'), encoding='utf-8').read()
-    ok = n_hooks == 1 and 'REX_HOOK_RAW(sub_82CFD8F0)' in ps and '__imp__sub_82CFD8F0(ctx, base);' in ps and '#if !WWE2K14_STREAM()' in ps
-    print(('ok   ' if ok else 'FAIL ') + 'sub_82CFD8F0 hooked once (pack_skip.h, stream-free only), original run otherwise')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import module_text   # S115 SPLIT-3: the hook lives in pack_skip.hooks.cpp; the module = header + part
+    ps = module_text(root, 'src/renderer_game/pack_skip.h')
+    ok = n_hooks == 1 and 'REX_HOOK_RAW(sub_82CFD8F0)' in ps and '__imp__sub_82CFD8F0(ctx, base);' in ps   # (S115 STREAMRIGS: the stream-free #if guard went with the stream)
+    print(('ok   ' if ok else 'FAIL ') + 'sub_82CFD8F0 hooked once (pack_skip.h), original run otherwise')
     if not ok:
         bad.append('encode hook')
     print('pack_skip_unit.py: ' + ('FAIL ' + ', '.join(bad) if bad else 'PASS'))

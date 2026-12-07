@@ -85,7 +85,9 @@
 #include "platform/compat.h"  // <windows.h> on Windows (Session 63)
 #endif
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#include "renderer_adapter/rdr_switches_cvar.h"  // S115 HUBSPLIT: rdr_sw::NoteWriteCvar (it came through frame_stats.h before)
 #include "game_state.h"
 #if defined(WWE2K14_COVERAGE)
 #include "coverage.h"

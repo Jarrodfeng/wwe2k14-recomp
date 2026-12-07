@@ -14,7 +14,6 @@
 #include <string>
 #include <vector>
 
-#include "keep_stream.h"
 
 namespace wwe2k14::start {
 
@@ -51,7 +50,6 @@ struct Applied {
   std::string unrequire_list, unrequire_bad;
   uint32_t unrequire_applied = 0;
   bool force_inputs = false;
-  uint32_t sentinel_every = 0;
   bool flat = false, caw = false, refresh_default = true;
   // settings the player (or a route) asked for that this build cannot do (RefuseSetting)
   std::vector<std::string> refused;

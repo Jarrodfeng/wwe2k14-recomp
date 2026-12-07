@@ -48,7 +48,8 @@
 
 #include <cstdint>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 
 REXCVAR_DECLARE(bool, wwe2k14_skip_boot_screens_black);
 REXCVAR_DECLARE(bool, wwe2k14_skip_boot_screens);
@@ -109,14 +110,4 @@ inline void BootSkipOnFrame(uint64_t frame) {
 
 REX_EXTERN(__imp__sub_82803250);
 REX_EXTERN(__imp__sub_82802DC8);
-// Draw methods of the legal and warning screens (see the header): skipped while the boot screens are skipped black.
-// SKIP-ORIGINAL: the legal / warning screen draw is skipped while the boot screens are skipped black (the comment above)
-REX_HOOK_RAW(sub_82803250) {
-  if (REXCVAR_GET(wwe2k14_skip_boot_screens) && REXCVAR_GET(wwe2k14_skip_boot_screens_black)) return;
-  __imp__sub_82803250(ctx, base);
-}
-// SKIP-ORIGINAL: the legal / warning screen draw is skipped while the boot screens are skipped black (the comment above)
-REX_HOOK_RAW(sub_82802DC8) {
-  if (REXCVAR_GET(wwe2k14_skip_boot_screens) && REXCVAR_GET(wwe2k14_skip_boot_screens_black)) return;
-  __imp__sub_82802DC8(ctx, base);
-}
+// hooks: boot_skip.hooks.cpp

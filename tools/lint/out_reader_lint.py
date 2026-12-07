@@ -19,18 +19,25 @@ Verdict per (module, path):
   WRITER   the module only writes it.
   MAKER    the module reads AND writes it (it is its own maker: the one place that makes and reads it).
   REBUILD  a reader with a DECLARED rebuild (below) that names a real function the module also references.
-  HAZARD   a reader of a tidied path with neither: FAIL.
+  MEASURE  a reader of a RUN's output (a measurement, read in the session that made it) with a DECLARED measurement resolver (below).
+  HAZARD   a reader of a tidied path with none of these: FAIL.
 THE MECHANISM (my choice): a module-level literal dict
     OUT_REBUILDS = {'out/feed/feed_keyed.tsv': 'qfeed.run'}       # path (or a folder prefix) -> `module.function` / `module.Class.method`
 The lint checks that `module` is one tools\**\module.py (unique), that the function exists in it, that the declaring module references that function's name
 (a call, import or attribute outside the dict) and that the key is an out/ path. A declaration with a missing function FAILS even if nothing hazardous
 is declared; a declaration keyed on a path the module does not read is not an error (a module may rebuild a folder).
-THE KNOWN CASES until their fixes land: WARN_UNTIL below. Before that date a HAZARD prints `WARN` and the lint exits 0 (no exception list: every hazard is
-tolerated alike, so a NEW hazard is visible but not blocking for a week); from that date every HAZARD FAILS. `--strict` ignores the date (the twins use it).
-    py -I tools\lint\out_reader_lint.py [--root ROOT] [--table] [--strict] [--selftest]      exit 1 on a FAIL
+THE MEASUREMENT CLASS (S115 OUTREADER; main session's decision: out\ is scratch, cleared at session end, so a run's output is read in the session that
+made it). No Python function can remake a phone run, a watch run or a bench CSV, so OUT_REBUILDS cannot name one. Instead:
+    OUT_MEASUREMENTS = {'out/android/runs': 'run_dir'}          # path (or a folder prefix) -> `function` of this module, or `module.function`
+The named function is the one that resolves the run's folder or file: it must exist, take a parameter (the run id / folder / file comes FROM THE
+CALLER'S ARGUMENTS) and be loud when the folder is missing: a raise / sys.exit anywhere in it, or a branch on the absence (a `not ...` or an
+exists / isfile / isdir / glob test) that says so in a message (a call or a return carrying text). A tool that reads a FIXED out\ path by itself (no
+parameter) or that silently continues on a missing folder (no message) is a declaration problem: FAIL. A `module.function` resolver of another
+module (one tools\**\module.py) is also referenced by the declaring module.
+Every HAZARD FAILS (the one-week grace of S111 ended 2026-12-06).
+    py -I tools\lint\out_reader_lint.py [--root ROOT] [--table] [--selftest]      exit 1 on a FAIL
 """
 import ast
-import datetime
 import importlib.util
 import os
 import re
@@ -39,10 +46,11 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
-WARN_UNTIL = datetime.date(2026, 12, 6)       # one week: the three known cases (qanswer*, qshaderdiff, qfieldjoin) land their OUT_REBUILDS fixes; then hazards FAIL
 CHECK_NAME = re.compile(r'check|selftest|oracle|gate', re.I)       # tidy rule iii: the out paths a check script names are held
 SKIP_DIRS = {'__pycache__', 'node_modules', '.git'}
 SKIP_MODULES = {'tidy.py', 'tidy_out.py', 'out_reader_lint.py'}     # the tidy itself walks out\ whole
+DECLARATIONS = {'OUT_REBUILDS', 'OUT_MEASUREMENTS'}
+EXIST_CALLS = {'exists', 'isfile', 'isdir', 'is_dir', 'is_file', 'glob', 'iglob', 'listdir'}
 
 READ_ATTRS = {'read_text', 'read_bytes', 'read', 'readlines', 'readline', 'load', 'exists', 'isfile', 'isdir', 'getmtime', 'getsize', 'stat', 'listdir',
               'scandir', 'glob', 'iglob', 'rglob', 'iterdir', 'walk', 'read_csv', 'connect', 'DictReader', 'loadtxt', 'fromfile', 'memmap', 'ZipFile', 'read_json'}
@@ -167,6 +175,7 @@ class Mod:
         self.path, self.rel, self.tree = path, rel, tree
         self.stem = os.path.splitext(os.path.basename(path))[0]
         self.rebuilds = {}            # key path -> 'module.func'
+        self.measures = {}            # key path -> 'func' (this module) or 'module.func': the measurement resolver
         self.rebuild_node_ids = set()
         self.consts = {}              # module-level NAME -> set(paths)
         self.funcs = {}               # qualified name -> [node, held paths, reads, writes, called names, used names]
@@ -180,10 +189,12 @@ class Mod:
             if isinstance(st, (ast.Assign, ast.AnnAssign)):
                 tg = st.targets if isinstance(st, ast.Assign) else [st.target]
                 names = [t.id for t in tg if isinstance(t, ast.Name)]
-                if 'OUT_REBUILDS' in names and isinstance(st.value, ast.Dict):
+                decl = DECLARATIONS.intersection(names)
+                if decl and isinstance(st.value, ast.Dict):
+                    into = self.rebuilds if 'OUT_REBUILDS' in decl else self.measures
                     for k, v in zip(st.value.keys, st.value.values):
                         if isinstance(k, ast.Constant) and isinstance(v, ast.Constant) and isinstance(k.value, str) and isinstance(v.value, str):
-                            self.rebuilds[k.value.replace('\\', '/').strip('/').lower()] = v.value
+                            into[k.value.replace('\\', '/').strip('/').lower()] = v.value
                     for n in ast.walk(st.value):
                         self.rebuild_node_ids.add(id(n))
                     continue
@@ -237,7 +248,7 @@ class Mod:
         if isinstance(node, ast.Module):
             skip = set()
             for st in node.body:
-                if isinstance(st, (ast.Assign, ast.AnnAssign)) and any(isinstance(t, ast.Name) and t.id == 'OUT_REBUILDS' for t in (st.targets if isinstance(st, ast.Assign) else [st.target])):
+                if isinstance(st, (ast.Assign, ast.AnnAssign)) and any(isinstance(t, ast.Name) and t.id in DECLARATIONS for t in (st.targets if isinstance(st, ast.Assign) else [st.target])):
                     skip.add(id(st))
             parts = [st for st in node.body if id(st) not in skip]
             for st in parts:
@@ -249,7 +260,7 @@ class Mod:
         else:
             held = self._paths(node)
             r, w = ops_of(node)
-        self.funcs[qname] = {'held': held, 'r': r, 'w': w, 'called': called, 'used': used}
+        self.funcs[qname] = {'held': held, 'r': r, 'w': w, 'called': called, 'used': used, 'node': node}
         for n in ast.walk(node):         # nested defs are their own functions too (the outer already holds them)
             if n is not node and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 pass
@@ -331,6 +342,83 @@ def find_func(mods, spec):
     return (cands[0], q) if q in cands[0].funcs else None
 
 
+# ------------------------------------------------------------------------------------------------------------------------ the measurement class
+def _is_message(n):
+    """text a person reads: an f-string, a '...' % x, a '...'.format(), or a constant with a space in it."""
+    if isinstance(n, ast.JoinedStr):
+        return True
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod) and isinstance(n.left, ast.Constant) and isinstance(n.left.value, str):
+        return True
+    if isinstance(n, ast.Constant) and isinstance(n.value, str) and ' ' in n.value:
+        return True
+    return isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'format'
+
+
+def _says(stmts):
+    for st in stmts:
+        for n in ast.walk(st):
+            if isinstance(n, ast.Call) and any(_is_message(x) for x in list(n.args) + [k.value for k in n.keywords]):
+                return True
+            if isinstance(n, ast.Return) and n.value is not None and _is_message(n.value):
+                return True
+    return False
+
+
+def _absence_test(test):
+    for n in ast.walk(test):
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not):
+            return True
+        if isinstance(n, ast.Call):
+            name = n.func.attr if isinstance(n.func, ast.Attribute) else (n.func.id if isinstance(n.func, ast.Name) else '')
+            if name in EXIST_CALLS:
+                return True
+    return False
+
+
+def is_loud(node):
+    """a raise / sys.exit / SystemExit anywhere, or a branch on the absence that says so."""
+    for n in ast.walk(node):
+        if isinstance(n, ast.Raise):
+            return True
+        if isinstance(n, ast.Call):
+            f = n.func
+            if (isinstance(f, ast.Name) and f.id in ('exit', 'SystemExit')) or (isinstance(f, ast.Attribute) and f.attr == 'exit' and isinstance(f.value, ast.Name) and f.value.id == 'sys'):
+                return True
+        if isinstance(n, ast.If) and _absence_test(n.test) and (_says(n.body) or _says(n.orelse)):
+            return True
+    return False
+
+
+def takes_argument(node):
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    a = node.args
+    names = [x.arg for x in list(a.posonlyargs) + list(a.args) + list(a.kwonlyargs)] + ([a.vararg.arg] if a.vararg else [])
+    return any(nm not in ('self', 'cls') for nm in names)
+
+
+def measure_check(mods, m, spec):
+    """-> None when `spec` (an OUT_MEASUREMENTS value of module m) names a real, argument-taking, loud resolver; else why not."""
+    if spec in m.funcs:
+        hit = (m, spec)
+    else:
+        hit = find_func(mods, spec)
+        if hit and hit[0] is not m:
+            used = set()
+            for fn in m.funcs.values():
+                used |= fn['used'] | fn['called']
+            if spec.split('.')[-1] not in used:
+                return 'names %s, but the module never references it (the resolver must be the one it calls)' % spec
+    if not hit:
+        return 'names no real function (a function of this module, or module.function of one tools\\**\\module.py)'
+    node = hit[0].funcs[hit[1]]['node']
+    if not takes_argument(node):
+        return '%s takes no parameter: it reads a FIXED out\\ path by itself (a measurement comes from the caller\'s arguments)' % spec
+    if not is_loud(node):
+        return '%s continues silently when the folder is missing (raise / sys.exit, or say so in a message)' % spec
+    return None
+
+
 def audit(root):
     """-> (rows, problems). row = (module rel, path, verdict, note)."""
     tidy_out, base = _tidy_out(root)
@@ -353,6 +441,12 @@ def audit(root):
                 used |= fn['used'] | fn['called']
             if tail not in used and hit[0] is not m:
                 problems.append('%s: OUT_REBUILDS %r -> %r, but the module never references %s (a declared rebuild must be the one it calls)' % (m.rel, key, spec, tail))
+        for key, spec in m.measures.items():
+            if not key.startswith('out/'):
+                problems.append('%s: OUT_MEASUREMENTS key %r is not an out/ path' % (m.rel, key))
+            why = measure_check(mods, m, spec)
+            if why:
+                problems.append('%s: OUT_MEASUREMENTS %r -> %r %s' % (m.rel, key, spec, why))
         paths = {}
         for q, fn in m.funcs.items():
             for p in fn['held']:
@@ -372,11 +466,19 @@ def audit(root):
                 rows.append((m.rel, p, 'MAKER', 'reads and writes it'))
             else:
                 dec = [spec for k, spec in m.rebuilds.items() if p.startswith(k) or k.startswith(p)]
+                mdec = [spec for k, spec in m.measures.items() if p.startswith(k) or k.startswith(p)]
                 if dec and find_func(mods, dec[0]):
                     rows.append((m.rel, p, 'REBUILD', dec[0]))
+                elif mdec and measure_check(mods, m, mdec[0]) is None:
+                    rows.append((m.rel, p, 'MEASURE', mdec[0]))
                 else:
-                    rows.append((m.rel, p, 'HAZARD', 'reads a tidied path, no rebuild declared (OUT_REBUILDS = {%r: "module.function"})' % p))
+                    rows.append((m.rel, p, 'HAZARD', 'reads a tidied path, no rebuild declared (OUT_REBUILDS = {%r: "module.function"}; a run\'s output: '
+                                                         'OUT_MEASUREMENTS = {%r: "function"} naming the loud resolver that takes the run from its arguments)' % (p, p)))
     return rows, problems
+
+
+MEASURE_SRC = ("import os\nOUT_MEASUREMENTS = {'out/android/runs': 'run_dir'}\ndef run_dir(run):\n    d = os.path.join('x', 'out', 'android', 'runs', run)\n"
+               "    if not os.path.isdir(d):\n        %s\n    return d\ndef go(run):\n    return open(os.path.join(run_dir(run), 'a.csv')).read()\n")
 
 
 def selftest():
@@ -395,6 +497,17 @@ def selftest():
         ('own maker (reads and writes)', {'tools/q/qa.py': "P = 'out/feed/a.tsv'\ndef go():\n    open(P, 'w').write('x')\n    return open(P).read()\n"}, 'PASS'),
         ('writer only', {'tools/q/qa.py': "P = 'out/feed/a.tsv'\ndef go():\n    open(P, 'w').write('x')\n"}, 'PASS'),
         ('path named by a check module is held', {'tools/q/qa.py': "def go():\n    return open('out/feed/a.tsv').read()\n", 'tools/q/qa_check.py': "P = 'out/feed/a.tsv'\n"}, 'PASS'),
+        # S115 OUTREADER: the measurement class
+        ('fixed-path run reader, nothing declared', {'tools/q/qa.py': "import os\nD = os.path.join('x', 'out', 'android', 'runs', '007')\ndef go():\n    return open(os.path.join(D, 'a.csv')).read()\n"}, 'FAIL'),
+        ('measurement: run folder from the argument, loud when missing', {'tools/q/qa.py': MEASURE_SRC % "raise SystemExit('qa: no run folder %s' % d)"}, 'PASS'),
+        ('measurement: run folder from the argument, silently continues', {'tools/q/qa.py': MEASURE_SRC % "return None"}, 'FAIL'),
+        ('measurement: absence said in the returned text', {'tools/q/qa.py': MEASURE_SRC % "return 'NOT RECORDED (no %s)' % d"}, 'PASS'),
+        ('measurement declared on a fixed-path function (no argument)', {'tools/q/qa.py': "import os\nOUT_MEASUREMENTS = {'out/android/runs': 'run_dir'}\ndef run_dir():\n    d = os.path.join('x', 'out', 'android', 'runs', '007')\n"
+                                                                                         "    if not os.path.isdir(d):\n        raise SystemExit('no %s' % d)\n    return d\ndef go():\n    return open(run_dir()).read()\n"}, 'FAIL'),
+        ('measurement declared on a function that does not exist', {'tools/q/qa.py': (MEASURE_SRC % "return None").replace("'run_dir'}", "'nothing'}")}, 'FAIL'),
+        ('measurement resolver of another module (loud), referenced', {'tools/q/qa.py': "import os\nimport qb\nOUT_MEASUREMENTS = {'out/android/runs': 'qb.resolve'}\nD = os.path.join('x', 'out', 'android', 'runs')\n"
+                                                                                                    "def go(run):\n    return open(qb.resolve(run, D)).read()\n",
+                                                                         'tools/q/qb.py': "import os\ndef resolve(run, d):\n    p = os.path.join(d, run)\n    if not os.path.exists(p):\n        raise SystemExit('no %s' % p)\n    return p\n"}, 'PASS'),
     ]
     for label, files, want in cases:
         with tempfile.TemporaryDirectory() as td:
@@ -418,22 +531,20 @@ def main(argv):
     root = REPO
     if '--root' in argv:
         root = argv[argv.index('--root') + 1]
-    strict = '--strict' in argv or datetime.date.today() >= WARN_UNTIL
     rows, problems = audit(root)
     if '--table' in argv:
         for r in rows:
             print('%-8s %-52s %-44s %s' % (r[2], r[0], r[1], r[3]))
     haz = [r for r in rows if r[2] == 'HAZARD']
     for r in haz:
-        print('%s %s reads %s: %s' % ('FAIL' if strict else 'WARN', r[0], r[1], r[3]))
+        print('FAIL %s reads %s: %s' % (r[0], r[1], r[3]))
     for p in problems:
         print('FAIL ' + p)
     counts = {}
     for r in rows:
         counts[r[2]] = counts.get(r[2], 0) + 1
-    print('out_reader_lint: %s; %d problem(s)%s' % (', '.join('%d %s' % (v, k) for k, v in sorted(counts.items())), len(problems),
-                                                    '' if strict else ' (hazards WARN until %s)' % WARN_UNTIL))
-    return 1 if problems or (haz and strict) else 0
+    print('out_reader_lint: %s; %d problem(s)' % (', '.join('%d %s' % (v, k) for k, v in sorted(counts.items())), len(problems)))
+    return 1 if problems or haz else 0
 
 
 if __name__ == '__main__':

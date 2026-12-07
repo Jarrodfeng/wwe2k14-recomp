@@ -54,10 +54,15 @@ def main_checkout(root=None):
 
 
 def _dep_paths(exe):
-    """The src\\... files the build of exe read, relative to its checkout: every .d file of <exe dir>\\fview_obj (clang -MMD). None when there are none."""
+    """The src\\... files the build of exe read, relative to its checkout: the .d file (clang -MMD) beside every object the exe links, as <exe dir>\\fview_objs.txt names them
+    (tools\\fview\\build.ps1; S115 RIGREUSE: the dev build's shared objects live in out\\tools\\rig_obj), else every .d file of <exe dir>\\fview_obj. None when there are none."""
     objdir = Path(exe).parent / 'fview_obj'
+    listed = Path(exe).parent / 'fview_objs.txt'
     try:
-        names = [n for n in os.listdir(objdir) if n.endswith('.d')]
+        if listed.is_file():
+            names = [Path(os.path.splitext(ln.strip())[0] + '.d') for ln in listed.read_text(encoding='utf-8-sig', errors='replace').splitlines() if ln.strip()]
+        else:
+            names = [objdir / n for n in os.listdir(objdir) if n.endswith('.d')]
     except OSError:
         return None
     if not names:
@@ -66,7 +71,7 @@ def _dep_paths(exe):
     rels = set()
     for n in names:
         try:
-            text = (objdir / n).read_text(encoding='utf-8', errors='replace')
+            text = n.read_text(encoding='utf-8', errors='replace')
         except OSError:
             continue
         text = re.sub(r'\\\r?\n', ' ', text)
@@ -282,6 +287,26 @@ def _selftest():
         _scan_cache.clear()
         check('depfiles: a NEW .cpp (in no depfile) does', refuses(root=wt) is not None)
         check('kind=dev never returns the release exe', 'release' not in (refuses(root=wt, kind='dev') or find_fview(root=wt, kind='dev', quiet=True)))
+        # S115 RIGREUSE review: fview_objs.txt (tools\fview\build.ps1) names objects outside fview_obj (the shared out\tools\rig_obj): the .d beside each counts
+        os.remove(wt / 'src' / 'renderer' / 'new_source.cpp')
+        mk(wt / 'out' / 'tools' / 'rig_obj' / 'src_renderer_scene_s.cpp.d', T + 100,
+           ('s.o: %s \\\n  %s\n' % (wt / 'src' / 'renderer_scene' / 'c.cpp', wt / 'src' / 'renderer_scene' / 's.h')).encode())
+        mk(wt / 'out' / 'renderer' / 'dev' / 'fview_obj' / 'src_fview_x.cpp.d', T + 100,
+           ('x.o: %s \\\n  %s\n' % (wt / 'src' / 'fview' / 'x.cpp', wt / 'src' / 'renderer' / 'a.h')).encode())
+        mk(wt / 'out' / 'renderer' / 'dev' / 'fview_objs.txt', T + 100,
+           ('%s\r\n%s\r\n' % (wt / 'out' / 'tools' / 'rig_obj' / 'src_renderer_scene_s.cpp.o', wt / 'out' / 'renderer' / 'dev' / 'fview_obj' / 'src_fview_x.cpp.o')).encode())
+        mk(wt / 'src' / 'renderer_scene' / 's.h', T)
+        _scan_cache.clear()
+        check('fview_objs.txt: fresh while no listed object read a newer file', refuses(root=wt) is None, str(refuses(root=wt)))
+        mk(wt / 'src' / 'renderer_scene' / 's.h', T + 800)
+        _scan_cache.clear()
+        m = refuses(root=wt)
+        check('fview_objs.txt: a header only a shared object (out\\tools\\rig_obj) read makes the exe stale', bool(m) and 's.h' in m, str(m))
+        mk(wt / 'src' / 'renderer_scene' / 's.h', T)
+        mk(wt / 'src' / 'renderer' / 'a.h', T + 900)
+        _scan_cache.clear()
+        m = refuses(root=wt)
+        check('fview_objs.txt: a header a listed fview_obj object read still counts', bool(m) and 'a.h' in m, str(m))
     print('selftest: %s' % ('FAILED ' + ', '.join(bad) if bad else 'all passed'))
     return 1 if bad else 0
 

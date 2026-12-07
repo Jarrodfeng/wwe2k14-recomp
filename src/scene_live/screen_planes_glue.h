@@ -11,7 +11,8 @@
 #include <mutex>
 
 #include "../dev_build.h"     // IsDevBuild (S103 P4F: the DEV ONLY --wwe2k14_rdr_screen_bind is read by +dev builds only)
-#include "../frame_stats.h"   // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../renderer_scene/rf_c.h"
 #include "../renderer_scene/screen_feed_yuv.h"
 #include "inputs_glue.h"   // ReadChecked (page-checked off Windows, SEH on Windows; review F1)

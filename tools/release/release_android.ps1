@@ -6,9 +6,10 @@
 #              edits (Get-ReleaseSdkDirty: a submodule symlink checked out as a copy of its target is not one); docs\release\android_notes_template.md
 #              is there; GitHub has no android-<Version> release yet (-Publish); the previous
 #              android-v* release (the notes link it). Every problem is a refusal before any build.
-#   build      Invoke-ReleaseAndroidBuild: under an EXCLUSIVE run lock (the release gets the whole PC; its children re-enter it, so each build asks the
-#              compile queue for all the threads and runs what memory admits: tools\harness\thread_share.ps1 Request-ShareJobs)
-#                pwsh -NoProfile -NonInteractive -File tools\android\build_all.ps1 -Run rel_<Version> -Release -AllowBranch <the SDK checkout's branch>
+#   build      Invoke-ReleaseAndroidBuild: under an EXCLUSIVE run lock (the release gets the whole PC; its children re-enter it, so each build runs ninja at
+#              all the threads, tools\harness\thread_share.ps1 Get-ThreadShareJobs, and each compile waits for its memory at its own launch:
+#              tools\admit\admit_ledger.py run, S115 ANDROIDLEDGER)
+#                pwsh -NoProfile -NonInteractive -File tools\android\build_all.ps1 -Run rel_<Version> -Release
 #              then, outside the lock, check_apk.py <apk> --build-tools <newest> --release --stream-free. The branch is READ from the SDK checkout and
 #              checked against the pin, never typed. A build of this commit whose APK hash is in out\release\last_build.json is reused (checked again).
 #   notes      New-ReleaseAndroidNotes: the template with the "### Android" part, the PC release's link and the previous phone release's link
@@ -63,7 +64,7 @@ function Get-ReleaseAndroidPlan {
     $part = Get-ReleaseAndroidPart $WhatsNew
     if (-not $part) { $problems.Add("the '## $Version' section of docs\release\CHANGELOG.md has no '### Android' part (the phone release's notes; -NoAndroid for a PC-only release)") }
     if (-not (Test-Path -LiteralPath $Template)) { $problems.Add("missing $Template") }
-    # The SDK checkout: its branch is what build_all.ps1 -AllowBranch gets; branch and commit must be the pin's.
+    # The SDK checkout: branch and commit must be the pin's.
     $sdk = Join-Path $R 'thirdparty\rexglue-sdk-src'
     $branch = "$(& git -C $sdk branch --show-current 2>$null)".Trim()
     $commit = "$(& git -C $sdk rev-parse HEAD 2>$null)".Trim()
@@ -87,7 +88,7 @@ function Get-ReleaseAndroidPlan {
     [pscustomobject]@{
         Tag = $tag; Version = $Version; Number = $Version.TrimStart('v'); AndroidVersion = $androidVersion; Part = $part; Template = $Template
         SdkDir = $sdk; SdkBranch = $branch; SdkCommit = $commit; PinId = $(if ($pin) { $pin.id } else { '' }); Previous = "$prev"; Run = $run; R = $R; Repo = $Repo
-        BuildArgs = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $R 'tools\android\build_all.ps1'), '-Run', $run, '-Release', '-AllowBranch', $branch)
+        BuildArgs = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $R 'tools\android\build_all.ps1'), '-Run', $run, '-Release')   # S115 ANDROIDLEDGER: no -AllowBranch
         Apk = Join-Path $R "out\android\apk\wwe2k14-$tag.apk"
         Problems = @($problems); Notes = @($notes)
     }

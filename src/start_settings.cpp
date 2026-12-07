@@ -31,7 +31,7 @@
 #include "renderer/overlay.h"                         // S103 GT: rdr::g_gpu_stamps / g_gpu_pass_stamps
 #include "renderer/outside.h"                         // S103 UPL U3: rdr::g_upload_batch (stored here in the stream-free build)
 #include "renderer_adapter/low_levers.h"              // IsLow / PresentNoClear (pure functions)
-#include "renderer_game/scene_frame.h"                // scene_frame::g_force_inputs / g_sentinel_every / g_mode_cvar
+#include "renderer_game/scene_frame.h"                // scene_frame::g_force_inputs
 #include "renderer_game/scene_kind.h"                 // scene_kind::g_flat / g_caw_enabled
 #include "renderer_scene/live_particles.h"            // S103 PRT: rdr_scene::g_soft_particles
 #include "scene_live/hold_switch.h"
@@ -59,13 +59,10 @@ REXCVAR_DEFINE_BOOL(wwe2k14_mods_permanent_blood, false, "wwe2k14",
 // S105 A9: +dev only (IsDevBuild guards the store below): from this renderer frame serial the renderer behaves as a lost device (the real path: no submit, no present), to see the player's message. -1 = off. Defined once, here, both builds.
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_test_device_lost, -1, "wwe2k14", "S105 A9 DEV ONLY (ignored by a release build): the renderer treats its device as lost from this frame serial (-1 = off), so the player's message and the no-hang guard can be checked on a healthy device");
 
-#if !WWE2K14_STREAM()
 // ---- a build without the stream: the settings live.cpp / reader.h define for the stream build (launchers and routes pass them on the command line: they must exist) ----
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_device_lost_message, true, "wwe2k14", "S105 A9: when the graphics driver drops the game's GPU device, tell the player (a box on the PC, the launcher's toast on a phone). Default on (copy of reader.h's switch; read every frame through the rdr_sw table)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_force_inputs, false, "wwe2k14",
                     "S103 DEV ONLY (ignored by a release build): decide OURS without waiting for every scene input (copy of live.cpp's switch)");
-REXCVAR_DEFINE_INT32(wwe2k14_rdr_scene_sentinel, 0, "wwe2k14",
-                     "S103 S2 DEV ONLY (ignored by a release build): every Nth hook frame walks on purpose (copy of live.cpp's switch). 0 = off");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_changes, false, "wwe2k14", "S103 S2: the changes census per scene input (copy of live.cpp's switch)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_particles_by_presence, true, "wwe2k14", "S103 S2: bit 11 (particles) is stamped per frame by presence (copy of live.cpp's switch)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_crowd_by_presence, true, "wwe2k14", "S103 S2: bit 10 (crowd) is stamped per frame by presence (copy of live.cpp's switch)");
@@ -125,34 +122,6 @@ REXCVAR_DEFINE_BOOL(wwe2k14_rdr_slot_look, true, "wwe2k14", "S103 WSL: the arena
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_custom_arena, true, "wwe2k14", "S103 CAR: a Create-an-Arena venue (ids 200-249) is built from the game's part pacs and drawn. false = nothing is drawn for those ids (copy of reader.h's switch; read every frame)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_page_per_caller, false, "wwe2k14", "S103 UP (+dev, TEST ONLY): the stage light-map page is sent once per CALLER (the old byte cost). false = once per key change (copy of reader.h's switch; read every frame)");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_skips_auto, false, "wwe2k14", "S102 K3: the five D3 skips are active only while our render thread keeps up (copy of reader.h's switch; read every frame)");
-#else
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_force_inputs);
-REXCVAR_DECLARE(int32_t, wwe2k14_rdr_scene_sentinel);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_changes);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_particles_by_presence);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_crowd_by_presence);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_crowd_screen_trust);
-REXCVAR_DECLARE(std::string, wwe2k14_rdr_scene_hold);
-REXCVAR_DECLARE(std::string, wwe2k14_rdr_scene_unrequire);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_light_old_hold);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_flat);
-REXCVAR_DECLARE(int32_t, wwe2k14_rdr_hide_stage_slot);   // LNK: defined in reader.h for the stream build
-REXCVAR_DECLARE(bool, wwe2k14_rdr_guest_flat);   // LNK: defined in reader.h for the stream build
-REXCVAR_DECLARE(bool, wwe2k14_rdr_detached_pieces);   // LNK: defined in reader.h for the stream build
-REXCVAR_DECLARE(bool, wwe2k14_rdr_spring_hair_rows);   // S103 W2B; LNK: defined in reader.h for the stream build
-REXCVAR_DECLARE(bool, wwe2k14_rdr_scene_caw);
-REXCVAR_DECLARE(bool, wwe2k14_film_grain);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_gpu_timestamps);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_gpu_stamps);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_gpu_pass_stamps);
-REXCVAR_DECLARE(int32_t, wwe2k14_rdr_gpu_group_stamps);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_counts);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_density_track);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_low_present_noclear);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_robust_buffers);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_exclusive_fullscreen);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_stage_lmpage);
-#endif
 REXCVAR_DECLARE(bool, wwe2k14_rdr_owner);      // reader.h (stream) / owner_cvars_off.cpp (pinned true, no stream)
 REXCVAR_DECLARE(int32_t, wwe2k14_rdr_scene);   // live.cpp (stream) / owner_cvars_off.cpp (no stream)
 
@@ -190,19 +159,7 @@ const Applied& ApplyStartSettings() {
   const bool dev = a.dev;
 
   // ---- the scene-input block (was live.cpp LiveSink::Start; SP2 M1 / M2) ----
-#if WWE2K14_STREAM()
-  // START-ONLY(ON): the stream build's per-frame mode read (scene_frame.h); the stream-free build's mode is the constant 2 (owner_cvars_off.cpp pins it, scene_frame.h CurrentMode)
-  scene_frame::g_mode_cvar.store(&REXCVAR_GET(wwe2k14_rdr_scene), std::memory_order_relaxed);   // the game side's per-frame read (scene_frame.h)
-#endif
   a.force_inputs = dev && REXCVAR_GET(wwe2k14_rdr_scene_force_inputs);
-  const int sentinel = dev ? REXCVAR_GET(wwe2k14_rdr_scene_sentinel) : 0;   // (a release build never reads it)
-  a.sentinel_every = sentinel > 0 ? uint32_t(sentinel) : 0u;
-#if WWE2K14_STREAM()
-  // START-ONLY-BEGIN(ON): the dev input override and the sentinel walked frames are compiled out of the stream-free build (scene_frame.h: no walk exists there to plan; the host rig sets its own fixture)
-  scene_frame::g_force_inputs.store(a.force_inputs, std::memory_order_relaxed);
-  scene_frame::g_sentinel_every.store(a.sentinel_every, std::memory_order_relaxed);
-  // START-ONLY-END
-#endif
   {
     rdr_scene::live::start::Switches sw;   // the presence switches + the hold (scene_start_switches.h: ONE helper)
     sw.changes = REXCVAR_GET(wwe2k14_rdr_scene_changes);
@@ -217,7 +174,7 @@ const Applied& ApplyStartSettings() {
   rdr_scene::g_spring_hair_rows.store(REXCVAR_GET(wwe2k14_rdr_spring_hair_rows), std::memory_order_relaxed);   // S103 W2B
   assets::load_detail::SpringNodes() = REXCVAR_GET(wwe2k14_rdr_spring_hair_rows);   // S103 W2B (review B): the loader's node rule follows the switch (off = the old merge, byte for byte)
   a.unrequire_list = REXCVAR_GET(wwe2k14_rdr_scene_unrequire);
-  a.unrequire_applied = rdr_scene::live::hold::ApplyUnrequire(rdr_scene::live::hold::ParseHoldList(a.unrequire_list, &a.unrequire_bad), dev);   // (inert in a build without the stream: hold_switch.h)
+  rdr_scene::live::hold::ParseHoldList(a.unrequire_list, &a.unrequire_bad);   // parsed and dropped: applying it was the stream build's (S115 STREAMLEFT); nothing reads unrequire_bad / unrequire_applied (the [start] line prints neither)
   a.refresh_default = !(dev && REXCVAR_GET(wwe2k14_rdr_light_old_hold));
   rdr_scene::live::lightstamp::g_refresh_default = a.refresh_default;
   a.flat = dev && REXCVAR_GET(wwe2k14_rdr_scene_flat);
@@ -225,11 +182,7 @@ const Applied& ApplyStartSettings() {
     rdr_scene::g_hide_stage_slot = dev ? REXCVAR_GET(wwe2k14_rdr_hide_stage_slot) : -1;
     rdr_scene::rf::Plants().guest_flat = dev && REXCVAR_GET(wwe2k14_rdr_guest_flat);
   }
-#if WWE2K14_STREAM()
-  a.caw = dev && REXCVAR_GET(wwe2k14_rdr_scene_caw);   // the stream build: nothing publishes Caw there, so this changes no decision
-#else
   a.caw = dev ? REXCVAR_GET(wwe2k14_rdr_scene_caw) : true;   // S103 CW1: the stream-free build classifies the editor (sequence 76 = Caw, step_rate.h) and applies the audited drop (inputs_core.h kCawDrop); a +dev build can knock it out (=false) for an A/B
-#endif
   scene_kind::g_flat.store(a.flat, std::memory_order_relaxed);
   scene_kind::g_caw_enabled.store(a.caw, std::memory_order_relaxed);
 
@@ -256,7 +209,6 @@ const Applied& ApplyStartSettings() {
   // ---- the renderer-option half (SP2 M4 / M6 / M8): the same RendererOptions fields in both builds ----
   a.gpu_timestamps = REXCVAR_GET(wwe2k14_rdr_gpu_timestamps);
   a.counts = REXCVAR_GET(wwe2k14_rdr_counts);
-#if !WWE2K14_STREAM()
   // S103 GT: the stream build reads these two per frame from its switch table in the record stage (live.cpp, not a start path); the stream-free build has no table, so they are read ONCE here (a dev / bench instrument: the default is off, the bench's base flags turn it on)
   // START-ONLY-BEGIN(OFF): the stream build's own per-frame read of the same two switches (live.cpp RecordStage hook); the cvars are copies of reader.h's (R8 checks the defaults agree)
   a.gpu_pass_stamps = REXCVAR_GET(wwe2k14_rdr_gpu_pass_stamps);
@@ -289,7 +241,6 @@ const Applied& ApplyStartSettings() {
   a.present_direct = REXCVAR_GET(wwe2k14_rdr_present_direct);   // S103 CHS C6: the host's option (host_start.cpp BuildOptions); no stream build has the host
   rdr_scene::g_card_atlas.store(REXCVAR_GET(wwe2k14_rdr_card_atlas), std::memory_order_relaxed);   // S103 CB1: the stream build has no such lever (its crowd bakes a pass per type)
   // START-ONLY-END
-#endif
   a.robust_buffers = REXCVAR_GET(wwe2k14_rdr_robust_buffers);
 #if defined(_WIN32)
   a.exclusive_fullscreen = REXCVAR_GET(wwe2k14_rdr_exclusive_fullscreen);
@@ -304,16 +255,11 @@ const Applied& ApplyStartSettings() {
     uint32_t bx, by;
     std::memcpy(&bx, &cs.x, 4), std::memcpy(&by, &cs.y, 4);
     rdr_scene::live::crowd::latch::g_screen_sx_bits.store(bx, std::memory_order_relaxed), rdr_scene::live::crowd::latch::g_screen_sy_bits.store(by, std::memory_order_relaxed);
-#if WWE2K14_STREAM()
-    rdr_scene::live::crowd::latch::g_single_screen_scaled.store(false, std::memory_order_relaxed);   // the stream build's walked frames cull the singles with the game's own 16:9 test (no wide hook): the port must agree (crowd F2)   // START-ONLY(ON): the OFF build has no walked frames, its singles port keeps the header default true (crowd_latch_reader.h)
-#endif
   }
 
   // ---- what this build cannot do (SP2 M7 / M10; P7_DESIGN.md 3.6): one line each, never silent ----
-#if !WWE2K14_STREAM()
   if (FlagText("wwe2k14_dlss") == "true" || FlagText("wwe2k14_dlaa") == "true") RefuseSetting("DLSS / DLAA", "the scene host has no DLSS path; the plain picture is shown");
   if (FlagText("wwe2k14_fsr") == "true") RefuseSetting("FSR", "the scene host has no FSR path; the plain picture is shown");
-#endif
   {  // S103 B1: the scene draw reads the texture-filtering level (sampler_table.h: kAnisoFollowsSetting false = 8x on every eligible sampler as before). No refusal any more.
     const std::string aniso = FlagText("anisotropic_override");
     if (!aniso.empty()) rdr_scene::sampler_table::g_aniso_override.store(std::atoi(aniso.c_str()), std::memory_order_relaxed);
@@ -321,23 +267,17 @@ const Applied& ApplyStartSettings() {
 
   char b[800];
   std::snprintf(b, sizeof b,
-                "[start] settings: build %s, dev %d; scene inputs: hold 0x%X \"%s\", presence particles %d crowd %d screen_trust %d, changes %d, force_inputs %d, sentinel %u, flat %d, caw %d; "
+                "[start] settings: build %s, dev %d; scene inputs: hold 0x%X \"%s\", presence particles %d crowd %d screen_trust %d, changes %d, force_inputs %d, flat %d, caw %d; "
                 "quality: crowd density %d%% (track %d), shadows %d (half %d), depth of field %d, film grain %d, tier %s; renderer: gpu_timestamps %d counts %d robust %d exclusive %d present_noclear %d "
                 "present_fill %d (wide %.3f tall %.3f)",
-#if WWE2K14_STREAM()
-                "stream",
-#else
                 "stream-free",
-#endif
                 a.dev ? 1 : 0, a.hold_mask, a.hold_list.c_str(), REXCVAR_GET(wwe2k14_rdr_scene_particles_by_presence), REXCVAR_GET(wwe2k14_rdr_scene_crowd_by_presence), REXCVAR_GET(wwe2k14_rdr_scene_crowd_screen_trust),
-                REXCVAR_GET(wwe2k14_rdr_scene_changes), a.force_inputs, a.sentinel_every, a.flat, a.caw, q.crowd_density, q.density_track, q.shadows, q.shadow_half, q.depth_of_field, q.film_grain,
+                REXCVAR_GET(wwe2k14_rdr_scene_changes), a.force_inputs, a.flat, a.caw, q.crowd_density, q.density_track, q.shadows, q.shadow_half, q.depth_of_field, q.film_grain,
                 q.low_tier ? "LOW" : "standard", a.gpu_timestamps, a.counts, a.robust_buffers, a.exclusive_fullscreen, a.present_noclear, a.present_fill, a.wide, a.tall);
   a.line = b;
   REXLOG_INFO("{}", a.line);
-#if !WWE2K14_STREAM()
   REXLOG_INFO("[start] stamps: gpu_stamps {} pass_stamps {} group_stamps {} (read once here; the stream build reads them per frame)", a.gpu_stamps, a.gpu_pass_stamps, rdr::g_gpu_group_stamps.load(std::memory_order_relaxed));
   REXLOG_INFO("[start] levers: combine_lite {} skip_blank_plane {} stencil_dead {} present_direct requested {} (active: the [start] present_direct line; read once here; the stream build reads them per frame)", rdr::g_combine_lite.load(), rdr_scene::g_skip_blank_plane.load(), rdr::g_stencil_dead.load(), a.present_direct);
-#endif
   if (a.dev) rdr::crumbs::g_test_lost_at.store(REXCVAR_GET(wwe2k14_rdr_test_device_lost), std::memory_order_relaxed);  // S105 A9: the plant (a release build ignores it)
   a.done = true;
   return g_applied;

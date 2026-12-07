@@ -52,7 +52,7 @@ def main():
         ('src/scene_live/stage_fx_contrib.h', 'posed_dropped_', 'the stage writer counts the posed slots the row cap dropped (census)'),
         ('src/renderer_scene/rf_arena_live.cpp', 'kObjSkinned', 'a posed slot is drawn skinned'),
         ('src/renderer_scene/record_io.cpp', 'KeepKnownKinds(tmp, kFxScreen, kFxLast, out.c_errors)', 'the record reader keeps every stage-fx kind up to kFxLast (rows_stage_fx.h) and skips a newer one (S111 FXSKIP)'),
-        ('src/assets/asset_load.h', 'OFFLINE VIEWER FALLBACK ONLY', 'the baked corner constants are labelled'),
+        ('src/assets/asset_load_impl.h', 'OFFLINE VIEWER FALLBACK ONLY', 'the baked corner constants are labelled'),   # S115 ASSETLOAD: the loader's bodies
     ]
     for rel, needle, what in need:
         if needle not in text(rel):

@@ -43,13 +43,11 @@ wait_frames 2
 wait_frames 46
 cvar gpu_native_owned_frame_log 2
 wait_frames 2
-cvar wwe2k14_rdr_live_picture s90_caw_parts
 screenshot s90_caw_parts
 press RB
 wait_frames 40
 press RB
 wait_frames 120
-cvar wwe2k14_rdr_live_picture s90_caw_clothing
 screenshot s90_caw_clothing
 wait_frames 3
 # (owner twin) left out: cvar gpu_native_owned_frame false

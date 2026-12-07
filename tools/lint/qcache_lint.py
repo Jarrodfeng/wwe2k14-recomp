@@ -79,11 +79,16 @@ CACHES = [
     ('sound.s1.json', 'sound.s1.json', ['qsound.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QSOUND: sound scenes + Wwise event actions (sound.pac / pck stamps + qsound / pac / wwise reader code stamp)
     ('baseoff.s1.json', 'baseoff.s1.json', ['qbaseoff.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QBASEOFF: per function read, its rows through a derived base + offset (qbaseoff / qdecomp code stamp + build_fields.signature of generated\)
     ('jobs.s1.json', 'jobs.s1.json', ['qjobs.py'], CODE, r'qcodestamp\.stamp\('),   # S112 QJOBTHREAD: the job index of `q thread` (qjobs / qdecomp / qcallargs / qslice code stamp + index.db / image.bin size and mtime)
+    ('content.s1.pkl', 'content.s1.pkl', ['qcontent.py'], CODE, r"qcodestamp\.stamp\('qcontent\.py'\)"),   # S115 QTAIL: the sha1 of each input file, memoised on (path, size, mtime)
+    ('qcodeclosure.s1.pkl', 'qcodeclosure.s1.pkl', ['qcodeclosure.py'], CODE, r"qcodestamp\.stamp\('qcodeclosure\.py'\)"),   # S115 QTAIL: each q module's import parse, keyed on its bytes
+    ('rangemem.s1.db', 'rangemem.s1.db', ['qrangeidx.py'], CODE, r"qcodeclosure\.stamp\('qrangeidx\.py'\)"),   # S115 QTAIL2: q range's per-function load / store / call index (index.db codegen + image + this closure)
+    ('movie.s1.json', 'movie.s<CACHE_SCHEMA>.json', ['qmovie_data.py'], CODE, r"qcodestamp\.stamp\('qmovie_data\.py'\)"),   # S115 QMOVIE: q movie's sections (each keyed on its source files' size + mtime) under this module's stamp
 ]
 # tools\q modules that write under the index folder as a PART of a cache above (their own file name is no cache), or whose write is no cache
 NOT_CACHE = {
     'qpublish.py': 'the publish / attempt record of index.db (tools\\q\\qpublish.py: a state file, not derived data)',
     'qfeed.py': 'reads fields.s2.db (the builder is build_fields)',
+    'slow_replay.py': 'S115 QTAIL: the replay of the slow q calls; --cold deletes a worktree\'s own index folder, --save writes the caller\'s json',
     'q.py': 'opens index.db read-only; kicks build_index',
     'qcopier.py': 'opens index.db read-only',
     'qsheet.py': 'opens the indexes read-only',

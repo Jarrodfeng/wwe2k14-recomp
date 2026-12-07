@@ -3,9 +3,9 @@ r"""S102 lane D1 (docs\renderer\DEVICE_LOST.md): the lost-device accounting is w
 Links (each one removed in a text copy must make this lint FAIL; a plant whose text is gone FAILs as DID NOT APPLY):
   swapchain    Swapchain::Present accepts no present once rdr::DeviceLost() (window and offscreen paths), and names the call that saw VK_ERROR_DEVICE_LOST
   renderer     Render counts rdr::g_presented only for an accepted present, and calls OnDeviceLost from the fence wait, the submit and the swapchain's lost_at()
-  live         live.cpp's NotePresent (frames csv `presented`, the "on screen" line, the hang guard's beat) returns at once after a loss (inside it: every path)
-  csv          frame_stats.h writes device_lost after record_thread_ms and before the fs_ split columns, the row passes lost_now
-  table        the three switches are in the S0-4 table (PerFrame, defaults 1 / 0 / 0), have cvars in reader.h, and live.cpp reads each every frame
+  host         host_start.cpp's NotePresent (the presenter's frame events, the frames csv gap, the hang guard's beat) returns at once after a loss (S115: was the stream sink's)
+  csv          frame_stats.cpp writes device_lost after record_thread_ms and before the fs_ split columns, the row passes lost_now (S115 HUBSPLIT: out of frame_stats.h)
+  table        the three switches are in the S0-4 table (PerFrame, defaults 1 / 0 / 0) (S115 STREAMSRC: the stream sink's cvars and per-frame reads went with it)
 Then bench_line.device_lost_row on synthetic csvs: a csv with device_lost = 1 from frame 3416 names 3416; an old csv without the column and a clean one name none.
 Exit 1 on any failure."""
 import argparse, csv, io, os, re, sys
@@ -38,36 +38,28 @@ LINKS = [
     ('renderer: submit -> OnDeviceLost', 'src/renderer/renderer.cpp', [r'if \(submitted == VK_ERROR_DEVICE_LOST\) OnDeviceLost\("vkQueueSubmit"']),
     ('renderer: acquire / present -> OnDeviceLost', 'src/renderer/renderer.cpp', [r'if \(const char\* at = swapchain\.lost_at\(\); at && !lost_serial\) OnDeviceLost\(at']),
     ('renderer: the loss sets rdr::g_device_lost', 'src/renderer/renderer.cpp', [r'g_device_lost\.store\(serial \+ 1']),
-    ('live: NotePresent itself refuses after a loss (every path: sync and R21-B split)', 'src/renderer_adapter/live.cpp', [r'void NotePresent\(\) \{\n\s*if \(rdr::DeviceLost\(\)\) return;']),
+    ('host: NotePresent itself refuses after a loss', 'src/renderer_host/host_start.cpp', [r'void NotePresent\(\) \{\n\s*if \(rdr::DeviceLost\(\)\) return;']),   # S115 STREAMSRC: the one build's (was live.cpp's)
     ('renderer: no submit / acquire / present on a really lost device', 'src/renderer/renderer.cpp', [r'if \(lost_serial && !lost_simulated\) \{\n\s*if \(crumb\) crumb->submitted = false;', r'if \(lost_serial && !lost_simulated\) records = false;']),
     ('renderer: the dump comes before the Problem (RDR_DEV stops on it)', 'src/renderer/renderer.cpp', [r'if \(submitted == VK_ERROR_DEVICE_LOST\) OnDeviceLost\("vkQueueSubmit", int\(submitted\), false\);[^\n]*\n\s*Problem\("frame_submit_failed"',
                                                                                                     r'DumpCrumbs\(simulated\);\n(?:\s*//[^\n]*\n)*\s*Problem\("device_lost"']),
     ('markers: END words behind barriers', 'src/renderer/renderer.cpp', [r'if \(!bare\) vkCmdPipelineBarrier\(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT', r'vkCmdPipelineBarrier\(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &flush']),
-    ('live (R21-B split frames): the switches travel with the frame', 'src/renderer_adapter/live.cpp', [r'rdr::crumbs::g_on\.store\(p\.crumbs, std::memory_order_relaxed\), rdr::crumbs::g_marker\.store\(p\.gpu_marker']),
-    ('csv: header', 'src/frame_stats.h', [r'present_call_ms,record_thread_ms,"\s*\n\s*"device_lost[,"]']),
-    ('csv: row', 'src/frame_stats.h', [r'record_text, lost_now \? 1 : 0, ', r'const bool lost_now = rdr::DeviceLost\(\);']),
+    ('csv: header', 'src/frame_stats.cpp', [r'present_call_ms,record_thread_ms,"\s*\n\s*"device_lost[,"]']),
+    ('csv: row', 'src/frame_stats.cpp', [r'record_text, lost_now \? 1 : 0, ', r'const bool lost_now = rdr::DeviceLost\(\);']),
     ('table: breadcrumbs', 'src/renderer_adapter/rdr_switches.h', [r'X\(Breadcrumbs, "wwe2k14_rdr_breadcrumbs", PerFrame, 1\)']),
     ('table: gpu marker', 'src/renderer_adapter/rdr_switches.h', [r'X\(GpuMarker, "wwe2k14_rdr_gpu_marker", PerFrame, 0\)']),
     ('table: message', 'src/renderer_adapter/rdr_switches.h', [r'X\(DeviceLostMessage, "wwe2k14_rdr_device_lost_message", PerFrame, 1\)']),   # S105 A9: default ON
-    ('cvars', 'src/renderer_adapter/reader.h', [r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_breadcrumbs, true,', r'REXCVAR_DEFINE_INT32\(wwe2k14_rdr_gpu_marker, 0,',
-                                                 r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_device_lost_message, true,']),
-    ('live reads the switches every frame', 'src/renderer_adapter/live.cpp', [r'render_globals\.crumbs = rdr_sw::BoolSeen\(rdr_sw::kBreadcrumbs,', r'render_globals\.gpu_marker = int\(rdr_sw::IntSeen\(rdr_sw::kGpuMarker,',
-                                                                              r'if \(!split_frame\) rdr::crumbs::g_on\.store\(render_globals\.crumbs',
-                                                                              r'rdr::crumbs::g_message\.store\(rdr_sw::BoolSeen\(rdr_sw::kDeviceLostMessage,']),
     ('frame-top barrier: table, cvar, read every frame, carried in the R21-B packet', 'src/renderer_adapter/rdr_switches.h', [r'X\(FrameTopBarrier, "wwe2k14_rdr_frame_top_barrier", PerFrame, 0\)']),
-    ('frame-top barrier: cvar default 0', 'src/renderer_adapter/reader.h', [r'REXCVAR_DEFINE_INT32\(wwe2k14_rdr_frame_top_barrier, 0,']),
-    ('frame-top barrier: live reads it every frame', 'src/renderer_adapter/live.cpp', [r'render_globals\.frame_top_barrier = int\(rdr_sw::IntSeen\(rdr_sw::kFrameTopBarrier,', r'rdr::crumbs::g_frame_top_barrier\.store\(p\.frame_top_barrier']),
     ('frame-top barrier: recorded at the top of the buffer', 'src/renderer/renderer.cpp', [r'frame_barrier_mode = crumbs::g_frame_top_barrier\.load\(std::memory_order_relaxed\);', r'RecordFrameBarrier\(slot\.cmd, "top"\)']),
     ('robust buffers (job C) reach the device', 'src/renderer/device.cpp', [r'enabled\.robustBufferAccess = options\.robust_buffers && available\.robustBufferAccess;']),
-    ('robust buffers: cvar, table and start read', 'src/renderer_adapter/reader.h', [r'options\.robust_buffers = applied\.robust_buffers;', r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_robust_buffers, false,']),
+    ('robust buffers: the cvar (default false)', 'src/start_settings.cpp', [r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_robust_buffers, false,']),   # S115 STREAMSRC: was the stream reader's copy
     ('robust buffers: the start reads the cvar into Applied', 'src/start_settings.cpp', [r'a\.robust_buffers = REXCVAR_GET\(wwe2k14_rdr_robust_buffers\);']),   # S103 SPB review L6
-    ('robust buffers: live -> renderer -> device', 'src/renderer_adapter/live.cpp', [r'ro\.robust_buffers = options\.robust_buffers;']),
+    ('robust buffers: host start -> renderer options', 'src/renderer_host/host_start.cpp', [r'ro\.robust_buffers = applied\.robust_buffers;']),   # S115 STREAMSRC: the one build's link
     ('robust buffers: renderer -> device options', 'src/renderer/renderer.cpp', [r'device_options\.robust_buffers = opts\.robust_buffers;']),
     ('robust buffers: table', 'src/renderer_adapter/rdr_switches.h', [r'X\(RobustBuffers, "wwe2k14_rdr_robust_buffers", StartOnly, 0\)']),
     # S105 A9 (docs/research/s105/A9.md): the player build is STREAM-FREE: reader.h / live.cpp are not compiled there, so the switch needs its own copy and OnSwap must read the rdr_sw table (both builds).
-    ('A9: the stream-free build defines the switch (default true)', 'src/start_settings.cpp', [r'#if !WWE2K14_STREAM\(\)[\s\S]*REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_device_lost_message, true,']),
-    ('A9: OnSwap reads the table switch, not the stream-only mirror', 'src/frame_stats.h', [r'rdr_sw::Bool\(rdr_sw::kDeviceLostMessage\)', r'TellPlayerDeviceLost\(frame\);']),
-    ('A9: the box text comes from device_lost_message.h; Android notes + asks for the launcher', 'src/frame_stats.h', [r'device_lost_message::kTextPc', r'WriteExitRequest\("the graphics driver stopped"\)', r'device_lost_message::BlackboxLine\(frame\)']),
+    ('A9: the game build defines the switch (default true)', 'src/start_settings.cpp', [r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_device_lost_message, true,']),   # S115: no #if left (STREAMDEL)
+    ('A9: OnSwap reads the table switch, not the stream-only mirror', 'src/frame_stats.cpp', [r'rdr_sw::Bool\(rdr_sw::kDeviceLostMessage\)', r'TellPlayerDeviceLost\(frame\);']),
+    ('A9: the box text comes from device_lost_message.h; Android notes + asks for the launcher', 'src/frame_stats.cpp', [r'device_lost_message::kTextPc', r'WriteExitRequest\("the graphics driver stopped"\)', r'device_lost_message::BlackboxLine\(frame\)']),
     ('A9: the plant is stored only in a +dev build', 'src/start_settings.cpp', [r'if \(a\.dev\) rdr::crumbs::g_test_lost_at\.store\(REXCVAR_GET\(wwe2k14_rdr_test_device_lost\)']),
     ('A9: the plant takes the real lost path before the submit', 'src/renderer/renderer.cpp', [r'g_test_lost_at\.load\(std::memory_order_relaxed\); plant_at >= 0 && int64_t\(serial\) >= plant_at && !lost_serial\)\n\s*OnDeviceLost\("test plant"']),
     ('A9: no wait on a never-signalled slot fence after a real loss', 'src/renderer/renderer.cpp', [r'const bool lost_for_good = lost_serial && !lost_simulated;\n\s*if \(lost_for_good\) \{\n\s*if \(!idle_after_loss\) idle_after_loss = true, vkDeviceWaitIdle\(dev\);', r'waited = lost_for_good \? VK_SUCCESS : vkWaitForFences\(']),
@@ -100,12 +92,12 @@ def link_problems(texts):
     for m_ in re.finditer(r'[^\n]*vkWaitForFences\(dev, 1, &slot\.fence[^\n]*', rc[lo:hi if hi > lo else len(rc)]):
         if 'lost_for_good ?' not in m_.group(0) and '!(lost_serial && !lost_simulated)' not in m_.group(0):
             out.append('A9 F2: an unguarded vkWaitForFences on slot.fence after the loss test: ' + m_.group(0).strip()[:90])
-    if 'rex::FlushLogging();' not in texts['src/frame_stats.h'].split('WriteExitRequest("the graphics driver stopped")')[0][-400:]:
-        out.append('A9 F4: frame_stats.h does not flush the log before the Android exit request')
-    hdr = texts['src/frame_stats.h']
+    if 'rex::FlushLogging();' not in texts['src/frame_stats.cpp'].split('WriteExitRequest("the graphics driver stopped")')[0][-400:]:
+        out.append('A9 F4: frame_stats.cpp does not flush the log before the Android exit request')
+    hdr = texts['src/frame_stats.cpp']
     i, j, k = hdr.find('present_call_ms'), hdr.find('"device_lost,present'), hdr.find('kColumnNames[i]')
     if not (0 <= i < j < k):
-        out.append('csv: device_lost is not between present_call_ms and the fs_ split columns in frame_stats.h')
+        out.append('csv: device_lost is not between present_call_ms and the fs_ split columns in frame_stats.cpp')
     return out
 
 
@@ -143,7 +135,7 @@ def main():
     old_f2['src/renderer/renderer.cpp'] = rc.replace('const bool lost_for_good', 'const bool lost_for_good_x = (vkWaitForFences(dev, 1, &slot.fence, VK_TRUE, UINT64_MAX), false); const bool lost_for_good', 1)
     say(any('A9 F2' in x for x in link_problems(old_f2)), 'plant F2 (an unguarded vkWaitForFences on slot.fence) is caught')
     old_f4 = dict(texts)
-    old_f4['src/frame_stats.h'] = texts['src/frame_stats.h'].replace('rex::FlushLogging();  // (review F4)', '// (flush removed) (review F4)', 1)
+    old_f4['src/frame_stats.cpp'] = texts['src/frame_stats.cpp'].replace('rex::FlushLogging();  // (review F4)', '// (flush removed) (review F4)', 1)
     say(any('A9 F4' in x for x in link_problems(old_f4)), 'plant F4 (no log flush before the Android exit request) is caught')
     # bench_line: the reader names the frame of the loss.
     sys.path.insert(0, os.path.join(root, 'tools', 'surface'))

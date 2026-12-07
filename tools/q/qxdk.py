@@ -163,7 +163,7 @@ def is_pm4(v):
 def db_names(dbdir=None):
     """{addr: (name, confidence)} of db/*.json (every confidence: the rules read the confidence themselves)"""
     out = {}
-    for p in sorted(glob.glob(os.path.join(dbdir or os.path.join(SRC, 'db'), '*.json'))):
+    for p in sorted(glob.glob(os.path.join(db_dir(dbdir), '*.json'))):
         try:
             ents = json.load(open(p, encoding='utf-8'))
         except (ValueError, OSError):
@@ -335,12 +335,18 @@ def code_stamp():
         return hashlib.sha1(fh.read()).hexdigest()[:12]
 
 
+def db_dir(dbdir=None):
+    """the db\\ the names come from: this checkout's, or the main checkout's when this tree has none (a copy of tools\\). xdk.s1.db lives in the
+    main checkout's index (qnames.IDX), shared by every checkout: a tree with no db\\ rebuilt it from no names (S115 TRIAGE review)"""
+    own = os.path.join(SRC, 'db')
+    return dbdir or (own if os.path.isdir(own) else os.path.join(qnames.MAIN, 'db'))
+
+
 def stamp(dbn_dir=None):
-    h = hashlib.sha1()
-    for p in sorted(glob.glob(os.path.join(dbn_dir or os.path.join(SRC, 'db'), '*.json'))):
-        st = os.stat(p)
-        h.update(('%s %d %d' % (os.path.basename(p), st.st_size, int(st.st_mtime))).encode())
-    return '%s|%s|%x-%x|%s|code %s' % (qnames.stamp(), h.hexdigest()[:12], REG_LO, REG_HI, SPAN, code_stamp())
+    """the db part is the CONTENT of db\\*.json (qsort.db_fingerprint), never mtimes: a worktree checks the same files out with other mtimes, and
+    an mtime key rebuilt the shared xdk.s1.db on every call that alternated between two checkouts (S115 TRIAGE review; qsort's review SORT40)"""
+    import qsort
+    return '%s|%s|%x-%x|%s|code %s' % (qnames.stamp(), qsort.db_fingerprint(db_dir(dbn_dir))[:12], REG_LO, REG_HI, SPAN, code_stamp())
 
 
 def build(path=None, verbose=False, dbdir=None):

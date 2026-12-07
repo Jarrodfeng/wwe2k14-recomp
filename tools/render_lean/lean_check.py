@@ -251,17 +251,12 @@ def part_wiring(root):
 
     def read(rel):
         return read_path(os.path.join(root, rel))
-    live, sw, ss, rp, fv = (read('src/renderer_adapter/live.cpp'), read('src/renderer_adapter/rdr_switches.h'), read('src/renderer_adapter/stage_split.h'), read('src/renderer/player/rplay.cpp'), read('src/fview/main.cpp'))
+    sw, ss, rp, fv = (read('src/renderer_adapter/rdr_switches.h'), read('src/renderer_adapter/stage_split.h'), read('src/renderer/player/rplay.cpp'), read('src/fview/main.cpp'))
     cv, rl, rn = read('src/renderer_adapter/render_lean_cvar.h'), read('src/renderer/render_lean.h'), read('src/renderer/renderer.cpp')
     links = [
         ('table row PerFrame default 0', 'X(RenderLean, "wwe2k14_rdr_render_lean", PerFrame, 0)' in sw, sw, 'X(RenderLean, "wwe2k14_rdr_render_lean", PerFrame, 0)'),
         ('cvar default 0', 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_render_lean, 0,' in cv, cv, 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_render_lean, 0,'),
-        ('live.cpp reads it every frame', 'rdr_sw::IntSeen(rdr_sw::kRenderLean' in live, live, 'rdr_sw::IntSeen(rdr_sw::kRenderLean'),
-        ('live.cpp stores the render bits on the one-thread path', 'if (!split_frame) rdr::g_render_lean.store(' in live, live, 'if (!split_frame) rdr::g_render_lean.store('),
-        ('the split record stage stores them from the packet', 'rdr::g_render_lean.store(p.render_lean' in live, live, 'rdr::g_render_lean.store(p.render_lean'),
         ('the packet carries the mask', 'int render_lean = 0;' in ss, ss, 'int render_lean = 0;'),
-        ('the hooks bits are stored for the bind thread', 'rdr::g_lean_hooks.store(' in live, live, 'rdr::g_lean_hooks.store('),
-        ('Note flat follows bit 4', 'streaks.note_flat =' in live, live, 'streaks.note_flat ='),
         ('rplay flag', '"--render-lean"' in rp, rp, '"--render-lean"'),
         ('fview flag', '"--render-lean"' in fv, fv, '"--render-lean"'),
         ('the renderer takes the sets path only on bit 1', 'rdr::g_render_lean.load(std::memory_order_relaxed) & rdr::kLeanSets) return GetTextureSetLean' in rn, rn, 'rdr::g_render_lean.load(std::memory_order_relaxed) & rdr::kLeanSets) return GetTextureSetLean'),

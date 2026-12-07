@@ -295,7 +295,7 @@ def wiring_problems(step, fire, jump, app, forced):
     live = between(step, 'inline std::string LiveCommand', 'inline const bool g_registered')
     pin('U32(' not in live and 'Guest(' not in live, 'the step LiveCommand reads guest memory on the pipe thread')
     pin('IsStepCommand(args)' in jump and jump.index('IsStepCommand(args)') < jump.index('ParseArmArgs(args, a)'), 'wm30_jump.h parses the match number before routing step')
-    pin('#include "wm30_step.h"' in app, 'wwe2k14_app.h does not include wm30_step.h')
+    pin('#include "wm30_step.h"' in app, 'src/app/app_registrations.cpp does not include wm30_step.h (its registration then runs nowhere)')
     pin('in.clock_held = wwe2k14::wm30_fire::g_clk_held' in fn and 'in.clock = wwe2k14::wm30_fire::g_clk_held' not in fn, 'lane 144: the step verdict lost its clock-held input')
     pin('ClockTick(seq);' in fire and 'g_clk_held = (c > 0' in fire, 'lane 144: the per-frame tick no longer tracks the held clock')
     pin('script object {:08X}{}) clock {}' in fn and 'variable 267 = {} (was {}), slot = {} (was {}) clock {}' in step and 'step: {}", GateWords()' in step
@@ -306,7 +306,7 @@ def wiring_problems(step, fire, jump, app, forced):
 
 def check_wiring():
     rd = lambda n: open(os.path.join(REPO, 'src', n), encoding='utf-8').read()
-    texts = dict(step=rd('wm30_step.h'), fire=rd('wm30_fire.h'), jump=rd('wm30_jump.h'), app=rd('wwe2k14_app.h'), forced=rd('scene_forced.h'))
+    texts = dict(step=rd('wm30_step.h'), fire=rd('wm30_fire.h'), jump=rd('wm30_jump.h'), app=rd('app/app_registrations.cpp'), forced=rd('scene_forced.h'))
     for m in wiring_problems(**texts):
         check(False, m)
     cw = open(os.path.join(REPO, 'src', 'case', 'case_where.h'), encoding='utf-8').read()

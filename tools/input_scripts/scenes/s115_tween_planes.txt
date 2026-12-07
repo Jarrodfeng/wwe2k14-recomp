@@ -1,0 +1,25 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_replay_mode=true --wwe2k14_timing_log=true --wwe2k14_step_hz=120 --wwe2k14_pump_follow_display=false
+# intent: owner on, performance tween pairs
+# S115 TWEENPLANES (docs\research\s115\TWEENPLANES.md): item (5) of docs\research\s115\TRON_TIMING.md, measured. s115_tron_timing_a.txt's first entrance (Bryan, 324.bik2
+# on titan record 0) with the decoupled 120 on (--wwe2k14_step_hz=120; --wwe2k14_pump_follow_display=false keeps the request on a 60 Hz panel) and the timing lines on.
+# Read: `[host] the decoupled 120 (tween) is on` once, then per drawn tick while the tron plays `[wwe2k14][tween] planes tick J render halfway ...` followed by
+# `... tick J render display ...` (or one `render single` when the tween gate said no), each naming every stage screen / 2D movie row bound to a movie plane:
+# the image, the serial it shows, the draws of that render binding it, and the render's own uploads.
+# Normal speed (review, `performance tween pairs`): the question is answered only by a tick the tween gate lets through (host_core.h TweenGate: Go), and the
+# gate says Waiting whenever a newer tick is already queued (core Pending). Fast-forwarded, the game outruns the host's FIFO presents, so nearly every tick
+# would be `render single` and no halfway / display pair would be logged. The [host] census `tween N (draws D, waiting W ...)` says how many pairs ran.
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s115_tween_planes.txt') -Alone -WaitSeconds 1200
+on_fail quit
+log tweenplanes: start
+include boot_to_menu
+wait_file INGAMELUA.PAC 3600
+mark 1 match_load
+wait_file 324.bik2 3600
+wait_state 0x8392477C>72 3 1200 1 optional
+wait_state 0x8392477C>72 >=4 3600 1 optional
+mark 2 tron1_play
+log_state 0x8392477C>72
+wait_frames 240
+log tweenplanes: done
+wait_frames 10
+quit

@@ -128,30 +128,25 @@ class StageFxContributor final : public Contributor {
 
   bool Latch(const FrameInfo& fi) override {
     if (!read_) return false;
-    if (scene_frame::CurrentMode() == scene_frame::Mode::Off) {
-      latched_.Clear();
-      latched_.disabled = true;
-    } else {
-      Take(fi.guest_frame, latched_);
-      // S111 CUTREACH2 (docs\research\s111\CUTREACH2.md, and its Review): everything this take reads that the walk DRAWS with is MODEL-class (written by update tasks before the walk, sub_82C302A0 +120 then
-      // +1AC; the walk's draws land in the next stream), so record r carries latch r - 1's set, as ONE value: the slot worlds and posed palettes (the slot models' own draw), the vis rows (the look gate
-      // sub_824E7190 runs in the group draw pass sub_825B9970 and writes nothing), the show bits (the screens' draw sub_8276AEF8 and that gate read them), the CAR indices (keyed on the vis stage / arena) and
-      // the part clocks (c186: written by the model update sub_82BD5A98 from update tasks, read by the colour pass; E7 measured the stream's c186 = the latch before the record's, lag_finder.py). The appliers
-      // join them (stage_posed.h: the posed rows only under the marker of their arena), so they are never split across two latches. The latch's own read at the boundary (the first latch, a skipped one,
-      // after mode Off). The unreadable count follows the rows it counts (Emit's c.unknown, as the inputs contributor's). The screens (our movie feed), the idle flag and the stamps (decision health, on the hook
-      // clock) stay THIS latch's; Take's CAR publish stays the newest (a load hint).
-      {
-        ModelClass now;
-        now.slot_rows = std::move(latched_.slot_rows), now.vis = std::move(latched_.vis), now.show = latched_.show, now.car_present = latched_.car_present, now.car_ok = latched_.car_ok, now.car = latched_.car,
-        now.clocks = std::move(latched_.clocks), now.unreadable = latched_.unreadable;
-        ModelClass rec = model_period_.Pick(fi.guest_frame, std::move(now));
-        latched_.slot_rows = std::move(rec.slot_rows), latched_.vis = std::move(rec.vis), latched_.show = rec.show, latched_.car_present = rec.car_present, latched_.car_ok = rec.car_ok, latched_.car = rec.car,
-        latched_.clocks = std::move(rec.clocks), latched_.unreadable = rec.unreadable;
-      }
-      // S103 L1C review B1: bit 17 is stamped HERE, at the latch (the record's stamp snapshot is taken at the end of the latch, before Emit). Latch call only: the Emit fallback never stamps it.
-      if constexpr (stageclock::kStampStageClock) {
-        if (latched_.clocks_clean) scene_inputs::Capture(scene_inputs::kInStageClock, scene_inputs::HookFrameOfRecord(fi.guest_frame));
-      }
+    Take(fi.guest_frame, latched_);
+    // S111 CUTREACH2 (docs\research\s111\CUTREACH2.md, and its Review): everything this take reads that the walk DRAWS with is MODEL-class (written by update tasks before the walk, sub_82C302A0 +120 then
+    // +1AC; the walk's draws land in the next stream), so record r carries latch r - 1's set, as ONE value: the slot worlds and posed palettes (the slot models' own draw), the vis rows (the look gate
+    // sub_824E7190 runs in the group draw pass sub_825B9970 and writes nothing), the show bits (the screens' draw sub_8276AEF8 and that gate read them), the CAR indices (keyed on the vis stage / arena) and
+    // the part clocks (c186: written by the model update sub_82BD5A98 from update tasks, read by the colour pass; E7 measured the stream's c186 = the latch before the record's, lag_finder.py). The appliers
+    // join them (stage_posed.h: the posed rows only under the marker of their arena), so they are never split across two latches. The latch's own read at the boundary (the first latch, a skipped one,
+    // after mode Off). The unreadable count follows the rows it counts (Emit's c.unknown, as the inputs contributor's). The screens (our movie feed), the idle flag and the stamps (decision health, on the hook
+    // clock) stay THIS latch's; Take's CAR publish stays the newest (a load hint).
+    {
+      ModelClass now;
+      now.slot_rows = std::move(latched_.slot_rows), now.vis = std::move(latched_.vis), now.show = latched_.show, now.car_present = latched_.car_present, now.car_ok = latched_.car_ok, now.car = latched_.car,
+      now.clocks = std::move(latched_.clocks), now.unreadable = latched_.unreadable;
+      ModelClass rec = model_period_.Pick(fi.guest_frame, std::move(now));
+      latched_.slot_rows = std::move(rec.slot_rows), latched_.vis = std::move(rec.vis), latched_.show = rec.show, latched_.car_present = rec.car_present, latched_.car_ok = rec.car_ok, latched_.car = rec.car,
+      latched_.clocks = std::move(rec.clocks), latched_.unreadable = rec.unreadable;
+    }
+    // S103 L1C review B1: bit 17 is stamped HERE, at the latch (the record's stamp snapshot is taken at the end of the latch, before Emit). Latch call only: the Emit fallback never stamps it.
+    if constexpr (stageclock::kStampStageClock) {
+      if (latched_.clocks_clean) scene_inputs::Capture(scene_inputs::kInStageClock, scene_inputs::HookFrameOfRecord(fi.guest_frame));
     }
     mark_.Set(fi.guest_frame);
     return true;
@@ -160,7 +155,6 @@ class StageFxContributor final : public Contributor {
     Frame scratch;
     const Frame* f = &latched_;
     if (!mark_.Use(fi.guest_frame, Name())) {   // not latched for this frame
-      if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
       if (InDeferredEmit() || !read_) { ++c.stale; return; }   // a deferred emit must not read guest memory
       Take(fi.guest_frame, scratch);
       f = &scratch;

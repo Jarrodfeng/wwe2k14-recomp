@@ -38,7 +38,8 @@
 #include <string>
 
 #include "decode_probe.h"  // GuestPtr
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "frame_word.h"  // Session 73: g_frame_word
 #include "load_turbo.h"  // g_load_turbo_ingame_window
 #include "renderer_game/scene_kind.h"  // S103 NR: g_phase_entrance
@@ -236,10 +237,10 @@ inline void OnFrameInner(uint8_t* base, uint64_t frame) {
   const uint32_t p2 = valid(p1) ? LoadU32(base, p1) : 0;
   const uint32_t seq_id = valid(p2) ? LoadU32(base, p2 + 48) : 0;
   g_in_game.store(valid(p2) && seq_id == 9, std::memory_order_relaxed);
-#if !WWE2K14_STREAM()
   {   // S103 WB: the walk log, one line per change of the scene walk (docs\research\s103\PM_post_match_menu.md 4)
     std::string line;
-    if (scene_skip::walk_log::StepLog(scene_skip::walk_log::g_state, frame, int64_t(seq_id), line)) REXLOG_INFO("{}", line);
+    // (::scene_skip, the core's global namespace: S115 SPLIT-4, a unit that has seen wwe2k14::scene_skip first found that one)
+    if (::scene_skip::walk_log::StepLog(::scene_skip::walk_log::g_state, frame, int64_t(seq_id), line)) REXLOG_INFO("{}", line);
   }
   {   // S103 CW1: the CAW classifier (scene_kind.h): sequence id 76 (the editor) publishes Kind::Caw through the hysteresis; one line per entry
     static scene_kind::Classifier classifier;
@@ -248,7 +249,6 @@ inline void OnFrameInner(uint8_t* base, uint64_t frame) {
     if (classifier.enters != enters) REXLOG_INFO("{}", scene_kind::CawEnterLine(frame, seq_id, scene_kind::KindDrop(scene_kind::Kind::Caw), classifier.enters));
     if (classifier.leaves != leaves) REXLOG_INFO("{}", scene_kind::CawLeaveLine(frame, seq_id, classifier.leaves));
   }
-#endif
   g_entrances.store(LoadU32(base, 0x836F3940u) == 4 && seq_id == 9, std::memory_order_relaxed);   // S103 PHS: 4 is the generic "not the match" word (seq 10 / 29 / 76 / 77 write it too); an entrance = 4 inside the in-game sequence 9
   scene_kind::g_phase_entrance.store(g_entrances.load(std::memory_order_relaxed), std::memory_order_relaxed);   // S103 NR: [scene][kind] counts entrance frames as entrance
   const int32_t hz = ActiveHz();
@@ -269,18 +269,4 @@ inline void OnFrameInner(uint8_t* base, uint64_t frame) {
 
 }  // namespace wwe2k14::step_rate
 
-// Session 83 (GitHub #63, config/timing_hooks.toml): sub_82AB6268's timed cue fires only when now == target, and at
-// step 30 (word kept at 60, each update 2 units) now can jump over the target. Here "reached this update" counts as
-// equal: 0 <= now - target < units per update (2 at step 30). At the game's own rates the window is 1 = the original
-// test, so nothing changes there. r11 (now) is reloaded right after the compare on both paths.
-void wwe2k14_timed_cue_reach(PPCRegister& r9, PPCRegister& r11) {
-  const uint32_t keep = wwe2k14::step_rate::g_effective_rate.load(std::memory_order_relaxed);
-  if (keep == 0 || keep >= 60) return;
-  const uint32_t units = (60 + keep - 1) / keep;  // 2 at 30
-  const uint32_t target = r9.u32, now = r11.u32;
-  if (now != target && now > target && now - target < units) r11.u64 = target;
-}
-
-REX_HOOK_RAW(sub_82BB6BB0) { wwe2k14::step_rate::Wrap(__imp__sub_82BB6BB0, ctx, base); }
-REX_HOOK_RAW(sub_82BB6D50) { wwe2k14::step_rate::Wrap(__imp__sub_82BB6D50, ctx, base); }
-REX_HOOK_RAW(sub_82BB6DF0) { wwe2k14::step_rate::Wrap(__imp__sub_82BB6DF0, ctx, base); }
+// hooks: step_rate.hooks.cpp

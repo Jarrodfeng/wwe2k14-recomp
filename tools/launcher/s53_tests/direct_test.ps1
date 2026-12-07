@@ -2,6 +2,7 @@
 param([string]$Exe, [string]$ArgsFile = "", [int]$Seconds = 15, [switch]$KeepLauncherAway)
 $dir = Split-Path $Exe
 $ArgsLine = if ($ArgsFile) { (Get-Content $ArgsFile -Raw).Trim() } else { "" }
+. "$PSScriptRoot\test_save.ps1"; Assert-TestSave $Exe $ArgsLine  # S115 SLOTPC review: never the real save folder
 $L = Join-Path $dir 'wwe2k14_launcher.exe'
 if ($KeepLauncherAway -and (Test-Path $L)) { Rename-Item $L "$L.away" }
 try {

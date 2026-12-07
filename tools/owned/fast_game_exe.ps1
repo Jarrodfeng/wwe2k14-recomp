@@ -2,9 +2,12 @@
 #   & C:\Users\Jarrod\wwe2k14-recomp\out\wt\<name>\tools\owned\fast_game_exe.ps1 -Worktree <abs worktree> [-DllSource DIR]
 # Answers: "I changed our game code (src\*.h) in a worktree; give me an exe to run, in ~2 min, and leave the main build alone."
 # tools\bisect\wt_build.ps1 builds a whole worktree (codegen and every generated file, a 30 GB folder); fast_build.ps1 builds the
-# SDK DLLs only. Our game code is ONE translation unit (src\main.cpp), so this compiles that file from the worktree with the main
-# build's exact defines, flags and precompiled header (read from its build.ninja) and links it with the main build's objects into
-# <worktree>\out\exe\ (exe, map, the rex DLLs of -DllSource, the launcher and the other files a run needs next to the exe).
+# SDK DLLs only. Our hook code is the MAIN GROUP (S115 SPLIT: src\main.cpp and the hook parts src\**\<stem>.hooks.cpp, CMakeLists.txt
+# set(WWE2K14_MAIN_SOURCES ...), the CMake object library wwe2k14_main), so this compiles every unit of it from the worktree with the main
+# build's exact defines, flags and precompiled header (read from its build.ninja) and links them with the main build's objects into
+# <worktree>\out\exe\ (exe, map, the rex DLLs of -DllSource, the launcher and the other files a run needs next to the exe). The worktree's
+# main group must be the build's (same units): else refused (exit 2). A build from before the split (main.cpp.obj under wwe2k14.dir) is a
+# group of one unit. Other plain units of ours (src\*.cpp) come from the main build, as before.
 # Nothing in out\build\win-amd64-release is written. Holds a BUILD slot of the run lock while it reads the objects.
 # S110 CVARSHARD: the cvar DEFINITIONS are in src\cvars\*.cpp (tools\compile\cvar_shard.py), not in main.cpp's headers: they are compiled from the worktree
 # too (a changed default, a new cvar) and take the main build's objects' places. A main build without them (older than CVARSHARD), or a worktree without
@@ -55,11 +58,26 @@ function Get-Statement([string]$prefix) {
     }
     $vars
 }
-$cc = Get-Statement 'build CMakeFiles/wwe2k14.dir/src/main.cpp.obj:'
 $ln = Get-Statement 'build wwe2k14.exe:'
 $inputs = ($ln['_line'] -split ':\s*', 2)[1]
 $inputs = ($inputs -split '\s+\|\s*')[0]
 $items = @($inputs -split '\s+' | Where-Object { $_ -and $_ -ne 'CXX_EXECUTABLE_LINKER__wwe2k14_Release' })
+# S115 SPLIT: the main group's units in the build's link (the object library's folder) and in the worktree's CMakeLists.txt must be the same list
+function Get-MainGroup([string]$cmakeFile) {
+    if (-not (Test-Path -LiteralPath $cmakeFile)) { return @('src/main.cpp') }
+    $code = ([System.IO.File]::ReadAllLines($cmakeFile) | ForEach-Object { ($_ -split '#', 2)[0] }) -join "`n"
+    $m = [regex]::Match($code, 'set\(\s*WWE2K14_MAIN_SOURCES\b([^)]*)\)')
+    $g = @('src/main.cpp') + $(if ($m.Success) { @([regex]::Matches($m.Groups[1].Value, 'src/[\w/.-]+\.(?:cpp|cc)') | ForEach-Object { $_.Value }) } else { @() })
+    @($g | Sort-Object -Unique)
+}
+$grpDir = 'CMakeFiles/wwe2k14_main.dir/'
+if (-not ($items | Where-Object { $_ -like "$grpDir*.obj" })) { $grpDir = 'CMakeFiles/wwe2k14.dir/' }   # a build from before the split: main.cpp alone
+$bGroup = @($items | Where-Object { $_ -like "$grpDir*.obj" -and ($grpDir -ne 'CMakeFiles/wwe2k14.dir/' -or $_ -eq 'CMakeFiles/wwe2k14.dir/src/main.cpp.obj') } | ForEach-Object { $_.Substring($grpDir.Length) -replace '\.obj$', '' } | Sort-Object)
+$wtGroup = @(Get-MainGroup "$Worktree\CMakeLists.txt")
+if (($wtGroup -join ' ') -ne ($bGroup -join ' ')) {
+    "fast_game_exe: REFUSED: the worktree's main group ($($wtGroup -join ', ')) is not the one $B links ($($bGroup -join ', ')): a hook part was added or removed since that build (rebuild it first: tools\build.ps1), or build the worktree's commit with tools\exe\lane_exe.ps1"
+    exit 2
+}
 # S110 CVARSHARD: the cvar units of the worktree and of the main build's link must be the same list (see the header)
 $wtShards = @(Get-ChildItem -LiteralPath "$Worktree\src\cvars" -Filter '*.cpp' -File -ErrorAction SilentlyContinue | ForEach-Object { "src/cvars/$($_.Name)" } | Sort-Object)
 $bShards = @($items | Where-Object { $_ -like 'CMakeFiles/wwe2k14.dir/src/cvars/*.cpp.obj' } | ForEach-Object { $_ -replace '^CMakeFiles/wwe2k14\.dir/', '' -replace '\.obj$', '' } | Sort-Object)
@@ -74,7 +92,8 @@ $wtFwd = $Worktree -replace '\\', '/'
 $rFwd = $R -replace '\\', '/'
 # our headers from the worktree first; generated\ and the SDK stay the main tree's. The main -I...src stays behind them:
 # src\native_zlib.h reaches stb through "../thirdparty/...", which only resolves from the main tree (no thirdparty\ in a worktree).
-$includes = "-I$wtFwd -I$wtFwd/src " + $(if ($SdkInclude) { "-I$($SdkInclude -replace '\\', '/') " } else { '' }) + $cc['INCLUDES']
+$preInc = "-I$wtFwd -I$wtFwd/src " + $(if ($SdkInclude) { "-I$($SdkInclude -replace '\\', '/') " } else { '' })
+$groupInc = ''   # -NewSdkHeaders: the staged headers, for the main group's units
 $runtimeLib = ''
 if ($SdkWorktree) {
     $stage = "$Out\obj\sdkinc"
@@ -83,42 +102,37 @@ if ($SdkWorktree) {
         $null = New-Item -ItemType Directory -Force -Path (Split-Path "$stage\$h")
         Copy-Item -LiteralPath "$SdkWorktree\include\$h" -Destination "$stage\$h" -Force
     }
-    $includes = "-I$($stage -replace '\\', '/') " + $includes
+    $groupInc = "-I$($stage -replace '\\', '/') "
     $runtimeLib = (Get-ChildItem "$SdkWorktree\out\win-amd64" -Recurse -Filter 'rexruntime.lib' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
     if (-not $runtimeLib) { "fast_game_exe: no rexruntime.lib under $SdkWorktree\out\win-amd64"; exit 2 }
     "linking with $runtimeLib"
 }
-$obj = "$Out\obj\main.cpp.obj"
-$t0 = Get-Date
-$rsp = "$Out\obj\compile.rsp"
-# (a response file: quotes in -DWWE2K14_VERSION stay as ninja's shell would pass them)
+# One unit of the worktree, compiled with the build statement `key` (its object's link item) names; its object replaces that item at the link.
+# (a response file: quotes in a -D define stay as ninja's shell would pass them)
 # (-SdkInclude: the precompiled header holds the main build's SDK headers, so the file compiles without it; about a minute more)
-$flags = $cc['FLAGS']
-if ($SdkInclude) { $flags = $flags -replace '-Xclang -include-pch -Xclang \S+', '' }
-[System.IO.File]::WriteAllText($rsp, (($cc['DEFINES'] + ' ' + $includes + ' ' + $flags + " -o `"$($obj -replace '\\','/')`" -c `"$wtFwd/src/main.cpp`"") -replace '\\"', '\"'))
-"compile main.cpp from $Worktree"
-& $clang "@$rsp" 2>&1 | Select-Object -Last 30
-if ($LASTEXITCODE) { "fast_game_exe: compile failed ($LASTEXITCODE)"; exit 3 }
-"compiled in {0:N0} s" -f ((Get-Date) - $t0).TotalSeconds
-$shardObj = @{}
-foreach ($s in $wtShards) {
-    $st = Get-Statement "build CMakeFiles/wwe2k14.dir/$s.obj:"
-    $so = "$Out\obj\$((Split-Path $s -Leaf) -replace '\.cpp$', '.cpp.obj')"
-    $sflags = $st['FLAGS']
-    if ($SdkInclude) { $sflags = $sflags -replace '-Xclang -include-pch -Xclang \S+', '' }
-    $srsp = "$Out\obj\$((Split-Path $s -Leaf) -replace '\.cpp$', '.rsp')"
-    $sinc = "-I$wtFwd -I$wtFwd/src " + $(if ($SdkInclude) { "-I$($SdkInclude -replace '\\', '/') " } else { '' }) + $st['INCLUDES']
-    [System.IO.File]::WriteAllText($srsp, (($st['DEFINES'] + ' ' + $sinc + ' ' + $sflags + " -o `"$($so -replace '\\','/')`" -c `"$wtFwd/$s`"") -replace '\\"', '\"'))
-    & $clang "@$srsp" 2>&1 | Select-Object -Last 30
-    if ($LASTEXITCODE) { "fast_game_exe: compile of $s failed ($LASTEXITCODE)"; exit 3 }
-    $shardObj["CMakeFiles/wwe2k14.dir/$s.obj"] = $so -replace '\\', '/'
+$unitObj = @{}
+function Build-Unit([string]$key, [string]$rel, [string]$extraInc) {
+    $st = Get-Statement "build $($key):"
+    $flat = $rel -replace '[\\/]', '_'
+    $o = "$Out\obj\$flat.obj"
+    $f = $st['FLAGS']
+    if ($SdkInclude) { $f = $f -replace '-Xclang -include-pch -Xclang \S+', '' }
+    $urs = "$Out\obj\$flat.rsp"
+    [System.IO.File]::WriteAllText($urs, (($st['DEFINES'] + ' ' + $extraInc + $preInc + $st['INCLUDES'] + ' ' + $f + " -o `"$($o -replace '\\','/')`" -c `"$wtFwd/$rel`"") -replace '\\"', '\"'))
+    & $clang "@$urs" 2>&1 | Select-Object -Last 30
+    if ($LASTEXITCODE) { "fast_game_exe: compile of $rel failed ($LASTEXITCODE)"; exit 3 }
+    $script:unitObj[$key] = $o -replace '\\', '/'
 }
+$t0 = Get-Date
+"compile the main group ($($bGroup.Count) unit(s)) from $Worktree"
+foreach ($u in $bGroup) { Build-Unit "$grpDir$u.obj" $u $groupInc }
+"compiled in {0:N0} s" -f ((Get-Date) - $t0).TotalSeconds
+foreach ($s in $wtShards) { Build-Unit "CMakeFiles/wwe2k14.dir/$s.obj" $s '' }
 if ($wtShards.Count) { "compiled $($wtShards.Count) cvar unit(s) from the worktree" }
 
-# Link: the main build's inputs with our main.cpp.obj (and the cvar units) in the place of its own.
+# Link: the main build's inputs with our main group's objects (and the cvar units) in the place of its own.
 $objs = foreach ($it in $items) {
-    if ($it -eq 'CMakeFiles/wwe2k14.dir/src/main.cpp.obj') { $obj -replace '\\', '/' }
-    elseif ($shardObj.ContainsKey($it)) { $shardObj[$it] }
+    if ($unitObj.ContainsKey($it)) { $unitObj[$it] }
     elseif ($it -match '^[A-Za-z]\$:') { $it -replace '\$:', ':' }
     else { "$($B -replace '\\','/')/$it" }
 }

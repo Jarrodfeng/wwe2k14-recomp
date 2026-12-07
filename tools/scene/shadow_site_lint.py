@@ -4,7 +4,9 @@ __imp__sub_82BB27D8 must be immediately preceded (previous code line) by wwe2k14
 in the hook (not before the crowd skips, not on the mode-1 path that never calls the recorder).   py -I tools/scene/shadow_site_lint.py [--root DIR]"""
 import os, re, sys
 root = sys.argv[sys.argv.index('--root') + 1] if '--root' in sys.argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-src = open(os.path.join(root, 'src', 'scene_crowd.h'), encoding='utf-8', errors='replace').read().replace('\r\n', '\n')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+from module_text import module_text  # noqa: E402
+src = module_text(root, 'src/scene_crowd.h').replace('\r\n', '\n')
 i = src.index('REX_HOOK_RAW(sub_82BB27D8)')
 j = src.index('\nREX_HOOK_RAW(', i + 10)
 body = src[i:j].split('\n')

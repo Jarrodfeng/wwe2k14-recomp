@@ -124,7 +124,8 @@ int main(int argc, char** argv) {
 
   // 5. Static: every hook present, each runs the game's original at 20, and the header is included right after logo_slots.h.
   {
-    const std::string h = Read(root + "/src/logo_slots_loaders.h");
+    // S115 SPLIT: the hooks live in src/logo_slots_loaders.hooks.cpp (tools/compile/hook_units.py); the module's text is the header + its part
+    const std::string h = Read(root + "/src/logo_slots_loaders.h") + Read(root + "/src/logo_slots_loaders.hooks.cpp");
     const char* hooks[] = {"sub_83333558", "sub_83333420", "sub_833333C8", "sub_83333B48", "sub_83380F60", "sub_833802B0",
                            "sub_8337F788", "sub_83380088", "sub_83380130", "sub_833801A8", "sub_83380248", "sub_833806D0",
                            "sub_8289D1A0", "sub_8289B0C8", "sub_8289BED8", "sub_8289CC90", "sub_83415720", "sub_83416CB0",
@@ -142,9 +143,8 @@ int main(int argc, char** argv) {
     }
     Check(all, "21 hooks, each with the Count() test and the game's original");
     Check(h.find("REX_HOOK_RAW(sub_822DF628)") == std::string::npos, "sub_822DF628 is not hooked here (family D owns it)");
-    const std::string app = Read(root + "/src/wwe2k14_app.h");
-    const size_t a = app.find("#include \"logo_slots.h\""), b = app.find("#include \"logo_slots_loaders.h\"");
-    Check(a != std::string::npos && b != std::string::npos && b > a, "src\\wwe2k14_app.h includes logo_slots_loaders.h after logo_slots.h");
+    const std::string app = Read(root + "/CMakeLists.txt");
+    Check(app.find("src/logo_slots_loaders.hooks.cpp") != std::string::npos, "its part (src/logo_slots_loaders.hooks.cpp) is a unit of the game (S115 S3)");
   }
 
   std::printf("%s (%d failed)\n", g_fail ? "FAILED" : "PASSED", g_fail);

@@ -10,6 +10,7 @@ r"""QREFRESH (S112): keep the heavy library stores fresh WITHOUT any reader rebu
 Stores (build order = dependency order; fact.db reads the others' files, so it is last):
   branches  out\harness\index\branches.s1.json   qbranches.py --pass render100 --jobs 2   (~2 min)    key: qbranches.store_warning
   gates     out\harness\index\gates.s1.json      qgates.py --build                        (~4 s)       key: qgates VERSION + index_sig
+  rangemem  out\harness\index\rangemem.s1.db     qrangeidx.py --build                     (~15 s)      key: index.db codegen / image + qrangeidx closure
   drops     out\harness\index\drops.s1.json      qdrops.py --rebuild                      (~9 s)       key: qdrops.signature(source_files)
   creates   out\harness\index\creates.s1.json    q.py createscale --build                 (~1 s warm)  key: qcreatescale.store_state (code stamp, index.db
             codegen / image meta, the ours loader files the rows read)
@@ -109,6 +110,20 @@ def check_gates(root):
     except (OSError, ValueError) as e:
         return 'stale', 'unreadable (%s)' % e
     return 'fresh', 'sig matches the code index'
+
+
+def check_rangemem(root):
+    _q(root)
+    import sqlite3
+    import qrangeidx
+    ip = os.path.join(qrangeidx.idx_dir(), 'index.db')
+    if not os.path.exists(ip):
+        return 'unknown', 'no code index (index.db)'
+    con = sqlite3.connect('file:%s?mode=ro' % ip, uri=True)
+    try:
+        return qrangeidx.state(con)
+    finally:
+        con.close()
 
 
 def check_drops(root):
@@ -252,6 +267,8 @@ def real_stores(root):
     return [
         Store('branches', 'out/harness/index/branches.s1.json', check_branches, [py, '-I', t('qbranches.py'), '--pass', 'render100', '--jobs', '2'], 900, '~2 min'),
         Store('gates', 'out/harness/index/gates.s1.json', check_gates, [py, '-I', t('qgates.py'), '--build'], 300, '~4 s'),
+        # S115 QTAIL2: q range --loads / --stores / --calls reads it instead of every function's listing (whole image: 210 s -> 0.6 s)
+        Store('rangemem', 'out/harness/index/rangemem.s1.db', check_rangemem, [py, '-I', t('qrangeidx.py'), '--build'], 600, '~15 s'),
         Store('drops', 'out/harness/index/drops.s1.json', check_drops, [py, '-I', t('qdrops.py'), '--rebuild'], 300, '~9 s'),
         Store('creates', 'out/harness/index/creates.s1.json', check_creates, [py, '-I', t('q.py'), 'createscale', '--build'], 300, '~1 s warm'),
         Store('clocks', 'out/harness/index/clocks.s1.json', check_clocks, [py, '-I', t('qclocks.py'), '--rebuild', '--limit', '0'], 300, '~6 s'),

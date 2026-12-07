@@ -9,6 +9,8 @@
 #include <set>
 #include <string>
 
+#include "decode_probe.h"  // S115 SPLIT-4: native_zlib.h is written to follow decode_probe.h's helpers (as scene_live/arena_hooks.h)
+#include "native_zlib.h"   // stb_image's zlib decoder, which assets/pac.h (belt_plate.h -> assets/jboy.h, also through weapon_rows_contrib.h) needs declared
 #include "weapon_rows_report.h"   // S108 AL1: ReportRefused (a refused row count is the shared draw_shortfall, not only a census number)
 #include "draw_camera_core.h"  // S103 STG: kFlagA ... (static_assert below), ReadThreadSlot via caster_core.h
 #include "weapon_rows_contrib.h"

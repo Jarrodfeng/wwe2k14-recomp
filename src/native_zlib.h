@@ -35,7 +35,8 @@
 #include <cstring>
 #include <vector>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 // Included from decode_probe.h (after its helpers: GuestPtr, Ticks, TicksPerMs), whose sub_82C41738 hook calls Call().
 
 // stb_image's zlib decoder only (public domain / MIT; vendored by the ReXGlue SDK source tree).

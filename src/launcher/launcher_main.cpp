@@ -8,6 +8,7 @@
 //   Mods:      Trons (assign a .mp4 / .mov / .mkv / .bik2 per character, copied into the mods folder), Titles (the
 //              title reveals, transparent), Logos (PNGs as real Create-a-Logo logos, written into the save: logo_write.h).
 //   Settings:  game data (checked against the supported disc), resolution, frame rate, upscaling, reports, Advanced.
+//   Saves:     (S115 SLOTPC) up to 10 save slots: PLAY starts the active one; rename, duplicate, delete, export / import a .zip.
 //   About:     the project, links, credits, the licences file.
 //   Footer:    Report a problem (a .zip of the latest log, the performance report, settings, version, PC basics).
 // A first-run wizard; an abnormal game exit offers Try again / Report a problem.
@@ -16,7 +17,7 @@
 //
 // Command-line automation (used for unattended checks; each does what the matching button does):
 //   --page play|mods|settings    --mods-tab trons|titles|logos|music    --advanced (open the Advanced sections)
-//   --game-data DIR  --user-data DIR (this run only; implies --no-save)    --wizard | --no-wizard   --rtx (show DLSS)
+//   --game-data DIR  --user-data DIR (this run only; implies --no-save)    --wizard | --no-wizard
 //   --fake-igpu (Session 37: the choices for integrated graphics: light renderer, 720p, no FSR)
 //   --fake-no-interlock (Session 54: a card without fragment shader interlock)
 //   --logo-add PNG  --logo-import (back up, write into the save, read back and check)   --wait-game (until the game has closed)
@@ -303,6 +304,7 @@ class App {
   #include "app/titles.inc"  // split: titles
   #include "app/advanced_play.inc"  // split: advanced_play
   #include "app/read_again.inc"  // S112 FRAMEIOCLEAR: what the pages read from disk, and the events that read it again
+  #include "app/saves.inc"  // S115 SLOTPC: the SAVES page, the save slots at every start
 };
 
 void ApplyStyle(float dpi) {
@@ -373,7 +375,6 @@ std::vector<Step> ParseArgs(App& app) {
     else if (a == "--user-data") app.override_user_data = next(), app.save_settings = false;
     else if (a == "--wizard") app.wizard_mode_ = 1;
     else if (a == "--no-wizard") app.wizard_mode_ = -1;
-    else if (a == "--rtx") app.ForceRtx();
     else if (a == "--fake-igpu") app.FakeIntegratedGpu();  // Session 37
     else if (a == "--fake-no-interlock") app.FakeNoInterlock();  // Session 54
     else if (a == "--logo-add") out.push_back({"logo_add", next()});
@@ -415,7 +416,6 @@ std::vector<Step> ParseArgs(App& app) {
     else if (a == "--capture") out.push_back({"capture", next()});
     else if (a == "--kill-game") out.push_back({"kill_game", next()});
     else if (a == "--wizard-step") out.push_back({"wizard_step", next()});
-    else if (a == "--no-rtx") out.push_back({"no_rtx"});  // show the Settings page as on a non-RTX card
   }
   LocalFree(argv);
   return out;

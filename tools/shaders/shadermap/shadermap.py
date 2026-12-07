@@ -48,23 +48,6 @@ def fx_index(only):
     return idx
 
 
-def swap_files(hashes):
-    """the swap-era files of src\\scene / src\\post that cite a game shader hash in a comment"""
-    out = collections.defaultdict(list)
-    pat = re.compile(r'\b[0-9A-F]{16}\b')
-    for sub in ('scene', 'post'):
-        for dp, _dn, fns in os.walk(os.path.join(REPO, 'src', sub)):
-            for f in fns:
-                try:
-                    t = open(os.path.join(dp, f), encoding='utf-8', errors='replace').read()
-                except OSError:
-                    continue
-                for m in set(pat.findall(t)):
-                    if int(m, 16) in hashes:
-                        out[int(m, 16)].append(os.path.relpath(os.path.join(dp, f), REPO).replace('\\', '/'))
-    return out
-
-
 def bindings(shaders):
     """hash -> ['<effect> T<i> <technique> p<pass> <stage>' ...] from the player's effect files (effect_table.load_all)"""
     import effect_table
@@ -117,7 +100,6 @@ def build(args):
     hashes = {k[1] for k in shaders}
     fxi = fx_index(hashes)
     bind = bindings(shaders)
-    swap = swap_files(hashes)
     con = Q.connect(Q.DB)
     k = qfxjoin.collect(con)
     rows_by = collections.defaultdict(list)
@@ -213,7 +195,7 @@ def build(args):
         ds = by_hash.get('%016X' % key[1], [])
         diff_txt[key] = ['%s %s' % (d['check'], d['game'] if d['check'] != 'REG-EXTRA' else d['ours']) for d in ds][:6]
     ctx = {'shaders': shaders, 'facts': facts, 'bind': bind, 'ours': ours_t, 'setters': setters, 'diff': diff_txt, 'pages': pages,
-           'listing_dir': listing_dir, 'swap': swap, 'picked': picked}
+           'listing_dir': listing_dir, 'picked': picked}
     sdir = os.path.join(OUT, 'sheets')
     os.makedirs(sdir, exist_ok=True)
     for f in glob.glob(os.path.join(sdir, '*')):

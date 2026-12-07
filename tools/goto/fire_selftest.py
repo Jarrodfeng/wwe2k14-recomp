@@ -220,10 +220,12 @@ def between(text, a, b):
 
 
 def check_wiring():
-    fire = open(os.path.join(REPO, 'src', 'wm30_fire.h'), encoding='utf-8').read()
-    jump = open(os.path.join(REPO, 'src', 'wm30_jump.h'), encoding='utf-8').read()
-    sd = open(os.path.join(REPO, 'src', 'scene_director.h'), encoding='utf-8').read()
-    fp = open(os.path.join(REPO, 'src', 'flow_probe.h'), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    fire = module_text(REPO, 'src/wm30_fire.h')
+    jump = module_text(REPO, 'src/wm30_jump.h')
+    sd = module_text(REPO, 'src/scene_director.h')
+    fp = module_text(REPO, 'src/flow_probe.h')
     app = open(os.path.join(REPO, 'src', 'wwe2k14_app.h'), encoding='utf-8').read()
     args = open(os.path.join(REPO, 'src', 'wm30_fire_args.h'), encoding='utf-8').read()
     check('constexpr int kFlag = 0;' in args, 'kFlag is no longer 0 (flag 0 is what keeps the kind-6 tail and the resume)')
@@ -243,7 +245,7 @@ def check_wiring():
     check(jump.index('IsFireCommand(args)') < jump.index('ParseArmArgs(args, a)'), 'wm30_jump.h parses the match number before routing fire')
     check('g_fire_tick(ctx, base)' in sd, 'scene_director Tick does not call the fire tick')
     check(fp.count('wm30_fire::g_watch') >= 2 and 'LogFlowSet' in fp and 'LogFlowNext' in fp, 'flow_probe.h lost the fire watch calls')
-    check('#include "wm30_fire.h"' in app, 'wwe2k14_app.h does not include wm30_fire.h')
+    check('src/wm30_fire.hooks.cpp' in open(os.path.join(REPO, 'CMakeLists.txt'), encoding='utf-8').read(), 'wm30_fire.hooks.cpp (it compiles wm30_fire.h and its registration) is not a unit of the game (S115 S3)')
     check('in.clock_held = g_clk_held' in fn and 'ClockTick(seq);' in fire and 'g_clk_held = (c > 0' in fire, 'lane 144: the fire verdict lost its clock-held input / the tracker')
     check('seq={} clock {}' in fire and 'last flow state entered {}) clock {}' in fire, 'lane 144: the fire watch lines lost their clock field')
     check('seq == kSeqMainMenu' in fire and 'g_started.store(false)' in fire, 'review F2: entering sequence 75 no longer clears the started flag')
@@ -303,7 +305,9 @@ def listing_main():
                 return t[i:j if j > 0 else len(t)]
         raise RuntimeError('%s not found under %s' % (name, gen))
     f1003 = func('sub_82736790')
-    fire = open(os.path.join(REPO, 'src', 'wm30_fire.h'), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    fire = module_text(REPO, 'src/wm30_fire.h')
     pins = [
         ('the five Lua argument reads -6..-2', all(('ctx.r4.s64 = %d;' % k) in f1003 for k in (-6, -5, -4, -3, -2))),
         ('script index word 0x836EA814 (lis -2089877504 + -22508)', 'ctx.r11.s64 = -2089877504;' in f1003 and 'REX_LOAD_U32(ctx.r11.u32 + -22508)' in f1003 and 'kScriptIndexWord = 0x836EA814' in fire),

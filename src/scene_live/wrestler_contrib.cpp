@@ -972,7 +972,7 @@ void WrestlerContributor::Collect(const FrameInfo& f, std::vector<EmitItem>& ite
       // S111 FOLLOWUPS3 (docs\research\s111\FOLLOWUPS3.md part 3): no pose hold, in either build. S103 AUSF held such a body for up to kConsumerFresh records in the build with no walk, for the latch reads
       // the derived-head guard refused (S103 AUS2); S111 HEADGUARD removed that guard. The game keeps one palette buffer per built body ([skel+200]: the ctor zeroes it, the build sets it, the release frees
       // and zeroes it), so a stale record here is our own transition, not a state the game draws; the tip census never saw the hold fire (stale_held 0 in every run log of 3 tips).
-      if (stale && stale_guard_ && scene_frame::CurrentMode() == scene_frame::Mode::Ours && (slot >= 0 || (faults_ & kFaultDropInvisible))) {
+      if (stale && stale_guard_ && (slot >= 0 || (faults_ & kFaultDropInvisible))) {
         stale_dropped_.fetch_add(1, std::memory_order_relaxed);
         by_slot_stale_dropped_[SlotBin(slot)].fetch_add(1, std::memory_order_relaxed);
         if (it->second.age <= 1) EventLog(0, f.guest_frame, it->first, slot, it->second.age, it->second.frame, 0);   // the line that names the moment a visible body leaves the record (the glue caps it)

@@ -15,10 +15,14 @@ import statistics
 
 REPORTS = r'C:\Users\Jarrod\wwe2k14-recomp\out\bench\reports'
 SCENES = ('brock', 'bryan', 'pan', 'match')
+OUT_MEASUREMENTS = {'out/bench/reports': 'load'}   # tools\lint\out_reader_lint.py: bench_report's CSV of each run given
 
 
 def load(run, metric, pan):
-    rows = list(csv.DictReader(open(os.path.join(REPORTS, 'cpframes_%s.csv' % run), newline='')))
+    path = os.path.join(REPORTS, 'cpframes_%s.csv' % run)
+    if not os.path.isfile(path):
+        raise SystemExit('replay_ab: run %s: no %s (tools\\bench\\bench_report.py report RUN writes it; out\\ is cleared at session end)' % (run, path))
+    rows = list(csv.DictReader(open(path, newline='')))
     start = min((int(r['guest_frame']) for r in rows if r['scene'] == 'tron_324'), default=None)
     out = collections.defaultdict(dict)  # scene -> guest frame -> value
     for r in rows:

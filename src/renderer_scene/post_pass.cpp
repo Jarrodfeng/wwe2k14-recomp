@@ -1,6 +1,5 @@
 // Session 101, lane 34: the post pass. See post_pass.h and docs\renderer\POST_PASS.md.
 #include "post_pass.h"
-#include "../keep_stream.h"  // S103 GT: WWE2K14_STREAM()
 
 #include <algorithm>
 #include <cmath>
@@ -75,9 +74,7 @@ rdr::ImageId PostPass::MakeF(uint32_t w, uint32_t h, bool in_images) {
   d.usage = rdr::kUsageTarget | rdr::kUsageSampled;
   const rdr::ImageId id = renderer_.CreateImage(d);
   if (id != rdr::kNoImage && in_images) images_.push_back(id);
-#if !WWE2K14_STREAM()
   if (id != rdr::kNoImage) renderer_.SetImageClass(id, rdr::kGpuPost);
-#endif
   return id;
 }
 
@@ -145,9 +142,7 @@ rdr::ImageId PostPass::Make(uint32_t w, uint32_t h) {
   d.usage = rdr::kUsageTarget | rdr::kUsageSampled | (scaled_ ? rdr::kUsageScaled : 0);  // S101 lane PO: scaled
   const rdr::ImageId id = renderer_.CreateImage(d);
   if (id != rdr::kNoImage) images_.push_back(id);
-#if !WWE2K14_STREAM()
   if (id != rdr::kNoImage) renderer_.SetImageClass(id, rdr::kGpuPost);   // S103 GT: the post chain's images are the post role (stream-free build only: see front_end.cpp)
-#endif
   return id;
 }
 
@@ -176,9 +171,7 @@ bool PostPass::Ensure(uint32_t w, uint32_t h, bool scaled, bool viewer_depth, st
     d.usage = rdr::kUsageTarget | rdr::kUsageSampled | ((scaled_ && viewer_depth_ && !g_a1_plant_dconv_unscaled.load(std::memory_order_relaxed)) ? rdr::kUsageScaled : 0);   // S105 A1: its pass reads texelFetch(depth, gl_FragCoord): it must be the scene depth's size (planted twin: left unscaled = the DoF reads a quarter of the depth)
     dconv_ = renderer_.CreateImage(d);
     if (dconv_ != rdr::kNoImage) images_.push_back(dconv_);
-#if !WWE2K14_STREAM()
     if (dconv_ != rdr::kNoImage) renderer_.SetImageClass(dconv_, rdr::kGpuPost);   // S103 GT
-#endif
   }
   {   // S105 A1: the real created sizes of the chain's depth image and its first image, once per new (w, h, scaled) (a check reads them: a scaled 1440p scene prints 2560x1440 scaled=1 for dconv); review F5: not on every re-make
     uint32_t dw = 0, dh = 0, qw_ = 0, qh_ = 0;

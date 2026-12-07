@@ -146,4 +146,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_rope_spring
 
-WWE2K14_NATIVE_FN(sub_824FAFC8, wwe2k14::nf_rope_spring::Spec)
+// hooks: rope_spring.hooks.cpp

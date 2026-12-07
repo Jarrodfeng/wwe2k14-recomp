@@ -450,6 +450,25 @@ def body(root):
     check('F3: the folder is reported held whole', any(r[0] == 'out/exe/lanex' for r in rows), str(rows))
     check('F3 twin: an unnamed idle exe folder is taken whole', 'exe/idle2' in taken, str(taken))
 
+    # ---- 18. S115 CLOCK: a pass under its own run-lock hold (--locked) stops after its sweep when an EXCLUSIVE taker is queued (held sizes, the
+    #      scratch pass and the size budget wait for the next pass); 2026-12-06: build_sdk.ps1 waited 711 s on the hourly pass's 738 s hold
+    reset()
+    write(os.path.join(out, 'kept3', 'k.bin'))
+    age_tree(os.path.join(out, 'kept3'), old)
+    open(keep, 'w').write('out/kept3 | the census, tools\\x_check.py\n')
+    m._held_cache.clear()
+    hist = os.path.join(out, 'tidy', 'history.txt')
+    m.LOCKED = True
+    os.environ['TIDY_TEST_WAITER'] = 'build_sdk.ps1 t'
+    o = run(m.cmd_auto, 'hourly', False, None)
+    h = open(hist, encoding='utf-8').read() if os.path.exists(hist) else ''
+    check('CLOCK: an exclusive waiter queued: the locked pass sweeps, then stops (no held sizes, no size budget) and says why',
+          'removed' in o and 'size budget' not in o and 'out/kept3' not in o and 'an exclusive waiter is queued (build_sdk.ps1 t)' in h, o[-400:])
+    os.environ.pop('TIDY_TEST_WAITER', None)
+    o = run(m.cmd_auto, 'hourly', False, None)
+    check('CLOCK twin: no waiter: the locked pass prints the held sizes and the size budget as before', 'size budget' in o and 'out/kept3' in o, o[-400:])
+    m.LOCKED = False
+
     print('%d checks, %d failed' % (N, len(FAILS)))
     return 1 if FAILS else 0
 

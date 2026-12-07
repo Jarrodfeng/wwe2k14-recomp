@@ -41,7 +41,8 @@
 #endif
 #include "platform/compat.h"  // GetModuleFileNameW
 
-#include "frame_stats.h"  // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 
 
 REXCVAR_DECLARE(bool, wwe2k14_dlaa_jitter);

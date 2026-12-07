@@ -12,7 +12,7 @@ $exe = Join-Path $outDir 'skin_vertex_colour_unit.exe'
 $main = (Resolve-Path (Join-Path $repo '..\..\..')).Path
 $stb = Join-Path $repo 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) { $stb = Join-Path $main 'thirdparty\rexglue-sdk-src\thirdparty\stb' }
-& clang++ -O1 -g -std=c++20 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS -Wno-unused-command-line-argument "-I$stb" (Join-Path $PSScriptRoot 'skin_vertex_colour_unit.cpp') -I (Join-Path $repo 'src') -o $exe
+& py -I (Join-Path $repo 'tools\compile\unit_cc.py') cc -O1 -g -std=c++20 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS -Wno-unused-command-line-argument "-I$stb" (Join-Path $PSScriptRoot 'skin_vertex_colour_unit.cpp') (Join-Path $repo 'src\assets\asset_load.cpp') -I (Join-Path $repo 'src') -o $exe
 if ($LASTEXITCODE -ne 0) { throw 'skin_vertex_colour_unit compile failed' }
 Write-Host "built $exe"
 & $exe

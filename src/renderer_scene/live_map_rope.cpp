@@ -198,7 +198,6 @@ uint32_t LiveMapsHook::DrawRopeProxies(rdr::FrameBuilder& fb, const E2Input& in,
       if (d < lo) lo = d, opposite = int(k);
     }
   }
-  static const bool log_on = std::getenv("WWE_RDR_B2F_LOG") != nullptr;
 
   alignas(16) float block[308];
   uint32_t draws = 0;
@@ -248,24 +247,6 @@ uint32_t LiveMapsHook::DrawRopeProxies(rdr::FrameBuilder& fb, const E2Input& in,
     }
     if (drew) ++rp.ropes_drawn;
     else ++rp.ropes_dropped;
-    if (log_on && i == 6) {
-      for (const RopeProxyState::Part& p : rp.parts) {
-        std::fprintf(stderr, "[B2F]   palette (%u):", p.palette_count);
-        for (uint32_t k = 0; k < p.palette_count; ++k) std::fprintf(stderr, " %u", p.palette[k]);
-        std::fprintf(stderr, "\n");
-      }
-      std::fprintf(stderr, "[B2F]   node y/x:");
-      for (uint32_t k = 0; k < r.n; ++k) std::fprintf(stderr, " %u:%.3f/%.3f", k, ri.rows[size_t(r.first + k) * 12 + 7], ri.rows[size_t(r.first + k) * 12 + 3]);
-      std::fprintf(stderr, "\n");
-    }
-    if (log_on && (i % 3) == 0)
-      for (uint32_t k = 0; k < r.n && k < 6; ++k) {
-        const float* q = ri.rows.data() + size_t(r.first + k) * 12;
-        std::fprintf(stderr, "[B2F]   rope %u node %u rows %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f\n", i, k, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11]);
-      }
-    if (log_on)
-      std::fprintf(stderr, "[B2F] rope %u: nodes %u centre (%.2f %.2f) kind %d eye (%.0f %.0f %.0f) node0 t (%.3f %.3f %.3f) %s\n", i, r.n, r.cx, r.cz, kind, in.plane_eye_kind[kind][0], in.plane_eye_kind[kind][1], in.plane_eye_kind[kind][2],
-                   ri.rows[size_t(r.first) * 12 + 3], ri.rows[size_t(r.first) * 12 + 7], ri.rows[size_t(r.first) * 12 + 11], drew ? "drawn" : "DROPPED");
   }
   rp.draws = draws;
   if (!draws) rp.note = "no rope proxy could be drawn (kind / palette)";

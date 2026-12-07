@@ -75,6 +75,7 @@ IS = REPO / 'tools' / 'input_scripts'
 EXE = str(R.DEFAULT_EXE)
 BASE = ['--dry-run', '--alive-games', '0', '--exe', EXE]
 LAUNCH = ['--wwe2k14_launch=lesnar_bryan', '--wwe2k14_launch_skip_entrances=true', '--wwe2k14_cinecam=true']
+LUD = f'--user-data={C.MAIN}\\out\\s101\\launcher_save'   # S115 SLOTPC review: a launcher run's own save folder (under out\)
 
 
 def main():
@@ -102,6 +103,15 @@ def main():
     sc = next(p for p in sorted((IS / 'scenes').glob('*.txt')) if 'harness: flags' in p.read_text(encoding='utf-8', errors='replace'))
     rc, out = door([str(sc)] + BASE)
     check('a scene\'s header flags show "[route header line N]"', '[route header line' in out, out[:600])
+    # S115 SLOTPC review: the door gives a launcher run its own save (a copy of the frozen save in the run's record folder), and the launcher
+    # reads --user-data's value as the next word (launcher_main.cpp ParseArgs), so a valued launcher flag goes as two words
+    ns, rest = R.make_parser().parse_known_args([str(IS / 'short' / 'af_check.txt'), '--launcher', '--exit', '--no-save'] + BASE)
+    lp = R.build_plan(ns, rest, dry=True)
+    ud = [f for f in lp.launcher_args if f.name == '--user-data']
+    check('launcher route: the door adds --user-data under out\\ (a copy of the frozen save), never the real save folder',
+          len(ud) == 1 and C._under_out(ud[0].value, lp) and ud[0].source.startswith('door'), str([f.text() for f in lp.launcher_args]))
+    inner = R.launcher_command(lp)[-1]
+    check('launcher route: --user-data reaches the launcher as two words', bool(ud) and f'--user-data {ud[0].value}' in inner and '--user-data=' not in inner, inner)
 
     # ---------------- 2. planted contradictions + controls
     print('2. planted contradictions (each refused with its rule), and the same routes without the fault')
@@ -117,8 +127,12 @@ def main():
         ('3 a misspelt flag', [af] + LAUNCH + ['--wwe2k14_cinecm=true'], 3, [af] + LAUNCH),
         ('3 a flag twice', [af] + LAUNCH + ['--wwe2k14_cinecam=false'], 3, [af] + LAUNCH),
         ('2 a launch route without its launch flag', [af, '--wwe2k14_launch_skip_entrances=true', '--wwe2k14_cinecam=true'], 2, [af] + LAUNCH),
-        ('4 a launcher run without --no-save', [af, '--launcher', '--exit', '--no-defaults'], 4, [af, '--launcher', '--exit', '--no-save', '--no-defaults']),
-        ('4 a launcher run without --exit', [af, '--launcher', '--no-save', '--no-defaults'], 4, [af, '--launcher', '--exit', '--no-save', '--no-defaults']),
+        ('4 a launcher run without --no-save', [af, '--launcher', '--exit', '--no-defaults', LUD], 4, [af, '--launcher', '--exit', '--no-save', '--no-defaults', LUD]),
+        ('4 a launcher run without --exit', [af, '--launcher', '--no-save', '--no-defaults', LUD], 4, [af, '--launcher', '--exit', '--no-save', '--no-defaults', LUD]),
+        # S115 SLOTPC review: a launcher with no --user-data moves the save in Documents\wwe2k14 into a save slot
+        ('4 a launcher run without --user-data', [af, '--launcher', '--exit', '--no-save', '--no-defaults'], 4, [af, '--launcher', '--exit', '--no-save', '--no-defaults', LUD]),
+        ('4 a launcher run whose --user-data is not under out\\', [af, '--launcher', '--exit', '--no-save', '--no-defaults', '--user-data=C:\\Users\\x\\Documents\\wwe2k14'], 4,
+         [af, '--launcher', '--exit', '--no-save', '--no-defaults', LUD]),
         ('4 settings on, no settings file', [af] + LAUNCH + ['--wwe2k14_use_launcher_settings=true'], 4,
          [af] + LAUNCH + ['--wwe2k14_use_launcher_settings=true', f'--wwe2k14_settings_file={C.MAIN}\\out\\s101\\test_settings.json']),
         ('4 settings file outside out\\', [af] + LAUNCH + ['--wwe2k14_use_launcher_settings=true', '--wwe2k14_settings_file=C:\\Users\\x\\settings.json'], 4,

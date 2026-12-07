@@ -67,16 +67,13 @@ def main():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
     from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
     rd = lambda p: read_path(os.path.join(root, p))
-    ho, cr, rr = rd('src/renderer_adapter/frame_handoff.h'), rd('src/renderer_adapter/capture_reader.h'), rd('src/renderer_adapter/reader.h')
-    clean = handoff_lint.lint(ho, cr, rr)
-    print(('PASS  ' if not clean else 'FAIL  ') + 'lint: hand-over sections == ParseFrame case ids, every table is a FrameTables member' + ('' if not clean else ': ' + '; '.join(clean)))
+    ho, cr = rd('src/renderer_adapter/frame_handoff.h'), rd('src/renderer_adapter/capture_reader.h')   # S115 STREAMSRC: the reader's FrameTables went with the reader
+    clean = handoff_lint.lint(ho, cr)
+    print(('PASS  ' if not clean else 'FAIL  ') + 'lint: hand-over sections == ParseFrame case ids' + ('' if not clean else ': ' + '; '.join(clean)))
     fails += bool(clean)
-    plant_a = handoff_lint.lint(ho.replace('  X(kSecTextRuns, TextRun, text_runs, text_runs)', ''), cr, rr)
+    plant_a = handoff_lint.lint(ho.replace('  X(kSecTextRuns, TextRun, text_runs, text_runs)', ''), cr)
     print(('PASS  ' if plant_a else 'FAIL  ') + 'planted twin (text_runs dropped from the table): ' + ('caught: ' + plant_a[0] if plant_a else 'NOT caught'))
     fails += not plant_a
-    plant_b = handoff_lint.lint(ho, cr, rr.replace('std::vector<cap::TextRun> text_runs;', 'int text_runs_gone;'))
-    print(('PASS  ' if plant_b else 'FAIL  ') + 'planted twin (FrameTables loses text_runs): ' + ('caught: ' + plant_b[0] if plant_b else 'NOT caught'))
-    fails += not plant_b
     # F1c: ab_verdict refuses a handoff_memory verdict while the in-memory count is 0 (the case ring forced bytes) or missing; other switches are untouched
     sys.path.insert(0, os.path.join(root, 'tools', 'bench'))
     import tempfile, ab_verdict

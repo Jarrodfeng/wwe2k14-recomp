@@ -20,7 +20,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "gfx_menu.h"  // IsDevBuild
 #include "guest_read.h"
 #include "feed_seen.h"   // S110 FEEDREC
@@ -89,9 +90,4 @@ inline void OnRigProbe(const uint8_t* base, uint32_t mgr, uint64_t frame) {
 
 }  // namespace wwe2k14::scene_live
 
-// sub_827F8808 = the rig's second pass over the light objects (see the header). Post-hook: the original, then a bounded read (the cvar is 0 by default).
-REX_HOOK_RAW(sub_827F8808) {
-  const uint32_t mgr = ctx.r3.u32;  // saved before the call (r3 is the return value afterwards)
-  __imp__sub_827F8808(ctx, base);
-  if (wwe2k14::gfx_menu::IsDevBuild()) wwe2k14::scene_live::OnRigProbe(base, mgr, wwe2k14::g_guest_frame.load(std::memory_order_relaxed));  // dev builds only; the first call prints "hook alive" even with the cvar 0
-}
+// hooks: stage_look_probe_hook.hooks.cpp

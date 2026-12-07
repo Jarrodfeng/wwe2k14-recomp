@@ -72,7 +72,9 @@ def run_cases(exe):
 
 
 def read(*parts):
-    return open(os.path.join(REPO, *parts), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    return module_text(REPO, '/'.join(parts))
 
 
 def between(t, a, b):

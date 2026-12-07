@@ -303,4 +303,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_sincos_vmx
 
-WWE2K14_NATIVE_FN(sub_825D0618, wwe2k14::nf_sincos_vmx::Spec)
+// hooks: sincos_vmx.hooks.cpp

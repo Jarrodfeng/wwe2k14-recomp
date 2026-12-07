@@ -17,6 +17,9 @@
 #include "platform.h"
 #include "renderer_vk.h"
 #include "ui_backend_sdl3_vk.h"
+#ifdef WWE_VIEWER_RDR
+#include "ui_backend_rdr.h"  // S115 V1WINDOW: --backend own_sdl
+#endif
 
 namespace view {
 
@@ -83,6 +86,7 @@ class SdlPlatform : public Platform {
 #ifdef _WIN32
     s.vk_instance_exts = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
     HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    s.native_window = hwnd, s.native_instance = GetModuleHandleW(nullptr);  // S115 V1WINDOW: our renderer's window (--backend own_sdl)
     s.vk_create_surface = [hwnd](void* inst, uint64_t* out) {
       auto create = (PFN_vkCreateWin32SurfaceKHR)vkfn::GetProc("vkCreateWin32SurfaceKHR", inst);
       if (!create || !hwnd) return false;
@@ -98,6 +102,11 @@ class SdlPlatform : public Platform {
     const char* const* ex = SDL_Vulkan_GetInstanceExtensions(&n);
     for (Uint32 i = 0; ex && i < n; i++) s.vk_instance_exts.push_back(ex[i]);
     SDL_Window* w = win_;
+#ifdef __ANDROID__
+    // S115 V1WINDOW: our renderer's window: the ANativeWindow, asked again every frame (Android makes a new one on return from the background)
+    s.native_window = SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    s.native_current = [w]() -> void* { return SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr); };
+#endif
     s.vk_create_surface = [w](void* inst, uint64_t* out) {
       VkSurfaceKHR sf = VK_NULL_HANDLE;
       if (!SDL_Vulkan_CreateSurface(w, (VkInstance)inst, nullptr, &sf)) return false;
@@ -243,6 +252,9 @@ class SdlPlatform : public Platform {
     if (win_) SDL_DestroyWindow(win_), win_ = nullptr;
   }
   std::unique_ptr<ui::Backend> MakeUiBackend(Renderer* r, std::string& err) override {
+#ifdef WWE_VIEWER_RDR
+    if (ui::AsOwnUiHost(r)) return ui::MakeOwnBackend(ui::OwnInput::kSdl3, win_, r, err);  // S115 V1WINDOW: --backend own_sdl
+#endif
     auto* vk = dynamic_cast<RendererVk*>(r);
     if (!vk) { err = "the SDL window's UI needs the vk renderer"; return nullptr; }
     return ui::MakeSdl3VkBackend(win_, vk);

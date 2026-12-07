@@ -7,13 +7,14 @@ milliseconds before it, without the per-frame noise ([s59][readback], [native][h
 tally of their tags. Reads timestamps from the log lines ("[YYYY-MM-DD HH:MM:SS.mmm]").
 """
 import argparse
-import glob
 import os
 import re
+import sys
 from collections import Counter
 from datetime import datetime
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import demo_fps  # noqa: E402  the run's newest log; demo_fps.run_dir is loud when the run folder is not there
 NOISE = re.compile(r'\[s59\]\[readback\]|\[native\]\[half2\]|\[s6\]\[|\[s7\]\[|\[s52\]|\[s21\]|\[native\]\[(frame|edram|wb|lean|truth\] frames)|'
                    r'\[scene\]\[crowd\]|\[wwe2k14\]\[frames\] t=|\[native\] frames')
 
@@ -24,8 +25,9 @@ def main():
     ap.add_argument('--before-ms', type=float, default=600)
     ap.add_argument('--min-ms', type=float, default=100)
     a = ap.parse_args()
-    logs = glob.glob(os.path.join(ROOT, 'out', 'android', 'runs', a.run, 'logs', 'wwe2k14_*.log'))
-    path = max(logs, key=lambda p: int(re.search(r'_(\d+)\.log', p).group(1)))
+    path = demo_fps.newest(a.run, 'wwe2k14_*.log')
+    if not path:
+        raise SystemExit('hitch_context: run %s has no game log (wwe2k14_*.log) in its logs folder' % a.run)
     rows = []
     for line in open(path, encoding='utf-8', errors='replace'):
         m = re.match(r'\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\]', line)

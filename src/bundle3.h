@@ -12,70 +12,37 @@
 
 #include <rex/cvar.h>
 
-#include "keep_stream.h"   // S103 SLV2: WWE2K14_STREAM()
 
 // X("cvar name", "value")
+// S115 STREAMSRC: the 34 levers of the command stream's binder (and its one fix, run_end_keep) left this list: the game build has no cvar for any of them (the stream reader that
+// declared them is deleted) and nothing it compiles reads them, so Apply() set nothing. Those the frame player still takes stay in tools\surface\base_flags.txt for
+// rplay_remote.ps1 -Base (tools\bundle3\lint.py EXCLUDED). crowd_ids_once, scene_strings_once and swap_once stay although the game build does not define them either:
+// game units read them through the rdr_sw table (crowd_contrib.cpp Contributor::Emit, live_scene.cpp BuildFrame), kept out of the game build on purpose (lint.py UNDEFINED_OK).
 #define WWE2K14_BUNDLE3_LEVERS(X) \
-  X("wwe2k14_rdr_lazy_banks", "true") \
   X("wwe2k14_rdr_card_cut", "true") \
-  X("wwe2k14_rdr_fb_fast", "true") \
-  X("wwe2k14_rdr_pack_once", "true") \
-  X("wwe2k14_rdr_handoff_memory", "true") \
-  X("wwe2k14_rdr_members_instanced", "true") \
-  X("wwe2k14_rdr_lasting_draw", "true") \
-  X("wwe2k14_rdr_low_no_fullsize_copies", "true") \
   X("wwe2k14_rdr_low_present_noclear", "true") \
-  X("wwe2k14_rdr_low_shadow_small", "true") \
-  X("wwe2k14_rdr_skip_dead_prelight", "true") \
-  X("wwe2k14_rdr_alias_fullsize", "1") \
   X("wwe2k14_rdr_crowd_ids_once", "true") \
-  X("wwe2k14_rdr_origin_memo", "true") \
-  X("wwe2k14_rdr_bank_dirty", "true") \
-  X("wwe2k14_rdr_note_memo", "true") \
-  X("wwe2k14_rdr_shader_memo", "true") \
-  X("wwe2k14_rdr_pin_hash", "true") \
-  X("wwe2k14_rdr_lasting_nogroup", "true") \
-  X("wwe2k14_rdr_skip_lean", "true") \
-  X("wwe2k14_rdr_copy_direct", "true") \
-  X("wwe2k14_rdr_origin_index", "true") \
   X("wwe2k14_rdr_scene_strings_once", "true") \
-  X("wwe2k14_rdr_prelight_compute", "true") \
-  X("wwe2k14_rdr_arena_fragments", "1") \
   X("wwe2k14_rdr_combine_lite", "1") \
-  X("wwe2k14_rdr_upd_lean", "15") \
-  X("wwe2k14_rdr_frame_facts", "true") \
-  X("wwe2k14_rdr_frame_roundtrip", "2") \
   X("wwe2k14_rdr_swap_once", "7") \
-  X("wwe2k14_rdr_crowd_fast", "true") \
   X("wwe2k14_nf_replay_loop", "true") \
   X("wwe2k14_nf_render_dispatch", "true") \
-  X("wwe2k14_rdr_slot_content_skip", "true") \
-  X("wwe2k14_rdr_slot_ways", "true") \
-  X("wwe2k14_rdr_sampler_memo", "true") \
-  X("wwe2k14_rdr_geo_hash_once", "true") \
-  X("wwe2k14_rdr_bank_blocks", "true") \
-  X("wwe2k14_rdr_frame_direct", "true") \
-  X("wwe2k14_rdr_shadow_direct", "true") \
-  X("wwe2k14_rdr_alias_small", "2") \
   X("wwe2k14_rdr_skip_blank_plane", "true") \
-  X("wwe2k14_rdr_plan_memo", "7") \
   X("wwe2k14_rdr_render_lean", "7") \
   X("wwe2k14_rdr_stencil_dead", "true") \
   X("wwe2k14_rdr_member_cut", "true") \
   X("wwe2k14_rdr_record_skip", "7")
 
-// S103 SLV2 (Opus review of lane SLV: the two levers were bundle lines for weeks while the stream-free build defined no such cvar, so the bundle set nothing there, silently): the levers the STREAM-FREE build
-// itself reads (cvars defined in start_settings.cpp / another unit the stream-free exe compiles, stored once at start). Every other lever is read by the command stream's binder only (reader.h's table) and is
-// legitimately absent when the stream is left out. tools\bundle3\lint.py fails a name here that is not a bundle lever or not defined in a unit of the stream-free build; Apply() below reports a name from
-// this list (or, in the stream build, ANY name) that the cvar registry does not know, loudly (g_missing).
+// S103 SLV2 (Opus review of lane SLV: the two levers were bundle lines for weeks while the stream-free build defined no such cvar, so the bundle set nothing there, silently): the levers the game build
+// itself reads (cvars defined in start_settings.cpp / another unit the game exe compiles, stored once at start). tools\bundle3\lint.py fails a name here that is not a bundle lever or not defined in a
+// unit of the game build; Apply() below reports a name from this list that the cvar registry does not know, loudly (g_missing).
 #define WWE2K14_BUNDLE3_OFF_LEVERS(X) \
   X("wwe2k14_rdr_combine_lite") \
   X("wwe2k14_rdr_skip_blank_plane") \
   X("wwe2k14_rdr_stencil_dead")
 
-// Correctness fixes shipped with the bundle (not measured speed levers; BUNDLE3.md lists them apart).
-#define WWE2K14_BUNDLE3_FIXES(X) \
-  X("wwe2k14_rdr_run_end_keep", "true")
+// Correctness fixes shipped with the bundle (not measured speed levers; BUNDLE3.md lists them apart). None since S115 STREAMSRC (run_end_keep was the stream binder's).
+#define WWE2K14_BUNDLE3_FIXES(X)
 
 namespace wwe2k14::bundle3 {
 
@@ -100,7 +67,7 @@ inline void Apply(int& levers, int& fixes) {
   if (rex::cvar::GetFlagSource(name) == rex::cvar::Source::kDefault) {                              \
     if (rex::cvar::SetFlagByName(name, value)) {                                                     \
       ++counter;                                                                                     \
-    } else if (WWE2K14_STREAM() || IsOffLever(name)) {                                               \
+    } else if (IsOffLever(name)) {                                                    \
       g_missing += g_missing.empty() ? "" : ",";                                                     \
       g_missing += name;                                                                             \
     } else {                                                                                         \

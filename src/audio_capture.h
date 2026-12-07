@@ -28,7 +28,8 @@
 #include <string>
 #include <vector>
 
-#include "frame_stats.h"   // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "input_script.h"  // g_request_quit
 
 REXCVAR_DECLARE(std::string, wwe2k14_audio_capture);

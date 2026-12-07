@@ -128,8 +128,9 @@ def main(argv):
         print('  sub_%08X%s%s' % (f, '  <--' if f == o else '', '  ' + ', '.join(names[f][:3]) if f in names else ''))
     if len(members) > len(shown):
         print('  ... %d more (--json lists all)' % (len(members) - len(shown)))
+    import qblind
     import qread
-    rl = qread.read_line(uid)
+    rl = qblind.withheld('the stored reading') if qblind.on() else qread.read_line(uid)      # S115 QBLIND review: the unit's best reading is the audit's answer
     if rl:
         print(rl)
     print(INCOMPLETE)

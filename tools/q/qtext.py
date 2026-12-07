@@ -36,8 +36,10 @@ def walk(root, exts, tops=('src', 'tools', 'probes')):
                     fp = os.path.join(dp, f)
                     try:
                         # SPIR-V headers (up to 12 MB each) hold no hand-written text. S106 QM: the spv folder's .cpp / small .h stay (fx_spv_data.cpp holds the
-                        # `#include "fx_y*_data.inc"` lines `includers` must find); only its .inc / big .h data files are skipped.
-                        if os.path.getsize(fp) > MAX_BYTES or (os.sep + 'spv' + os.sep in fp and (f.endswith('.inc') or os.path.getsize(fp) > 200_000)):
+                        # `#include "fx_<effect>.h"` lines `includers` must find); only its .inc / big .h data files are skipped. S115 SHADERSOUT: fx_spv_data.cpp
+                        # #embeds the words and is ~2 MB of generated lines, so a .cpp of the spv folder is read whatever its size.
+                        spv_unit = os.sep + 'spv' + os.sep in fp and f.endswith('.cpp')
+                        if not spv_unit and (os.path.getsize(fp) > MAX_BYTES or (os.sep + 'spv' + os.sep in fp and (f.endswith('.inc') or os.path.getsize(fp) > 200_000))):
                             continue
                     except OSError:
                         continue

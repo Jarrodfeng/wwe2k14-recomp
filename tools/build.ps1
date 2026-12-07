@@ -30,7 +30,7 @@ param([string]$Run = '002', [string]$Preset = 'win-amd64-release', [string]$Allo
       [double]$LockWaitMinutes = 3, [double]$LockMaxMinutes = 30,
       [switch]$Symbols, [switch]$NoSymbols, [switch]$GuestLines, [string]$Root = '',
       # S106 C4: tools\exe\lane_exe.ps1 builds a lane's / commit's exe in a slot worktree under a BUILD-class hold (it replaces no exe any game runs from), with its own -j.
-      [ValidateSet('Exclusive', 'Build')][string]$LockMode = 'Exclusive', [int]$Jobs = 0)   # -Jobs 0: the share, as far as memory admits (S112 RELEASEONE, tools\harness\thread_share.ps1 Request-ShareJobs; exit 75 = the compile queue refused, nothing built)
+      [ValidateSet('Exclusive', 'Build')][string]$LockMode = 'Exclusive', [int]$Jobs = 0)   # -Jobs 0: the run lock's thread share (S115 GAMELAUNCH: each compile admitted at its launch; tools\harness\thread_share.ps1 Get-ThreadShareJobs); a tree without the launcher: the share, as far as memory admits (Request-ShareJobs; exit 75 = refused, nothing built)
 # S103 WTG: the tree this script builds is the one it lives in (or -Root), never a hardcoded path (a worktree build used to build the MAIN tree silently).
 if (-not $Root) { $Root = Join-Path $PSScriptRoot '..' }
 if (-not (Test-Path -LiteralPath $Root -PathType Container)) { "build.ps1: -Root $Root is not a folder"; exit 2 }
@@ -153,7 +153,16 @@ catch {
         "game that holds it (a live game: game_quit), or wait longer with -LockWaitMinutes N (no-progress wait) or -LockMaxMinutes N (total, with -QueueAware)."
     exit 4
 }
-if ($Jobs -lt 1) {   # S112 RELEASEONE: its share of the threads, as far as memory admits (was a fixed 16). A given -Jobs is used as given (lane_exe passes tip_exe's admitted count)
+# S115 GAMELAUNCH (docs\research\s115\GAMELAUNCH.md): a tree whose CMakeLists.txt routes every compile through the reservation ledger (CMAKE_CXX_COMPILER_LAUNCHER
+# = tools\admit\admit_ledger.py run) admits each unit at its own launch, so ninja runs at the run lock's thread share with no memory sizing (Get-ThreadShareJobs:
+# all the threads under the exclusive hold, an even split between live BUILD holds). A tree without it (a -Root tree of an older commit) bypasses the
+# ledger: its -j is still sized once from free memory (Request-ShareJobs). A given -Jobs is used as given (lane_exe passes its own).
+$admittedTree = Select-String -LiteralPath (Join-Path $repo 'CMakeLists.txt') -Pattern 'admit_ledger.py' -SimpleMatch -Quiet
+if ($Jobs -lt 1 -and $admittedTree) {
+    $Jobs = Get-ThreadShareJobs -Lock $lock -Who "build.ps1 $Preset $Run" -Quiet
+    if ("$env:WWE_BUILD_PARALLEL" -match '^\d+$' -and [int]$env:WWE_BUILD_PARALLEL -ge 1) { $Jobs = [Math]::Min($Jobs, [int]$env:WWE_BUILD_PARALLEL) }   # the manual override
+    Write-Host "[share] build.ps1 $Preset ${Run}: $Jobs jobs (the run lock's thread share; each compile is admitted at its own launch by tools\admit\admit_ledger.py)"
+} elseif ($Jobs -lt 1) {   # S112 RELEASEONE: its share of the threads, as far as memory admits (was a fixed 16)
     try { $Jobs = Request-ShareJobs -Lock $lock -Who "build.ps1 $Preset $Run" -Kind cc.game_src }
     catch { Exit-RunLock $lock; "build.ps1: NOT BUILT, nothing compiled: $($_.Exception.Message)"; exit 75 }
 }
@@ -181,8 +190,17 @@ $t0 = Get-Date
 # stale $LASTEXITCODE (0) reported success. Make the folder, and never read success from a build that wrote no log.
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
 $global:LASTEXITCODE = 1
-cmake --build "out/build/$Preset" -j $Jobs *>&1 | Out-File $log
+# S115 CODEGEN (docs\research\s115\CODEGEN.md): codegen runs as its OWN ninja pass first, as in build_game_android.ps1. Ninja plans a pass once, and
+# the codegen step writes files it does not declare as outputs (the generated headers, read through the PCHs, and sources.cmake): in one pass the
+# units reading them were planned clean before codegen rewrote them. The second pass is planned from the new files (and re-configures when
+# sources.cmake changed). About 1 s when codegen's fingerprint matches.
+cmake --build "out/build/$Preset" --target wwe2k14_codegen -j 1 *>&1 | Out-File $log
 $buildExit = $LASTEXITCODE
+if ($buildExit -eq 0) {
+    $global:LASTEXITCODE = 1
+    cmake --build "out/build/$Preset" -j $Jobs *>&1 | Out-File $log -Append
+    $buildExit = $LASTEXITCODE
+} else { "build.ps1: codegen failed (exit $buildExit): the compile pass did not start" }
 Release-BuildParallel   # the compile queue's hold ends with the compiles
 if (-not (Test-Path -LiteralPath $log)) { "build.ps1: no build log was written ($log): reporting failure"; $buildExit = 1 }
 "build exit: $buildExit  elapsed: $([int]((Get-Date) - $t0).TotalSeconds)s"

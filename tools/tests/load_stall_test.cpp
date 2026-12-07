@@ -95,9 +95,12 @@ int main(int argc, char** argv) {
   // the probe switch's block, takes no early return, and does not suspend host threads (samples -1); the enqueue hook's
   // probe-off path records the last file; thread creation sits in a try.
   {
-    std::ifstream f(argc > 1 ? argv[1] : "src/load_probe.h");
+    // S115 SPLIT-4: the module = the header + its hooks part (tools\compile\hook_units.py moved the hooks into <stem>.hooks.cpp beside it)
+    const std::string hpath = argc > 1 ? argv[1] : "src/load_probe.h";
+    std::ifstream f(hpath);
+    std::ifstream fp(hpath.substr(0, hpath.size() - 2) + ".hooks.cpp");
     std::stringstream ss;
-    ss << f.rdbuf();
+    ss << f.rdbuf() << "\n" << fp.rdbuf();
     std::string src = ss.str();
     for (size_t r; (r = src.find('\r')) != std::string::npos;) src.erase(r, 1);  // CRLF checkouts
     const size_t a0 = src.find("REX_HOOK_RAW(sub_82C37070) {"), b0 = src.find("REX_HOOK_RAW(sub_82C37E48) {");

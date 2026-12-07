@@ -83,9 +83,6 @@ def unit(root):
 LINKS = [
     ('table: crowd_fast PerFrame default 0', 'src/renderer_adapter/rdr_switches.h', r'X\(CrowdFast, "wwe2k14_rdr_crowd_fast", PerFrame, 0\)'),
     ('table: crowd_workers PerFrame default 0', 'src/renderer_adapter/rdr_switches.h', r'X\(CrowdWorkers, "wwe2k14_rdr_crowd_workers", PerFrame, 0\)'),
-    ('cvar crowd_fast default false', 'src/renderer_adapter/reader.h', r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_crowd_fast, false'),
-    ('cvar crowd_workers default 0', 'src/renderer_adapter/reader.h', r'REXCVAR_DEFINE_INT32\(wwe2k14_rdr_crowd_workers, 0'),
-    ('live.cpp reads crowd_fast every frame', 'src/renderer_adapter/live.cpp', r'g_crowd_fast = rdr_sw::BoolSeen\(rdr_sw::kCrowdFast'),
     ('binder: the rank memory follows the switch each Bind', 'src/renderer_adapter/binder.h', r'g_crowd_rank\.SetFast\(g_crowd_fast && \(g_crowd_fast_steps & 2\) != 0\)'),
     ('binder: the crowd program table is used under step 1', 'src/renderer_adapter/binder.h', r'\(g_crowd_fast && \(g_crowd_fast_steps & 1\)\) \? CrowdVariantTable\(\)'),
     ('crowd_ours reads crowd_workers every frame', 'src/renderer_scene/crowd_ours.cpp', r'rdr_sw::IntSeen\(rdr_sw::kCrowdWorkers'),

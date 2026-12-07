@@ -15,6 +15,8 @@
 #include <cstring>
 #include <string>
 
+#include "../diag_log.h"   // S115 DIAGLOG
+
 namespace assets {
 
 // The `to` the game gives a pair with no node (its "null" buffer 0x8392DDB0, filled by the fill's first copy): the caller treats it as -1.
@@ -127,7 +129,7 @@ inline Names Load() {
   }
   if (!n.ok) {
     n = Names{};
-    std::fprintf(stderr, "[node_alias] the node-name alias pairs could not be read (no guest image, no out\\harness\\index\\image.bin): alias lookups miss\n");
+    wwe2k14::diag::Print("[node_alias] the node-name alias pairs could not be read (no guest image, no out\\harness\\index\\image.bin): alias lookups miss");
   }
   return n;
 }

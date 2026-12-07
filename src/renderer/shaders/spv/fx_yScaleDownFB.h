@@ -1,4 +1,4 @@
-// Generated from yScaleDownFB.fx.json by tools\renderer\compile_shaders.py. Our own shaders. Declarations only: the words are in fx_yScaleDownFB_data.inc (compiled in fx_spv_data.cpp).
+// Generated from yScaleDownFB.fx.json by tools\renderer\compile_shaders.py. Our own shaders. Declarations only: the words are fx_yScaleDownFB\<symbol>.spv (embedded by fx_spv_data.cpp).
 #pragma once
 #include <cstdint>
 

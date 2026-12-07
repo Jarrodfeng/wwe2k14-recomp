@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
 $tree = (Resolve-Path (Join-Path $here '..\..')).Path
 $scratch = Join-Path $tree 'out\tip_selftest'
-$fails = 0
+$fails = 0; $runnerSecs = 0.0; $runnerRuns = 0
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) { "PASS $Name" } else { "FAIL $Name$(if ($Detail) { "  -- $Detail" })"; $script:fails++ }
 }
@@ -95,8 +95,13 @@ function Invoke-Tip([string]$Runner, [string]$M, [string[]]$More = @(), [hashtab
     $r0 = @(Get-Content -LiteralPath $env:STUB_RIG_LOG -ErrorAction SilentlyContinue).Count
     $k0 = @(Get-Content -LiteralPath $env:STUB_CHECK_LOG -ErrorAction SilentlyContinue).Count
     $t = [Diagnostics.Stopwatch]::StartNew()
-    $o = & pwsh -NoProfile -File $Runner -Main $M -LaneExe $stubLane -RigBuild $stubRig -SyntaxCheck $stubCheck -HandbackCheck $stubCheck @More 2>&1 | Out-String
+    # S115 FASTTESTS-A: the runner runs in THIS process (its `exit N` ends only the script and sets $LASTEXITCODE; *>&1 takes its Write-Host lines,
+    # which a child pwsh printed to stdout), not in a new pwsh per row; the stubs it starts are still their own processes.
+    $named = @{}   # (an array splat passes '-Preset' as a positional string to a script in this process: the pairs become a hashtable splat)
+    for ($i = 0; $i + 1 -lt $More.Count; $i += 2) { $named[$More[$i].TrimStart('-')] = $More[$i + 1] }
+    $o = & $Runner -Main $M -LaneExe $stubLane -RigBuild $stubRig -SyntaxCheck $stubCheck -HandbackCheck $stubCheck @named *>&1 | Out-String
     $c = $LASTEXITCODE
+    $script:runnerSecs += $t.Elapsed.TotalSeconds; $script:runnerRuns++
     $lane = @(Get-Content -LiteralPath $env:STUB_LANE_LOG -ErrorAction SilentlyContinue)
     $rig = @(Get-Content -LiteralPath $env:STUB_RIG_LOG -ErrorAction SilentlyContinue)
     $chk = @(Get-Content -LiteralPath $env:STUB_CHECK_LOG -ErrorAction SilentlyContinue)
@@ -126,7 +131,7 @@ $r = Invoke-Tip $tip $M
 $p = Get-Ptr $M
 Check 'first run: one build, exit 0, TIP_EXE = the pointer exe' ($r.Code -eq 0 -and $r.Lane.Count -eq 1 -and $p -and $r.Out -cmatch "TIP_EXE $([regex]::Escape($p.exe))") "$($r.Code) lane=$($r.Lane.Count) $($r.Out)"
 Check '  ... the folder is tip-<c9 of HEAD>, the pointer names HEAD' ($p -and (Split-Path $p.folder -Leaf) -eq "tip-$((Get-Head $M).Substring(0, 9))" -and $p.commit -eq (Get-Head $M))
-Check '  ... the build ran the 10 jobs the build share gave it (WWE_BUILD_PARALLEL 10)' ($r.Lane.Count -eq 1 -and $r.Lane[0] -match 'jobs=10 lockwait=$')
+Check '  ... the build ran at -Jobs 10 (the default; S115 GAMELAUNCH: no memory ask, each compile is admitted at its own launch)' ($r.Lane.Count -eq 1 -and $r.Lane[0] -match 'jobs=10 lockwait=$')
 Check '  ... the rig was built (none before)' ($r.Rig -eq 1)
 $first = $p.exe
 
@@ -196,10 +201,9 @@ Remove-Item -LiteralPath (Join-Path $M 'src\new.h')
 $r = Invoke-Tip $tip $M @() @{ STUB_RIG_EXIT = '1' }
 Check 'rig refused by the queue: the exe answer stands (TIP_EXE, exit 0), the rig REFUSED, said' ($r.Code -eq 0 -and $r.Out -cmatch 'TIP_EXE ' -and $r.Out -match 'rig REFUSED') "$($r.Code) $($r.Out)"
 
-# ---- 8. the stream-keeping exe: its own pointer and folders, no rig
+# ---- 8. S115 STREAMDEL: the stream-keeping exe is gone: its preset is refused, nothing is built
 $r = Invoke-Tip $tip $M @('-Preset', 'win-amd64-release')
-$ps = Get-Ptr $M 'tip-stream.json'
-Check 'stream preset: tip-stream.json, folder tipstream-<c9>, preset passed, no rig' ($r.Code -eq 0 -and $ps -and (Split-Path $ps.folder -Leaf) -like 'tipstream-*' -and $r.Lane[0] -match 'win-amd64-release jobs' -and $r.Rig -eq 0) "$($r.Out)"
+Check 'the old stream preset: exit 2, no build, no tip-stream.json' ($r.Code -eq 2 -and $r.Lane.Count -eq 0 -and -not (Get-Ptr $M 'tip-stream.json')) "$($r.Code) $($r.Out)"
 $r = Invoke-Tip $tip $M @('-Preset', 'win-amd64-coverage-off')
 Check 'another preset: exit 2' ($r.Code -eq 2)
 
@@ -220,6 +224,7 @@ Check 'a worktree (.git is a file): REFUSED, exit 2' ($r.Code -eq 2 -and $r.Out 
 
 
 ""
+"tip_exe_selftest: $runnerRuns runner runs took $([math]::Round($runnerSecs, 1)) s"
 if ($fails) { "tip_exe_selftest: $fails FAIL"; exit 1 }
 'tip_exe_selftest: all PASS'
 exit 0

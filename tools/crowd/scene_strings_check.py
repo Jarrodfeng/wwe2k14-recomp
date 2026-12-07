@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import crowd_ids_check as base  # noqa: E402  (the T11 check: main_checkout, game flags, include walker)
 
 CLANG = base.CLANG
-TUS = ['src/main.cpp', 'src/renderer_adapter/live.cpp', 'src/scene_live/crowd_contrib.cpp', 'src/scene_live/arena_contrib.cpp', 'src/renderer_scene/record_io.cpp',
+TUS = ['src/main.cpp', 'src/scene_live/crowd_contrib.cpp', 'src/scene_live/arena_contrib.cpp', 'src/renderer_scene/record_io.cpp',
        'src/renderer_scene/live_scene.cpp', 'src/renderer_scene/crowd_ours.cpp', 'src/case/case_scene.cpp']
 BROCK_ZIP = os.path.join('out', 's101', 'runs', '20261111_215201_s100_owner_s89_brock')
 SOURCES = ['src/renderer_scene/live_scene.cpp', 'src/renderer_scene/record_io.cpp', 'src/scene_live/crowd_contrib.cpp', 'src/scene_live/arena_contrib.cpp']

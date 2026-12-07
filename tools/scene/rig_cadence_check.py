@@ -41,8 +41,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(root, rel)
     need = [
         ('src/rig_cadence_glue.h', 'REX_HOOK_RAW(sub_82417720)', 'the hook on the light-set task'),
         ('src/rig_cadence_glue.h', 'REX_HOOK_RAW(sub_823E3F08)', 'the hook on the shared player advance'),
@@ -50,7 +52,7 @@ def main():
         ('src/rig_cadence_glue.h', 'rc::Doubling doubling;', 'the doubling flag is scoped to the one task call'),
         ('src/rig_cadence_glue.h', 'rc::AdvanceStep(ctx.f1.f64)', 'the advance hook runs the unit-tested step'),
         ('src/cvars/cvars_1.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_fix_rig_cadence, true', 'the switch, default on'),
-        ('src/wwe2k14_app.h', '#include "rig_cadence_glue.h"', 'the hooks are compiled into the app'),
+        ('CMakeLists.txt', 'src/rig_cadence_glue.hooks.cpp', 'the hooks are compiled into the app (S115 S3: its part is a unit of the game)'),
         ('src/replay_carried.h', '"wwe2k14_fix_rig_cadence"', 'a recording carries the switch'),
     ]
     for rel, needle, what in need:

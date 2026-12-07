@@ -40,8 +40,10 @@ def main():
     os.makedirs(out, exist_ok=True)
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     exe = os.path.join(out, 'caa_edit_fix_unit.exe')
     b = build(root, out, os.path.join(root, 'src'), exe)
     if b.returncode:
@@ -75,7 +77,7 @@ def main():
         print('twin %-14s %s (%s)' % (name, 'caught' if ok else 'NOT CAUGHT', check))
         bad += 0 if ok else 1
     need = [
-        ('src/wwe2k14_app.h', '#include "caa_edit_fix.h"', 'the app includes the hooks'),
+        ('CMakeLists.txt', 'src/caa_edit_fix.hooks.cpp', 'the hooks are compiled (S115 S3: its part is a unit of the game)'),
         ('src/caa_edit_fix.h', 'REX_HOOK_RAW(sub_82372EE8)', 'the hook on the job constructor (GBF-7)'),
         ('src/caa_edit_fix.h', 'REX_HOOK_RAW(sub_83378DF8)', 'the hook on the part-placement controller (GBF-8)'),
         ('src/caa_edit_fix.h', 'Call(ctx, base, sub_822A5DC8, p.machine);', 'the edit job runs before the game builds its job'),

@@ -37,9 +37,9 @@
   // ---------------- Session 31: the game's menu look (launcher_theme.h)
   static constexpr ImU32 kMenuRed = IM_COL32(214, 22, 30, 255);
   // The page list, top to bottom, and each item's s.page (0 Play, 1 Mods, 2 Settings, 3 About: the stored numbers
-  // stay as before Session 31).
-  static constexpr int kNavPages[4] = {0, 2, 1, 3};
-  static constexpr const char* kNavNames[4] = {"PLAY", "SETTINGS", "MODS", "ABOUT"};
+  // stay as before Session 31; S115 SLOTPC: 4 Saves, under PLAY).
+  static constexpr int kNavPages[5] = {0, 4, 2, 1, 3};
+  static constexpr const char* kNavNames[5] = {"PLAY", "SAVES", "SETTINGS", "MODS", "ABOUT"};
   static constexpr float kNavPad = 18, kNavRow = 52;
 
   void GoPage(int page) {
@@ -83,7 +83,7 @@
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 logo = DrawLogo(dl, ImVec2(p.x0 + margin, p.y0 + 18 * d), p.w - 3 * margin, 2);
     const float top = p.y0 + 18 * d + (logo.y > 0 ? logo.y + 24 * d : 0);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < int(std::size(kNavPages)); ++i) {
       const float y0 = top + kNavRow * d * float(i), y1 = y0 + kNavRow * d, yc = (y0 + y1) / 2;
       ImGui::SetCursorScreenPos(ImVec2(p.Left(y0), y0));
       ImGui::PushID(i);

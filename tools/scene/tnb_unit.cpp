@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   for (int i = 1; i < argc; ++i)
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
-  scene_frame::g_mode_cvar.store(&g_mode);
+  (void)g_mode;   // S115 STREAMDEL: the mode is the constant Ours (scene_frame::CurrentMode), no cvar to point at
   scene_frame::SetReady(true);
   rdr_scene::entrance_tracks::g_on.store(!Plant("entrant_only"));
   stage_pool_words::g_plant_pos_first = Plant("pos_first"), stage_pool_words::g_plant_size_ignored = Plant("size_ignored");   // code faults in Derive (the other twins mutate the guest / the record)

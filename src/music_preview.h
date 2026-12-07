@@ -24,6 +24,7 @@
 #include <mutex>
 
 #include "entrance_music.h"
+#include "music_picker.h"  // S115 SPLIT-4: music_picker::LogSetSong (the SetSong hook; the header compiles on its own)
 #include "music_preview_core.h"
 #include "music_preview_seen.h"  // lane 303: the script command press_until_preview reads the last SetSong id
 
@@ -112,23 +113,4 @@ inline void wwe2k14::entrance_music::OnPreviewFrame(uint8_t* base) {
   if (m_gone || in_game) OnStop(m_gone ? "the preview object is gone" : "a match started");
 }
 
-REX_HOOK_RAW(sub_8334C138) {
-  uint32_t r4 = ctx.r4.u32;
-  wwe2k14::music_seen::Note(int32_t(r4));
-  wwe2k14::music_picker::LogSetSong(base, ctx.r3.u32, int32_t(r4), ctx.r5.u32);  // lane 291: the playlist-name argument (KEY trace)
-  wwe2k14::music_preview::OnSet(base, ctx.r3.u32, int32_t(r4), r4);
-  ctx.r4.u64 = r4;
-  __imp__sub_8334C138(ctx, base);
-}
-REX_HOOK_RAW(sub_8334C1E0) {
-  wwe2k14::music_preview::OnStop("the game stopped its preview");
-  __imp__sub_8334C1E0(ctx, base);
-}
-REX_HOOK_RAW(sub_8334C1F8) {
-  wwe2k14::music_preview::OnStop("the preview was shut down");
-  __imp__sub_8334C1F8(ctx, base);
-}
-REX_HOOK_RAW(sub_8334C0C8) {
-  wwe2k14::music_preview::OnStop("the preview object was destroyed");
-  __imp__sub_8334C0C8(ctx, base);
-}
+// hooks: music_preview.hooks.cpp

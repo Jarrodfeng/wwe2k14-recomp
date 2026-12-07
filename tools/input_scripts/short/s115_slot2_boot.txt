@@ -1,0 +1,25 @@
+# S115 save slots, the step's one check: the game started on a SLOTTED save folder WITHOUT the launchers' slot flags plays the active
+# slot itself (src\save_slot_start.h) and its save lands in that slot only. Data: pwsh -NoProfile -File tools\save\slots_make_test.ps1
+# -To userdata_slots -Empty 2 -Active 2 (slot 1 = the frozen save, slot 2 empty and active), then run_list -Data userdata_slots.
+# Slot 2 is EMPTY, so this is the fresh-save boot (Session 77 run 4959, mapped live; tools\input_scripts\short\s95_diag_boot.txt): title
+# "Press START" -> the ATTENTION notice -> A -> "There is no WWE 2K14 save data ... create a new ... save data?" (cursor on NO). Here
+# LEFT + A answers YES, so the game MAKES its new save (s95 / S77 answered NO: no save written), then the file is waited for.
+# After it: the work copy's slots\02 holds the game's new save, slots\01 is byte for byte the frozen save, cache\ stays at the root, and
+# the log says "save slot 2: chosen by the game". Fast-forwarded (no intent line). Runs 7504 / 7505 / 7506: route faults, see the summary.
+on_fail quit
+log slot2: start
+include boot_boxes
+wait_text Press START 36000
+press_until_text START 100 200 30 ATTENTION
+wait_frames 30
+press_until_text A 100 200 30 There is no
+log slot2: the create-save prompt
+wait_state msgbox 2 600 2                       # the save manager's YES / NO box waits for an answer (opens on NO)
+press_until_state LEFT msgbox_button 0 10 30    # the cursor on YES
+press_until_state A msgbox !=2 10 30            # YES: the game makes its new save
+wait_file SaveData.Dat 3600
+log slot2: the game opened its new save file
+wait_frames 600
+screenshot slot2_after_save
+log slot2: end
+quit

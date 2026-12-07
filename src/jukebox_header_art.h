@@ -228,8 +228,4 @@ inline void BeforeReaderGone(PPCContext& ctx, uint8_t* base, uint32_t reader) {
 
 }  // namespace wwe2k14::jukebox_header_art
 
-// The project reader's destructor: our pack, when it belongs to this reader, is freed first (the page's own pictures go in this call).
-REX_HOOK_RAW(sub_82B4D120) {
-  wwe2k14::jukebox_header_art::BeforeReaderGone(ctx, base, ctx.r3.u32);
-  __imp__sub_82B4D120(ctx, base);
-}
+// hooks: jukebox_header_art.hooks.cpp

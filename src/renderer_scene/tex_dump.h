@@ -38,6 +38,8 @@
 #include <mutex>
 #include <set>
 #include <string>
+
+#include "../diag_log.h"   // S115 DIAGLOG: the dump's lines reach the run log in the game
 #include <utility>
 #include <vector>
 
@@ -305,7 +307,7 @@ inline void EnsureDir() {
   s.dir_ready = true;
 }
 inline void AppendLine(const std::string& line) {
-  std::fprintf(stderr, "%s\n", line.c_str());
+  wwe2k14::diag::Print("%s", line.c_str());
   EnsureDir();
   std::ofstream f(S().cfg.dir / "texdump.txt", std::ios::app);
   if (f) f << line << "\n";

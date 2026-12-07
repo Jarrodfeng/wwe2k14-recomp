@@ -12,6 +12,8 @@
 // rig fault cards_two_sided (plant_two_sided: both sides drawn), the other front face, and no flip. The source check ties the modelled state to DrawInstanced's
 // lines (and that it reads no Material::cull_back), the card build to far_card, and the two-sided plant to the rig faults (a change there fails here until the model is updated).
 // Build + run: pwsh -NoProfile -File tools\scene\build_cardcull_unit.ps1
+// The units row (tools\handback\check_units.py, run from the repo root) gives it this tree's src folder:
+// check-args: --src src
 #include <array>
 #include <cmath>
 #include <cstdio>

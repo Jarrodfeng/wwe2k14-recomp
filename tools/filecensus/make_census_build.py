@@ -14,7 +14,8 @@ The copy of src\\renderer_scene\\front_end.cpp differs by test-only code, off un
   * WWE_CENSUS_PLANT_TEX="arena 7": the first diffuse texture of the model with that label is "not found" (kNoImage + the front-end's own warning);
   * WWE_CENSUS_PLANT_HANG="arena 5:30": AddModel of that model sleeps 30 s (a hang must become a board row).
 The build script is build_viewer.ps1 with text substitutions (the repo path, the exe and object folder names, the front_end.cpp path, a seed of the
-imgui / SDL3 objects from the main checkout); it fails loudly when an anchor line of either file is gone."""
+SDL3 build from the main checkout; Dear ImGui is compiled in the census tree itself since S115 VIEWERINC); it fails loudly when an anchor line of
+either file is gone."""
 import argparse
 import os
 import re
@@ -154,14 +155,13 @@ def main():
         f.write(patch_front_end(open(fe, encoding='utf-8').read(), scene_dir))
     ps = open(vb, encoding='utf-8').read()
     ps = must_replace(ps, "$repo = Resolve-Path (Join-Path $PSScriptRoot '..\\..')", "$repo = Resolve-Path '%s'" % root, 'repo line')
-    # S106 TIPFIX2: build_viewer.ps1 dot-sources the compile queue next to itself (PSScriptRoot + ..\admit); the copy lives elsewhere, so the path becomes absolute
-    ps = must_replace(ps, "(Join-Path $PSScriptRoot '..\\admit\\Admit.ps1')", "'%s'" % os.path.join(root, 'tools', 'admit', 'Admit.ps1'), 'admit queue')
     ps = must_replace(ps, "'wwe2k14_assets_rdr.exe'", "'wwe2k14_assets_rdr_census.exe'", 'exe name')
     ps = must_replace(ps, "'viewer_obj_rdr'", "'viewer_obj_rdr_census'", 'object folder')
-    ps = must_replace(ps, "$srcs += @(Join-Path $repo 'src\\renderer_scene\\front_end.cpp')", "$srcs += @('%s')" % patched, 'front_end source')
-    # imgui objects and SDL3 are shared with the normal viewer build: seed them from the main checkout when this root has none (a read-only copy)
+    ps = must_replace(ps, "$frontEnd = Join-Path $repo 'src\\renderer_scene\\front_end.cpp'", "$frontEnd = '%s'" % patched, 'front_end source')   # S115 V0GATE: the rdr build takes the game's scene list; the front end's path is this one variable
+    # SDL3 is shared with the normal viewer build: seed it from the main checkout when this root has none (a read-only copy). (S115 VIEWERINC: Dear ImGui's
+    # objects are edges of the census tree itself now, tools\assets\viewer_ninja.ps1; out\tools\imgui_obj is no longer read.)
     seed = ("$mainOut = Join-Path (Resolve-Path (Join-Path $repo '..\\..\\..')).Path 'out\\tools'\n"
-            "foreach ($d in @('imgui_obj', 'sdl3_mt')) { $dst = Join-Path $outDir $d; $srcd = Join-Path $mainOut $d\n"
+            "foreach ($d in @('sdl3_mt')) { $dst = Join-Path $outDir $d; $srcd = Join-Path $mainOut $d\n"
             "  if (-not (Test-Path $dst) -and (Test-Path $srcd) -and ($srcd -ne $dst)) { Copy-Item -Recurse $srcd $dst } }\n")
     ps = must_replace(ps, "$exe = Join-Path $outDir $(if", seed + "$exe = Join-Path $outDir $(if", 'seed anchor')
     out = os.path.join(build, 'build_census_viewer.ps1')

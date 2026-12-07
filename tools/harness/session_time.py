@@ -24,6 +24,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT_MEASUREMENTS = {'out/harness/bisect/exe': 'runs'}   # tools\lint\out_reader_lint.py: run logs of the asked window; their absence is said
 PROJECT = os.path.join(os.path.expanduser('~'), '.claude', 'projects', re.sub(r'[:\\/]', '-', ROOT))
 LOCAL = dt.datetime.now().astimezone().utcoffset()
 GAP = 240
@@ -109,9 +110,14 @@ def role(d):
 
 
 def runs(since, until):
+    """The game runs of the window [since, until] (the caller's --since / --session) from the run logs: the main exe's and each bisect exe's.
+    The bisect exe folders are a measurement (out\\ is cleared at session end): their absence is said, never silently counted as no runs."""
     groups, allv = {}, []
+    bisect = os.path.join(ROOT, r'out\harness\bisect\exe')
+    if not os.path.isdir(bisect):
+        print('session_time: no %s: bisect exe runs are not counted (out\\ is cleared at session end)' % bisect, file=sys.stderr)
     pats = [os.path.join(ROOT, r'out\build\win-amd64-release\logs\wwe2k14_*.log'),
-            os.path.join(ROOT, r'out\harness\bisect\exe\*\logs\wwe2k14_*.log')]
+            os.path.join(bisect, r'*\logs\wwe2k14_*.log')]
     for lg in [p for pat in pats for p in glob.glob(pat)]:
         end = dt.datetime.fromtimestamp(os.path.getmtime(lg))
         if end < since:

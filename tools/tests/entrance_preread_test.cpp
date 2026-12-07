@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
 
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string hk = Slurp(root + "/src/entrance_preread.h");
+    const std::string hk = Slurp(root + "/src/entrance_preread.h") + Slurp(root + "/src/entrance_preread.hooks.cpp");   // S115 SPLIT-4: header + hooks part
     CHECK(Count(hk, "REX_HOOK_RAW(sub_82C35FC0)") == 1);
     const size_t hook = hk.find("REX_HOOK_RAW(sub_82C35FC0)");
     const size_t sw = hk.find("REXCVAR_GET(wwe2k14_mem_unbound)", hook == std::string::npos ? 0 : hook);
@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
     // the grow asks and records the sector-rounded size, never the bare row
     CHECK(Count(hk, "call(sub_82C2DCD8, {bytes, kTag, 0u})") == 1 && Count(hk, "call(sub_82C2F5A8, {UnitsFor(bytes), kTag, 0u})") == 1);
     CHECK(Count(hk, "nmp::St32(base, reader + kReaderSize, bytes);") == 1 && Count(hk, "{row, kTag") == 0);
-    const std::string ko = Slurp(root + "/src/kernel_overrides.h");
+    const std::string ko = Slurp(root + "/src/kernel_overrides.h") + Slurp(root + "/src/kernel_overrides.hooks.cpp");
     CHECK(Count(ko, "#include \"entrance_preread.h\"") == 1);
     const std::string hp = Slurp(root + "/tools/equiv/hook_passthrough.py");
     CHECK(Count(hp, "'sub_82C35FC0': {'file': 'src\\\\entrance_preread.h', 'flags': {'wwe2k14_mem_unbound': 'false'}") == 1);

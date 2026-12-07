@@ -22,7 +22,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include "../frame_stats.h"            // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../input_script.h"           // g_mouse_user; mouse_script::ArmedBy (mouse_script_core.h)
 #include "../mouse_ask.h"              // S114 ARMSERIAL: the ask with its source and serial, one word
 #include "../mouse_hit.h"              // Word (checked guest reads)

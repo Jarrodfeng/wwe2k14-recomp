@@ -136,6 +136,27 @@ def read_build_slots():
     return out
 
 
+def exclusive_waiters():
+    """S115 CLOCK: the names of the live EXCLUSIVE tickets in the run-lock queue, oldest first (a build of the main checkout, an SDK build, a
+    timed run). A ticket with no mode is an old copy's and counts as exclusive (tools/runlock.ps1 Get-RunLockTicketMode). Read sharing delete
+    (_read_text): a waiter deletes its own ticket when it takes the lock, and a reader that blocked that delete would leave the ticket in line."""
+    q = os.path.join(LOCK_DIR, 'queue')
+    try:
+        names = sorted(os.listdir(q))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        if not n.endswith('.json'):
+            continue
+        rec = _read_rec(os.path.join(q, n))
+        if not rec or str(rec.get('mode') or '') in ('shared', 'build'):
+            continue
+        if _owner_alive(rec):
+            out.append(str(rec.get('name') or '?'))
+    return out
+
+
 def held_by_us():
     """'exclusive', 'shared' or 'build' when this process inherited the token of a live holder (exclusive lock.json,
     a shared slot file or a build slot file); '' otherwise (falsy, so old `if held_by_us():` callers keep working)."""

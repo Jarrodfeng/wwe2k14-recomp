@@ -4,7 +4,10 @@
 # an even split otherwise. One mechanism: the run lock already counts the builds; this only divides by that count.
 # Memory, not only threads (the review, Jarrod's decision A): the share is only what a build ASKS for. Request-ShareJobs asks the build share
 # (tools\admit\Admit.ps1 Request-BuildParallel: as many compiles as fit in the memory free now at each kind's measured per-unit peak, tools\admit\admit.json;
-# S112 ADMITSTALL: no queue, answered at once) and the -j is min(the share, what free memory allows). Every game / SDK build sizes its -j this way.
+# S112 ADMITSTALL: no queue, answered at once) and the -j is min(the share, what free memory allows). S115 GAMELAUNCH: the PC game build no longer sizes
+# its -j here (CMakeLists.txt's compiler launcher admits each unit at its launch; tools\build.ps1 and make_release take Get-ThreadShareJobs alone): Request-ShareJobs is for the
+# builds that bypass that launcher (build.ps1 on an older -Root tree, the PC SDK build, the PC phone-launcher build, make_release's narrow v3 build). S115
+# ANDROIDLEDGER: the Android game, SDK and phone-launcher builds have the launcher too (kinds cc.android_*) and take Get-ThreadShareJobs alone.
 #
 #   . "$ProjectRoot\tools\runlock.ps1"; . "$ProjectRoot\tools\harness\thread_share.ps1"; . "$ProjectRoot\tools\admit\Admit.ps1"
 #   $lock = Enter-RunLock -Name X -Mode Build
@@ -41,7 +44,7 @@ function Get-ThreadShareJobs {
 
 # A game / SDK build's -j (S112 RELEASEONE review, Jarrod's decision A: "min(thread share, what free RAM allows at the measured per-unit peak)"): the build
 # share (S112 ADMITSTALL: no queue) is asked for this build's thread share, capped at the kind's max_slots; its answer is the -j, given at once.
-# Kinds (admit.json): cc.game_src (our game sources and the generated code of a whole game build: 3 GB, src\main.cpp 6.5 GB rides on the floor), cc.generated
+# Kinds (admit.json): cc.game_src (our game sources and the generated code of a whole game build: 2.4 GB, S115 ADMITPEAK: the largest split part measured), cc.generated
 # (generated code only), cc.sdk (the SDK), cc.tool (the launcher). The caller dot-sources tools\admit\Admit.ps1; its Release-BuildParallel after the
 # cmake --build releases nothing (kept as the callers' shape). WWE_NO_ADMIT=1 = the share; WWE_BUILD_PARALLEL=N = min(share, N).
 # Known limit: the memory is read once, when the build starts; two builds that start in the same second are each sized as if alone.

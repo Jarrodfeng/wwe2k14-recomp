@@ -225,15 +225,34 @@ def _list_of(root, rel):
     return out
 
 
+def _not_game_units(root):
+    """S115 STREAMDEL: the command stream's units that the ONE game build no longer compiles (kept for the frame viewer): every src .cpp of tools/fview/session_deps.txt
+    or of src/renderer_adapter/ (not a *_test.cpp) that CMakeLists.txt does not give the game target (tools/handback/cvar_pp.py cmake_sources)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'handback'))
+    import cvar_pp
+    game = set(cvar_pp.cmake_sources(read_text(os.path.join(root, 'CMakeLists.txt'))))
+    if not game:
+        return set(), set()   # no CMakeLists (a planted tree): nothing is tagged by its file
+    cand = {ln.strip().replace('\\', '/') for ln in read_text(os.path.join(root, 'tools', 'fview', 'session_deps.txt')).split('\n')}
+    ad = os.path.join(root, 'src', 'renderer_adapter')
+    if os.path.isdir(ad):
+        cand |= {'src/renderer_adapter/' + f for f in os.listdir(ad) if f.endswith('.cpp') and not f.endswith('_test.cpp')}
+    return {c for c in cand if c.startswith('src/') and c.endswith('.cpp') and c not in game}, game
+
+
+OTHER_TARGET_DIRS = ('src/launcher/', 'src/launcher_mobile/', 'src/fview/', 'src/audio_import/', 'src/rplay/')   # other CMake / tool targets: never tagged by the game closure
+
+
 class FileTags:
-    """per file: the stream tag its COMPILATION gives it, never guessed from names. CMakeLists drops every tools/scene/keep_stream_sources.txt file from the OFF build
-    (-> ON only) and adds tools/scene/keep_stream_off_sources.txt (-> OFF only); a header takes the tag of every #include site of it (the includer's own file tag plus the
-    #if lines around the include; all sites agree -> that tag; one site that is not tagged, or no site found -> none). Cycles count as untagged (the safe side)."""
+    """per file: the stream tag its COMPILATION gives it, never guessed from names. S115 STREAMDEL: one game build; a unit of the command stream that the game target no
+    longer compiles (kept for the frame viewer, _not_game_units) is tagged ON only (stream), and no file is OFF only any more; a header takes the tag of every #include site of it
+    (the includer's own file tag plus the #if lines around the include; all sites agree -> that tag; one site that is not tagged, or no site found -> none). Cycles count as untagged (the safe side)."""
 
     def __init__(self, root):
         self.root = root
-        self.keep = _list_of(root, 'tools/scene/keep_stream_sources.txt')
-        self.off = _list_of(root, 'tools/scene/keep_stream_off_sources.txt')
+        self.keep, self.game = _not_game_units(root)
+        self.off = set()
+        self.closure = None   # S115 STREAMDEL: the files the game units reach (quoted includes, every branch): a stream header no game unit reaches is tagged ON only
         self.memo = {}
         self.sites = None
         self.conds = {}
@@ -256,6 +275,19 @@ class FileTags:
                 if res:
                     sites.setdefault(res.split(' ')[0], []).append((rel, i))
         self.sites = sites
+        if self.game:
+            fwd = {}
+            for hdr, ss in sites.items():
+                for inc_rel, _i in ss:
+                    fwd.setdefault(inc_rel, set()).add(hdr)
+            seen, todo = set(), [u for u in self.game] + ['src/pch_units.h', 'src/pch_main.h']
+            while todo:
+                p = todo.pop()
+                if p in seen:
+                    continue
+                seen.add(p)
+                todo.extend(fwd.get(p, ()))
+            self.closure = seen
 
     def _line_tags(self, rel, i):
         if rel not in self.conds:
@@ -274,6 +306,9 @@ class FileTags:
         elif rel.endswith(('.h', '.hpp', '.inl', '.inc')):
             if self.sites is None:
                 self._build_sites()
+            if self.closure is not None and rel.startswith('src/') and not rel.startswith(OTHER_TARGET_DIRS) and rel not in self.closure:
+                self.memo[rel] = frozenset({'stream'})   # S115 STREAMDEL: no game unit reaches it (a stream header kept for the frame viewer, or one nothing includes)
+                return self.memo[rel]
             seen = []
             for inc_rel, i in self.sites.get(rel, []):
                 t = set(self.tags(inc_rel)) | self._line_tags(inc_rel, i)

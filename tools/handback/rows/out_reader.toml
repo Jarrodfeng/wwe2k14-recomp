@@ -1,4 +1,4 @@
 name = "out_reader"
 order = 566
-reads = '''every tools\**\*.py reader of an artefact under out\ that tidy clears (not on tidy_out ALLOW / keep_list.txt / named by a check module) is its own maker or declares OUT_REBUILDS = {'out/..': 'module.function'} naming a real function it references (docs\LESSONS.md: out\ is scratch); hazards WARN until WARN_UNTIL in the lint, then FAIL; planted twins: --selftest'''
+reads = '''every tools\**\*.py reader of an artefact under out\ that tidy clears (not on tidy_out ALLOW / keep_list.txt / named by a check module) is its own maker or declares OUT_REBUILDS = {'out/..': 'module.function'} naming a real function it references, or reads a run's output as a measurement: OUT_MEASUREMENTS = {'out/..': 'function'} naming the resolver that takes the run from its arguments and is loud when the folder is missing (docs\LESSONS.md: out\ is scratch); every hazard FAILS; planted twins: --selftest'''
 script = 'tools/lint/out_reader_lint.py'

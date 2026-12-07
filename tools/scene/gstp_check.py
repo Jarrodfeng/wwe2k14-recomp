@@ -2,6 +2,7 @@
 r"""S103 lane GSTP: offline proof of wwe2k14_rdr_gpu_group_stamps in the STREAM-FREE build (the scene host, tools\scene\host_rig.exe built with -DWWE2K14_KEEP_STREAM=0). 0 game runs, 0 Surface runs.
 
   py -I tools\scene\gstp_check.py [--root DIR] [--capture a04_match] [--frames 33,56,78] [--job-timeout 180]
+  py -I tools\scene\gstp_check.py --selftest        the reader against the writer's own format strings, offline (tools\scene\gstp_check_selftest.py)
 
   unit     tools\scene\model_group_test.cpp: every loader label format -> its group (the ring per-key models are ring, not arena).  lint: tools\scene\gstp_lint.py --selftest.
   off      host_rig.exe --mode host, no switch: no [rdr][gpu][groups] line.
@@ -138,8 +139,14 @@ def main():
     ap.add_argument('--capture', default='a04_match')
     ap.add_argument('--frames', default='33,56,78')
     ap.add_argument('--job-timeout', type=int, default=180)
+    ap.add_argument('--selftest', action='store_true', help='parse + judge on the writer\'s own format strings and planted twins; no host_rig run')
     a = ap.parse_args()
     root = os.path.abspath(a.root)
+    if a.selftest:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import gstp_check_selftest
+        return gstp_check_selftest.main(root)
     main_dir = main_checkout(root)
     game = os.path.join(main_dir, 'game_data', 'extracted')
     cap = os.path.join(main_dir, 'out', 'captures', a.capture)

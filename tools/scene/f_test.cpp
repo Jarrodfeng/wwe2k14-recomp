@@ -736,8 +736,6 @@ bool SrcRead(uint32_t guest, void* dst, size_t n) {  // n raw BIG-ENDIAN bytes, 
 
 void TestSource(const std::string& fault) {
   using namespace rdr_scene::live::particles;
-  static int mode = 0;
-  scene_frame::g_mode_cvar.store(&mode, std::memory_order_relaxed);
   g_source_plant = fault == "source_sview" ? 1 : fault == "old_pairing" ? 2 : 0;   // S103 F5: old_pairing = the pairing rule the live runs refuted (noted == hook frame)
   ItemSpec a, b;
   b.pos[0] = 110.f, b.size[0] = 4.f, b.size[3] = 4.f, b.col[3] = 0x25;
@@ -754,11 +752,7 @@ void TestSource(const std::string& fault) {
   ParticleSource src;
   src.SetReader(&SrcRead);
   ParticleSnapshot s;
-  mode = 0;
-  g_src_reads = 0;
-  src.NoteNode(0x4000, 100);
-  Check(!src.Take(100, s) && g_src_reads == 0, "source: scene mode 0 reads nothing (one relaxed load)");
-  mode = 1;
+  src.NoteNode(0x4000, 100);   // (S115 STREAMRIGS: the "scene mode 0 reads nothing" check went with the stream's mode switch)
   const bool took = src.Take(100, s);
   Check(took && s.guest_frame == scene_frame::HookFrameOf(100) && s.entries.size() == 2, "source: the latch read gives the live sprites stamped with the HOOK clock's frame", std::to_string(s.entries.size()));
   if (took && s.entries.size() == 2) {
@@ -907,7 +901,6 @@ void TestSource(const std::string& fault) {
     Check(!fm.Read32(0xFFFFFFFDu, v) && !fm.Read32(0xFFFFFFFFu, v), "source: GuestMem refuses a 4-byte range that wraps mod 2^32");
   }
   g_source_plant = 0;
-  mode = 0;
   g_src_mem = nullptr;
 }
 

@@ -1,9 +1,14 @@
 r"""H2 / L1 ROUTE / FLAG LINT (S103: failed runs kept coming from forgotten switches; runs 24 / 25 / 26).
 
-  py -I tools\bench\route_lint.py                       lint every route under tools\input_scripts: exit 1 on an ERROR
+  py -I tools\bench\route_lint.py [--changed [BASE]]    lint the routes the diff against BASE (default main) touches, and every route that includes one
+                                                        (tools\bench\route_changed.py; S115 PROVETOOLS: the full sweep took up to 147 s for one route), every route
+                                                        when the diff touches the lint's own code: exit 1 on an ERROR; `NOTHING CHECKED ...` (exit 0) when no
+                                                        route changed; exit 2 when the diff cannot be read
+  py -I tools\bench\route_lint.py --all                 lint every route under tools\input_scripts (a change outside the routes: a cvar renamed in src\, states.toml)
   py -I tools\bench\route_lint.py --route R [--final "FLAGS"] [--exe EXE] [--extra "FLAGS"]
                                                         one route; --final = the run's whole final flag line (run_list.ps1 passes it: the route's header flags + what run_list added)
-  py -I tools\bench\route_lint.py --plain               also list the plain routes (no flags, no intent) whose steps the per-run lint refuses fast-forwarded (S109 FF)
+  py -I tools\bench\route_lint.py --plain               also list the plain routes (no flags, no intent) whose steps the per-run lint refuses fast-forwarded (S109 FF;
+                                                        of the changed routes; with --all of every route)
   py -I tools\bench\route_lint.py --selftest            the planted twins + the re-found bugs (exit 1 if one is missed)
 
 Checks (a route is the .txt; its flags are its '# harness: flags ...' header lines, as run_list.ps1 merges them):
@@ -32,15 +37,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'run'))   # S109 FF: route_header (the route's steps, includes expanded)
-import stream_cvars   # S105 H: the stream-only cvar list, read from the code
 import save_facts     # S108 OPT: the save's options (read-only) and how the match is started
 import dlc_precondition   # S111 BOOTPROMPT: the saved DLC packs against the packs the run offers (a WARN before launch)
 import answer_box_lint    # S111 UNITROW: every `answer_box ID BUTTON` row against the message-box catalogue
+import route_changed      # S115 PROVETOOLS: the routes a diff touches (the default mode)
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 FLAG_RX = re.compile(r'(?<![\w-])--([A-Za-z][\w.]*)(?:=(\S*))?')
 DEF_RX = re.compile(r'REXCVAR_DEFINE_[A-Z0-9_]+\(\s*(\w+)\s*,\s*([^,]*?)\s*,')
 # flags only a +dev build honours or that only make sense there (one regex each, matched against the flag name)
-DEV_ERROR = [r'rdr_scene_force_inputs', r'rdr_scene_sentinel']   # a release exe ignores them: the run silently measures something else = ERROR
+DEV_ERROR = [r'rdr_scene_force_inputs']   # a release exe ignores it: the run silently measures something else = ERROR (S115: the sentinel cvar is gone)
 DEV_WARN = [r'trace', r'coverage', r'^wwe2k14_case(_dir)?$', r'dump_targets', r'rdr_scene_census', r'file_trace']   # diagnostics: WARN
 SKIP_DIRS = ('android',)   # phone routes carry adb-side flags the PC game does not define
 
@@ -392,6 +397,27 @@ def under_root(exe, root):
         return False
 
 
+def removed_cvar_lines(path, root, exe=None):
+    """[(file, line, name)] of the route's `cvar NAME ...` steps (includes followed) whose NAME no REXCVAR_DEFINE in src\\ (or the SDK
+    source, when found) defines and the exe does not hold: the game refuses the step (InputScript::ApplyCvar "no such setting") and the
+    route stops there ("script FAILED at line N: cvar NAME was not set"). S105 H caught these as stream-only names on the stream-free exe
+    (sweep runs 045 / 047 / 048 / 052, `cvar wwe2k14_rdr_live_picture`); STREAMDEL left one build, so every removed name is that case
+    (S115 TIPGREEN4 review)."""
+    import route_header
+    try:
+        r = route_header.parse_route(path, root)
+    except (OSError, FileNotFoundError):
+        return []
+    defs, sdk_found = cvars(root)
+    out = []
+    for st in r.steps:
+        name = (st.args.split() or [''])[0] if st.cmd == 'cvar' else ''
+        if not name or name in defs or not (name.startswith('wwe2k14_') or sdk_found) or exe_knows(exe, name):
+            continue
+        out.append((st.file, st.line, name))
+    return out
+
+
 def is_release(exe):
     e = (exe or '').lower().replace('/', '\\')
     return '\\out\\release\\' in e or 'release\\build' in e or e.startswith('release\\')
@@ -429,23 +455,12 @@ def lint_route(path, root, final=None, exe=None, extra='', save=None, exclusive=
             warns.append(msg + f'; the exe {exe} is not under this checkout and does not hold the name either (a branch-only cvar of a worktree exe would)')
         else:
             errs.append(msg)
-    # S105 H: a route run on the STREAM-FREE exe (-Exe ...release-off...) must not set a stream-only cvar: that exe refuses it ("cvar ... was not set")
-    # and the route aborts at the line (sweep runs 045 / 047 / 048 / 052 printed PASS and never ran their mode). The list comes from the code (stream_cvars.py).
-    if exe and (stream_cvars.is_stream_free_exe(exe) or is_release(exe)):   # the OFF build folder, or a shipped player exe (always stream-free)
-        try:
-            only = stream_cvars.stream_only_cvars(root)
-        except Exception as ex:   # a broken q module must never stop a run: say so and skip this check
-            only = {}
-            warns.append(f'stream-only cvar check skipped ({type(ex).__name__}: {ex})')
-        seen_sf = set()
-        for n_ in stream_cvars.route_cvar_names_deep(path):   # `cvar` lines, included routes too: the exe REFUSES them and the route stops
-            if n_ in only and n_ not in seen_sf:
-                seen_sf.add(n_)
-                errs.append(f'stream-only cvar "{n_}" ({only[n_]}) set by a `cvar` line on the stream-free exe ({exe}): the exe refuses it and the route stops at that line')
-        for n_ in flags:   # a command-line flag is NOT refused (the SDK stashes unknown options): the switch is silently dropped
-            if n_ in only and n_ not in seen_sf:
-                seen_sf.add(n_)
-                warns.append(f'--{n_} is a stream-only cvar ({only[n_]}): the stream-free exe ignores it silently, the run does not have it')
+    for f_, ln_, n_ in removed_cvar_lines(path, root, exe):   # S105 H's check of `cvar` steps, for every removed name (one build since STREAMDEL)
+        msg = f'{f_}:{ln_}: `cvar {n_}`: no REXCVAR_DEFINE in src\\ or the SDK source (removed): the game refuses the step and the route stops there'
+        if exe and not under_root(exe, root):
+            warns.append(msg + f'; the exe {exe} is not under this checkout and does not hold the name either')
+        else:
+            errs.append(msg)
     if is_release(exe):
         for name in flags:
             if any(re.search(p, name) for p in DEV_ERROR):
@@ -520,12 +535,15 @@ def routes(root):
                 yield os.path.join(d, f)
 
 
-def lint_all(root, verbose=False, exe=None, show_plain=False):
-    """exe: a stream-free exe path (--stream-free) also checks every route's cvar lines against the stream-only list."""
+def lint_all(root, verbose=False, exe=None, show_plain=False, only=None):
+    """exe: the exe the routes are linted for (a release exe: the dev-only flag checks).
+    only: the routes to lint (route_changed.changed_routes; None = every route)."""
     nerr = nwarn = n = n_plain = 0
-    for p in routes(root):
+    keep = None if only is None else {os.path.normcase(os.path.abspath(p)) for p in only}
+    picked = [p for p in routes(root) if keep is None or os.path.normcase(os.path.abspath(p)) in keep]
+    for p in picked:
         text = open(p, encoding='utf-8', errors='replace').read()
-        plain = not header_flags(text) and intent(text) is None and not (exe and stream_cvars.route_cvar_names_deep(p))
+        plain = not header_flags(text) and intent(text) is None and not removed_cvar_lines(p, root, exe)   # a removed `cvar` step stops even a plain route
         if plain:   # a plain route (no flags, no intent): nothing of ours to check here. S109 FF: run_list's per-run lint still scans its steps; --plain lists the ones it would refuse
             if show_plain and (header_realtime(text) or ff_step_findings(p, root, {})):
                 n_plain += 1
@@ -541,7 +559,7 @@ def lint_all(root, verbose=False, exe=None, show_plain=False):
             for w in warns:
                 print(f'WARN  {rel}: {w}')
         nwarn += len(warns)
-    for p in routes(root):   # S111 UNITROW: every answer_box row where it is written (a plain route / an include has no header flags and is skipped above)
+    for p in picked:   # S111 UNITROW: every answer_box row where it is written (a plain route / an include has no header flags and is skipped above)
         ae, aw = answer_box_lint.lint(p, root, follow=False)
         for e in ae:
             print(f'ERROR {os.path.relpath(p, root)}: {e}')
@@ -574,8 +592,8 @@ def selftest(root):
         print(f"  {'ok  ' if good else 'FAIL'} {label}: {len(errs)} error(s) {errs[:1]}")
         ok &= good
         return final
-    base = '--wwe2k14_launch=lesnar_bryan --wwe2k14_rdr_scene=2 --wwe2k14_rdr_scene_sentinel=30 --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true'
-    expect('clean route with intent', w('clean.txt', f'# harness: flags {base}\n# intent: owner on, scene 2, sentinel 30, promotions on\n'), False)
+    base = '--wwe2k14_launch=lesnar_bryan --wwe2k14_rdr_scene=2 --wwe2k14_rdr_scene_force_inputs=true --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true'
+    expect('clean route with intent', w('clean.txt', f'# harness: flags {base}\n# intent: owner on, scene 2, scene_force_inputs on, promotions on\n'), False)
     # re-find run 25: the route forgot the owner switch, run_list added promotions=false, the intent says owner on
     base25 = base.replace('--wwe2k14_rdr_owner=true ', '').replace('--wwe2k14_s101_promotions=true', '')
     final = expect('run 25 (owner forgotten, promotions=false added silently)', w('r25.txt', f'# harness: flags {base25}\n# intent: owner on, scene 2\n'), True)
@@ -584,7 +602,7 @@ def selftest(root):
     expect('run 33 (unrequire=crowd, unknown token)', w('r33.txt', f'# harness: flags {base} --wwe2k14_rdr_scene_unrequire=crowd\n# intent: owner on\n'), True)
     expect('unrequire=crowd_snapshot,4 (known)', w('r33ok.txt', f'# harness: flags {base} --wwe2k14_rdr_scene_unrequire=crowd_snapshot,4\n# intent: owner on\n'), False)
     expect('misspelt flag (rdr_scene_sentinal)', w('typo.txt', '# harness: flags --wwe2k14_rdr_scene_sentinal=30\n'), True)
-    expect('sentinel on a release exe', w('dev.txt', f'# harness: flags {base}\n# intent: owner on\n'), True, exe=r'C:\x\out\release\build\wwe2k14.exe')
+    expect('force_inputs on a release exe', w('dev.txt', f'# harness: flags {base}\n# intent: owner on\n'), True, exe=r'C:\x\out\release\build\wwe2k14.exe')
     expect('same route on the +dev exe', w('dev2.txt', f'# harness: flags {base}\n# intent: owner on\n'), False, exe=r'C:\x\out\build\win-amd64-release\wwe2k14.exe')
     expect('final line given (run_list) disagrees', w('fin.txt', f'# harness: flags {base}\n# intent: owner on, promotions off\n'), True, final=base)
     e, wn, f, h = lint_route(w('nointent.txt', f'# harness: flags {base}\n'), root)
@@ -616,35 +634,25 @@ def selftest(root):
     good = bool(e4[0]) and 'explicitly' in e4[0][0]
     print(f"  {'ok  ' if good else 'FAIL'} intent never reads source defaults: {e4[0][:1]}")
     ok &= good
-    # S105 H: a stream-only cvar on the stream-free exe (re-finds sweep runs 045 / 047 / 048 / 052: `cvar wwe2k14_rdr_live_picture`)
-    off_exe = r'C:\x\out\build\win-amd64-release-off\wwe2k14.exe'
-    on_exe = r'C:\x\out\build\win-amd64-release\wwe2k14.exe'
-    live = w('live.txt', '# harness: flags --wwe2k14_launch=x --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true\n# intent: owner on\ncvar wwe2k14_rdr_live_picture sheet\nquit\n')
-    expect('stream-only cvar line on the stream-free exe (planted)', live, True, exe=off_exe)
-    expect('the same route on the stream (ON) exe', live, False, exe=on_exe)
+    # S115 TIPGREEN4 review: a `cvar` step naming a removed cvar stops the route (InputScript::ApplyCvar "no such setting" -> "script FAILED ...
+    # was not set"): S105 H caught it as a stream-only name (sweep runs 045 / 047 / 048 / 052); after STREAMDEL every removed name is that case
     hdr = '# harness: flags --wwe2k14_launch=x --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true'
-    # review F4: a command-line flag is dropped silently by the exe (not refused): WARN only
-    e5 = lint_route(w('liveflag.txt', hdr + ' --wwe2k14_rdr_live_picture=sheet\n# intent: owner on\n'), root, exe=off_exe)
-    good = (not e5[0]) and any('live_picture' in x for x in e5[1])
-    print(f"  {'ok  ' if good else 'FAIL'} stream-only --flag on the stream-free exe: WARN only {e5[1][:1]}")
-    ok &= good
-    expect('stream-only cvar line on a shipped player exe (planted, F5)', live, True, exe=r'C:\x\out\release\build\wwe2k14.exe')
-    expect('stream-only cvar line on an OFF folder other than release-off (planted, F5 backslash regex)', live, True, exe=r'C:\x\out\build\win-amd64-debug-off\wwe2k14.exe')
+    expect('removed cvar on a `cvar` line (planted: wwe2k14_rdr_live_picture)', w('live.txt', hdr + '\n# intent: owner on\ncvar wwe2k14_rdr_live_picture sheet\nquit\n'), True)
     os.makedirs(os.path.join(d, 'nav'), exist_ok=True)
     w(os.path.join('nav', 'sub_live.txt'), 'cvar wwe2k14_rdr_live_picture sheet\n')
-    expect('stream-only cvar in an included route (planted, F5)', w('inc.txt', hdr + '\n# intent: owner on\ninclude nav/sub_live\nquit\n'), True, exe=off_exe)
-    # review: a broken stream_cvars scan (qx5 import) must never block a run
-    real_scan = stream_cvars.stream_only_cvars
-
-    def broken(_root):
-        raise ImportError('planted qx5 failure')
-    stream_cvars.stream_only_cvars = broken
-    e6 = lint_route(live, root, exe=off_exe)
-    stream_cvars.stream_only_cvars = real_scan
-    good = (not e6[0]) and any('skipped' in x for x in e6[1])
-    print(f"  {'ok  ' if good else 'FAIL'} a broken stream_cvars scan never blocks a run: WARN {e6[1][:1]}")
+    expect('removed cvar in an included route (planted)', w('inc.txt', hdr + '\n# intent: owner on\ninclude nav/sub_live\nquit\n'), True)
+    expect('a cvar the game defines, on a `cvar` line', w('both.txt', hdr + '\n# intent: owner on\ncvar wwe2k14_rdr_owner true\nquit\n'), False)
+    os.makedirs(os.path.join(d, 'exe_c'), exist_ok=True)
+    fxc = os.path.join(d, 'exe_c', 'fake_c.exe')   # its own folder: exe_knows maps a folder's files once (fake.exe's folder is mapped above)
+    open(fxc, 'wb').write(b'MZ\0\0wwe2k14_branch_only_cvar_z\0\0')
+    e7 = lint_route(w('branchc.txt', hdr + '\n# intent: owner on\ncvar wwe2k14_branch_only_cvar_z 1\nquit\n'), root, exe=fxc)
+    good = not e7[0] and not any('branch_only_cvar_z' in x for x in e7[1])
+    print(f"  {'ok  ' if good else 'FAIL'} a branch-only cvar line the exe holds: accepted {e7[0][:1]}")
     ok &= good
-    expect('a cvar both builds define, on the stream-free exe', w('both.txt', '# harness: flags --wwe2k14_launch=x --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true\n# intent: owner on\ncvar wwe2k14_rdr_owner true\nquit\n'), False, exe=off_exe)
+    plain_dead = w('plain_dead.txt', 'cvar wwe2k14_rdr_live_picture sheet\nquit\n')
+    good = bool(removed_cvar_lines(plain_dead, root))
+    print(f"  {'ok  ' if good else 'FAIL'} a plain route (no flags, no intent) with a removed cvar line is not skipped by --all")
+    ok &= good
     expect('bad intent term', w('badint.txt', f'# harness: flags {base}\n# intent: glorp\n'), True)
     # S108 OPT: the SAVE / MATCH terms. The save is a facts dict built here (blood off, captions off, 0 of 193: the frozen save's values; and the flipped one).
     hb = '# harness: flags --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true'
@@ -702,7 +710,7 @@ def selftest(root):
     for nm, want in (('s108_bld6_bloodon', False), ('s108_bld7_bloodon', False), ('s108_bld7_bloodoff', False)):
         rp = os.path.join(root, 'tools', 'input_scripts', 'scenes', nm + '.txt')
         if os.path.isfile(rp):
-            e, wn, _f, _h = lint_route(rp, root, save=sv0)
+            e, wn, _f, _h = lint_route(rp, root, save=sv0, answer_rows=False)   # S115 FASTTESTS-B: the blood term only (the box rows: answer_box_lint.selftest, and --all)
             it_ = intent(open(rp, encoding='utf-8', errors='replace').read()) or []
             good = (not e) and any(t.startswith('blood ') for t in it_)
             print(f"  {'ok  ' if good else 'FAIL'} {nm}: blood term present, no error {e[:1]}")
@@ -784,7 +792,10 @@ def selftest(root):
         t_ = open(rp, encoding='utf-8', errors='replace').read()
         if speed_terms(intent(t_))[0]:
             n_perf += 1
-            e, _w, _f, _h = lint_route(rp, root, exclusive=True)
+            # S115 FASTTESTS-B: answer_rows=False: this loop reads only the speed errors, and a route's answer_box row loaded the whole box catalogue
+            # (q msgbox: the decompile index and the game's menu pacs decoded in python, ~10-80 s) for nothing. The box rows of the real routes are
+            # judged by --all / --changed; the lint's box rules by answer_box_lint.selftest on its own small catalogue.
+            e, _w, _f, _h = lint_route(rp, root, exclusive=True, answer_rows=False)
             bad = [x for x in e if 'performance' in x or 'vsync' in x or 'realtime' in x]
             if bad:
                 print(f'  FAIL {os.path.relpath(rp, root)}: {bad[0][:120]}')
@@ -795,28 +806,49 @@ def selftest(root):
     return ok
 
 
-def main():
-    a = sys.argv[1:]
+def main(argv=None, root=None):
+    """-> the exit code. root: the checkout whose routes are linted (route_changed_selftest passes a scratch repository)."""
+    a = sys.argv[1:] if argv is None else list(argv)
+    root = root or ROOT
     if '--selftest' in a:
-        sys.exit(0 if selftest(ROOT) else 1)
+        return 0 if selftest(root) else 1
 
     def opt(n):
-        return a[a.index(n) + 1] if n in a else None
+        return a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else None
     r = opt('--route')
     if r:
         # S109 FF: run_list hands the hold it runs in (--final = a real run): --exclusive when no other game runs alongside, --parallel for -Parallel N > 1
         real = opt('--final') is not None
-        errs, warns, final, hidden = lint_route(r, ROOT, final=opt('--final'), exe=opt('--exe'), extra=opt('--extra') or '', save=opt('--save'),
+        errs, warns, final, hidden = lint_route(r, root, final=opt('--final'), exe=opt('--exe'), extra=opt('--extra') or '', save=opt('--save'),
                                                 exclusive=('--exclusive' in a) if real else None, parallel=('--parallel' in a) if real else None)
         print('[route_lint] final flags: ' + final)
         for w_ in warns:
             print('[route_lint] WARN ' + w_)
         for e in errs:
             print('[route_lint] ERROR ' + e)
-        sys.exit(1 if errs else 0)
-    # S105 H: --stream-free lints every route as if run on the stream-free exe (lists the routes that carry a stream-only cvar)
-    sys.exit(1 if lint_all(ROOT, '--verbose' in a, show_plain='--plain' in a, exe=(r'out\build\win-amd64-release-off\wwe2k14.exe' if '--stream-free' in a else None)) else 0)
+        return 1 if errs else 0
+    kw = dict(verbose='--verbose' in a, show_plain='--plain' in a)
+    if '--all' in a:
+        return 1 if lint_all(root, **kw) else 0
+    # S115 PROVETOOLS: the default lints only the routes the diff touches (and the routes including them); --all is the full sweep
+    nxt = opt('--changed')
+    base = nxt if nxt and not nxt.startswith('--') else 'main'
+    every = list(routes(root))
+    sel, why = route_changed.changed_routes(root, base, every)
+    if sel is None:
+        print(f'route_lint --changed {base}: cannot read the diff: {why}; name a BASE that exists (--changed REF) or lint every route (--all)')
+        return 2
+    if why:   # the lint's own code changed: every route
+        print(f'route_lint --changed {base}: {why} ({len(sel)} routes)')
+        return 1 if lint_all(root, only=sel, **kw) else 0
+    if not sel:
+        print(f'NOTHING CHECKED: route_lint --changed {base}: no route under tools\\input_scripts changed, and none includes a changed file '
+              f'({len(every)} routes; --all lints every one)')
+        return 0
+    print(f'route_lint --changed {base}: {len(sel)} of {len(every)} routes (changed, or including a changed file; --all lints every one): '
+          + ', '.join(os.path.relpath(p, root) for p in sel))
+    return 1 if lint_all(root, only=sel, **kw) else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

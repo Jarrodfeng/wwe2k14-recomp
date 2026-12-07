@@ -9,7 +9,6 @@
 //   all_pending      every item still has its pending flag                              -> "flash.live_rule"
 //   scale_off        the scale sits at +44 instead of +40                              -> "flash.scale"
 //   color_off        the colour index sits at +52 instead of +56                       -> "flash.color"
-//   mode_ignored     the latch ignores --wwe2k14_rdr_scene = 0                          -> "mode.off_reads_nothing"
 //   lose_flags       the round trip drops the rows' flags                               -> "record.roundtrip"
 //   rows_own_latch   the record takes its OWN latch's flash rows (walk r's flashes over walk r - 1's camera) -> "period.rows_take_record_camera" (S111 FLASHCAM review)
 #include <cmath>
@@ -40,7 +39,6 @@ static void Check(bool ok, const char* name, const std::string& why = "") {
   if (!ok) ++g_fail;
 }
 static bool Near(float a, float b, float tol = 1e-5f) { return std::fabs(a - b) <= tol; }
-static int g_mode = 2;
 
 struct Guest {
   std::unordered_map<uint32_t, uint32_t> words;
@@ -353,7 +351,6 @@ static void RunPeriodCase() {
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
-  scene_frame::g_mode_cvar.store(&g_mode);
   BuildGuest();
 
   std::vector<StageFxRow> rows;
@@ -443,7 +440,7 @@ int main(int argc, char** argv) {
     Check(ok, "flash.lifecycle", why);
   }
   BuildGuest();
-  {   // the contributor: latched rows reach the record; the mode gate: --wwe2k14_rdr_scene = 0 reads nothing and writes nothing
+  {   // the contributor: latched rows reach the record (S115 STREAMRIGS: the mode-0 gate check went with the stream's mode switch)
     ffx::FlashFxContributor con;
     con.SetReader(ReadThunk);
     FrameInfo f;
@@ -453,20 +450,6 @@ int main(int argc, char** argv) {
     Counters c;
     con.Emit(f, t, c);
     Check(latched && t.stage_fx.size() == 3 && c.objects == 3, "contrib.latch_emit", "rows " + std::to_string(t.stage_fx.size()));
-    g_mode = Plant("mode_ignored") ? 2 : 0;
-    ffx::FlashFxContributor off;
-    off.SetReader(ReadThunk);
-    FrameInfo f2;
-    f2.guest_frame = 600;
-    const bool l2 = off.Latch(f2);
-    SceneTables t2;
-    Counters c2;
-    off.Emit(f2, t2, c2);
-    FrameInfo f3;
-    f3.guest_frame = 601;   // and an unlatched Emit
-    off.Emit(f3, t2, c2);
-    Check(l2 && t2.stage_fx.empty() && off.Stats().frames == 0, "mode.off_reads_nothing", "rows " + std::to_string(t2.stage_fx.size()) + " frames " + std::to_string(off.Stats().frames));
-    g_mode = 2;
   }
   {   // the record round trip: the rows (flags included) survive the file the offline applier reads
     SceneTables t;

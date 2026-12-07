@@ -17,10 +17,7 @@ import sys
 
 # (relative path, cvar name) -> why a read without IsDevBuild() in the statement is still right. Keep this short; every entry is a reason.
 ALLOW = {
-    ('src/renderer_adapter/live.cpp', 'wwe2k14_rdr_2d_ours'): 'the read only picks which log line to print ("ignored: a release build" vs "needs 2d_record"); q2d_on itself is `dev && ...` two lines up',
-    ('src/renderer_adapter/live.cpp', 'wwe2k14_rdr_scene_unrequire'): 'the list is parsed, then ApplyUnrequire(want, dev) applies it only when dev (a release build gets mask 0)',
-    ('src/renderer_adapter/live.cpp', 'wwe2k14_rdr_scene_flat'): 'the read only picks which log line to print ("IGNORED (release build)" vs the DEV line); the store is `dev && ...` in start_settings.cpp ApplyStartSettings (moved from live.cpp, S103 SPB)',
-    ('src/start_settings.cpp', 'wwe2k14_rdr_scene_unrequire'): 'the list is parsed, then ApplyUnrequire(want, dev) applies it only when dev (a release build gets mask 0); moved here from live.cpp (S103 SPB)',
+    ('src/start_settings.cpp', 'wwe2k14_rdr_scene_unrequire'): 'the list is parsed for its bad tokens only; nothing applies it (S115 STREAMLEFT: hold_switch.h ApplyUnrequire was the stream build\'s and is gone)',
 }
 
 DEFINE = re.compile(r'REXCVAR_DEFINE_\w+\s*\(\s*(\w+)')
@@ -98,7 +95,7 @@ def scan(root):
         try:
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
             from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-            texts[p] = read_path(p)
+            texts[p] = read_path(p, header_only=True)   # each file alone: a hooks part is walked as its own .cpp (S115 READPATH review)
         except OSError:
             continue
         names.update(definitions(texts[p]))

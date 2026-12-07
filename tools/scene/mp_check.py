@@ -43,15 +43,16 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, *rel.split('/')), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     need = [
         ('src/scene_live/scene_skip_nodes.h', 'NoteNode(ctx.r3.u32, ctx.r13.u32, wwe2k14::q2d_tap::RowsThisFrame(), wwe2k14::q2d_tap::SeqNow())', 'the node hook passes the thread block (the node\'s camera), the 2D row count and the 2D store\'s last ticket (S111 FLATSEQ)'),
         ('src/scene_live/quads2d_tap.h', 'inline uint32_t SeqNow()', 'the q2d tap exposes the store\'s last ticket (S111 FLATSEQ)'),
         ('src/scene_live/particle_glue.h', 'SetEmptySource(', 'the glue wires the empty-pass source (no node call = whole empty)'),
         ('src/scene_live/particle_glue.h', 'ReadNodeCamera(', 'the glue reads the node\'s own camera at the entry'),
         ('src/scene_live/quads2d_tap.h', 'inline uint32_t RowsThisFrame()', 'the q2d tap exposes the frame\'s running row count'),
-        ('src/renderer_adapter/live.cpp', 'scene_kind::PartsOf(rec.particles.EmptyPass()', 'the flat verdict reads the record\'s particle verdict'),
         ('src/renderer_scene/record_io.cpp', 'case kScParticleScreen:', 'the record loads the screen-camera section'),
         ('src/renderer_scene/record_io.cpp', 'Sec(kScParticleScreen,', 'the record writes the screen-camera section'),
     ]
@@ -63,7 +64,7 @@ def main():
     # carries the marker `lint:reasons-ok`. (b) every ParticleTables vector is listed in the swap-once size guard's FillEverything and its sz() list. (c) the live.cpp PartsOf call site asserts the info bits.
     import re
     scope = ['src/scene_live/particle_source.h', 'src/scene_live/particle_contrib.cpp', 'src/scene_live/particle_contrib.h', 'src/scene_live/presence_rules.h', 'src/scene_live/input_changes.h',
-             'src/renderer_scene/particle_tables.h', 'src/renderer_game/scene_kind.h', 'src/renderer_adapter/live.cpp']
+             'src/renderer_scene/particle_tables.h', 'src/renderer_game/scene_kind.h']
     pat = re.compile(r'(!\s*[\w.\[\]>-]*reasons\b(?!\s*[&|=])|\breasons\s*\)?\s*[=!]=\s*0|\bif\s*\(\s*[\w.\[\]>-]*reasons\s*\)|\breasons\s*&\s*~)')
     for rel in scope:
         for n, ln in enumerate(text(rel).splitlines(), 1):
@@ -81,9 +82,6 @@ def main():
             bad += 1
     if not vecs:
         print('FAIL: lint: could not read the ParticleTables vectors')
-        bad += 1
-    if 'static_assert(rdr_scene::kPiEmptyPass == 256' not in text('src/renderer_adapter/live.cpp'):
-        print('FAIL: lint: live.cpp must static_assert the info bits next to its PartsOf call')
         bad += 1
     print('mp_check: %s' % ('PASS' if not bad else 'FAIL (%d)' % bad))
     return 1 if bad else 0

@@ -72,6 +72,11 @@ int main() {
 #define WWE2K14_ICALL_TEST 1
 #include <thread>
 #include "icall_observe.h"
+// S115 SPLIT-3: the slow path wwe2k14_icall_seen is in icall_observe.hooks.cpp (tools\compile\hook_units.py), whose #if is the game's
+// route to it (the coverage build): the unit compiles the same text on that route.
+#define WWE2K14_COVERAGE 1
+#include "icall_observe.hooks.cpp"
+#undef WWE2K14_COVERAGE
 
 static int bad = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++bad; } } while (0)

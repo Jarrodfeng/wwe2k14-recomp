@@ -164,6 +164,13 @@ def git_text_cases():
             check(False, 'text --rev: an unknown REF is an error, not "0 lines"')
         except qx6.XError:
             check(True, 'text --rev: an unknown REF is an error, not "0 lines"')
+        # S115 QTAIL2: ANY of several words is one alternation (git and the Python filter); the kind is taken at the leftmost word of the line
+        write(root, 'src/c.cpp', 'int omega_w = 1; // psi_w here\n// psi_w first then omega_w\nconst char* s = "omega_w";\nint none = 0;\n')
+        r = qx6.cmd_text(root, ['psi_w', 'omega_w'], any_=True)
+        got = [(h['line'], h['kind']) for h in r['hits'] if h['file'] == 'src/c.cpp']
+        check(got == [(1, 'code'), (2, 'comment'), (3, 'string')], 'text --any: every line holding either word, kind at the leftmost one', got)
+        check(qx6._alt_pat(['a\\.b', 'c'], False) == 'a\\.b|c' and qx6._alt_pat(['(x)\\1', 'y'], True) is None and qx6._alt_pat(['x+', 'y'], True) == '(?:x+)|(?:y)',
+              'text: words join as one alternation; a regex with a back-reference is never joined')
         r = qx6.cmd_text(root, ['gamma_docs_word'])
         check(r['n'] == 0, 'text: docs are outside the default path set', r)
         r = qx6.cmd_text(root, ['gamma_docs_word'], docs=True)
@@ -293,16 +300,18 @@ def main():
         o = q('asm', 'sub_8272D710', '--into', '0x8272E030', '0x8272E4EC')
         check('from outside it (0)' in o and 'falls through into 8272E030' in o, 'real: no branch enters 0x8272E030..0x8272E4EC from outside; only the fall-through from 8272E02C', o)
         o = q('ours', 'hooks', 'sub_82C04DF0')
-        check('REX_HOOK_RAW sub_82C04DF0' in o and 'src/draw_origin.h' in o, 'real: q ours hooks sub_82C04DF0 finds the draw-ask hook', o)
+        # S115 SPLIT-4 review: the hook bodies live in the hooks parts; `src/draw_origin.h` only matched as a prefix of the part's name
+        check('REX_HOOK_RAW sub_82C04DF0' in o and re.search(r'src/draw_origin\.hooks\.cpp:[0-9]+', o), 'real: q ours hooks sub_82C04DF0 finds the draw-ask hook (in draw_origin.hooks.cpp)', o)
         o = q('ours', 'hooks', '0x82C04E1C')
-        check('wwe2k14_model_entry' in o and 'config/fp_probe_hooks.toml:72' in o and re.search(r'src/fp_probe.h:[0-9]+', o), 'real: q ours hooks 0x82C04E1C finds wwe2k14_model_entry (toml row, callback, generated)', o)
+        check('wwe2k14_model_entry' in o and 'config/fp_probe_hooks.toml:72' in o and re.search(r'src/fp_probe\.hooks\.cpp:[0-9]+', o), 'real: q ours hooks 0x82C04E1C finds wwe2k14_model_entry (toml row, callback in fp_probe.hooks.cpp, generated)', o)
         o = q('ours', 'hooks', 'wwe2k14_model_entry')
         check('0x82C04E1C' in o, 'real: q ours hooks by callback name', o)
         o = q('ours', 'hooks', '__savegprlr_14')
         # (review S111: the line is read from the file, not written in: S110 CVARSHARD moved the invocation from :98 to :97 and left this check red)
-        with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), 'src', 'nf', 'reg_save.h'), encoding='utf-8') as f_:
+        # (S115 SPLIT-2: the invocations moved to the header's hooks part, tools\compile\hook_units.py; the #define stays in reg_save.h)
+        with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), 'src', 'nf', 'reg_save.hooks.cpp'), encoding='utf-8') as f_:
             ln_ = next((i for i, l_ in enumerate(f_, 1) if l_.strip() == 'WWE2K14_REG_HOOKS(14)'), None)
-        check(ln_ is not None and f'src/nf/reg_save.h:{ln_} ' in o, f'real: q ours hooks __savegprlr_14 finds the nested ## macro hook at its invocation line (src/nf/reg_save.h:{ln_})', o)
+        check(ln_ is not None and f'src/nf/reg_save.hooks.cpp:{ln_} ' in o, f'real: q ours hooks __savegprlr_14 finds the nested ## macro hook at its invocation line (src/nf/reg_save.hooks.cpp:{ln_})', o)
         o = q('ours', 'hooks', 'wwe2k14_pacing_halve_82331778')
         check('declares it' in o and 'not declared' not in o, 'real: a `bool` / `void` callback declared in generated is found (pacing_halve)', o)
         o = q('ours', 'def', 'Param1')

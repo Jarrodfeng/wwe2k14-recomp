@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <map>  // S115 TEVIEW (pics_)
 #include <string>
 #include <vector>
 
@@ -105,6 +106,25 @@ class TronVideo {
     }
     return s + "]";
   }
+  // S115 TEVIEW (ui_tron_editor.h): the video playing on texture `tex` ("" = none: the stage keeps its still).
+  std::string FileFor(const std::string& tex) const {
+    for (const Layer& L : layers_)
+      for (const std::string& n : L.tex)
+        if (n == tex) return L.failed ? std::string() : L.path;
+    return std::string();
+  }
+  // S115 TEVIEW: the newest picture put on texture `tex` (RGBA8 w x h, exactly what UpdateLiveTexture got; serial grows with each), null = none
+  // since the last Resolve. The TRON EDITOR's UV bar shows it through ui::Backend::MakeTexture (never the renderer's own texture: VIEWRDR).
+  struct Picture {
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    uint64_t serial = 0;
+  };
+  bool keep_pictures = false;  // set only by the TRON EDITOR (viewer_main.cpp TronEditorStart): the plain viewer keeps no copies
+  const Picture* PictureOf(const std::string& tex) const {
+    const auto it = pics_.find(tex);
+    return it == pics_.end() ? nullptr : &it->second;
+  }
 
  private:
   struct Layer {
@@ -124,6 +144,8 @@ class TronVideo {
   std::string key_;
   bool applied_ = false;
   bool live_ = false, fresh_ = false;  // S114 VIEWEROPT (ShowsVideo, TakeFresh)
+  std::map<std::string, Picture> pics_;  // S115 TEVIEW (PictureOf)
+  uint64_t pic_serial_ = 0;
 
   static std::string ModKey(int w) {
     const std::filesystem::path f = assets::mods_lookup::TronFor(w);
@@ -145,6 +167,7 @@ class TronVideo {
     namespace fs = std::filesystem;
     namespace ml = assets::mods_lookup;
     const fs::path dir = CacheDir(media_dir);
+    pics_.clear();  // S115 TEVIEW: a new stage look: no picture of the old one
     for (Layer& L : layers_) {
       L.vp.Close();
       L.path.clear(), L.failed = false, L.have = false, L.err.clear(), L.mod = false, L.base = ml::Frame(), L.serial = 0, L.gen = ~0u;
@@ -236,6 +259,10 @@ class TronVideo {
         std::fprintf(stderr, "tron: %s %s %dx%d src %dx%d updated %d hash %08x\n", L.name, name.c_str(), tw, th, L.last.w, L.last.h, n, h);
       }
       if (n > 0) applied_ = true;
+      if (keep_pictures) {  // S115 TEVIEW (PictureOf): the TRON EDITOR only; `out` is this name's own and not read after here
+        Picture& P = pics_[name];
+        P.w = tw, P.h = th, P.rgba = std::move(out.rgba), P.serial = ++pic_serial_;
+      }
     }
   }
 };

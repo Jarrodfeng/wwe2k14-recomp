@@ -14,6 +14,9 @@ $main = (Resolve-Path (Join-Path $repo '..\..\..')).Path
 $stb = Join-Path $Root 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 foreach ($base in @($repo, $main)) { if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) { $stb = Join-Path $base 'thirdparty\rexglue-sdk-src\thirdparty\stb' } }
 $assets = Join-Path $Root 'src\assets'
-& clang++ -O1 -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" "-I$assets" (Join-Path $repo 'tools\scene\vtxextent_ours.cpp') -o $exe
+# S115 ASSETONE review: the loader's bodies of the SAME checkout as its headers ($Root's asset_load.cpp; a checkout from before ASSETLOAD has none: its asset_load.h holds
+# them inline). This checkout's asset_load.cpp beside -Root's headers measured this checkout's loader under the other one's name.
+$al = @(if (Test-Path (Join-Path $assets 'asset_load.cpp')) { Join-Path $assets 'asset_load.cpp' })
+& clang++ -O1 -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" "-I$assets" (Join-Path $repo 'tools\scene\vtxextent_ours.cpp') @al -o $exe
 if ($LASTEXITCODE -ne 0) { throw "clang++ failed ($LASTEXITCODE)" }
 Write-Host "built $exe"

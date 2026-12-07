@@ -142,11 +142,10 @@ def run_arms(env, specs, jobs):
 
 
 # ---- fetches ---------------------------------------------------------------------------------------------------------------------------------------------------------
-def spirv_words(header_text, symbol):
-    m = re.search(r'kFx_%s\[\d*\] = \{(.*?)\};' % re.escape(symbol), header_text, re.S)   # S105 SPV: header_text is the effect's _data.inc
-    if not m:
-        return None
-    return [int(x, 16) for x in re.findall(r'0x[0-9a-fA-F]+', m.group(1))]
+def spirv_words(arrays, symbol):
+    """S115 SHADERSOUT: arrays = {kFx_ symbol: words} (tools\\shaders\\spv_files.py: the fx_<effect>\\<symbol>.spv files)."""
+    w = arrays.get('kFx_' + symbol)
+    return list(w) if w is not None else None
 
 
 def static_samples(words):
@@ -178,7 +177,9 @@ def fetch_model(has_dof, has_fog, has_lum, has_bloom, level, flat, dof_weight, b
 
 
 def check_fetches(env):
-    header = open(os.path.join(env.root, 'src', 'renderer', 'shaders', 'spv', 'fx_yGlareEtc_data.inc'), encoding='utf-8', errors='replace').read()   # S105 SPV: the words moved out of fx_yGlareEtc.h
+    sys.path.insert(0, os.path.join(env.root, 'tools', 'shaders'))
+    import spv_files   # S115 SHADERSOUT: the words are fx_yGlareEtc\<symbol>.spv; the pinned base's are text (spv_files reads both)
+    header = {k: v for k, v in spv_files.arrays(env.root, spv_files.FX).items() if k.startswith('kFx_yGlareEtc_')}
     registry = open(os.path.join(env.root, 'src', 'renderer', 'shaders', 'spv', 'fx_registry.h'), encoding='utf-8', errors='replace').read()
     names = ['dof', 'fog', 'dof_fog', 'bloom', 'dof_bloom', 'fog_bloom', 'dof_fog_bloom', 'dof_fog_night_tonemap_bloom', 'night', 'tonemap']
     missing = [n + s for n in names for s in ('_lite2',) if 'yGlareEtc_%s%s_fragment' % (n, s) not in registry]
@@ -186,12 +187,13 @@ def check_fetches(env):
     missing += [n + '_lite1 (must NOT exist: it would be word-for-word its base)' for n in names if not ('dof' in n or 'bloom' in n) and 'yGlareEtc_%s_lite1_fragment' % n in registry]
     line(not missing, 'registry: every lite twin of %d permutations is there (missing %s)' % (len(names), missing or 'none'))
     # the existing variants are byte-identical to the base branch: the header only grew
-    # S105 SPV: compare the words (the pinned base has them in fx_yGlareEtc.h, now they are in fx_yGlareEtc_data.inc): every array the base has must be word for word the same now
+    # S105 SPV / S115 SHADERSOUT: compare the words (the pinned base has them in fx_yGlareEtc.h, now they are fx_yGlareEtc\<symbol>.spv): every array the base has must be word for word the same now
     pinned = open(os.path.join(HERE, 'BASE')).read().strip()
-    shown = subprocess.run(['git', '-C', env.root, 'show', pinned + ':src/renderer/shaders/spv/fx_yGlareEtc.h'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60).stdout
-    rx = re.compile(r'kFx_(\w+)\[\d*\] = \{(.*?)\};', re.S)
-    was = {m.group(1): re.sub(r'\s+', '', m.group(2)) for m in rx.finditer(shown.replace('\r\n', '\n'))}
-    now_words = {m.group(1): re.sub(r'\s+', '', m.group(2)) for m in rx.finditer(header.replace('\r\n', '\n'))}
+    try:
+        was = {k: v for k, v in spv_files.arrays(env.root, spv_files.FX, pinned).items() if k.startswith('kFx_yGlareEtc_')}
+    except RuntimeError:
+        was = {}
+    now_words = header
     changed = [k for k, v in was.items() if now_words.get(k) != v]
     line(bool(was) and not changed, 'the existing yGlareEtc variants are byte-identical to the pinned base tools/r18/BASE (%d arrays compared, changed or missing: %s)' % (len(was), changed[:3] or 'none'))
     counts = {}
@@ -219,7 +221,7 @@ def check_fetches(env):
 
 
 # ---- wiring ----------------------------------------------------------------------------------------------------------------------------------------------------------
-FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer_scene/post_pass.cpp', 'src/renderer/combine_lite.h',
+FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_scene/post_pass.cpp', 'src/renderer/combine_lite.h',
          'src/fview/main.cpp', 'src/renderer/player/rplay.cpp', 'tools/renderer/compile_shaders.py', 'src/renderer/shaders/fx/yGlareEtc.frag')
 
 
@@ -227,13 +229,6 @@ def lint(fs):
     bad = []
     if not re.search(r'X\(CombineLite, "wwe2k14_rdr_combine_lite", PerFrame, 0\)', fs['src/renderer_adapter/rdr_switches.h']):
         bad.append('table line CombineLite (PerFrame, default 0)')
-    if 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_combine_lite, 0,' not in fs['src/renderer_adapter/reader.h']:
-        bad.append('cvar combine_lite default 0')
-    lv = fs['src/renderer_adapter/live.cpp']
-    if 'rdr::g_combine_lite.store(rdr::ClampCombineLite(int(rdr_sw::IntSeen(rdr_sw::kCombineLite' not in lv or 'message.guest_frame))), std::memory_order_relaxed);   // S102 R18-B2' not in lv:
-        bad.append('live.cpp per-frame read (IntSeen with the guest frame)')
-    if 'CombineLiteCensusLine(drawn' not in lv:
-        bad.append('live.cpp census line every 600 frames')
     if 'rdr::CombineLiteName(fold_combine ? vd_name(combine_base) : combine_base' not in fs['src/renderer_scene/post_pass.cpp']:
         bad.append('post_pass.cpp picks the variant through CombineLiteName')
     if 'const bool drop_bloom = lite_on && variant_bloom && !run_blur && !run_glare;' not in fs['src/renderer_scene/post_pass.cpp']:
@@ -259,12 +254,10 @@ def check_wiring(env):
     bad = lint(fs)
     line(not bad, 'wiring: every link of the switch is in the source (%s)' % (', '.join(bad) or 'all'))
     plants = [
-        ('live.cpp read removed', 'src/renderer_adapter/live.cpp', 'rdr_sw::kCombineLite', 'rdr_sw::kAliasSmall'),
         ('post_pass pick removed', 'src/renderer_scene/post_pass.cpp', 'rdr::CombineLiteName(fold_combine ? vd_name(combine_base) : combine_base', 'fold_combine ? vd_name(combine_base) : combine_base'),
         ('no-bloom pick removed', 'src/renderer_scene/post_pass.cpp', 'const bool drop_bloom = lite_on &&', 'const bool drop_bloom = false &&'),
         ('implicit fetch back in the shader', 'src/renderer/shaders/fx/yGlareEtc.frag', 'textureLod(textures[2], uv, 0.0)', 'texture(textures[2], uv)'),
         ('table default 1', 'src/renderer_adapter/rdr_switches.h', 'X(CombineLite, "wwe2k14_rdr_combine_lite", PerFrame, 0)', 'X(CombineLite, "wwe2k14_rdr_combine_lite", PerFrame, 1)'),
-        ('cvar default 1', 'src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_combine_lite, 0,', 'REXCVAR_DEFINE_INT32(wwe2k14_rdr_combine_lite, 1,'),
         ('rplay flag removed', 'src/renderer/player/rplay.cpp', '"--combine-lite"', '"--combine-lite-x"'),
         ('census lock added', 'src/renderer/combine_lite.h', 'fetch_add(1, std::memory_order_relaxed)', 'fetch_add(1, std::memory_order_relaxed); std::mutex'),
     ]

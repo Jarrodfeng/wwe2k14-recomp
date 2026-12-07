@@ -2,6 +2,7 @@
 // Lane B (Session 103) TEST-ONLY stand-in for lane R's record_frame.cpp ModelCache, so rf_wrestlers.cpp can be built and checked before R merges.
 // Dropped from build_rf_b.ps1 once src\renderer_scene\record_frame.cpp is on the session branch (the real one has the same public shape).
 #include "../../src/renderer_scene/record_frame.h"
+#include "../../src/renderer_scene/front_end.h"   // S115 HUBSPLIT2: fe_.AddModel (record_frame.h no longer includes it)
 #include "modelcache_stub_common.h"   // S103 TLF: StoredNamed / DropStored / RetireOther (rf_wrestlers.cpp calls RetireOther)
 
 namespace rdr_scene::rf {

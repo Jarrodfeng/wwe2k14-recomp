@@ -147,7 +147,7 @@ def check_header(fields, where):
     names = [fields[i] for i in fs]
     if fs != list(range(len(fields) - len(fs), len(fields))):
         raise Refused(f'{where}: frames csv has a split column (fs_) before a non-split column (column {fs[0] + 1} {fields[fs[0]]!r}): the fs_ columns go at the END '
-                      f'(bench_line.py SPLIT_COLS; src\\frame_stats.h)')
+                      f'(bench_line.py SPLIT_COLS; src\\frame_stats.cpp)')
     if names != list(SPLIT_COLS[:len(names)]):
         bad = next((i for i, (x, y) in enumerate(zip(names, SPLIT_COLS)) if x != y), min(len(names), len(SPLIT_COLS)))
         raise Refused(f'{where}: frames csv split column {bad + 1} is {names[bad] if bad < len(names) else "(more than known)"!r}, expected {SPLIT_COLS[bad] if bad < len(SPLIT_COLS) else "(end)"!r}: '

@@ -35,8 +35,10 @@ def main():
     os.makedirs(out, exist_ok=True)
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     exe = os.path.join(out, 'replay_fx_skip_unit.exe')
     b = build(root, out, os.path.join(root, 'src'), exe)
     if b.returncode:
@@ -70,7 +72,7 @@ def main():
         print('twin %-12s %s (%s)' % (name, 'caught' if ok else 'NOT CAUGHT', check))
         bad += 0 if ok else 1
     need = [
-        ('src/wwe2k14_app.h', '#include "replay_fx_skip.h"', 'the app includes the hook'),
+        ('CMakeLists.txt', 'src/replay_fx_skip.hooks.cpp', 'the hook is compiled (S115 S3: its part is a unit of the game)'),
         ('src/replay_fx_skip.h', 'REX_HOOK_RAW(sub_8271AA48)', 'the hook on the PRTI track end method'),
         ('docs/GAME_BUG_FIXES.md', '| GBF-3 |', 'the fix has its GBF-3 row'),
         ('src/replay_fx_skip.h', 'GBF-3', 'the site comment points to GBF-3'),

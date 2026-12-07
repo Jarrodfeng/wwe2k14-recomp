@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-TUS = ['src/main.cpp', 'src/renderer_adapter/live.cpp']
+TUS = ['src/main.cpp']
 GAME_FLAGS = ['-DNOMINMAX', '-DRDR_HAS_STREAMLINE=1', '-DREXGLUE_BUILD_CONFIG="Release"', '-DREX_HAS_D3D12=1', '-DREX_HAS_VULKAN=1', '-DSPDLOG_COMPILED_LIB',
               '-DSPDLOG_FMT_EXTERNAL', '-DWIN32_LEAN_AND_MEAN', '-DWWE2K14_HAS_ICON=1', '-msse4.1', '-D_DLL', '-D_MT', '-O1', '-std=gnu++23', '-fsyntax-only', '-Wno-everything']
 PLANTS = [1, 2, 3, 4, 5, 6, 7]
@@ -66,8 +66,6 @@ def run_test(root):
     for needle in ('notes: census windows and seen set equal', 'shaders: the info every draw gets equal', "pin hash: the thin query's answers"):
         if needle not in text:
             return fail('the arm "%s" did not run' % needle)
-    if lint_reader(root):
-        return 1
     caught = []
     header = open(os.path.join(root, 'src', 'renderer_adapter', 'draw_memos.h'), encoding='utf-8').read()
     for n in PLANTS:
@@ -83,27 +81,7 @@ def run_test(root):
     return 0
 
 
-def lint_reader(root):
-    """F4: the reader.h glue the offline test cannot reach: every census-window clear is preceded by the memo's Invalidate(); both shader keys are made by MakeKey
-    (object, decl, code_addr, bytes, seven_c, strides in one call); the create paths remember only bytes that still hash to the key."""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
-    from read_unit import read_path, locate  # a split file is read with its parts expanded; a hit names its part file and line
-    text = read_path(os.path.join(root, 'src', 'renderer_adapter', 'reader.h'))
-    lines = text.splitlines()
-    clears = [i for i, l in enumerate(lines) if re.search(r'\bwindow\.(clear|erase)\(', l)]
-    if not clears:
-        return fail('lint DID NOT APPLY: no census window clear / erase found in reader.h')
-    for i in clears:
-        if not any('g_note_memo.Invalidate()' in lines[j] for j in range(max(0, i - 3), i)):
-            return fail('%s clears / erases a census window without g_note_memo.Invalidate() just before it' % locate(root, 'src/renderer_adapter/reader.h', i + 1))
-    for what, pat in (('vertex', r'ShaderTable<VertexShaderInfo>::MakeKey\(vs, key\.decl, code_addr, bytes, key\.seven_c != 0, strides\)'),
-                      ('pixel', r'ShaderTable<PixelShaderInfo>::MakeKey\(ps, 0, code_addr, bytes, false, nullptr\)')):
-        if not re.search(pat, text):
-            return fail('lint: the %s shader memo key is not made by MakeKey with all its fields (DID NOT APPLY: the call is gone)' % what)
-    if text.count('Xxh3(source, bytes) == key.code') != 1 or text.count('Xxh3(source, bytes) == code)') != 1:
-        return fail('lint: a shader create path remembers without checking the microcode still hashes to its key')
-    print('PASS lint: reader.h glue (Invalidate before every window clear, MakeKey with every field, create paths re-hash)')
-    return 0
+# (S115 STREAMSRC: lint_reader, F4's reader.h glue lint, went with the stream reader)
 
 
 def run_syntax(root):

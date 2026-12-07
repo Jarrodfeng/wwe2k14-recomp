@@ -195,3 +195,5 @@ int ViewerEntranceAttire(int, int) { return -1; }
 int ViewerModelKey(int, int) { return -1; }
 bool ViewerPropBobj(unsigned) { return false; }
 bool ViewerEvtTable(int, std::vector<std::vector<int>>&, std::string& err) { return err = "the test seam has no event tables", false; }
+std::string ViewerSetUserData(const std::string&) { return "created arenas: the test seam has no save"; }   // S115 TECAA
+std::string ViewerArenaName(int) { return std::string(); }

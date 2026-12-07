@@ -1,8 +1,10 @@
 """Result store for game_syntax's per-unit syntax checks (S105 CC).
 
 One file per key under %USERPROFILE%\\.cache\\wwe2k14-syntax (GAME_SYNTAX_CACHE_DIR overrides), shared by every worktree and every process.
-Key = sha256 of `clang -E -P` of the unit (its whole preprocessed content: no paths, no mtimes) + the placeholder-normalised flags + the clang id
-(computed by game_syntax.pp_key). Value = {rc, text}: a pass AND a failure are stored; a hit replays the same verdict and the same diagnostics.
+S115 CHECKBUILD: two kinds of file. <unit key>.dep = the MANIFEST of a unit's last stored parse (the files clang listed for it with -MD, as
+placeholder paths); <content key>.json = the verdict {rc, text}, keyed by the unit key + the bytes and the include probes of every
+manifest file (tools\\compile\\syntax_deps.py; game_syntax.unit_key / syntax_lookup / _finish). Before, the key was the hash of `clang -E -P` of the
+unit: two preprocesses of the whole pch_main.h closure per miss. A pass AND a failure are stored; a hit replays the same verdict and the same diagnostics.
 Safety: the key is content, so two trees with different header content can never share an entry, and a fixed header changes the key (a stored
 failure is never served for fixed text, a stored pass never for broken text). Writes: a temp file in the same folder, then os.replace (atomic;
 never one shared file written by many). Each entry is written the moment its unit finishes, so a killed or timed-out run keeps its work.
@@ -63,6 +65,47 @@ def put(key, rc, text):
     return False
 
 
+def _mpath(key):
+    return os.path.join(store_dir(), key[:2], key + '.dep')
+
+
+def get_manifest(key):
+    """S115 CHECKBUILD: {'deps': [placeholder paths]} of the unit key's last stored parse (tools\\compile\\syntax_deps.py), or None.
+    Touches the file (LRU). A damaged file is a miss."""
+    p = _mpath(key)
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            d = json.load(f)
+        out = {'deps': [str(x) for x in d['deps']]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    try:
+        os.utime(p, None)
+    except OSError:
+        pass
+    return out
+
+
+def put_manifest(key, deps):
+    """S115 CHECKBUILD: the manifest of a stored parse (written after its verdict, so a reader that finds the manifest finds the verdict). Atomic like put()."""
+    p = _mpath(key)
+    tmp = '%s.%d.%d.tmp' % (p, os.getpid(), threading.get_ident())
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'deps': list(deps)}, f)
+        for _ in range(25):
+            try:
+                os.replace(tmp, p)
+                return True
+            except OSError:
+                time.sleep(0.1)
+        os.remove(tmp)
+    except OSError:
+        pass
+    return False
+
+
 def prune(cap_mb=None, max_entries=None):
     """Delete the oldest entries (by mtime) while the store is over the cap. Returns the number removed. Races with other writers are harmless (every unlink is tried alone)."""
     if cap_mb is None:
@@ -91,7 +134,7 @@ def prune(cap_mb=None, max_entries=None):
                     except OSError:
                         pass
                     continue
-                if e.name.endswith('.json'):
+                if e.name.endswith(('.json', '.dep')):   # S115 CHECKBUILD: a unit's manifest (.dep) ages and counts like a verdict
                     items.append((st.st_mtime, st.st_size, e.path))
                     total += st.st_size
     except OSError:

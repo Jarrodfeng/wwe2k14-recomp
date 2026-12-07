@@ -48,3 +48,5 @@ src\renderer_scene\plane_shadow_ours.cpp
 src\renderer_scene\small_passes_ours.cpp
 # lane 151: the rim light map's reductions and blur (own programs)
 src\renderer_scene\rim_chain_ours.cpp
+# S115 ASSETLOAD / ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only for every build; every program reading this list links them from here)
+src\assets\asset_load.cpp

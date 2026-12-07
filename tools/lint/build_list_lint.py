@@ -4,7 +4,7 @@ r"""H2 / L4 BUILD-LIST LINT (S103 B2F: build_e5_unit.ps1 compiled live_map_rope_
   py -I tools\lint\build_list_lint.py --selftest                   plants the B2F fault and a game-list fault on a copy
 
 A BUILD LIST = the .cpp files one tool command compiles together: on a .ps1 / .bat the .cpp literals of one line that calls clang / cl; on a .py the .cpp literals of one list / call; plus CMakeLists.txt's
-WWE2K14_SOURCES. Symbol level, cheap: for every listed file F (and the project headers it includes, one level) take each function name F CALLS (`Name(` word, not a keyword) and look for the .cpp under src\ or
+WWE2K14_SOURCES. Symbol level, cheap: for every listed file F (and the project headers it includes, one level; an inline definition counts at any include depth) take each function name F CALLS (`Name(` word, not a keyword) and look for the .cpp under src\ or
 tools\ that DEFINES it at namespace / class scope (`Name(...) {` at the start of a line, or `Class::Name(...) {`):
   1. a called function whose only definition is a .cpp that is NOT in the same list = ERROR (the list links short), unless some listed file or the listed headers define it (stubs, inline, header-only).
   2. a src\ .cpp that a tool list names, whose definitions the game's WWE2K14_SOURCES files call, but that is not in WWE2K14_SOURCES = ERROR (the game build lacks it).
@@ -81,16 +81,18 @@ def resolve(root, cpp, base_dir):
 
 
 def cmake_sources(root):
+    """The game target's .cpp list: set(WWE2K14_MAIN_SOURCES ...) (S115 SPLIT: the main group, main.cpp and the hook parts) + set(WWE2K14_SOURCES ...)."""
     t = rd(os.path.join(root, 'CMakeLists.txt'))
-    a = t.find('set(WWE2K14_SOURCES')
-    if a < 0:
-        return []
-    b = t.find(')', a)
     out = []
-    for ln in t[a:b].split('\n'):
-        ln = ln.split('#')[0].strip()
-        if ln.endswith('.cpp'):
-            out.append(ln)
+    for key in ('set(WWE2K14_MAIN_SOURCES', 'set(WWE2K14_SOURCES'):
+        a = t.find(key)
+        if a < 0:
+            continue
+        b = t.find(')', a)
+        for ln in t[a:b].split('\n'):
+            ln = ln.split('#')[0].strip()
+            if ln.endswith('.cpp'):
+                out.append(ln)
     return out
 
 
@@ -134,10 +136,24 @@ class Index:
         return {m.group(1) for m in CALL_RX.finditer(t)} - KEYWORDS
 
 
+def header_closure(ix, f):
+    """Every project header `f` reaches through #include, at any depth (S115 TIPGREEN4: event_props_test.cpp reaches weapons::Prefetch,
+    an inline of weapon_plan.h, through weapon_draw_core.h: one level of includes called it 'defined only in live_crowd.cpp')."""
+    seen, todo = [], list(ix.headers(f))
+    while todo:
+        h = todo.pop()
+        if h in seen:
+            continue
+        seen.append(h)
+        if h.endswith(('.h', '.hpp', '.inc')):
+            todo += ix.headers(h)
+    return seen
+
+
 def defined_in_headers(ix, files, name):
     rx = re.compile(r'\b' + re.escape(name) + r'\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?\{')
     for f in files:
-        for h in ix.headers(f) + [f]:
+        for h in header_closure(ix, f) + [f]:
             if h.endswith(('.h', '.hpp', '.inc')) and rx.search(ix.text(h)):
                 return True
     return False
@@ -223,6 +239,18 @@ def selftest(root):
     e = [x for x in lint(d) if 'BuildRopeInput' in x and 'build_u_unit.ps1' in x]
     print(f"  {'ok  ' if e else 'FAIL'} twin: a real BuildRopeInput(1) beside the string is still a call: {e[:1]}")
     ok &= bool(e)
+    # S115 TIPGREEN4: an inline definition two includes deep (a.cpp -> h1.h -> h2.h) satisfies the call (event_props_test.cpp -> weapon_draw_core.h -> weapon_plan.h)
+    w('src/x/h2.h', 'inline int BuildRopeInput(int n) {\n  return n;\n}\n')
+    w('src/x/h1.h', '#include "h2.h"\n')
+    w('src/x/a.cpp', '#include "h1.h"\nvoid RunUnit() {\n  BuildRopeInput(1);\n}\n')
+    e = [x for x in lint(d) if 'BuildRopeInput' in x and 'build_u_unit.ps1' in x]
+    print(f"  {'ok  ' if not e else 'FAIL'} twin: an inline two includes deep satisfies the call: {e[:1]}")
+    ok &= not e
+    w('src/x/h1.h', '// h2.h not included\n')
+    e = [x for x in lint(d) if 'BuildRopeInput' in x and 'build_u_unit.ps1' in x]
+    print(f"  {'ok  ' if e else 'FAIL'} twin: the same inline NOT reached by an include does not: {e[:1]}")
+    ok &= bool(e)
+    w('src/x/a.cpp', 'void RunUnit() {\n  Count(src, "BuildRopeInput(");\n  BuildRopeInput(1);\n}\n')
     w('tools/scene/build_u_unit.ps1', "& clang++ -O1 (Join-Path $repo 'src\\x\\a.cpp') (Join-Path $repo 'src\\x\\b.cpp') -o (Join-Path $outDir 'u.exe')\n")
     e = [x for x in lint(d) if 'build_u_unit.ps1' in x and 'build list lacks' in x]
     print(f"  {'ok  ' if not e else 'FAIL'} twin: the list with b.cpp is clean: {e[:1]}")
@@ -234,6 +262,11 @@ def selftest(root):
     w('CMakeLists.txt', 'set(WWE2K14_SOURCES\n    src/x/a.cpp\n    src/x/b.cpp\n)\n')
     e = lint(d)
     print(f"  {'ok  ' if not e else 'FAIL'} twin: CMake with b.cpp is clean: {e[:1]}")
+    ok &= not e
+    # S115 SPLIT: the game target's main group is a second list (set(WWE2K14_MAIN_SOURCES ...)): b.cpp listed there is in the game build too
+    w('CMakeLists.txt', 'set(WWE2K14_MAIN_SOURCES\n    src/x/b.cpp\n)\nset(WWE2K14_SOURCES\n    src/x/a.cpp\n)\n')
+    e = lint(d)
+    print(f"  {'ok  ' if not e else 'FAIL'} twin: CMake with b.cpp in WWE2K14_MAIN_SOURCES is clean: {e[:1]}")
     ok &= not e
     shutil.rmtree(d, ignore_errors=True)
     # the REAL bug, from history (skipped when the commit is not in this clone): bc8e0ae7e's tree

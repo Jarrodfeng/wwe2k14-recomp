@@ -16,6 +16,7 @@ foreach ($f in $Files) {
   $leaf = [IO.Path]::GetFileName($f)
   $cmd = $cmds | Where-Object { $_ -match ('[\\/]' + [regex]::Escape($leaf) + '(\s|$)') -and $_ -match ' -c ' } | Select-Object -First 1
   if (-not $cmd) { "${f}: no compile command found in the main build (is it part of the wwe2k14 target?)"; $fail++; continue }
+  $cmd = $cmd -replace '^.*?admit_ledger\.py"?\s+run\s.*?\s--\s+', ''   # S115 GAMELAUNCH: the compiler's own line, without the admission launcher
   $src = ([regex]::Match($cmd, '-c (\S+)')).Groups[1].Value
   $rel = $src.Replace('\', '/') -replace '^C:/Users/Jarrod/wwe2k14-recomp/', ''
   $wtsrc = "$wtf/$rel"

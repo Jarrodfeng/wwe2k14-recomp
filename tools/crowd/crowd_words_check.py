@@ -32,14 +32,13 @@ def main():
     out_dir = os.path.join(root, 'out', 'crowdcull_rec')
     os.makedirs(out_dir, exist_ok=True)
     exe = os.path.join(out_dir, 'crowd_words_test.exe')
-    if os.path.exists(exe):
-        os.remove(exe)
     srcs = [os.path.join(root, 'tools', 'crowd', 'crowd_words_test.cpp')] + [os.path.join(root, 'src', *p.split('/')) for p in (
         'renderer_scene/live_scene.cpp', 'renderer_scene/record_io.cpp', 'renderer_scene/live_sinks.cpp', 'scene_live/crowd_contrib.cpp')]
-    b = subprocess.run([CLANG, '-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX', '-o', exe] + srcs,
-                       capture_output=True, text=True, timeout=900)
-    if b.returncode or not os.path.isfile(exe):
-        return fail('crowd_words_test did not compile\n' + b.stdout + b.stderr)
+    sys.path.insert(0, os.path.join(HERE, '..', 'compile'))
+    import unit_cache   # S115 FASTTESTS-A: compiled only when a source, a header it reads, the flags or clang changed
+    b = unit_cache.build(exe, srcs, ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX'], clang=CLANG)
+    if not b.ok or not os.path.isfile(exe):
+        return fail('crowd_words_test did not compile\n' + b.log)
     r = subprocess.run([exe], capture_output=True, text=True, timeout=300)
     text = r.stdout
     print(text.rstrip())

@@ -298,9 +298,4 @@ inline void Watch(uint64_t frame) {
 
 }  // namespace wwe2k14::mode_pick
 
-// S110 ENTPICK: the entrance controller's update (vslot +64 of 0x820033E8, run by sub_823BE6D8 while C+16 == 2; r3 = C): the pending pick is
-// taken before the update of the frame its first page would be built (EntranceTake); otherwise one atomic read.
-REX_HOOK_RAW(sub_8226B730) {
-  wwe2k14::mode_pick::EntranceTake(ctx, base);
-  __imp__sub_8226B730(ctx, base);
-}
+// hooks: mode_pick.hooks.cpp

@@ -105,11 +105,15 @@ final class UserFolder {
 
     /**
      * Every game run (GameActivity): the game's save folder, its caches (where they always were) and photo mode's folder. A run that
-     * names its own save (the launcher's diagnostics: a save of their own) keeps the SDK's defaults beside it, as before.
+     * names its own save (the launcher's diagnostics: a save of their own) keeps the SDK's defaults beside it, as before. S115 SLOTPHONE: the
+     * launcher's runs on a save slot name the slot (--user_data_root=<saves>/slots/NN) AND the machine's folder (--wwe2k14_shared_root=
+     * <saves>): they still get the caches and the photos here, machine-wide (an explicit --cache_root is never moved by the game: S115
+     * GAMEROOT src/shared_root.h MoveCache), so the ten slots share one cache.
      */
     static void addGameArgs(Context c, List<String> list) {
-        if (has(list, "--user_data_root=")) return;
-        list.add("--user_data_root=" + saves(c).getAbsolutePath());
+        final boolean slot = has(list, "--wwe2k14_shared_root=");
+        if (has(list, "--user_data_root=") && !slot) return;
+        if (!slot) list.add("--user_data_root=" + saves(c).getAbsolutePath());
         if (!has(list, "--cache_root=")) list.add("--cache_root=" + cache(c).getAbsolutePath());
         if (!has(list, "--wwe2k14_photo_dir=")) list.add("--wwe2k14_photo_dir=" + photos(c).getAbsolutePath());
     }

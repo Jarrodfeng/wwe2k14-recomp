@@ -1,0 +1,698 @@
+# ReXGlue SDK changes for WWE 2K14 (session115-posix-blocking-waits): 9e981c6ed93e..99c92f26d9f5 on wwe2k14-local
+# Apply in order on upstream rexglue/rexglue-sdk f5337cd (git apply). Commits (first parent):
+#  99c92f26 S115 SDKWAITBLOCK re-review: a killed waiter's wait block is shared and marked dead, not unregistered by its killer (replaces 09cd7527's kill path)
+#  09cd7527 S115 SDKWAITBLOCK review: a thread killed in a wait is taken off its objects before it can be freed (unregister on kill)
+#  06df3067 S115 SDKWAITBLOCK review: a watcher stays registered (and counted) until its wait ends; the backstop warning is exact
+#  3f9be1e7 Merge branch 'wwe2k14-local' into s115-waitblock
+#  64385e43 S115 SDKWAITBLOCK: blocking POSIX multi-object and alertable waits (a wait block per thread, kicked by every signal path)
+
+diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
+index 45150ffb7d1f5a2e9bb281816669edd86ce6755b..88bc0f0f711cc4afaec44f794b7890e9fec0d981 100644
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -13,8 +13,13 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
+ 
+ #include <signal.h>
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <array>
++#include <condition_variable>
++#include <functional>
++#include <mutex>
++#include <vector>
+ #include <cerrno>
+ #include <cstddef>
+ #include <ctime>
+@@ -208,24 +213,67 @@ void Sleep(std::chrono::microseconds duration) {
+   } while (ret == -1 && errno == EINTR);
+ }
+ 
++// wwe2k14 patch (Session 115 SDKWAITBLOCK, docs\research\s115\SDKWAITBLOCK.md): one wait block per host thread (a
++// member of its PosixCondition<Thread>). A thread in a multi-object or alertable wait registers its block on each
++// object it waits on (PosixConditionBase::watchers_) and sleeps on the block's condition variable; every signal of
++// such an object (event Set, semaphore Release, mutant Release, timer fire, thread exit) and every user callback queued
++// to the thread (QueueUserCallback: guest APCs, title termination) bumps `gen` and wakes it. Before this the POSIX
++// multi-object and alertable waits polled in 1 ms slices: every parked AK::EventManager / AK::IOThread / Audio Worker /
++// XAudio thread woke ~1,000 times a second (report 025), which kept a phone's cores out of deep idle (S115 HEATWAKE).
++// Lock order: an object's mutex_, then a block's m; a waiter never takes an object's lock while it holds m.
++struct WaitBlock {
++  // A backstop: a wait wakes at least this often and re-checks, so a signal path that forgot to notify costs a 100 ms
++  // stall, not a hang (PosixConditionBase::WaitBlocking logs a backstop wake that found its wait satisfied with no
++  // kick: exact, since every signal path kicks under the object's lock).
++  static constexpr std::chrono::milliseconds kBackstop{100};
++
++  std::mutex m;
++  std::condition_variable cv;
++  uint64_t gen = 0;  // under m
++  // (Session 115 SDKWAITBLOCK review) set by PosixCondition<Thread>::Terminate (another thread) before its kill: this
++  // thread will never leave the objects it is registered on, so each of them drops the block at its next signal
++  // (NotifyWatchersLocked) or when it is destroyed. The block is shared (the objects' watchers_, the thread object, a
++  // wait in progress) and lives until the last of them lets go: the killer takes no lock and waits for nothing.
++  std::atomic<bool> dead{false};
++
++  void Kick() {
++    std::lock_guard<std::mutex> lock(m);
++    ++gen;
++    cv.notify_one();  // the kicker's watchers_ entry (or thread object) holds a reference across this call
++  }
++  uint64_t Read() {
++    std::lock_guard<std::mutex> lock(m);
++    return gen;
++  }
++  // Sleeps until gen differs from `seen` (true) or `until` passes (false).
++  bool WaitPast(uint64_t seen, std::chrono::steady_clock::time_point until) {
++    std::unique_lock<std::mutex> lock(m);
++    return cv.wait_until(lock, until, [&] { return gen != seen; });
++  }
++};
++std::shared_ptr<WaitBlock> CurrentWaitBlock();
++
+ // TODO(bwrsandman) Implement by allowing alert interrupts from IO operations
+ thread_local bool alertable_state_ = false;
+ bool DispatchCurrentThreadUserCallback();
+ SleepResult AlertableSleep(std::chrono::microseconds duration) {
+   alertable_state_ = true;
+-  auto deadline = std::chrono::steady_clock::now() + duration;
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): a blocking sleep on the thread's wait block (QueueUserCallback kicks it),
++  // in WaitBlock::kBackstop laps, not 1 ms nanosleep slices.
++  const std::shared_ptr<WaitBlock> wb = CurrentWaitBlock();
++  const auto deadline = std::chrono::steady_clock::now() + duration;
+   while (true) {
++    const uint64_t seen = wb->Read();  // before the check: a callback queued after it moves gen
+     if (DispatchCurrentThreadUserCallback()) {
+       alertable_state_ = false;
+       return SleepResult::kAlerted;
+     }
+-    auto now = std::chrono::steady_clock::now();
++    const auto now = std::chrono::steady_clock::now();
+     if (now >= deadline) {
+       alertable_state_ = false;
+       return SleepResult::kSuccess;
+     }
+-    auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now);
+-    Sleep(std::min(remaining, std::chrono::microseconds(1000)));
++    wb->WaitPast(seen, deadline - now > WaitBlock::kBackstop ? now + WaitBlock::kBackstop : deadline);
+   }
+ }
+ 
+@@ -326,6 +374,9 @@ class PosixConditionBase {
+     }
+   }
+ 
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): a blocking wait (WaitBlocking: the thread's wait block, kicked by the
++  // objects' signals) in place of the try-lock / check / sleep_for(1 ms) loop (Session 64), which woke every thread
++  // parked in a multi-object wait ~1,000 times a second.
+   static std::pair<WaitResult, size_t> WaitMultiple(std::vector<PosixConditionBase*>&& handles,
+                                                     bool wait_all,
+                                                     std::chrono::milliseconds timeout) {
+@@ -336,102 +387,20 @@ class PosixConditionBase {
+       return std::make_pair(result, 0);
+     }
+ 
+-    auto start_time = std::chrono::steady_clock::now();
+-    auto end_time = (timeout == std::chrono::milliseconds::max())
+-                        ? std::chrono::steady_clock::time_point::max()
+-                        : start_time + timeout;
+-
+-    // wwe2k14 patch (Session 64, Android): one lock list for every lap (clear() keeps its storage) instead of an
+-    // allocation per lap.
+-    std::vector<std::unique_lock<std::mutex>> locks;
+-    locks.reserve(handles.size());
+-    while (true) {
+-      size_t first_signaled = std::numeric_limits<size_t>::max();
+-      bool condition_met = false;
+-      bool all_locked = true;
+-
+-      for (size_t i = 0; i < handles.size(); ++i) {
+-#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+-        auto native_mutex = static_cast<pthread_mutex_t*>(handles[i]->mutex_.native_handle());
+-        int result = pthread_mutex_trylock(native_mutex);
+-        if (result == 0 || result == EOWNERDEAD) {
+-          if (result == EOWNERDEAD) {
+-            pthread_mutex_consistent(native_mutex);
+-          }
+-          locks.emplace_back(handles[i]->mutex_, std::adopt_lock);
+-        } else {
+-          all_locked = false;
+-          break;
+-        }
+-#else
+-        locks.emplace_back(handles[i]->mutex_, std::try_to_lock);
+-        if (!locks.back().owns_lock()) {
+-          all_locked = false;
+-          break;
+-        }
+-#endif
+-      }
+-
+-      if (!all_locked) {
+-        locks.clear();
+-        std::this_thread::yield();
+-        continue;
+-      }
+-
+-      if (wait_all) {
+-        bool all_signaled = true;
+-        for (size_t i = 0; i < handles.size(); ++i) {
+-          if (!handles[i]->signaled()) {
+-            all_signaled = false;
+-            break;
+-          }
+-          if (first_signaled == std::numeric_limits<size_t>::max()) {
+-            first_signaled = i;
+-          }
+-        }
+-        condition_met = all_signaled;
+-      } else {
+-        for (size_t i = 0; i < handles.size(); ++i) {
+-          if (handles[i]->signaled()) {
+-            first_signaled = i;
+-            condition_met = true;
+-            break;
+-          }
+-        }
+-      }
+-
+-      if (condition_met) {
+-        if (wait_all) {
+-          for (size_t i = 0; i < handles.size(); ++i) {
+-            handles[i]->post_execution();
+-          }
+-        } else {
+-          handles[first_signaled]->post_execution();
+-        }
+-        return std::make_pair(WaitResult::kSuccess, first_signaled);
+-      }
+-
+-      locks.clear();
+-
+-      auto now = std::chrono::steady_clock::now();
+-      if (now >= end_time) {
+-        return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+-      }
+-
+-      // wwe2k14 patch (Session 64, Android): the rest of the time in microseconds. In whole milliseconds the last
+-      // millisecond rounded down to sleep_for(0), which returns at once: the wait spun for its whole last
+-      // millisecond, and alertable waits (1 ms slices) spun all the time - the audio engine's IO thread and the Audio
+-      // Worker each took a full core on the phone (Session 64 run 025, simpleperf).
+-      if (timeout == std::chrono::milliseconds::max()) {
+-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+-      } else {
+-        auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(end_time - now);
+-        auto sleep_time = std::min(remaining, std::chrono::microseconds(1000));
+-        std::this_thread::sleep_for(sleep_time);
+-      }
+-    }
++    const auto deadline = (timeout == std::chrono::milliseconds::max())
++                              ? std::chrono::steady_clock::time_point::max()
++                              : std::chrono::steady_clock::now() + timeout;
++    return WaitBlocking(handles, wait_all, false, deadline);
+   }
+ 
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): wait for any / all of `handles` (any: the lowest signalled index; all:
++  // index 0, every object taken in the caller's order), a queued user callback (alertable), or the deadline. Locks the
++  // distinct objects in address order, checks, registers the thread's wait block on each and sleeps on it. Defined
++  // after PosixCondition<Thread> (it needs the thread's block).
++  static std::pair<WaitResult, size_t> WaitBlocking(const std::vector<PosixConditionBase*>& handles, bool wait_all,
++                                                    bool alertable,
++                                                    std::chrono::steady_clock::time_point deadline);
++
+   virtual void* native_handle() const {
+     return const_cast<std::condition_variable&>(cond_).native_handle();
+   }
+@@ -464,7 +433,77 @@ class PosixConditionBase {
+   inline virtual void post_execution() = 0;
+   std::condition_variable cond_;
+   std::mutex mutex_;
+-  size_t waiters_ = 0;  // (Session 89) threads blocked in Wait() on this object, under mutex_
++  // (Session 89) threads blocked in Wait() on this object, under mutex_; since Session 115 also the threads in a
++  // wait-any (multi-object or alertable, WaitBlocking) registered on it, so an auto-reset event's Set is handed to one
++  // of them too instead of merging with the next Set (a killed thread's until the next signal drops it).
++  size_t waiters_ = 0;
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): the wait blocks of the threads in a multi-object or alertable wait on
++  // this object, under mutex_. Every signal path calls NotifyWatchersLocked after its state change, under mutex_.
++  // A wait-any watcher counts as a waiter (waiters_); a wait-all one does not (a Set does not satisfy it alone).
++  struct Watcher {
++    std::shared_ptr<WaitBlock> wb;  // shared: a killed thread's block stays valid here (WaitBlock::dead)
++    bool counted;
++  };
++  std::vector<Watcher> watchers_;
++
++  // Kicks every watcher; a killed thread's block (WaitBlock::dead) is dropped instead, as if its wait had ended.
++  void NotifyWatchersLocked() {
++    bool left = false;
++    for (size_t i = 0; i < watchers_.size();) {
++      if (watchers_[i].wb->dead.load(std::memory_order_acquire)) {
++        left |= DropWatcherLocked(i);
++        continue;
++      }
++      watchers_[i].wb->Kick();
++      ++i;
++    }
++    if (left) {
++      WatcherLeftLocked();
++    }
++  }
++  void AddWatcherLocked(const std::shared_ptr<WaitBlock>& wb, bool counted) {
++    watchers_.push_back({wb, counted});
++    if (counted) {
++      ++waiters_;
++    }
++  }
++  // The waiter leaves (a no-op where a signal already dropped its block as dead).
++  void RemoveWatcherLocked(WaitBlock* wb) {
++    for (size_t i = 0; i < watchers_.size(); ++i) {
++      if (watchers_[i].wb.get() == wb) {
++        if (DropWatcherLocked(i)) {
++          WatcherLeftLocked();
++        }
++        return;
++      }
++    }
++  }
++  // Removes entry i; true if it was counted (waiters_ dropped: the caller calls WatcherLeftLocked once).
++  bool DropWatcherLocked(size_t i) {
++    const bool counted = watchers_[i].counted;
++    if (i + 1 != watchers_.size()) {
++      watchers_[i] = std::move(watchers_.back());
++    }
++    watchers_.pop_back();
++    if (counted) {
++      --waiters_;
++    }
++    return counted;
++  }
++  // Under mutex_, after a counted watcher left (Event: a release handed out and no longer owed to a counted waiter
++  // becomes the signalled state).
++  virtual void WatcherLeftLocked() {}
++  // Locks mutex_ as Wait() does (desktop Linux: a robust mutex, made consistent if its owner died).
++  void LockForWait() {
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
++    auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
++    if (pthread_mutex_lock(native_mutex) == EOWNERDEAD) {
++      pthread_mutex_consistent(native_mutex);
++    }
++#else
++    mutex_.lock();
++#endif
++  }
+ };
+ 
+ // There really is no native POSIX handle for a single wait/signal construct
+@@ -489,8 +528,9 @@ class PosixCondition<Event> : public PosixConditionBase {
+   // it (frozen wrestlers after every pinfall). Now a Set with more blocked waiters than releases already handed out
+   // hands one release to a waiter (released_); otherwise it signals the event as before. Manual-reset events are
+   // unchanged. (A counted waiter cannot time out past its release: wait_for re-checks the predicate under the lock.
+-  // Not covered (as before this patch, review of 0e69049): WaitMultiple's polling callers and alertable / det_frames
+-  // waits in 1 ms Wait() slices are not counted in waiters_, so two quick Sets can still merge for them.)
++  // Session 115 SDKWAITBLOCK: a thread in a wait-any, multi-object or alertable (PosixConditionBase::WaitBlocking), is
++  // counted too while it is registered, and it checks the objects before it decides a timeout; wait-all waiters are
++  // not counted (a Set does not satisfy them alone). Still not counted: det_frames' 1 ms Wait() slices between slices.)
+   bool Signal() override {
+     auto lock = std::unique_lock<std::mutex>(mutex_);
+     if (!manual_reset_ && waiters_ > released_) {
+@@ -499,6 +539,7 @@ class PosixCondition<Event> : public PosixConditionBase {
+       signal_ = true;
+     }
+     cond_.notify_all();
++    NotifyWatchersLocked();  // (Session 115) the multi-object / alertable waiters
+     return true;
+   }
+ 
+@@ -509,6 +550,15 @@ class PosixCondition<Event> : public PosixConditionBase {
+ 
+  private:
+   inline bool signaled() const override { return signal_ || released_ > 0; }
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): a counted wait-any watcher left (woken by another object, timed out or
++  // alerted). Releases beyond the waiters still counted are owed to nobody: as on Win32 (a Set with no waiter left
++  // signals the event) they become the signalled state, so the count is kept and a Reset can clear it.
++  void WatcherLeftLocked() override {
++    while (released_ > waiters_) {
++      --released_;
++      signal_ = true;
++    }
++  }
+   inline void post_execution() override {
+     if (released_ > 0) {
+       --released_;  // a release handed to a waiter: the event itself stays as it was
+@@ -539,6 +589,7 @@ class PosixCondition<Semaphore> : public PosixConditionBase {
+     }
+     count_ += release_count;
+     cond_.notify_all();
++    NotifyWatchersLocked();  // (Session 115) the multi-object / alertable waiters
+     return true;
+   }
+ 
+@@ -571,6 +622,7 @@ class PosixCondition<Mutant> : public PosixConditionBase {
+       // Free to be acquired by another thread
+       if (count_ == 0) {
+         cond_.notify_all();
++        NotifyWatchersLocked();  // (Session 115) the multi-object / alertable waiters
+       }
+       return true;
+     }
+@@ -604,6 +656,7 @@ class PosixCondition<Timer> : public PosixConditionBase {
+     std::lock_guard<std::mutex> lock(mutex_);
+     signal_ = true;
+     cond_.notify_all();
++    NotifyWatchersLocked();  // (Session 115) the multi-object / alertable waiters
+     return true;
+   }
+ 
+@@ -911,6 +964,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       user_callbacks_.push_back(std::move(callback));
+       has_pending_user_callbacks_.store(true, std::memory_order_release);
+     }
++    // wwe2k14 patch (Session 115 SDKWAITBLOCK): wake the thread if it sits in an alertable wait (its wait block). The
++    // signal below stays as it was (a hint; the handler does nothing).
++    wait_block_->Kick();
+ 
+     // If the callback is queued on the current thread, don't self-signal.
+     // Alertable waits drain this queue in normal thread context.
+@@ -1032,10 +1088,17 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       exit_code_ = exit_code;
+       signaled_ = true;
+       cond_.notify_all();
++      NotifyWatchersLocked();  // (Session 115) the multi-object / alertable waiters
+     }
+     if (is_current_thread) {
+       pthread_exit(reinterpret_cast<void*>(exit_code));
+     } else {
++      // wwe2k14 patch (Session 115 SDKWAITBLOCK review): a thread killed in a wait never leaves the objects its wait
++      // block is registered on. Marked before the kill, each object drops the block at its next signal; the block is
++      // shared, so this thread object may be freed right after (AudioSystem::Shutdown) without a stale kick. No lock is
++      // taken and nothing is waited for here. (Android: the killed wait's own reference is never released, since
++      // pthread_exit in the signal handler does not unwind: one block is leaked per kill.)
++      wait_block_->dead.store(true, std::memory_order_release);
+ #if REX_PLATFORM_ANDROID
+       if (pthread_kill(thread_, GetSystemSignal(SignalType::kThreadTerminate)) != 0) {
+         assert_always();
+@@ -1061,6 +1124,12 @@ class PosixCondition<Thread> : public PosixConditionBase {
+     } while (ret == -1 && errno == EINTR);
+   }
+ 
++  // (Session 115 SDKWAITBLOCK review) whether a user callback is queued, without running it: WaitBlocking leaves its
++  // objects before it dispatches one.
++  bool HasQueuedUserCallbacks() const { return has_pending_user_callbacks_.load(std::memory_order_acquire); }
++  // (Session 115 SDKWAITBLOCK) the wait block of the thread this object is (CurrentWaitBlock, QueueUserCallback).
++  const std::shared_ptr<WaitBlock>& wait_block() const { return wait_block_; }
++
+   void* native_handle() const override { return reinterpret_cast<void*>(thread_); }
+ 
+  private:
+@@ -1096,6 +1165,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+   mutable std::condition_variable state_signal_;
+   std::deque<std::function<void()>> user_callbacks_;
+   std::atomic<bool> has_pending_user_callbacks_{false};
++  // (Session 115 SDKWAITBLOCK) this thread's, see WaitBlock (shared: outlives this object while a killed wait's objects
++  // still hold it)
++  std::shared_ptr<WaitBlock> wait_block_ = std::make_shared<WaitBlock>();
+ #if REX_PLATFORM_ANDROID
+   // Name accessible via name() on Android before API 26 which added
+   // pthread_getname_np.
+@@ -1121,9 +1193,30 @@ bool DispatchCurrentThreadUserCallback() {
+   return current_thread_condition_ && current_thread_condition_->DispatchQueuedUserCallbacks();
+ }
+ 
+-namespace {
++// wwe2k14 patch (Session 115 SDKWAITBLOCK): the calling thread's wait block: its PosixCondition<Thread>'s, so
++// QueueUserCallback can kick it (a thread not made by Thread::Create gets its object here, as
++// DispatchCurrentThreadUserCallback does). A copy: a wait holds its block for as long as it runs.
++std::shared_ptr<WaitBlock> CurrentWaitBlock() {
++  if (!current_thread_condition_) {
++    Thread::GetCurrentThread();
++  }
++  if (current_thread_condition_) {
++    return current_thread_condition_->wait_block();
++  }
++  // a guard only: GetCurrentThread always sets the condition
++  thread_local std::shared_ptr<WaitBlock> fallback = std::make_shared<WaitBlock>();
++  return fallback;
++}
++
++// (Session 115 SDKWAITBLOCK review) whether the calling thread has a user callback queued (not run).
++bool CurrentThreadHasUserCallbacks() {
++  if (!current_thread_condition_) {
++    Thread::GetCurrentThread();
++  }
++  return current_thread_condition_ && current_thread_condition_->HasQueuedUserCallbacks();
++}
+ 
+-constexpr auto kAlertablePollSlice = std::chrono::milliseconds(1);
++namespace {
+ 
+ class ScopedAlertableState {
+  public:
+@@ -1149,27 +1242,137 @@ std::chrono::steady_clock::time_point ComputeAlertableDeadline(std::chrono::mill
+   return std::chrono::steady_clock::now() + timeout;
+ }
+ 
+-bool HasAlertableTimeoutElapsed(std::chrono::steady_clock::time_point deadline) {
+-  return deadline != std::chrono::steady_clock::time_point::max() &&
+-         std::chrono::steady_clock::now() >= deadline;
+-}
+-
+-std::chrono::milliseconds ComputeAlertableWaitTimeout(
+-    std::chrono::steady_clock::time_point deadline) {
+-  if (deadline == std::chrono::steady_clock::time_point::max()) {
+-    return kAlertablePollSlice;
+-  }
+-  // wwe2k14 patch (Session 64, Android): rounded up, so the last fraction of a millisecond is waited for, not spun
+-  // through as 0 ms waits (see WaitMultiple).
+-  auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+-  if (remaining <= std::chrono::milliseconds::zero()) {
+-    return std::chrono::milliseconds::zero();
++// (Session 115) backstop wakes that found their wait satisfied while the block's gen had not moved since the sleep
++// began (read under the objects' locks): a state change reached a registered waiter without a kick, i.e. a signal path
++// is missing NotifyWatchersLocked. Exact: every signal path kicks under the object's lock, so one that did kick has
++// moved gen by the time the waiter holds that lock (a signal landing as the slice ended is not counted).
++std::atomic<uint64_t> g_backstop_hits{0};
++void NoteBackstopHit(size_t object_count) {
++  const uint64_t n = g_backstop_hits.fetch_add(1, std::memory_order_relaxed) + 1;
++  if (n == 1 || n % 1000 == 0) {
++    REXSYS_WARN(
++        "POSIX wait: a {} ms backstop wake found a wait on {} object(s) satisfied ({} so far): a signal path may not "
++        "notify its waiters (S115 SDKWAITBLOCK)",
++        WaitBlock::kBackstop.count(), object_count, n);
+   }
+-  return std::min(remaining, kAlertablePollSlice);
+ }
+ 
+ }  // namespace
+ 
++std::pair<WaitResult, size_t> PosixConditionBase::WaitBlocking(const std::vector<PosixConditionBase*>& handles,
++                                                               bool wait_all, bool alertable,
++                                                               std::chrono::steady_clock::time_point deadline) {
++  constexpr size_t kNone = std::numeric_limits<size_t>::max();
++  const std::shared_ptr<WaitBlock> wb = CurrentWaitBlock();
++  // Each distinct object once, in address order: every multi-object wait locks in the same order, so two of them
++  // cannot deadlock (this replaces the try-lock-all / yield spin).
++  std::vector<PosixConditionBase*> order(handles);
++  std::sort(order.begin(), order.end(), std::less<PosixConditionBase*>());
++  order.erase(std::unique(order.begin(), order.end()), order.end());
++  const bool counted = !wait_all;
++  // (review) Registered from the first sleep until the wait ends, never between laps: a woken watcher checks and takes
++  // its object while still registered and counted. Unregistering for each re-check let every kick (a Set kicks all the
++  // watchers) drop the waiters_ count while releases were handed out; WatcherLeftLocked then turned them into the one
++  // signal_ flag and the next quick Set merged with it (posix_wait_test 11b: 77 of 80 released).
++  bool registered = false;
++  bool backstop_ended = false;
++  uint64_t slept_on = 0;  // gen when the last sleep began
++  const auto lock_all = [&order] {
++    for (auto* h : order) {
++      h->LockForWait();
++    }
++  };
++  const auto unlock_all = [&order] {
++    for (auto* h : order) {
++      h->mutex_.unlock();
++    }
++  };
++  const auto leave_locked = [&] {
++    if (registered) {
++      for (auto* h : order) {
++        h->RemoveWatcherLocked(wb.get());
++      }
++      registered = false;
++    }
++  };
++  while (true) {
++    // Read before the checks: a signal or a user callback after this point either shows in the checks below or
++    // moves gen, so WaitPast returns at once (no lost wake-up).
++    const uint64_t seen = wb->Read();
++    // Session 77 order: user callbacks first, then the objects (a 0 ms wait still tests them). The objects are left
++    // before a callback runs (it may wait itself).
++    if (alertable && CurrentThreadHasUserCallbacks()) {
++      if (registered) {
++        lock_all();
++        leave_locked();
++        unlock_all();
++      }
++      if (DispatchCurrentThreadUserCallback()) {
++        return std::make_pair(WaitResult::kUserCallback, size_t(0));
++      }
++    }
++    lock_all();
++    size_t first_signaled = kNone;
++    if (wait_all) {
++      bool all_signaled = true;
++      for (auto* h : handles) {
++        if (!h->signaled()) {
++          all_signaled = false;
++          break;
++        }
++      }
++      if (all_signaled) {
++        first_signaled = 0;
++      }
++    } else {
++      for (size_t i = 0; i < handles.size(); ++i) {
++        if (handles[i]->signaled()) {
++          first_signaled = i;
++          break;
++        }
++      }
++    }
++    if (first_signaled != kNone) {
++      const bool missed = backstop_ended && wb->Read() == slept_on;  // under the objects' locks: see NoteBackstopHit
++      if (wait_all) {
++        for (auto* h : handles) {
++          h->post_execution();
++        }
++      } else {
++        handles[first_signaled]->post_execution();
++      }
++      leave_locked();  // after the take: an Event's release handed to this watcher is taken, not converted
++      unlock_all();
++      if (missed) {
++        NoteBackstopHit(handles.size());
++      }
++      return std::make_pair(WaitResult::kSuccess, first_signaled);
++    }
++    const auto now = std::chrono::steady_clock::now();
++    if (now >= deadline) {
++      leave_locked();
++      unlock_all();
++      // Session 77 (review): a user callback queued during the wait runs (Windows: WAIT_IO_COMPLETION), not a timeout.
++      if (alertable && DispatchCurrentThreadUserCallback()) {
++        return std::make_pair(WaitResult::kUserCallback, size_t(0));
++      }
++      return std::make_pair(WaitResult::kTimeout, size_t(0));
++    }
++    // Registered under every object's lock, after the check: a signal from here on finds the block and kicks it.
++    if (!registered) {
++      for (auto* h : order) {
++        h->AddWatcherLocked(wb, counted);
++      }
++      registered = true;
++    }
++    unlock_all();
++    const auto until = (deadline - now > WaitBlock::kBackstop) ? now + WaitBlock::kBackstop : deadline;
++    slept_on = seen;
++    const bool kicked = wb->WaitPast(seen, until);
++    backstop_ended = !kicked && until != deadline;
++  }
++}
++
+ // This wraps a condition object as our handle because posix has no single
+ // native handle for higher level concurrency constructs such as semaphores
+ template <typename T>
+@@ -1218,27 +1421,11 @@ WaitResult Wait(WaitHandle* wait_handle, bool is_alertable, std::chrono::millise
+   }
+ 
+   ScopedAlertableState alertable_state_guard(true);
+-  auto deadline = ComputeAlertableDeadline(timeout);
+-
+-  // wwe2k14 patch (Session 77): the handle is tried before the timeout check. With a 0 ms timeout the deadline is
+-  // "now", so the old order (elapsed? then wait) returned kTimeout without ever testing a signalled handle, and
+-  // det_serial's first non-blocking probe of every alertable wait failed on Android.
+-  while (true) {
+-    if (DispatchCurrentThreadUserCallback()) {
+-      return WaitResult::kUserCallback;
+-    }
+-    auto result = posix_wait_handle->condition().Wait(ComputeAlertableWaitTimeout(deadline));
+-    if (result != WaitResult::kTimeout) {
+-      return result;
+-    }
+-    if (HasAlertableTimeoutElapsed(deadline)) {
+-      // Session 77 (review): an APC queued during the last slice runs (Windows: WAIT_IO_COMPLETION), not a timeout.
+-      if (DispatchCurrentThreadUserCallback()) {
+-        return WaitResult::kUserCallback;
+-      }
+-      return WaitResult::kTimeout;
+-    }
+-  }
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): one blocking wait on the thread's wait block (the object's signal or a
++  // queued user callback kicks it), not 1 ms slices. Session 77's order is kept inside WaitBlocking: user callbacks
++  // first, then the object (a 0 ms wait still tests it), and a callback queued by the deadline wins over the timeout.
++  const std::vector<PosixConditionBase*> one{&posix_wait_handle->condition()};
++  return PosixConditionBase::WaitBlocking(one, false, true, ComputeAlertableDeadline(timeout)).first;
+ }
+ 
+ WaitResult SignalAndWait(WaitHandle* wait_handle_to_signal, WaitHandle* wait_handle_to_wait_on,
+@@ -1258,24 +1445,10 @@ WaitResult SignalAndWait(WaitHandle* wait_handle_to_signal, WaitHandle* wait_han
+   }
+ 
+   ScopedAlertableState alertable_state_guard(true);
+-  auto deadline = ComputeAlertableDeadline(timeout);
+-  // wwe2k14 patch (Session 77): try the handle before the timeout check (see Wait).
+-  while (true) {
+-    if (DispatchCurrentThreadUserCallback()) {
+-      return WaitResult::kUserCallback;
+-    }
+-    result = posix_wait_handle_to_wait_on->condition().Wait(ComputeAlertableWaitTimeout(deadline));
+-    if (result != WaitResult::kTimeout) {
+-      return result;
+-    }
+-    if (HasAlertableTimeoutElapsed(deadline)) {
+-      // Session 77 (review): an APC queued during the last slice runs (Windows: WAIT_IO_COMPLETION), not a timeout.
+-      if (DispatchCurrentThreadUserCallback()) {
+-        return WaitResult::kUserCallback;
+-      }
+-      return WaitResult::kTimeout;
+-    }
+-  }
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): as Wait: one blocking wait, not 1 ms slices.
++  const std::vector<PosixConditionBase*> one{&posix_wait_handle_to_wait_on->condition()};
++  result = PosixConditionBase::WaitBlocking(one, false, true, ComputeAlertableDeadline(timeout)).first;
++  return result;
+ }
+ 
+ std::pair<WaitResult, size_t> WaitMultiple(WaitHandle* wait_handles[], size_t wait_handle_count,
+@@ -1295,24 +1468,9 @@ std::pair<WaitResult, size_t> WaitMultiple(WaitHandle* wait_handles[], size_t wa
+   }
+ 
+   ScopedAlertableState alertable_state_guard(true);
+-  auto deadline = ComputeAlertableDeadline(timeout);
+-  // wwe2k14 patch (Session 77): try the handles before the timeout check (see Wait).
+-  while (true) {
+-    if (DispatchCurrentThreadUserCallback()) {
+-      return std::make_pair(WaitResult::kUserCallback, 0);
+-    }
+-    auto result = PosixConditionBase::WaitMultiple(std::vector<PosixConditionBase*>(conditions),
+-                                                   wait_all, ComputeAlertableWaitTimeout(deadline));
+-    if (result.first != WaitResult::kTimeout) {
+-      return result;
+-    }
+-    if (HasAlertableTimeoutElapsed(deadline)) {
+-      if (DispatchCurrentThreadUserCallback()) {  // Session 77 (review): see Wait
+-        return std::make_pair(WaitResult::kUserCallback, 0);
+-      }
+-      return std::make_pair(WaitResult::kTimeout, 0);
+-    }
+-  }
++  // wwe2k14 patch (Session 115 SDKWAITBLOCK): as Wait: one blocking wait over all the objects, not 1 ms slices (each
++  // slice also copied the handle vector).
++  return PosixConditionBase::WaitBlocking(conditions, wait_all, true, ComputeAlertableDeadline(timeout));
+ }
+ 
+ int PeekSignaled(WaitHandle* wait_handle, std::thread::id waiter) {
+@@ -1527,6 +1685,7 @@ void* PosixCondition<Thread>::ThreadStartRoutine(void* parameter) {
+     thread->handle_.exit_code_ = 0;
+     thread->handle_.signaled_ = true;
+     thread->handle_.cond_.notify_all();
++    thread->handle_.NotifyWatchersLocked();  // (Session 115) the multi-object / alertable waiters
+   }
+ 
+   current_thread_ = nullptr;

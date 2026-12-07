@@ -73,10 +73,6 @@
 #include "d3d_hiz.h"  // the HiZ helper 0x82CBD098 (Clear and Resolve call it with r4 = 0x100)
 #include "d3d_resolve_mip.h"  // the mip / face addressing of a resolve destination (0x82CA78F8 and helpers)
 #include "d3d_layer.h"  // F1: wwe2k14::d3d_layer::{Ld32, St32, Ld64, WriteRing, g_stats}
-#include "keep_stream.h"  // S103 P9: WWE2K14_KEEP_STREAM
-#if WWE2K14_STREAM()  // S103 P9 (A15)
-#include "renderer_adapter/reader.h"  // Session 100: the adapter reader (the one guarded call in each hook below)
-#endif
 
 REXCVAR_DECLARE(bool, wwe2k14_d3d_copy);
 REXCVAR_DECLARE(int32_t, wwe2k14_d3d_copy_verify);
@@ -604,32 +600,4 @@ inline bool GprSplit(PPCContext& ctx, uint8_t* base) {
 
 #include "owner_null_copy.h"  // Session 100 (strip-360 B3): owner mode's clears / resolves = their device bookkeeping only
 
-// SKIP-ORIGINAL: owner mode answers a clear with its device bookkeeping only (owner_null_copy::Clear), and d3d_copy::Clear takes the ones it handles; the original runs for the rest
-REX_HOOK_RAW(sub_82CB52B8) {
-#if WWE2K14_STREAM()  // S103 P9 (A15)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnClear(ctx, base);
-#endif
-  if (wwe2k14::owner_null_copy::Clear(ctx, base)) return;
-  if (!wwe2k14::d3d_copy::Clear(ctx, base)) __imp__sub_82CB52B8(ctx, base);
-}
-// SKIP-ORIGINAL: owner mode answers a resolve with its device bookkeeping only (owner_null_copy::Resolve), and d3d_copy::Resolve takes the ones it handles; the original runs for the rest
-REX_HOOK_RAW(sub_82CAFB88) {
-#if WWE2K14_STREAM()  // S103 P9 (A15)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnResolve(ctx, base);
-#endif
-  if (wwe2k14::owner_null_copy::Resolve(ctx, base)) return;
-  if (!wwe2k14::d3d_copy::Resolve(ctx, base)) __imp__sub_82CAFB88(ctx, base);
-}
-// SKIP-ORIGINAL: d3d_copy::GprSplit replaces the GPR split when it handles the call (its dirty-bit tail runs on the real ring); the original runs when it declines
-REX_HOOK_RAW(sub_82CB0F58) {
-  if (!wwe2k14::d3d_copy::GprSplit(ctx, base)) __imp__sub_82CB0F58(ctx, base);
-}
-// BeginTiling / EndTiling: counted pass-through (not called with force_no_msaa).
-REX_HOOK_RAW(sub_82CB78E0) {
-  if (REXCVAR_GET(wwe2k14_d3d_layer)) wwe2k14::d3d_copy::Fallback(wwe2k14::d3d_copy::kTilingCall, "BeginTiling 0x82CB78E0");
-  __imp__sub_82CB78E0(ctx, base);
-}
-REX_HOOK_RAW(sub_82CB7C50) {
-  if (REXCVAR_GET(wwe2k14_d3d_layer)) wwe2k14::d3d_copy::Fallback(wwe2k14::d3d_copy::kTilingCall, "EndTiling 0x82CB7C50");
-  __imp__sub_82CB7C50(ctx, base);
-}
+// hooks: d3d_layer_copy.hooks.cpp

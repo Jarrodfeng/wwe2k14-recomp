@@ -17,7 +17,7 @@ namespace wwe2k14::light_index_hook {
 inline bool Rd(uint32_t a, uint32_t& v) { return wwe2k14::wrestlers::ReadWord(a, v); }
 
 inline void OnInstallHook(const PPCContext& ctx) {
-  if (!rdr_scene::live::lightidx::RegisteredFlag().load(std::memory_order_relaxed) || scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
+  if (!rdr_scene::live::lightidx::RegisteredFlag().load(std::memory_order_relaxed)) return;
   uint32_t slot = 0;
   bool nb = false;
   if (!rdr_scene::live::lightidx::SlotOf(&Rd, ctx.r13.u32, slot, &nb)) return;
@@ -27,7 +27,7 @@ inline void OnInstallHook(const PPCContext& ctx) {
 
 // The hook on sub_82BCC018 (trace_census_hook.h): r4 = the SOURCE block the copy takes (obj + 48 on the sub_8261FE90 path, item + 64 on the flash / crowd-group paths), r13 = the thread register.
 inline void OnInstallObjectHook(const PPCContext& ctx) {
-  if (!rdr_scene::live::lightidx::RegisteredFlag().load(std::memory_order_relaxed) || scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
+  if (!rdr_scene::live::lightidx::RegisteredFlag().load(std::memory_order_relaxed)) return;
   uint32_t slot = 0;
   bool nb = false;
   if (!rdr_scene::live::lightidx::SlotOf(&Rd, ctx.r13.u32, slot, &nb)) return;
@@ -36,7 +36,7 @@ inline void OnInstallObjectHook(const PPCContext& ctx) {
 }
 
 inline void OnModelHook(uint32_t model, uint32_t r13, uint64_t frame) {
-  if (!rdr_scene::live::lightidx::RegisteredFlag().load(std::memory_order_relaxed) || scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
+  if (!rdr_scene::live::lightidx::RegisteredFlag().load(std::memory_order_relaxed)) return;
   uint32_t slot = 0;
   bool nb = false;
   if (!rdr_scene::live::lightidx::SlotOf(&Rd, r13, slot, &nb)) return;

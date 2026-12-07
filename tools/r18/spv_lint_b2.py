@@ -62,15 +62,11 @@ def main():
     if not a.base:
         a.base = open(os.path.join(HERE, 'BASE')).read().strip()
     spv_lint.OWN = OwnRe()
-    now, base = {}, {}
-    for path in sorted(glob.glob(os.path.join(a.root, 'src', 'renderer', 'shaders', 'spv', 'fx_*.h')) + glob.glob(os.path.join(a.root, 'src', 'renderer', 'shaders', 'spv', 'fx_*_data.inc'))):  # S105 SPV: the words are in fx_<effect>_data.inc now (the .h only declares)
-        rel = 'src/renderer/shaders/spv/' + os.path.basename(path)
-        if os.path.basename(path) == 'fx_registry.h':
-            continue
-        now.update(spv_lint.arrays(open(path, encoding='utf-8', errors='replace').read()))
-        g = subprocess.run(['git', '-C', a.root, 'show', '%s:%s' % (a.base, rel)], capture_output=True, text=True, encoding='utf-8', errors='replace')
-        if g.returncode == 0:
-            base.update(spv_lint.arrays(g.stdout))
+    now = spv_lint.spv_files.fx_text(a.root)   # S115 SHADERSOUT: fx_<effect>\<symbol>.spv now; the base's text form (tools\shaders\spv_files.py reads both)
+    try:
+        base = spv_lint.spv_files.fx_text(a.root, a.base)
+    except RuntimeError:
+        base = {}
     if not base:
         spv_lint.say(False, 'cannot read the base shaders from %s' % a.base)
         return 1

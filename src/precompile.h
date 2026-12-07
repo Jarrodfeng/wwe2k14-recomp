@@ -39,7 +39,7 @@
 
 #include "input_script.h"      // g_request_quit
 #include "renderer_host/store_progress.h"   // S105 B3: the stream-free store's counts and the owner-mode done rule (no renderer includes)
-#include "kernel_overrides.h"  // g_vdswap_hook
+#include "vdswap_hook.h"  // g_vdswap_hook (S115 S3h: not kernel_overrides.h)
 
 REXCVAR_DECLARE(std::string, wwe2k14_precompile);
 REXCVAR_DECLARE(bool, wwe2k14_precompile_optimise);

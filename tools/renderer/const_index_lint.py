@@ -2,11 +2,11 @@ r"""S102 V1: every dynamic index into a declared-size array of a uniform block i
 and whether the index is PROVED to stay inside the array.
 
   py -I tools\renderer\const_index_lint.py [--root DIR] [--list] [--plant]
-Scans src\renderer\shaders and src\scene (.glsl .vert .frag .comp). A site is `<instance>.<member>[expr]` (and the bare `CH_BONES[expr]`) where member is an array declared with a
+Scans src\renderer\shaders (.glsl .vert .frag .comp). A site is `<instance>.<member>[expr]` (and the bare `CH_BONES[expr]`) where member is an array declared with a
 size in the same file (`vec4 WorldMatrixArray[63];`; runtime-sized buffer arrays `[]` are bound by the buffer, not here) and expr is not an integer literal.
 The index expression is range-checked: sums of one term and literals, where the term is
   a literal, a `clamp(x, lo, hi)` / `min(x, hi)` / `x & mask`, `X.length() - k` (X the array), a call of ch_bone (whose own definition must be the in-range form), XeBone / XeBone8
-  (the S95 clamp of src\scene\xenos_vs_skin.glsl, -76..177 / -8..247), a loop counter with a literal bound, or a variable whose definition (`int v = ...`, ternaries as a union) is one of those.
+  (the S95 clamp, -76..177 / -8..247), a loop counter with a literal bound, or a variable whose definition (`int v = ...`, ternaries as a union) is one of those.
 The proved range must satisfy 0 <= index <= length - 1 for the DECLARED length (a symbolic `.length()` bound counts as the length). A mask or clamp limit past the declared
 length FAILS (a 63-entry array indexed `& 255` is an offender). Parameters of ch_bone_point / ch_bone_turn are proved at every call site instead.
 A site no rule proves must have a REVIEWED entry: (file, a regex that matches the WHOLE line, the reason): the line text is the key, so changing the line drops the review.
@@ -17,7 +17,7 @@ import re
 import sys
 
 EXT = ('.glsl', '.vert', '.frag', '.comp')
-DIRS = (('src', 'renderer', 'shaders'), ('src', 'scene'))
+DIRS = (('src', 'renderer', 'shaders'),)   # (S115 DEADSWAP: src\scene, the SDK swap's shaders, was deleted)
 PARAM_FUNCS = ('ch_bone_point', 'ch_bone_turn')
 BONE_CLAMPS = {'XeBone': (-76, 177), 'XeBone8': (-8, 247)}
 
@@ -49,8 +49,6 @@ REVIEWED = [
     ('rdr_light_cubes.comp', r'fc\.PreLightK\[\d+\] = lc\.K\[base \+ \d+u\];', 'base = (workgroup z / 6) * 18 with the dispatch of 5 cubes: K[90] holds five 18-vec4 blocks; in range by the dispatch size (the planner dispatches 5 * 6 layers)'),
     ('yBlur.frag', r'vec4 s = texture\(textures\[0\], uv \+ fc\.SampleOffsets\[i\]\.xy\);', 'the hole-fill loop is i < 12; its block declares SampleOffsets[12]'),
     ('yBlur.frag', r'for \(int i = 0; i < TAP_COUNT; \+\+i\) sum \+= texture\(textures\[0\], uv \+ fc\.SampleOffsets\[i\]\.xy\) \* fc\.SampleWeights\[i\];', 'the block declares SampleOffsets / SampleWeights[TAP_COUNT] with the same macro the loop uses'),
-    ('xenos_vs.glsl', r'uvec4 pair = xe_fetch\.fetch_constants\[fetch_constant >> 1\];', 'fetch_constant is a 5-bit fetch slot (0..31) of the 32-pair block'),
-    ('xenos_vs_skin.glsl', r'bool XeBool\(int b\) \{ return \(xe_bool\.bool_constants\[b >> 7\]\[\(b >> 5\) & 3\] & \(1u << uint\(b & 31\)\)\) != 0u; \}', 'XeBool is called with the microcode bool index, 0..255, of the 2-uvec4 block'),
     ('fx_common.glsl', r'return \(bools\[n >> 7\]\[\(n >> 5\) & 3\] & \(1u << \(n & 31\)\)\) != 0u;', 'fx_bool(bools, n) is called with literal bit numbers below 256 only'),
 ]
 

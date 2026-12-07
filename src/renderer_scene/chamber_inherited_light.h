@@ -75,7 +75,8 @@ inline const LightState* StateOf(const std::vector<LightRef>& refs, const std::v
   return nullptr;
 }
 
-// A light set holding a state's lights: the fields rf_wrestlers.cpp ApplyWrestlers copies for a character lit by its state (directions, colours + lobe weights, the key, sky, ground; no falloff; the key world space).
+// A light set holding a state's lights: the fields rf_wrestlers.cpp ApplyWrestlers copies for a character lit by its state (directions, colours + lobe weights, the key, sky, ground, the cube
+// falloffs at kLsFall; the key world space). S115 V3WLIGHT review: the install copies the whole block, falloffs included (sub_82BCC018); a prop draw builds no cube today, so nothing reads them here yet.
 inline assets::LightSet SetOfState(const LightState& s) {
   assets::LightSet n;
   n.id = -1;
@@ -85,7 +86,7 @@ inline assets::LightSet SetOfState(const LightState& s) {
     std::memcpy(n.dir[k], l + kLsDir + 4 * k, 12);
     std::memcpy(n.col[k], l + kLsCol + 4 * k, 12);
     n.wt[k] = l[kLsCol + 4 * k + 3];
-    n.fall[k] = 0.f;
+    n.fall[k] = l[kLsFall + k];
   }
   std::memcpy(n.hl_dir, l + kLsDir + 16, 12);
   std::memcpy(n.hl_col, l + kLsCol + 16, 12);

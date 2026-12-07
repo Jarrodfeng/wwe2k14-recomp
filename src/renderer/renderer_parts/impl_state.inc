@@ -21,6 +21,16 @@ struct Renderer::Impl {
   std::vector<float> gpu_samples; // ms, this log window
   uint64_t gpu_bad = 0, gpu_not_ready = 0, gpu_bad_total = 0, gpu_not_ready_total = 0;  // window / whole run
   void CollectGpuTime(FrameSlot& slot);
+  // S115 RIGTOOLS (rig_dump.inc; offline rigs only): the who box and the step dump
+  void RigWhoBegin(FrameSlot& slot);
+  void RigWhoRect(const PassPlan& pass, VkRect2D& rect, bool& mapped) const;
+  void RigWhoScissor(VkCommandBuffer cmd, const DynamicState& dyn, float factor_x, float factor_y, const VkRect2D& box, bool tiny) const;
+  void RigWhoBeginDraw(VkCommandBuffer cmd, const Frame& frame, const DrawOp& draw, FrameSlot& slot, uint32_t pass_index, uint32_t op_index, uint32_t draw_index, ImageId target,
+                       uint32_t pass_w, uint32_t pass_h, const VkRect2D& box, bool mapped);
+  rigdump::WhoResult RigWhoRows();
+  void RigDumpSteps(const Frame& frame, RenderMode mode, uint32_t slot_index);
+  std::vector<uint8_t> rig_ran;   // per step of this render: 1 = the step loop recorded it (only while the step dump is on)
+  int rig_who_slot = -1;          // the slot of the last render that ran the who queries
   void LogGpuWindow(const char* why);
   // S102 S0-3: per-role sums, a window (the 600-frame line) and the whole run.
   struct RoleSums {
@@ -261,6 +271,7 @@ struct Renderer::Impl {
   // Settings parity S11: the app's overlay.
   uint16_t overlay_program = 0, overlay_layout = 0;
   std::unordered_map<uint32_t, ImageId> overlay_textures;
+  std::unordered_set<uint32_t> overlay_borrowed;   // S115 V1WINDOW: ids whose image is borrowed (SetOverlayImage): never destroyed through the map
   std::shared_ptr<const OverlayList> overlay;
   void RecordOverlay(VkCommandBuffer cmd, FrameSlot& slot, VkDeviceSize ring_base, uint32_t present_class);
   // Settings parity S10b: DLSS.

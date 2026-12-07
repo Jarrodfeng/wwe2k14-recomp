@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include "dev_build.h"  // S115 RELEASEFOLLOW: wwe2k14::VersionString (src/dev_build.cpp holds the version: this header no longer reads WWE2K14_VERSION)
+
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
@@ -181,11 +183,7 @@ inline void PostSetup(const std::filesystem::path& game_data_root) {
                 "it on the command line (identity profile=late)");
   if (rex::cvar::GetFlagByName("wwe2k14_det_hash_v2") != "true") return;  // (defined in frame_hash.h, after this)
   std::string id = "version=";
-#ifdef WWE2K14_VERSION
-  id += WWE2K14_VERSION;
-#else
-  id += "-";
-#endif
+  id += ::wwe2k14::VersionString();
   std::error_code ec;
   id += std::string(" game=") + (std::filesystem::is_regular_file(game_data_root, ec) ? "image" : "folder");
   id += " xex=" + XexDigest();

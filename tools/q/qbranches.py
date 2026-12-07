@@ -621,6 +621,9 @@ def main(argv):
     miss = [f for f in fns if f not in got]
     if miss:
         got.update(build_functions(miss, min(a.jobs, 6)))
+    import qblind
+    if qblind.on():      # S115 QBLIND: the store and qdrops.Join carry the db name; a blind call prints none
+        got = {f: dict(d, name=qblind.withheld('db name')) for f, d in got.items()}
     if a.json:
         print(json.dumps({f: got[f] for f in fns if f in got}, indent=1))
         return 0

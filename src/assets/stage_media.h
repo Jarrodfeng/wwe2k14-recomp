@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "asset_model.h"
+#include "car_sel.h"      // S115 TEVIEW: a created arena's screen keys (StageKeys)
 #include "mods_lookup.h"  // Session 98: the player's own tron mods win while USE MY MODS is on
 // (needs stb_image.h included before, once per program, as pac.h does: stbi_load_from_memory)
 
@@ -68,18 +69,32 @@ namespace fs = std::filesystem;
 // (video quad: a live camera feed, drawn dark), 805, 806, 808. Settings::keys overrides it (A/B).
 // S103 SCF [C, docs\research\s103\SCM.md]: these fixed sets are the VIEWER's / offline rule. In a live match the game decides per screen: every stage slot and every screen key has a show bit (bit 0x80 of byte +9 of its
 // 12-byte stage record) and each match turns screen / art PAIRS on or off (801 / 802 <-> slot 301, 808 / 809 <-> 302, 805 <-> 303, 806 / 807 <-> 304; 800 always shown). The live applier follows the bits (stage_show.h).
-inline std::vector<uint32_t> StageKeys() {
+// S115 TEVIEW (main session's call: follow the game's code): a created arena (200..249) takes the keys the game's own pickers set with
+// the CREATED table (CStage::SetupTitan sub_824EC3C0 builds its screens from that table, the pickers choose by sub_822A7240(G+64):
+// stage_channels_core.h, video_tron.md A5), with the player's part switches applied (car::ScreenSwitchedOn = sub_824EA540):
+//   entrance look (a tron, set bytes on): the entrance pick sub_8234B180 -> big screen 808 (sub_824EA8B8), panels 804 (sub_824EABC0) and
+//                 812 / 814 (sub_824EAA90), wall 806 (sub_824EA980)  [q movie pick --arena 200 --movie 100]; the shipped set below is
+//                 the same pick on a shipped arena (q movie pick --arena 5 --movie 100: 802 / 804 / 805 / 807 / 809);
+//   match look:   sub_82337190 -> 800 shown + the pickers with set 0: 807 / 811 / 813 / 801 (video_tron.md A5, QMOVIE).
+// `arena_id` / `parts_off`: the arena being loaded and its car::Sel::parts_off (-1 / 0 = a shipped arena: unchanged).
+inline std::vector<uint32_t> StageKeys(int arena_id = -1, uint32_t parts_off = 0) {
   std::vector<uint32_t> k;
   const std::string& s = Cfg().keys;
   for (size_t p = 0; p < s.size();) {
     const long v = std::strtol(s.c_str() + p, nullptr, 10);
-    if (v >= 800 && v <= 809) k.push_back(uint32_t(v));
+    if (v >= 800 && v <= 814) k.push_back(uint32_t(v));  // S115 TECAM2: 800..814 (a created arena's 811..814 walls: video_tron.md A5)
     const size_t c = s.find(',', p);
     if (c == std::string::npos) break;
     p = c + 1;
   }
   // Defaults (S97 A/B vs the game's entrance draw list, swap 6728: the SS set matches the picture; 22453 = the PPV set + the video quad 800):
   if (k.empty() && Cfg().all_keys) k = {800, 801, 802, 803, 804, 805, 806, 807, 808, 809};
+  if (k.empty() && car::IsCustomId(arena_id)) {
+    const std::vector<uint32_t> pick = Cfg().wrestler >= 0 ? std::vector<uint32_t>{804, 806, 808, 812, 814} : std::vector<uint32_t>{800, 801, 807, 811, 813};
+    for (uint32_t key : pick)
+      if (car::ScreenSwitchedOn(parts_off, int(key))) k.push_back(key);
+    return k;  // (empty when the player switched every one off: no screen, as in the game)
+  }
   if (k.empty()) k = Cfg().wrestler >= 0 ? std::vector<uint32_t>{802, 804, 805, 807, 809} : std::vector<uint32_t>{801, 800, 805, 806, 808};
   return k;
 }
@@ -287,10 +302,6 @@ inline std::string Apply(Model& m, int arena) {
     }
     return -2;
   };
-  if (std::getenv("WWE_STAGE_MEDIA_LOG"))  // debug: which mesh part asks for which sampler name
-    for (const Mesh& me : m.meshes)
-      if (me.material >= 0 && m.materials[size_t(me.material)].diffuse < 0 && !m.materials[size_t(me.material)].diffuse_name.empty())
-        std::fprintf(stderr, "stage_media: %s (%zu verts) wants '%s'\n", me.part.c_str(), me.vertices.size(), m.materials[size_t(me.material)].diffuse_name.c_str());
   // (Session 97, Jarrod: the movie frames are laid out for the stage's own UVs: every surface takes the WHOLE frame by its
   // stored UVs; no crops or composed atlases.)
   int applied = 0;

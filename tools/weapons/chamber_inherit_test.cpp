@@ -5,7 +5,7 @@
 //   ch.inherit_of  a chamber (PACH 6) stage row of the category-3 node -> LastCharacter, of CDTB / CDTA (own-node class) -> LateNodes, other PACHs / non-stage rows -> None
 //   ch.last        the last character listed in 33 then 43 (41 skipped, body rows skipped); a CWeapon node listed after it -> none                 <- first_char
 //   ch.state       the state joins by (skeleton, stamp); another stamp, no stamp or an unusable state -> none
-//   ch.set         LastCharacterSet gives the LAST character's lights (directions, colours, weights, key, sky, ground; no falloff)                <- props_set, first_char
+//   ch.set         LastCharacterSet gives the LAST character's lights (directions, colours, weights, key, sky, ground, the cube falloffs)       <- props_set, first_char
 //   ch.not_char    a list row that is no character (no light ref at the stamp: the ELBW pad's category-33 node, sub_825D9D78 +0x30, which installs nothing) listed
 //                  after the last character is skipped: that character's lights                                                                     <- props_set, first_char, any_row
 #include <cmath>
@@ -29,7 +29,7 @@ static void Check(bool ok, const char* name, const char* why) {
   if (!ok) g_fail = 1;
 }
 
-// A usable state: light k colour (v + k, v + k, v + k, 0.5), direction (0, 1, 0); the key (light 4) (0.6, 0, 0.8) colour v; sky v / 10, ground v / 20.
+// A usable state: light k colour (v + k, v + k, v + k, 0.5), direction (0, 1, 0), cube falloff k / 4; the key (light 4) (0.6, 0, 0.8) colour v; sky v / 10, ground v / 20.
 static LightState MakeState(float v) {
   LightState s;
   std::memset(&s, 0, sizeof s);
@@ -37,6 +37,7 @@ static LightState MakeState(float v) {
     s.light[rdr_scene::kLsDir + 4 * k + 1] = 1.f;
     for (int c = 0; c < 3; ++c) s.light[rdr_scene::kLsCol + 4 * k + c] = v + float(k);
     s.light[rdr_scene::kLsCol + 4 * k + 3] = 0.5f;
+    s.light[rdr_scene::kLsFall + k] = 0.25f * float(k);   // S115 V3WLIGHT review: R+320 + 4k, the falloff the game's block carries (sub_82C1FBE0 reads it)
   }
   s.light[rdr_scene::kLsDir + 16] = 0.6f, s.light[rdr_scene::kLsDir + 18] = 0.8f;
   for (int c = 0; c < 3; ++c) s.light[rdr_scene::kLsCol + 16 + c] = v, s.light[rdr_scene::kLsBlockA + c] = v / 10.f, s.light[rdr_scene::kLsBlockB + c] = v / 20.f;
@@ -79,7 +80,7 @@ int main(int argc, char** argv) {
   const bool got = C::LastCharacterSet(rows2, refs, states, true, 100, out);   // D -> states[2] (v = 3)
   bool set = got && out.id == -1 && out.edit_id == -1 && !out.hl_view && !out.has_pcol;
   for (int k = 0; k < 4 && set; ++k)
-    set = out.col[k][0] == 3.f + float(k) && out.col[k][2] == 3.f + float(k) && out.wt[k] == 0.5f && out.dir[k][1] == 1.f && out.fall[k] == 0.f;
+    set = out.col[k][0] == 3.f + float(k) && out.col[k][2] == 3.f + float(k) && out.wt[k] == 0.5f && out.dir[k][1] == 1.f && out.fall[k] == 0.25f * float(k);
   set = set && out.hl_dir[0] == 0.6f && out.hl_dir[2] == 0.8f && out.hl_col[1] == 3.f && std::fabs(out.sky[0] - 0.3f) < 1e-6f && std::fabs(out.ground[2] - 0.15f) < 1e-6f;
   assets::LightSet none;
   set = set && !C::LastCharacterSet(rows3, refs, states, true, 100, none) && !C::LastCharacterSet(rows2, refs, states, false, 0, none);

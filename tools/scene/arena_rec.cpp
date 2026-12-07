@@ -371,8 +371,12 @@ int main(int argc, char** argv) {
   }
   // S101 lane27 (one space rule, SCENE_RECORD): a Live record carries the GAME's camera. The viewer camera copied from REF is converted to game space
   // (S on the world side: row 1 of view / viewproj negated, eye y negated) so a reader's single Live -> viewer conversion gives the viewer camera back.
-  for (int k = 4; k < 8; ++k) t.camera.view.m[k] = -t.camera.view.m[k];
-  t.camera.eye[1] = -t.camera.eye[1];
+  // S115 V2ROWS: only a camera in the viewer's space is converted: a REF that is a Live record (the Arena Viewer's own record since V2ROWS: scene_writer.cpp
+  // SceneWriter::Fill writes the game's space) already carries the game's camera; converting it again draws the view upside down.
+  if (ref.header.source == uint8_t(Source::Viewer) || screen_cam) {
+    for (int k = 4; k < 8; ++k) t.camera.view.m[k] = -t.camera.view.m[k];
+    t.camera.eye[1] = -t.camera.eye[1];
+  }
   t.has_camera = cam != "none" || screen_cam;
   live::Counters c;
   live::FrameInfo fi;

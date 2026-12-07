@@ -25,8 +25,9 @@
     songs_read_ = false, song_stamp_.clear(), music_of_.clear();  // MUSIC
     logo_read_ = false;                                           // the logo save
     dlc_read_ = false;                                            // the DLC folder
-    ship_read_ = false, streamline_in_.clear();                   // the files beside the exe, the Streamline folder
+    ship_read_ = false;                                           // the files beside the exe
     adv_key_.clear();                                             // ADVANCED's command line
+    saves_read_ = false;                                          // S115 SLOTPC: the SAVES page's slots (and the name beside PLAY)
   }
 
   bool custom_read_ = false, songs_read_ = false, stars_read_ = false, stars_fit_read_ = false, logo_read_ = false, dlc_read_ = false;
@@ -83,17 +84,10 @@
     }
     return it->second;
   }
-  // GRAPHICS: a Streamline folder has sl.interposer.dll (HasStreamline), asked once per folder text until ReadAgain.
-  std::map<std::string, bool> streamline_in_;
-  bool StreamlineIn(const std::string& dir) {
-    auto it = streamline_in_.find(dir);
-    if (it == streamline_in_.end()) it = streamline_in_.emplace(dir, HasStreamline(dir)).first;
-    return it->second;
-  }
-  // The files that come with a build beside the exe: the performance test's route, the determinism check's files, the benchmark's, the FSR
-  // runtime. Looked at once until ReadAgain (they were stat'ed every frame on PLAY, GRAPHICS and in the popups).
+  // The files that come with a build beside the exe: the performance test's route, the determinism check's files, the benchmark's.
+  // Looked at once until ReadAgain (they were stat'ed every frame on PLAY and in the popups).
   struct ShipFiles {
-    bool perf = false, check = false, bench = false, fsr = false;
+    bool perf = false, check = false, bench = false;
   };
   ShipFiles ship_;
   bool ship_read_ = false;
@@ -105,7 +99,6 @@
     ship_.perf = fs::exists(dir / kPerfRoute, ec);
     ship_.check = fs::exists(dir / kCheckDir / "xdet_check.rec", ec) && fs::exists(dir / kCheckDir / "check_route.txt", ec);
     ship_.bench = launcher::bench::MissingFiles(dir).empty();
-    ship_.fsr = wwe2k14::gfxs::HasFsrRuntime();
     return ship_;
   }
   // PLAY > ADVANCED's command line: made again when a setting changed (the settings as JSON, in memory) or after ReadAgain; BuildCommand

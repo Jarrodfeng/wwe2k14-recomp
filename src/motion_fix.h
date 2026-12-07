@@ -42,7 +42,8 @@
 #include <fmt/format.h>
 
 #include "decode_probe.h"  // GuestPtr
-#include "frame_stats.h"   // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "pacing_hooks.h"  // wwe2k14_entrance_60fps
 #include "step_rate.h"     // g_entrances, g_game_word, g_applied_hz
 #include "camera_cut_ahead.h"  // SampleAhead: the camera cut hold's read of the evens (S112 CUTSTUTTER3), first in both sampler hooks
@@ -219,21 +220,4 @@ inline void Sample(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::motion_fix
 
-// TWICE-ORIGINAL: SampleAhead and Sample re-run the sampler at even frames into guest-stack scratch (a private cursor copy, the cache slot put back); the game's own sample runs once
-REX_HOOK_RAW(sub_823D91C8) {
-  wwe2k14::camera_cut::SampleAhead<__imp__sub_823D91C8, true>(ctx, base);
-  if (!REXCVAR_GET(wwe2k14_fix_secondary_motion) || !wwe2k14::motion_fix::ConsoleShowsEvenFramesOnly()) {
-    __imp__sub_823D91C8(ctx, base);
-    return;
-  }
-  wwe2k14::motion_fix::Sample<__imp__sub_823D91C8, true>(ctx, base);
-}
-// TWICE-ORIGINAL: SampleAhead and Sample re-run the sampler at even frames into guest-stack scratch (a private cursor copy, the cache slot put back); the game's own sample runs once
-REX_HOOK_RAW(sub_823D9608) {
-  wwe2k14::camera_cut::SampleAhead<__imp__sub_823D9608, false>(ctx, base);
-  if (!REXCVAR_GET(wwe2k14_fix_secondary_motion) || !wwe2k14::motion_fix::ConsoleShowsEvenFramesOnly()) {
-    __imp__sub_823D9608(ctx, base);
-    return;
-  }
-  wwe2k14::motion_fix::Sample<__imp__sub_823D9608, false>(ctx, base);
-}
+// hooks: motion_fix.hooks.cpp

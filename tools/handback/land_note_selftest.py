@@ -417,6 +417,36 @@ def main():
         rc1, dirty, rc2, out2, _ = amend_case("s-am-twin", "old_reset")
         check(rc2 == 6 and "uncommitted" in out2 and "mango.json" in out2, "twin (g): the old amend reset leaves the seam file uncommitted: FATAL exit 6 (rc %d)" % rc2)
 
+        # --- 14. S115 PROOFPARSE (V3WLIGHT: a proof prove.py refuses ran detached, its log held only the refusal, nothing told anyone)
+        #     twin: a `$env:X = ...; py ...` proof line is refused by prove.py's own parser BEFORE anything is created
+        n24 = os.path.join(notes, "n24.md")
+        w(n24, note("Env two commands", cur="int a = 7;", new="int a = 8;", proof="$env:RDR_T = 'C:/m'; " + PASS_CMD))
+        rc, out = run_land(ln, repo, [n24, "--branch", "s-envbad", "--compile-cmd", stub])
+        check(rc == 2 and "REFUSED" in out and "env NAME=VALUE: command" in out and "line 1" in out,
+              "proof refused: a `$env:X = ...; py ...` line stops the landing, exit 2, prove.py's refusal printed (rc %d)" % rc)
+        check(subprocess.run(["git", "rev-parse", "-q", "--verify", "refs/heads/s-envbad"], cwd=repo, capture_output=True).returncode != 0
+              and not os.path.exists(os.path.join(repo, "out", "wt", "land_s-envbad")), "proof refused: no branch, no worktree, nothing committed")
+        pfb = os.path.join(tmp, "pbad.txt")
+        w(pfb, "$env:RDR_T = 'C:/m'; " + PASS_CMD + "\n")
+        n26 = os.path.join(notes, "n26.md")
+        w(n26, note("Env two commands, --proof", cur="int a = 7;", new="int a = 8;", proof=None))
+        rc, out = run_land(ln, repo, [n26, "--branch", "s-envbad2", "--proof", pfb, "--compile-cmd", stub])
+        check(rc == 2 and "REFUSED" in out, "proof refused: a --proof FILE with the same line is refused too (rc %d)" % rc)
+        #     the supported form `env NAME=VALUE: command` lands and its proof passes (the command sees the variable)
+        n25 = os.path.join(notes, "n25.md")
+        w(n25, note("Env prefix", cur="int a = 7;", new="int a = 8;", proof="env RDR_T=C:/m: py -I -c \"import os, sys; sys.exit(0 if os.environ.get('RDR_T') == 'C:/m' else 1)\""))
+        rc, out = run_land(ln, repo, [n25, "--branch", "s-envok"] + base_args)
+        check(rc == 0 and "prove: 1 passed, 0 failed" in out, "env prefix: the landing's proof runs and passes with the variable set (rc %d)" % rc)
+        if rc:
+            print(out)
+        #     a detached proof that never starts: its log ends with prove.py's failing verdict line, and the landing says so
+        start = getattr(ln, "start_detached", None)
+        plog = os.path.join(tmp, "never.log")
+        started = start([os.path.join(tmp, "no_such_dir", "no_such.exe")], repo, plog) if start else None
+        last = open(plog, encoding="utf-8").read().strip().splitlines()[-1] if os.path.isfile(plog) else ""
+        check(started is False and re.match(r"prove: 0 passed, 1 failed \(.*\) -> exit 2$", last) is not None,
+              "never started: the detached proof's log ends with a failing verdict line (%r)" % last)
+
         # --- planted twin (a): what the tool could damage in main's working tree (real edit, then a real commit)
         # --- planted twin (a): what the tool could damage in main's working tree (real edit, then a real commit)
         ln.MAIN_ROOT = repo

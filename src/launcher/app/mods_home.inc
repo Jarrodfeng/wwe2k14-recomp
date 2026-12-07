@@ -28,7 +28,22 @@
     return img;
   }
 
-  // The home: MODS, the tiles, the ARENA VIEWER under them.
+  // The home: MODS, the tiles, the ARENA VIEWER under them and the TRON EDITOR under it.
+  // S115 TELAUNCH (Jarrod 2026-12-06: "simply a 'TRON EDITOR' button in the launcher under arena viewer that shows the previews"): the
+  // wide buttons, top to bottom; each starts the Arena Viewer (LaunchArenaViewer) with the same arguments plus its `more`.
+  struct ModsWideButton {
+    const char* id;
+    const char* name;
+    const char* tip;
+    const char* more;
+  };
+  static constexpr ModsWideButton kModsWide[] = {
+      {"##arenaviewer", "ARENA VIEWER", "Preview arenas, wrestlers and your mods in 3D, without starting the game.", ""},
+      {"##troneditor", "TRON EDITOR",
+       "The game's trons as previews, in the Arena Viewer's tron editor. No previews yet? Build previews on the TRONS page makes them.",
+       "--tron-editor"}};
+  static constexpr int kModsWideCount = int(sizeof(kModsWide) / sizeof(kModsWide[0]));
+
   void ModsHome() {
     const float d = Dpi();
     Heading("MODS", 1.6f);
@@ -36,7 +51,7 @@
     ImGui::Dummy(ImVec2(1, 8 * d));
     const ImVec2 avail = ImGui::GetContentRegionAvail(), o = ImGui::GetCursorScreenPos();
     mods_home::Params p;
-    p.width = avail.x, p.height = avail.y - 8 * d, p.unit = d;
+    p.width = avail.x, p.height = avail.y - 8 * d, p.unit = d, p.wides = kModsWideCount;
     const mods_home::Grid g = mods_home::Layout(p);
     const mods_home::TileImage img = ModsTileImage();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -55,16 +70,23 @@
       mods_home::DrawTile(dl, a, b, img, mods_home::kCategories[i].name, px, look, d, size, text);
       if (pressed) OpenModsCategory(mods_home::kCategories[i].id);
     }
-    {  // the ARENA VIEWER (Session 98: wwe2k14_assets.exe beside the launcher; LaunchArenaViewer)
-      const ImVec2 a(o.x + g.wide.x, o.y + g.wide.y), b(a.x + g.wide.w, a.y + g.wide.h);
-      ImGui::SetCursorScreenPos(a);
-      const bool pressed = ImGui::InvisibleButton("##arenaviewer", ImVec2(g.wide.w, g.wide.h));
-      mods_home::TileLook look;
-      look.hover = ImGui::IsItemHovered(), look.held = ImGui::IsItemActive(), look.focused = ImGui::IsItemFocused() && !look.hover;
-      if (look.hover) ImGui::SetTooltip("Preview arenas, wrestlers and your mods in 3D, without starting the game.");
-      mods_home::DrawTile(dl, a, b, img, "ARENA VIEWER", mods_home::WideTextPx(g.wide.w, g.wide.h, "ARENA VIEWER", size), look, d, size,
-                          text);
-      if (pressed) LaunchArenaViewer();
+    {  // the ARENA VIEWER (Session 98: wwe2k14_assets.exe beside the launcher; LaunchArenaViewer), the TRON EDITOR under it (S115)
+      float wpx = 0;  // one text size for the wide buttons (they read as a set): the smallest one's
+      for (int i = 0; i < kModsWideCount; ++i) {
+        const float t = mods_home::WideTextPx(g.wide.w, g.wide.h, kModsWide[i].name, size);
+        wpx = i == 0 ? t : std::min(wpx, t);
+      }
+      for (int i = 0; i < kModsWideCount; ++i) {
+        const mods_home::Rect r = g.Wide(i);
+        const ImVec2 a(o.x + r.x, o.y + r.y), b(a.x + r.w, a.y + r.h);
+        ImGui::SetCursorScreenPos(a);
+        const bool pressed = ImGui::InvisibleButton(kModsWide[i].id, ImVec2(r.w, r.h));
+        mods_home::TileLook look;
+        look.hover = ImGui::IsItemHovered(), look.held = ImGui::IsItemActive(), look.focused = ImGui::IsItemFocused() && !look.hover;
+        if (look.hover) ImGui::SetTooltip("%s", kModsWide[i].tip);
+        mods_home::DrawTile(dl, a, b, img, kModsWide[i].name, wpx, look, d, size, text);
+        if (pressed) LaunchArenaViewer(kModsWide[i].more);
+      }
     }
     ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + g.height));
     ImGui::Dummy(ImVec2(1, 4 * d));

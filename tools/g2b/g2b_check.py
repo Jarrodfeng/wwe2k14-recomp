@@ -82,10 +82,10 @@ def wiring_ok(sc, dev, ren, rd, tab, ss):
     f.append(('device gets the switch only for a windowed device', 'device_options.exclusive_fullscreen = opts.exclusive_fullscreen && windowed;' in ren))
     f.append(('swapchain is configured before Create', re.search(r'swapchain\.ConfigureExclusive\(opts\.exclusive_fullscreen && windowed\);[^\n]*\n\s*if \(windowed && !swapchain\.Create', ren) is not None))
     f.append(('table: StartOnly, default 0', 'X(ExclusiveFullscreen, "wwe2k14_rdr_exclusive_fullscreen", StartOnly, 0)' in tab))
-    f.append(('cvar defined, default off', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_exclusive_fullscreen, false' in rd))
+    f.append(('cvar defined, default off', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_exclusive_fullscreen, false' in ss))
     # S103 SPB: the cvar is read once, on Windows only, by ApplyStartSettings (start_settings.cpp); the stream reader copies it
     f.append(('start settings read the option from the cvar on Windows only', re.search(r'#if defined\(_WIN32\)\n\s*a\.exclusive_fullscreen = REXCVAR_GET\(wwe2k14_rdr_exclusive_fullscreen\);', ss) is not None))
-    f.append(('reader copies it into the options', 'options.exclusive_fullscreen = applied.exclusive_fullscreen;' in rd))
+    f.append(('host_start copies it into the renderer options', 'ro.exclusive_fullscreen = applied.exclusive_fullscreen;' in rd))
     return f
 
 
@@ -115,7 +115,7 @@ def main():
     sc = read(root, 'src/renderer/swapchain.cpp')
     dev = read(root, 'src/renderer/device.cpp')
     ren = read(root, 'src/renderer/renderer.cpp')
-    rd = read(root, 'src/renderer_adapter/reader.h')
+    rd = read(root, 'src/renderer_host/host_start.cpp')   # S115 STREAMSRC: the one build's copy into the renderer options (the stream reader's is deleted)
     tab = read(root, 'src/renderer_adapter/rdr_switches.h')
     ss = read(root, 'src/start_settings.cpp')   # S103 SPB: ApplyStartSettings reads the cvar
     for name, ok in wiring_ok(sc, dev, ren, rd, tab, ss):

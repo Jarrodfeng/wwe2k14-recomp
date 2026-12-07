@@ -11,6 +11,6 @@ if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) {   # a worktree has no thi
   $stb = Join-Path $main 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 }
 $flags = @('-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-Wno-deprecated-declarations', '-Wno-unused-but-set-variable', '-g', '-O1', '-D_CRT_SECURE_NO_WARNINGS', "-I$stb")
-& $clang @flags -fuse-ld=lld (Join-Path $repo 'tools\weapons\gbr_test.cpp') -o (Join-Path $out 'gbr_test.exe')
+& $clang @flags -fuse-ld=lld (Join-Path $repo 'tools\weapons\gbr_test.cpp') (Join-Path $repo 'src\assets\asset_load.cpp') -o (Join-Path $out 'gbr_test.exe')
 if ($LASTEXITCODE -ne 0) { throw 'gbr_test build failed' }
 Write-Host "built $(Join-Path $out 'gbr_test.exe')"

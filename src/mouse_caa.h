@@ -276,7 +276,8 @@ inline bool ArmT(const Hit& h, bool click, bool step_live, ArmFn arm) {
 
 // ---- The guest part: the game's memory, its layout and the press hook.
 #ifndef MOUSE_CAA_PURE
-#include "frame_stats.h"  // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "mouse_hit.h"    // Rect, Word
 #include "mouse_layout.h"
 #include "mouse_press.h"

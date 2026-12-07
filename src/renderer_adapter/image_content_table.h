@@ -14,8 +14,10 @@
 #define XXH_INLINE_ALL
 #if __has_include("xxhash.h")
 #include "xxhash.h"
-#else
+#elif __has_include("../../thirdparty/rexglue-sdk-src/thirdparty/xxHash/xxhash.h")
 #include "../../thirdparty/rexglue-sdk-src/thirdparty/xxHash/xxhash.h"
+#else
+#include <xxHash/xxhash.h>   // S115 RIGREUSE: a worktree has no thirdparty of its own: the SDK's third-party folder as an -I (the rig's flag set, tools\scene\rig_objs.ps1)
 #endif
 
 namespace rdr_adapter {

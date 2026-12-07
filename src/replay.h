@@ -75,7 +75,11 @@
 #include <tuple>
 #include <vector>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#if defined(_WIN32)
+#include <share.h>   // S115 GUESTFRAME: _SH_DENYNO for _fsopen (it came through frame_stats.h)
+#endif
 #include "crowd_wide_core.h"  // lane 176 round 3: RecordValue
 #include "det_loads.h"       // S110 DETLOADS: wwe2k14_replay_loads
 #include "replay_carried.h"  // S101 lane 111: CarriedSetting, HeaderLine, ParseFlagLine

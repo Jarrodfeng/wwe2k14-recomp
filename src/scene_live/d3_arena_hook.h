@@ -28,7 +28,8 @@
 #include <rex/hook.h>
 #include <rex/ppc/context.h>
 
-#include "../frame_stats.h"  // wwe2k14::g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../guest_read.h"   // GuestWordReadableFast
 #include "../feed_seen.h"   // S110 FEEDREC
 #include "../renderer_adapter/d3_guest_core.h"

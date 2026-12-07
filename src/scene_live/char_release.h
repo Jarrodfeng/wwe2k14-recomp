@@ -32,7 +32,7 @@ inline constexpr uint32_t kPlantNoLast = 4;     // test only (S111 PIECECARRY): 
 inline void OnCharacterFreed(rdr_scene::live::WrestlerContributor& w, rdr_scene::live::inputs::InputsContributor* in, uint32_t ch, uint64_t clock, scene_inputs::ReadFn read, uint32_t plants = 0) {
   if (ch < 0x10000) return;
   if (in && !(plants & kPlantNoForget)) in->ForgetCharacter(ch);
-  if ((plants & kPlantNoPose) || !read || scene_frame::CurrentMode() == scene_frame::Mode::Off) return;   // mode Off: the latch reads nothing either (inputs_contrib.h LatchPalettes)
+  if ((plants & kPlantNoPose) || !read) return;
   uint32_t skel = 0;
   if (!scene_inputs::ReadWord(read, ch + scene_inputs::drawn_slots::kCharSkeleton, skel) || skel < 0x10000) return;   // no body model: nothing to pose
   const uint32_t count = w.WantCount(skel);   // the update hook's node count; 0 = a model we never met (not a body of ours)

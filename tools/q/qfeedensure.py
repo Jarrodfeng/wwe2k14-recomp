@@ -26,13 +26,11 @@ def src_digest(root, files=None):
     if files is None:
         import qfieldstructs
         files = qfieldstructs.src_files(root)
+    import qcontent     # S115 QTAIL: each file's bytes, not its mtime: equal src = equal stamp in every checkout (a fresh worktree reads main's table)
     h = hashlib.sha1()
     for p in files:
-        try:
-            st = os.stat(p)
-            h.update(('%s|%d|%d\n' % (os.path.relpath(p, root), st.st_size, st.st_mtime_ns)).encode())
-        except OSError:
-            h.update(p.encode())
+        s = qcontent.stamp(p)
+        h.update(('%s|%s\n' % (os.path.relpath(p, root), s)).encode() if s else p.encode())
     return h.hexdigest()[:12]
 
 
@@ -99,7 +97,9 @@ def default_feed(root, log=None):
     read, `qrefresh` rebuilds detached): a stale table is used with one warning. Only a MISSING one (out\\ is scratch) is built here; if that
     fails, the main checkout's copy."""
     tsv = os.path.join(root, 'out', 'feed', 'feed_keyed.tsv')
-    if os.path.exists(tsv):
+    import qcontent     # S115 QTAIL: a worktree without the table starts from main's table and stamp; ensure() below rebuilds it only when the stamp differs
+    seeded = qcontent.seed(root, tsv, extra=(tsv + STAMP_SUFFIX,))
+    if os.path.exists(tsv) and not seeded:
         if not is_fresh(tsv, current_stamp(root)):
             (log or (lambda s: print(s, file=sys.stderr)))('qfeedensure: the feed table is stale (src changed since it was built); read as it '
                                                           'stands. Rebuild: py -I tools\\q\\qrefresh.py --only feed (or qfeedensure.py)')

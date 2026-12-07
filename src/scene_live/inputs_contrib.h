@@ -275,10 +275,10 @@ class InputsContributor final : public Contributor {
   void ForgetCharacter(uint32_t ch) { departed_.Forget(ch); }
   // S103 A2 (W1): called at the START of the wrestlers' latch (wrestler_contrib.cpp Latch calls the pre-latch pointer), so the palettes it submits are in the items that latch collects. Reads each live skeleton's
   // [skel+200] block (inputs_core.h ReadPalette), submits it as the consumer palette tagged with the hook frame, stamps kInWrestlerPalette only when EVERY kept skeleton was read (an unreadable one, or one with no
-  // count, is no stamp). Mode Off = nothing read, nothing stamped (as Latch). One thread (the latch); no allocation once the scratch has grown.
+  // count, is no stamp). One thread (the latch); no allocation once the scratch has grown.
   // S111 LATCHMISS: the latch thread only (the S103 HGF off-latch branch for Emit's missed-latch read is gone with that read).
   void LatchPalettes(uint64_t record_frame) {
-    if (!read_ || (!targets_ && !slot_targets_) || !submit_ || scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
+    if (!read_ || (!targets_ && !slot_targets_) || !submit_) return;
     wwe2k14::safe_pages::PassLines pass_lines;   // S108 RDS: this pass's line copy (the game's ReadGuest serves this thread's reads through it until return)
     const uint64_t hook = scene_inputs::HookFrameOfRecord(record_frame);
     uint32_t missing = 0, stale_visible = 0;
@@ -286,7 +286,7 @@ class InputsContributor final : public Contributor {
     pal_targets_hook_ = hook;   // S103 HGF (XLB 3): Take's param targets of this latch are THESE (no second table / piece read)
     bool all = missing == 0;
     if (missing) palette_nocount_.fetch_add(missing, std::memory_order_relaxed);
-    if (stale_visible && scene_frame::CurrentMode() == scene_frame::Mode::Ours) {   // S103 L31B: a body the game still holds in its table would be dropped from this record (no fresh palette): the STREAM build walks the frame. A build with no walk (!WWE2K14_STREAM()) has no such fallback: there Collect HOLDS the body with its kept palette for up to kConsumerFresh records instead (S103 AUSF), and this withheld bit only stamps nothing (unstamped frames are drawn by us anyway)
+    if (stale_visible) {   // S103 L31B: a body the game still holds in its table would be dropped from this record (no fresh palette): the STREAM build walks the frame. A build with no walk (!WWE2K14_STREAM()) has no such fallback: there Collect HOLDS the body with its kept palette for up to kConsumerFresh records instead (S103 AUSF), and this withheld bit only stamps nothing (unstamped frames are drawn by us anyway)
       all = false;
       palette_stale_withheld_.fetch_add(1, std::memory_order_relaxed);
     }
@@ -302,22 +302,15 @@ class InputsContributor final : public Contributor {
     if (all) scene_inputs::Capture(scene_inputs::kInWrestlerPalette, hook);
   }
 
-  // The latch: take this frame's values while the game threads are parked. The mode is read EVERY frame: with --wwe2k14_rdr_scene = 0 (every player's default) the latch reads nothing and Emit writes nothing
-  // (lane A review 1), so the default path pays one relaxed load.
+  // The latch: take this frame's values while the game threads are parked (every frame: the one build's scene mode is Ours, S115 STREAMLEFT).
   bool Latch(const FrameInfo& fi) override {
     if (!read_) return false;
-    if (scene_frame::CurrentMode() == scene_frame::Mode::Off) {
-      latched_.Clear();
-      latched_.disabled = true;
-    } else {
-      Take(fi.guest_frame, latched_);
-    }
+    Take(fi.guest_frame, latched_);
     mark_.Set(fi.guest_frame);
     return true;
   }
   void Emit(const FrameInfo& fi, SceneTables& t, Counters& c) override {
     if (!mark_.Use(fi.guest_frame, Name())) {   // not latched for this frame
-      if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
       ++c.stale;   // S111 HEADGUARD (the LATCHMISS review's list): no read here. Every production Emit follows its own Latch (live_scene.cpp LatchImpl / EmitLatched), so only a unit reaches this line
       return;      // (the old fallback Take ran with the game threads running: a read the game never makes)
     }

@@ -93,13 +93,11 @@ def part_unit():
 
 def part_wiring():
     ss = read('src/start_settings.cpp')
-    off_start = ss.find('#if !WWE2K14_STREAM()\n  // S103 GT')
+    off_start = ss.find('  // S103 GT: the stream build reads these two')   # S115 STREAMRIGS: the block's #if !WWE2K14_STREAM() went with the stream
     block = ss[off_start:ss.find('// START-ONLY-END', off_start)] if off_start >= 0 else ''
-    say('g_combine_lite.store(' in block and 'wwe2k14_rdr_combine_lite' in block, 'start_settings.cpp stores rdr::g_combine_lite from wwe2k14_rdr_combine_lite inside the stream-free START-ONLY block')
-    say('g_skip_blank_plane.store(' in block and 'wwe2k14_rdr_skip_blank_plane' in block, 'start_settings.cpp stores rdr_scene::g_skip_blank_plane from wwe2k14_rdr_skip_blank_plane inside the stream-free START-ONLY block')
-    say('REXCVAR_DEFINE_INT32(wwe2k14_rdr_combine_lite, 0,' in ss and 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_skip_blank_plane, false,' in ss, 'both cvars are defined in the stream-free block with the stream build\'s defaults (R8 compares them)')
-    rd = read('src/renderer_adapter/reader.h')
-    say('REXCVAR_DEFINE_INT32(wwe2k14_rdr_combine_lite, 0,' in rd and 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_skip_blank_plane, false,' in rd, 'reader.h defines the same two with the same defaults')
+    say('g_combine_lite.store(' in block and 'wwe2k14_rdr_combine_lite' in block, 'start_settings.cpp stores rdr::g_combine_lite from wwe2k14_rdr_combine_lite inside the START-ONLY block')
+    say('g_skip_blank_plane.store(' in block and 'wwe2k14_rdr_skip_blank_plane' in block, 'start_settings.cpp stores rdr_scene::g_skip_blank_plane from wwe2k14_rdr_skip_blank_plane inside the START-ONLY block')
+    say('REXCVAR_DEFINE_INT32(wwe2k14_rdr_combine_lite, 0,' in ss and 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_skip_blank_plane, false,' in ss, 'both cvars are defined in start_settings.cpp (default 0 / false)')
     bd = read('src/bundle3.h')
     say('X("wwe2k14_rdr_combine_lite", "1")' in bd and 'X("wwe2k14_rdr_skip_blank_plane", "true")' in bd, 'the shipped bundle sets both (so the shipped stream-free build gets them)')
     mp = read('src/renderer_scene/live_map_plane.cpp')

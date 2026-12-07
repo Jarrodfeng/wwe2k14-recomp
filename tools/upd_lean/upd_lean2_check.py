@@ -149,7 +149,7 @@ def run_seh_lint(root):
         for fn in fns:
             if fn.endswith(('.h', '.cpp')):
                 p = os.path.join(dp, fn)
-                files.append((os.path.relpath(p, root).replace(os.sep, '/'), read_path(p)))
+                files.append((os.path.relpath(p, root).replace(os.sep, '/'), read_path(p, header_only=True)))   # each file alone: a hooks part is its own .cpp (S115 READPATH review)
     if not any('__try' in t for _, t in files):
         return fail('SEH lint read no __try at all (a lint that reads nothing proves nothing)')
     bad = seh_offenders(files)
@@ -175,7 +175,7 @@ def game_flags(root):
         return None, fail('build.ninja not found (%s): the SEH repro needs the game target flags' % ninja)
     lines = open(ninja, encoding='utf-8', errors='replace').read().split('\n')
     for i, l in enumerate(lines):
-        if l.startswith('build CMakeFiles/wwe2k14.dir/src/main.cpp.obj'):
+        if l.startswith(('build CMakeFiles/wwe2k14_main.dir/src/main.cpp.obj', 'build CMakeFiles/wwe2k14.dir/src/main.cpp.obj')):   # S115 SPLIT: the object library wwe2k14_main
             for k in range(i + 1, i + 8):
                 if lines[k].strip().startswith('FLAGS ='):
                     toks = lines[k].split('=', 1)[1].split()

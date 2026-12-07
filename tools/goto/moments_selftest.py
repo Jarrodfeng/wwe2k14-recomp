@@ -473,7 +473,7 @@ def main():
     check('if (until_active_) HoldAfterUntil(frame);  // S101 lane31\n  }' not in h and 'void HoldPoint(uint64_t frame)' in h and
           h.count('HoldAfterUntil(frame)') == 1, 'the hold must not be called from OnFrame')
     check('given without replay_play' in h and 'std::filesystem::path RecorderPath()' in h, 'Init warning / RecorderPath missing')
-    ko = open(os.path.join(REPO, 'src', 'kernel_overrides.h'), encoding='utf-8').read()
+    ko = open(os.path.join(REPO, 'src', 'kernel_vdswap.cpp'), encoding='utf-8').read()   # S115 LONGPOLE: VdSwapOverride's unit
     i_hash, i_entry, i_after, i_hold = (ko.find(x) for x in ('FrameHashOnFrame(g_guest_frame)', 'VdSwap_entry(buffer_ptr, fetch_ptr',
                                                              'd3d_noring::AfterVdSwap(', 'g_replay.HoldPoint(g_guest_frame)'))
     check(0 < i_hash < i_entry < i_after < i_hold and 'g_replay.OnFrame(g_guest_frame);' in ko and ko.count('HoldPoint') == 1,

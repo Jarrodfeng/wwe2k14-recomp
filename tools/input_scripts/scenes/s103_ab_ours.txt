@@ -1,5 +1,5 @@
-# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=343,324 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true --wwe2k14_rdr_scene=2 --wwe2k14_rdr_scene_force_inputs=true --wwe2k14_rdr_scene_sentinel=0 --wwe2k14_rdr_scene_census=true
-# intent: scene 2, force_inputs on, sentinel 0
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_participants=343,324 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_rdr_owner=true --wwe2k14_s101_promotions=true --wwe2k14_rdr_scene=2 --wwe2k14_rdr_scene_force_inputs=true --wwe2k14_rdr_scene_census=true
+# intent: scene 2, force_inputs on
 # S103 A/B arm B (Jarrod 13:4x): our renderer draws every frame (inputs forced, no sentinel walks; Jarrod chose this over per-frame fallback). Same route as arm A.
 # 2026-11-17 15:4x: entrance shots anchored to game events (Brock tron 343.bik2 +200, entrance step 5 +60, step 15), Jarrod: keep shots across entrances and match; match shots stay 300 / 900 / 1800 frames after the clock starts (past the fade).
 on_fail quit

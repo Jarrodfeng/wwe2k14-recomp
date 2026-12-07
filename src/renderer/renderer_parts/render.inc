@@ -167,6 +167,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     if (slot.occ) vkCmdResetQueryPool(slot.cmd, slot.occ, 0, 512);
     slot.occ_count = 0, slot.occ_meta.clear(), slot.occ_serial = serial, slot.occ_pending = slot.occ != VK_NULL_HANDLE;
   }
+  if (rigdump::kOn) RigWhoBegin(slot);   // S115 RIGTOOLS (rig_dump.inc): the who pool of this frame (RDR_DEV rigs only: compiled out of the game)
   if (slot.timestamps) {  // S101 lane22
     vkCmdResetQueryPool(slot.cmd, slot.timestamps, 0, slot.ts_detail ? slot.ts_cap : 2);  // (only what the frame writes)
     if (slot.gs_frame) vkCmdResetQueryPool(slot.cmd, slot.gs_pool, 0, rdr::kGroupPoolCap);   // S102 R24-F
@@ -326,6 +327,8 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     return kNoImage;
   };
   const bool copy_batch_on = rdr::g_copy_batch.load(std::memory_order_relaxed);  // S102 G12: read every frame
+  const bool rig_dump_on = rigdump::StepsFile() != nullptr;   // S115 RIGTOOLS (RDR_DEV rigs only: a constant false in the game): which steps this render ran, for RigDumpSteps
+  if (rig_dump_on) rig_ran.assign(steps.size(), 0);
   for (size_t step_i = 0; step_i < steps.size(); ++step_i) {
     const Step& step = steps[step_i];
     if (step.kind != StepKind::Present) {
@@ -350,6 +353,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
       if (lost_serial && !lost_simulated) records = false;  // S102 D1 (review F5): no acquire / present on a lost device (the acquire blocked 0.5-1.9 s on the Surface)
     }
     if (!records) continue;
+    if (rig_dump_on) rig_ran[step_i] = 1;   // S115 RIGTOOLS
     if (slot.ts_detail) ++slot.ts_steps_rec;   // S103 GT: the bracket check counts every recorded step
     if (slot.ts_detail) {
       uint32_t step_image = 0;  // S102 G6 (review: only while stamping): what the census names the step by
@@ -477,6 +481,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
         RecordCopy(slot.cmd, copy);
         if (!readback_taking.empty()) RecordReadbacksAfterCopy(slot.cmd, copy);
       }
+      if (rig_dump_on) for (uint32_t k = 1; k < taken; ++k) rig_ran[step_i + k] = 1;   // S115 RIGTOOLS: the batch's other copies ran too
       step_i += taken - 1;
     } else if (step.kind == StepKind::Compute) {   // S112 RCOMPUTE (compute_buffers.inc; S112 RCOMPUTE2: the light cubes too)
       RecordCompute(slot.cmd, frame.computes[step.index], slot_index, ring_base);
@@ -500,6 +505,7 @@ void Renderer::Impl::Render(const Frame& frame, RenderMode mode) {
     }
   }
   if (slot.ts_detail && run_open) close_step(run_class);
+  if (rig_dump_on) RigDumpSteps(frame, mode, slot_index);   // S115 RIGTOOLS: one JSON line for this render
   if (options.gpu_stamp_plant == 10 && slot.ts_detail && slot.ts_count + 1 < slot.ts_cap) {   // S103 GT test plant 10: a stamp written outside every counted site: the stamp-count identity must break
     vkCmdWriteTimestamp(slot.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot.timestamps, slot.ts_count++);
     slot.ts_class.push_back(kGpuOther), slot.ts_image.push_back(0), slot.ts_kind.push_back(4), slot.ts_src.push_back(255);

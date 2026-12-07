@@ -11,7 +11,10 @@
 
 #include "../crowd_flash.h"
 #include "../../renderer_scene/family_cull.h"   // S106 FCN: the game's cull rule (header-only)
+#include "../../renderer_scene/piece_draw_rule.h"   // S115 VKGAMERULES: the game's piece cut (header-only; the drawer's own rule)
+#include "../../renderer_scene/piece_row_rule.h"    // (MeshAnswersPieceRow)
 #include "json_lite.h"
+#include "viewer_switches.h"  // S115 VKGAMERULES: --plant-old-piece-cut
 
 namespace view {
 
@@ -23,12 +26,16 @@ std::unique_ptr<Renderer> MakeRendererVk();  // renderer_vk.cpp
 #endif
 
 #ifdef WWE_VIEWER_RDR  // S101 lane 6: the "rdr" backend (our renderer + the scene front-end); tools\assets\build_viewer.ps1 -Backend rdr
+std::unique_ptr<Renderer> MakeRendererOwn();  // renderer_own.cpp (S115 V1WINDOW: our renderer with a window; above the rdr line, so lane V2's line below it merges apart)
 std::unique_ptr<Renderer> MakeRendererRdr();  // renderer_rdr.cpp
+std::unique_ptr<Renderer> MakeRendererRecord();  // S115 V2WRITER: renderer_record.cpp (hidden shots through the scene record + LiveSceneDraw)
 #endif
 
 std::unique_ptr<Renderer> MakeRenderer(const std::string& backend, std::string& err) {
 #ifdef WWE_VIEWER_RDR
+  if (backend == "own" || backend == "own_sdl") return MakeRendererOwn();  // S115 V1WINDOW (own_sdl: the same renderer in an SDL3 window, viewer_main.cpp)
   if (backend == "rdr") return MakeRendererRdr();  // S101 lane 6
+  if (backend == "rdr_record") return MakeRendererRecord();  // S115 V2WRITER
 #endif
 #ifdef _WIN32
   if (backend == "d3d11") return MakeRendererD3D11();
@@ -209,6 +216,9 @@ bool Renderer::AddModel(const assets::Model& m, const float offset[3], std::vect
         // the eye / head draws]. The viewer drew it on top of the eyeball: the black ring. When the game shows it (blinks / KO?) is [U].
         gm.lid_layer = me.src_kind == 2 && me.src_key >= 20000 && me.src_key < 40000 && mt.shader.find("trans") != std::string::npos &&
                        me.palette.find("mabuta") != std::string::npos;
+        // S115 VKGAMERULES: the piece cut by the drawer's own rule and arguments (front_end.cpp AddModelImpl). TEST ONLY plant --plant-old-piece-cut
+        // (viewer_switches.h): the viewer's cut before S115 (every hair-class card at 1/255, no depth write), for wrestler_selftest's planted twin.
+        gm.piece_cut = !Switches().plant_old_piece_cut && rdr_scene::piece_draw::PieceCut(rdr_scene::MeshAnswersPieceRow(me.src_kind), me.src_key, mt.alpha_blend);
       }
       g.parts.push_back(std::move(pm));
     }
@@ -432,7 +442,7 @@ bool Renderer::MakeDrawCB(const GpuModel& gm, const GpuMesh& me, bool blended, b
     for (int k = 0; k < 4; k++) dcb.plcol[k][3] = cube_fall_ ? ls.fall[k] : 0.f;
   }
   for (int c = 0; c < 3; c++) { dcb.hl_dir[c] = ls.hl_dir[c]; dcb.hl_col[c] = ls.hl_col[c]; }
-  dcb.hl_dir[3] = 0; dcb.hl_col[3] = 1;
+  dcb.hl_dir[3] = me.piece_cut ? rdr_scene::piece_draw::kPieceCutRef : 0.f; dcb.hl_col[3] = 1;   // S115 VKGAMERULES: hlDir.w = the piece cut's reference (0 = none)
   memcpy(dcb.sss1, mat.sss_col, sizeof dcb.sss1); memcpy(dcb.sss2, mat.sss_col2, sizeof dcb.sss2); memcpy(dcb.refc, mat.ref_col, sizeof dcb.refc);
   dcb.wspec[0] = mat.spec_lev; dcb.wspec[1] = mat.spec_pow; dcb.wspec[2] = mat.spec_lv_base; dcb.wspec[3] = mat.spec_pw_base;
   dcb.wmisc[0] = mat.fairy; dcb.wmisc[1] = mat.fairy_edge; dcb.wmisc[2] = mat.sss ? 1.f : 0.f;
@@ -504,11 +514,12 @@ void Renderer::BuildSceneList(const Camera& cam, std::vector<DrawItem>& out) con
       // first with front-face CW + cull back, then CCW + cull back: one winding, then the other [C: capture rp_ringin (run 6818) events
       // 11731 / 11737, 11744 / 11750, 11757 / 11763: the same mesh, front_ccw false then true; the movie draws' front_ccw false + cull
       // back = the files' front faces = raster 1]. One draw with no culling put the cards in index order instead.
-      out.push_back({b.model, b.mesh, true, 1, bl, false});
-      out.push_back({b.model, b.mesh, true, 2, bl, false});
+      // S115 VKGAMERULES: a piece-cut mesh (GpuMesh::piece_cut) writes depth, as the game's sub_8259E488 sets it after each piece.
+      out.push_back({b.model, b.mesh, true, 1, bl, b.mesh->piece_cut});
+      out.push_back({b.model, b.mesh, true, 2, bl, b.mesh->piece_cut});
       continue;
     }
-      emit(*b.model, *b.mesh, true, SceneRaster(bm), bl, false);
+      emit(*b.model, *b.mesh, true, SceneRaster(bm), bl, b.mesh->piece_cut);
   }
 }
 

@@ -3,7 +3,6 @@
 #pragma once
 #include <atomic>
 
-#include "../keep_stream.h"   // S103 CS1B: WWE2K14_STREAM()
 
 namespace rdr_scene {
 namespace props_map {

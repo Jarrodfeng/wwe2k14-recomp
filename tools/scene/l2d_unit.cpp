@@ -6,8 +6,11 @@
 //   flat.reasons               not taken / no origins / count / refused / movie planes / particles not recorded / held, in order; a planes-only refusal is movie_planes
 //   flat.not_flat              a stage, a 3D object or a Scene3D stamp = not a flat frame (and never counted under flat)
 //   mask.match_unchanged       match and entrance require exactly today's registered mask; a drop for them is refused
-//   decide.match_unchanged     the REAL DecideNow: a match frame missing bit 10 walks (InputsMissing), the old `inputs_mask != req` answer, over every single missing bit
-//   mask.caw                   CAW = every input but crowd / ring / plane / screens / pools; DecideNow on a CAW-published frame missing only those decides OURS, missing caster_entries walks
+//   decide.match_unchanged     the REAL DecideNow (S115 STREAMRIGS, the one build: a missing input never walks, S103 ONF): every frame is OURS and its stamp carries the kind (pad) and
+//                              the stamped bits; the host's stale set for it (scene_host.cpp Handle: scene_kind::StaleBits over the stamp's pad) is exactly the missing bits of a match /
+//                              entrance frame, over every single and every pair of missing bits
+//   mask.caw                   CAW = every input but crowd / ring / plane (screens / pools stay required); a CAW-published frame missing only those has no stale bit, missing caster_entries
+//                              leaves exactly that bit stale
 //   kind.lag                   a kind published for j or j - 1 is taken; older = Match
 //   census.line                the [scene][kind] line: per kind OURS share and first reasons
 //   walk.sticky_stage_flat     S103 WB: a record with a stage and 251 objects but NO model-class walk bit is FLAT (twins T1 walked stays not flat, T2 walked + NOT READY stamp stays not flat, plant 6 the old rule must fail); walk.hooks the walk-hook list; walk.kind_mask bit 7 never changes the kind; walk.board OrPad; walk.log the change-driven line
@@ -47,6 +50,9 @@ static rdr_own::OwnedPassStamp DecideWith(uint64_t f, uint32_t stamped) {
   return sf::DecideNow(f);
 }
 static bool IsOurs(const rdr_own::OwnedPassStamp& s) { return s.decision == uint8_t(rdr_own::Decision::Ours); }
+// S115 STREAMRIGS: in the one build the kind's mask decides no walk (DecideNow answers OURS with inputs missing, S103 ONF); it decides which required bits the host calls stale for the
+// record (scene_host.cpp Handle: StaleBits(kind of the stamp's pad, registered, the bits stamped fresh)) and the never-fed hold (cw1_off_unit). This is that stale set for one stamp.
+static uint32_t StaleOf(const rdr_own::OwnedPassStamp& s, uint32_t registered) { return sk::StaleBits(sk::KindOfPad(s.pad), registered, s.inputs_mask); }
 
 int main(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; ++i)
@@ -93,8 +99,7 @@ int main(int argc, char** argv) {
   }
 
   // ---- masks over the real registration (inputs_core.h RegisterAll + RegisterSceneMasks)
-  static const int mode2 = 2;
-  sf::g_mode_cvar.store(&mode2);
+  // S115 STREAMDEL: the mode is the constant Ours (scene_frame::CurrentMode), no cvar to point at
   si::RegisterAll();
   sf::SetReady(true);
   const uint32_t reg = rdr_own::S(rdr_own::Pass::Scene3D).required_inputs.load();
@@ -127,41 +132,42 @@ int main(int argc, char** argv) {
     const rdr_own::OwnedPassStamp mours = DecideWith(f, reg);
     CHECK("decide.match_unchanged", IsOurs(mours));
     CHECK("decide.match_unchanged", mours.pad == 0);   // a match stamp is byte-identical to before
-    // every single missing bit walks as InputsMissing, exactly the old `inputs_mask != req`
-    // The OLD rule (before L2d) computed from what the TEST stamped, independent of what DecideNow returns: OURS iff every registered input was stamped. The decision must agree on every subset
-    // (single missing bits, pairs, everything), so a mask that wrongly drops one bit disagrees with it.
+    // every single missing bit: still OURS (ONF), the stamp names exactly what was stamped, and the host's stale set is exactly the missing bit. The expected set is computed from what the
+    // TEST stamped (reg & ~stamped), independent of the code: a mask that wrongly drops one bit leaves it out of the stale set and disagrees.
     for (int b = 0; b < si::kInputCount; ++b) {
       if (!((reg >> b) & 1u)) continue;
       f += 2;
       const uint32_t stamped = reg & ~(1u << b);
       const rdr_own::OwnedPassStamp st = DecideWith(f, stamped);
-      const bool old_ours = (stamped == reg);
-      CHECK("decide.match_unchanged", IsOurs(st) == old_ours && !old_ours && st.why_not == uint8_t(rdr_own::WhyNot::InputsMissing) && st.inputs_mask == stamped);
+      CHECK("decide.match_unchanged", IsOurs(st) && st.why_not == uint8_t(rdr_own::WhyNot::None) && st.inputs_mask == stamped && StaleOf(st, reg) == (reg & ~stamped));
       for (int b2 = b + 1; b2 < si::kInputCount; ++b2) {
         if (!((reg >> b2) & 1u)) continue;
         f += 2;
         const uint32_t two = reg & ~(1u << b) & ~(1u << b2);
-        CHECK("decide.match_unchanged", IsOurs(DecideWith(f, two)) == (two == reg));
+        const rdr_own::OwnedPassStamp st2 = DecideWith(f, two);
+        CHECK("decide.match_unchanged", IsOurs(st2) && StaleOf(st2, reg) == (reg & ~two));
       }
     }
-    // the same frames as an ENTRANCE (published for the frame before): unchanged
+    // the same frames as an ENTRANCE (published for the frame before): the same stale set (entrance drops nothing)
     f += 2;
     sk::PublishKind(f - 1, sk::Kind::Entrance);
-    CHECK("decide.match_unchanged", !IsOurs(DecideWith(f, reg & ~(1u << si::kInCrowdSnapshot))));
-    // CAW: missing only the parts the editor has none of -> OURS; missing caster_entries -> walks
+    const rdr_own::OwnedPassStamp est = DecideWith(f, reg & ~(1u << si::kInCrowdSnapshot));
+    CHECK("decide.match_unchanged", IsOurs(est) && sk::KindOfPad(est.pad) == uint8_t(sk::Kind::Entrance) && StaleOf(est, reg) == (1u << si::kInCrowdSnapshot));
+    // CAW: missing only the parts the editor has none of -> nothing stale; missing caster_entries -> that bit stale
     f += 2;
     sk::PublishKind(f - 1, sk::Kind::Caw);
     const uint32_t caw_drop = all & ~caw_want;
     const rdr_own::OwnedPassStamp cours = DecideWith(f, reg & ~caw_drop);
-    CHECK("mask.caw", IsOurs(cours));
-    CHECK("mask.caw", cours.pad == uint8_t(sk::Kind::Caw));   // the kind travels in the stamp (the render side's freshness check asks the same mask)
+    CHECK("mask.caw", IsOurs(cours) && StaleOf(cours, reg) == 0);
+    CHECK("mask.caw", cours.pad == uint8_t(sk::Kind::Caw));   // the kind travels in the stamp (the host's freshness check asks the same mask)
     f += 2;
     sk::PublishKind(f - 1, sk::Kind::Caw);
     const rdr_own::OwnedPassStamp cst = DecideWith(f, reg & ~caw_drop & ~(1u << si::kInCasterEntries));
-    CHECK("mask.caw", !IsOurs(cst) && cst.why_not == uint8_t(rdr_own::WhyNot::InputsMissing));
-    // a match frame (nothing published for it any more) missing the CAW drops still walks
+    CHECK("mask.caw", IsOurs(cst) && StaleOf(cst, reg) == (1u << si::kInCasterEntries));
+    // a match frame (nothing published for it any more) missing the CAW drops: they are stale
     f += 4;
-    CHECK("decide.match_unchanged", !IsOurs(DecideWith(f, reg & ~caw_drop)));
+    const rdr_own::OwnedPassStamp mst = DecideWith(f, reg & ~caw_drop);
+    CHECK("decide.match_unchanged", IsOurs(mst) && sk::KindOfPad(mst.pad) == uint8_t(sk::Kind::Match) && StaleOf(mst, reg) == (reg & caw_drop));
   }
 
   // ---- the render side's freshness check (live.cpp SceneOurs asks scene_kind::StaleBits with the Scene3D stamp's pad byte)
@@ -272,28 +278,28 @@ int main(int argc, char** argv) {
     CHECK("caw.classifier", sk::RawKindOfSequence(76) == sk::Kind::Caw && sk::RawKindOfSequence(9) == sk::Kind::Match && sk::RawKindOfSequence(0) == sk::Kind::Match && sk::RawKindOfSequence(75) == sk::Kind::Match);
     // enter: 76 twice is not yet Caw (the kind stays Match: a Caw-mask frame walks); the third consecutive 76 applies and publishes. Every decision below is on its OWN frame (DecideNow latches per frame).
     CHECK("caw.hysteresis", c.Step(9000, 76) == sk::Kind::Match && c.Step(9001, 76) == sk::Kind::Match);
-    CHECK("caw.hysteresis", sk::KindFor(9002) == sk::Kind::Match && !IsOurs(DecideWith(9002, ok_caw)));   // two frames in: still match's mask
+    CHECK("caw.hysteresis", sk::KindFor(9002) == sk::Kind::Match && StaleOf(DecideWith(9002, ok_caw), reg) == (reg & drop));   // two frames in: still match's mask (the drops are stale)
     CHECK("caw.classifier", c.Step(9002, 76) == sk::Kind::Caw && c.enters == 1);
     CHECK("caw.classifier", sk::KindFor(9002) == sk::Kind::Caw && sk::KindFor(9003) == sk::Kind::Caw);   // published for 9002, taken for 9002 and 9003 (the lag)
     const rdr_own::OwnedPassStamp ours = DecideWith(9003, ok_caw);
-    CHECK("caw.classifier", IsOurs(ours) && ours.pad == uint8_t(sk::Kind::Caw));   // sequence 76 + the editor's stamps (no crowd / ring / plane) = READY with the Caw drop mask
+    CHECK("caw.classifier", IsOurs(ours) && ours.pad == uint8_t(sk::Kind::Caw) && StaleOf(ours, reg) == 0);   // sequence 76 + the editor's stamps (no crowd / ring / plane): nothing stale under the Caw mask
     CHECK("caw.line", Has(sk::CawEnterLine(9002, 76, si::kCawDrop, c.enters), "[scene][kind] caw enter #1 at frame 9002 (sequence 76, drop mask 0x"));
     CHECK("caw.classifier", c.Step(9004, 76) == sk::Kind::Caw && c.enters == 1);   // staying in Caw publishes again, counts no second entry
-    CHECK("caw.classifier", !IsOurs(DecideWith(9005, ok_caw & ~(1u << si::kInStagePools))));   // a fed input is still required: pools missing walks
+    CHECK("caw.classifier", StaleOf(DecideWith(9005, ok_caw & ~(1u << si::kInStagePools)), reg) == (1u << si::kInStagePools));   // a fed input is still required: pools missing is stale
     // a stray frame (one non-76) leaves at once and the next 76 starts the count again
     // (review fix 2) leaving is NOT one frame late: Step(F = 9004, Caw applied) then Step(F + 1, 9): KindFor(F + 1) is Match at once (the lag rule would take the F publish for F + 1 without the clear)
     CHECK("caw.leave", c.Step(9005, 9) == sk::Kind::Match && c.leaves == 1);
     CHECK("caw.leave", sk::KindFor(9005) == sk::Kind::Match && sk::KindFor(9006) == sk::Kind::Match);
     CHECK("caw.line", Has(sk::CawLeaveLine(9005, 9, c.leaves), "[scene][kind] caw leave #1 at frame 9005 (sequence 9)"));
     CHECK("caw.hysteresis", sk::KindFor(9008) == sk::Kind::Match);                                    // nothing published for 9008: leaving needs no publish (the old Caw publish has aged out)
-    CHECK("caw.hysteresis", !IsOurs(DecideWith(9008, ok_caw)));                                          // a sequence other than 76 = Match = every input required
+    CHECK("caw.hysteresis", StaleOf(DecideWith(9008, ok_caw), reg) == (reg & drop));                     // a sequence other than 76 = Match = every input required
     CHECK("caw.hysteresis", c.Step(9007, 76) == sk::Kind::Match);                                        // the count restarts
     // a Match frame with everything stamped is untouched by the classifier
     CHECK("caw.classifier", IsOurs(DecideWith(9030, reg)) && sk::KindFor(9030) == sk::Kind::Match);
-    // the stream build's default (g_caw_enabled off): a published Caw frame needs every input
+    // g_caw_enabled off (a +dev build's --wwe2k14_rdr_scene_caw=false): a published Caw frame needs every input
     sk::g_caw_enabled.store(false);
     sk::PublishKind(9049, sk::Kind::Caw);
-    CHECK("caw.classifier", !IsOurs(DecideWith(9050, ok_caw)) && IsOurs(DecideWith(9060, reg)));
+    CHECK("caw.classifier", StaleOf(DecideWith(9050, ok_caw), reg) == (reg & drop) && StaleOf(DecideWith(9060, reg), reg) == 0);
     sk::g_caw_enabled.store(true);
     // 76 with NO 3D model stamps goes flat (a CAS menu page with no body): the flat verdict is kind-blind; the sticky stage / objects of an earlier scene do not make it 3D (ApplyWalk: no model hook asked)
     sk::g_flat.store(true);

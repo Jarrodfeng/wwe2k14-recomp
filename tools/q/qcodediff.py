@@ -56,7 +56,10 @@ src/launcher/report_facts.inc `mod |` rows, or a no-argument bool function defin
 (floor_blood::On). A refused marker leaves the verdict and says why.
 check.py row `codediff`: the pairs whose OUR function has a fact in a src file of the diff; a DIFF / GAME-ONLY not DEPARTED fails, so
 does a bad DEPARTS marker in a src file of the diff; a diff that edits db/claims or db/seams (q pairs' claim / seam-why rows) also
-fails on a DIFF / GAME-ONLY of the whole tree that its base (src + db at the base, git archive) does not have.
+fails on a DIFF / GAME-ONLY that the edit adds (S115 CDIFFNARROW): q pairs is read twice over the same src, with the edited db files
+as they are and as the base has them (qpairs.with_db), and only the functions of ours whose pair rows differ are joined, once per
+version. No other function's rows can move: db rows reach the join through pair_rows[fn] only (the `cites` of a line come from
+comment / code rows, which no db file makes).
 """
 import argparse
 import collections
@@ -739,8 +742,9 @@ def cite_scope(srcs, block, facts, n_blocks, kinds):
     return out
 
 
-def run(ours, game, pair_rows, units, marks, game_callers=lambda g: (), callers=None, skip_blocks=None, inherit=None, passes=None):
+def run(ours, game, pair_rows, units, marks, game_callers=lambda g: (), callers=None, skip_blocks=None, inherit=None, passes=None, keep_fns=None):
     """THE diff: -> rows. ours = q ostate facts, game = q gstate --facts facts, pair_rows = {our fn: [q pairs row dict]},
+    keep_fns = the rows of these functions of ours only (every fact is still read: a kTable row's classes and the draws scope the others),
     game_callers(sub_X) -> the game functions that call it (the call graph); skip_blocks {file:line: why} = blocks of ours with
     no game draw (qrstdiff.OURS_ONLY); inherit = qgstate_inherit.codediff_hook: an OURS-ONLY row judged against the state the game
     function inherits from its callers (S111 GINHERIT)"""
@@ -772,7 +776,7 @@ def run(ours, game, pair_rows, units, marks, game_callers=lambda g: (), callers=
         if unit and not any(f.get('block') or f.get('arm') for f in facts):
             spans[fn][unit] = unit_span(unit, facts)
     for (fn, block), facts in oby.items():
-        if block in skip_blocks:
+        if block in skip_blocks or (keep_fns is not None and fn not in keep_fns):
             continue
         cv = caller_vars(facts)
         cl = caller_locals(facts, cv, marks.lines)
@@ -997,13 +1001,9 @@ def inherit_hook(units):
     return qgstate_inherit.codediff_hook(units, judge, MOOT, DERIVED)
 
 
-def collect(ref=None, files=None, rank=True, inherit=True):
-    """-> (rows, problems, info) for the tree at ref (None = the working tree); files: only our functions with a fact in these files"""
-    ours, problems, counts = O.collect(ref)
-    keep = None
-    if files is not None:   # the whole tree is joined (a kTable row's classes scope the blocks), the rows kept are the touched functions'
-        fs = set(files)
-        keep = {f['fn'] for f in ours if f['at'].rpartition(':')[0] in fs or (f.get('block') or '').rpartition(':')[0] in fs}
+def tree_inputs(ref, problems, inherit=True):
+    """run's keyword arguments for the tree at ref besides ours and the pairs: the game's facts and call graph, the units (ForwardZ),
+    the DEPARTS marks, the OURS-ONLY blocks, the inherit judge, the pass techniques (problems: appended to)"""
     read = O.default_reader(ref)
     try:
         ps = read(O.PS)
@@ -1011,14 +1011,24 @@ def collect(ref=None, files=None, rank=True, inherit=True):
         ps = None
         problems.append(f'{O.PS}: not read; ForwardZ not applied')
     units = Units(ps)
-    marks = Marks(read, switch_files_for(ref))
-    fns = sorted({f['fn'] for f in ours})
-    prs = pair_rows_for(fns, ref_root(ref) if ref else None)
     skip, p2 = R.ours_only(read)
     problems += p2
-    rows = run(ours, game_facts(), prs, units, marks, game_callers_of(), callers_count if rank else None,
-               {f'{rel}:{ln}': why for rel, ln, why in skip},
-               inherit_hook(units) if inherit and PLANT != 'no_inherit' else None, A.pass_techniques(read))
+    return {'game': game_facts(), 'units': units, 'marks': Marks(read, switch_files_for(ref)), 'game_callers': game_callers_of(),
+            'skip_blocks': {f'{rel}:{ln}': why for rel, ln, why in skip},
+            'inherit': inherit_hook(units) if inherit and PLANT != 'no_inherit' else None, 'passes': A.pass_techniques(read)}
+
+
+def collect(ref=None, files=None, rank=True, inherit=True):
+    """-> (rows, problems, info) for the tree at ref (None = the working tree); files: only our functions with a fact in these files"""
+    ours, problems, counts = O.collect(ref)
+    keep = None
+    if files is not None:   # the whole tree is joined (a kTable row's classes scope the blocks), the rows kept are the touched functions'
+        fs = set(files)
+        keep = {f['fn'] for f in ours if f['at'].rpartition(':')[0] in fs or (f.get('block') or '').rpartition(':')[0] in fs}
+    fns = sorted({f['fn'] for f in ours})
+    kw = tree_inputs(ref, problems, inherit)
+    prs = pair_rows_for(fns, ref_root(ref) if ref else None)
+    rows = run(ours, pair_rows=prs, callers=callers_count if rank else None, **kw)
     if keep is not None:
         rows = [r for r in rows if r['fn'] in keep]
         fns = sorted(keep)
@@ -1035,6 +1045,60 @@ def new_failing(now, was):
     return [r for r in now if r['verdict'] in FAILING and (PLANT == 'db_all_fail' or (r['fn'], r['game'], r['field']) not in old)]
 
 
+def changed_fns(now_pairs, was_pairs):
+    """S115 CDIFFNARROW: the functions of ours whose q pairs rows differ between two versions of the db pair sources"""
+    if PLANT == 'db_narrow_none':    # selftest only: the narrowing keeps no function (a db edit that pairs a function would pass)
+        return set()
+    def used(rows):     # the rows run pairs by (pairs_of): a precise source whose relation is MIRRORS
+        return [r for r in rows if r['src'] in PRECISE and r['rel'] == 'MIRRORS']
+    return {fn for fn in set(now_pairs) | set(was_pairs) if used(now_pairs.get(fn, [])) != used(was_pairs.get(fn, []))}
+
+
+def db_new_failing(ours, now_pairs, was_pairs, changed, **kw):
+    """the failing rows a db pair-source edit adds: the changed functions joined with each version's pairs over the same src
+    (kw: run's other inputs, tree_inputs) -> (new failing rows, the rows judged with the edit)"""
+    if not changed:
+        return [], []
+    now = run(ours, pair_rows=now_pairs, keep_fns=changed, **kw)
+    was = run(ours, pair_rows=was_pairs, keep_fns=changed, **kw)
+    return new_failing(now, was), now
+
+
+def base_texts(paths, base):
+    """{repo-relative path: its text at the base commit, None where the base has no such file}"""
+    if base.startswith('-'):
+        raise CodediffError(f'base {base!r}: a ref starting with - would reach git as an option')
+    out = {}
+    for p in paths:
+        r = subprocess.run(['git', 'show', f'{base}:{p}'], cwd=REPO, capture_output=True)
+        out[p] = r.stdout.decode('utf-8', errors='replace') if r.returncode == 0 else None
+    return out
+
+
+def db_check(dbs, base):
+    """check's db part: the edited db pair sources (dbs) against their base versions, over the working tree's src -> (failures, rows judged, what)"""
+    import qpairs
+    con, _info = qpairs.update(None)
+    try:
+        was_con = qpairs.with_db(con, base_texts(dbs, base))
+        try:
+            if qpairs.db_row_set(con) == qpairs.db_row_set(was_con) and PLANT != 'db_narrow_none':
+                return [], 0, f'{len(dbs)} db pair-source file(s) of the diff: no q pairs row differs from the base {base[:10]}'
+            ours, problems, _counts = O.collect(None)
+            fns = sorted({f['fn'] for f in ours if not f['fn'].startswith('pass_state::')})
+            now_p = {fn: [qpairs._rowd(r) for r in qpairs.by_ours(con, fn)] for fn in fns}
+            was_p = {fn: [qpairs._rowd(r) for r in qpairs.by_ours(was_con, fn)] for fn in fns}
+        finally:
+            was_con.close()
+    finally:
+        con.close()
+    changed = changed_fns(now_p, was_p)
+    new, judged = db_new_failing(ours, now_p, was_p, changed, **tree_inputs(None, problems)) if changed else ([], [])
+    fails = ['(a pair source in ' + ', '.join(dbs[:2]) + ') ' + _fail_line(r) for r in new]
+    return fails, len(judged), (f'{len(dbs)} db pair-source file(s) of the diff: {len(changed)} function(s) of ours whose q pairs rows differ from '
+                                f'the base {base[:10]}' + (f' ({", ".join(sorted(changed)[:3])})' if changed else '') + (f'; problems: {problems[0]}' if problems else ''))
+
+
 def _fail_line(r):
     at = ', '.join(sorted({o['at'] for o in r['ours']})) or 'no fact of ours'
     return (f"{r['verdict']} {r['fn']} vs {r['game']} {r['field']}: {r['why']} (ours @{at}; a departure: `// DEPARTS: <class> <FILE>:<row>; <why>` there)"
@@ -1044,7 +1108,7 @@ def _fail_line(r):
 def check(root, changed, base=None):
     """check.py `codediff`: -> (failures, judged rows, what) for the diff: the pairs of the functions with a fact in its src files
     (every DIFF / GAME-ONLY not DEPARTED), and, when it edits a pair source of q pairs (db/claims, db/seams) and the base is
-    given, the whole tree's DIFF / GAME-ONLY rows that the base tree (its src + db, git archive) does not have"""
+    given, the DIFF / GAME-ONLY rows the edit adds (db_check: the functions whose pair rows the edit changes)"""
     src = sorted(p for p in changed if p.startswith('src/') and p.endswith(('.h', '.cpp', '.inc', '.inl', '.hpp')))
     dbs = sorted(p for p in changed if p.startswith(PAIR_DB))
     if not src and not (dbs and base):
@@ -1061,11 +1125,10 @@ def check(root, changed, base=None):
         judged += len(rows)
         what.append(f"{info['functions']} function(s) of ours with a fact in {len(src)} src file(s) of the diff" + (f'; problems: {problems[0]}' if problems else ''))
     if dbs and base:
-        now = collect(None, rank=False)[0]
-        was = collect(base, rank=False)[0]
-        fails += ['(a pair source in ' + ', '.join(dbs[:2]) + ') ' + _fail_line(r) for r in new_failing(now, was)]
-        judged += len(now)
-        what.append(f'{len(dbs)} db pair-source file(s) of the diff: the whole tree against the base {base[:10]}')
+        f2, n2, w2 = db_check(dbs, base)
+        fails += f2
+        judged += n2
+        what.append(w2)
     return fails, judged, '; '.join(what)
 
 

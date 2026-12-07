@@ -17,6 +17,7 @@
 #include "../assets/stage_pools.h"  // S103 L2
 #include "../assets/stage_page_delta.h"  // S112 LMPAGE: ArenaSet::page_delta
 #include "record_frame.h"
+#include "front_end.h"   // S115 HUBSPLIT2: ModelLights, SceneFrame (record_frame.h no longer includes it)
 #include "paint_bind.h"   // S111 CARBIND: ArenaSet::paint (a repaint into the built images in place)
 #include "stage_posed.h"   // S110 BARRICADE: PosedKeep
 #include "stage_show.h"   // S103 SCF

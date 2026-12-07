@@ -19,6 +19,7 @@
 
 #include "guest_view.h"  // S100 strip-360 tier C: the 0xE0000000 view rule, one place
 #include "guest_gpu_only.h"  // lane 241 (3b): no command processor under guest_gpu_only
+#include "half2_cp.h"  // S115 SPLIT-3: Cp(), the command processor (d3d_layer.h's headers call it on their own)
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -120,19 +121,7 @@ inline void RecordShadowFlush(uint64_t mask, uint32_t first_register) {
   }
 }
 
-inline rex::graphics::CommandProcessor* Cp() {
-  if (wwe2k14::GuestGpuOnly()) return nullptr;  // lane 241 (3b): the SDK built no command processor; no lookup per call on the draw path
-  static std::atomic<rex::graphics::CommandProcessor*> cached{nullptr};
-  rex::graphics::CommandProcessor* cp = cached.load(std::memory_order_relaxed);
-  if (!cp) {
-    auto* runtime = REX_KERNEL_STATE() ? REX_KERNEL_STATE()->emulator() : nullptr;
-    auto* graphics = runtime ? runtime->graphics_system() : nullptr;
-    // The runtime's graphics system is the SDK's GraphicsSystem (single inheritance from the interface).
-    cp = graphics ? static_cast<rex::graphics::GraphicsSystem*>(graphics)->command_processor() : nullptr;
-    if (cp) cached.store(cp, std::memory_order_relaxed);
-  }
-  return cp;
-}
+// Cp(): the SDK's command processor (half2_cp.h).
 
 // The draw (listing 0x82CB19E0): r4 the primitive type, r6 the start index, r7 the index count; the index buffer
 // object at device+12812 (its +24 the data, +0 bit 31 = 32-bit indices). The shaders' microcode (listing 0x82CBE558,
@@ -262,51 +251,13 @@ inline void AroundWriter(uint32_t kind, PPCContext& ctx, uint8_t* base) {
 #include "d3d_layer_inline.h"  // F3: the inline-vertex draw pair (Begin / End below)
 #include "d3d_noring.h"        // Session 87 stage 2 (2a / 2b): no ring for the scene (hooks 0x82CB3300, 0x82CB6510, 0x82CB63D0, 0x82CB5EF0)
 #include "d3d_textures.h"      // Session 87 stage 4: texture objects (registry hooks; the draw writers above call d3d_tex::OnDraw), glued last
-#include "keep_stream.h"      // S103 P9: WWE2K14_KEEP_STREAM
 #include "renderer_game/frame_tick.h"  // S103 P6: the frame boundary (reader.h included it; the stream-free build needs it directly)
-#if WWE2K14_STREAM()
-#include "renderer_adapter/reader.h"  // Session 100: the adapter reader (the one guarded call in each hook below)
-#endif
 #include "owner_timing.h"            // Session 100 (strip-360 B4/B5): owner mode answers fences, interrupts and flips itself
 
 REX_EXTERN(__imp__sub_82CB19E0);
 REX_EXTERN(__imp__sub_82CBD7C0);
 REX_EXTERN(__imp__sub_82CBE368);
-REX_EXTERN(__imp__sub_82CBE210);
-// The patched vertex-shader copy (see g_vs_inline_ucode): where it went, recorded only while Half 2 is on.
-REX_HOOK_RAW(sub_82CBE210) {
-  using namespace wwe2k14::half2;
-  rex::graphics::CommandProcessor* cp = Cp();
-  if (!cp || !cp->half2_full()) {  // (Session 50: the compare mode only)
-    __imp__sub_82CBE210(ctx, base);
-    return;
-  }
-  const uint32_t device = ctx.r3.u32, vs = ctx.r5.u32, variant = ctx.r10.u32;
-  const uint32_t bytes = Load32(base, vs + Load32(base, vs + 8 * (variant + 112)) + 876) & ~3u;
-  const uint32_t before = Load32(base, device + kWritePointerOffset);
-  __imp__sub_82CBE210(ctx, base);
-  const uint32_t after = Load32(base, device + kWritePointerOffset);
-  if (after != before && bytes) g_vs_inline_ucode = after - bytes + 4;
-}
-// The float constants' sources (FloatSources): recorded only while Half 2 is on; the writers always run.
-REX_HOOK_RAW(sub_82CBD7C0) {
-  // Session 100 (speed): the constant blocks this flush uploads, for the adapter reader's bank compare (reader.h OnFloatFlush).
-#if WWE2K14_STREAM()  // S103 P9 (A4): the stream's bank compare
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnFloatFlush(ctx.r4.u64, ctx.r5.u32);
-#endif
-  if (auto* cp = wwe2k14::half2::Cp(); cp && cp->half2_full()) {  // (Session 50: the compare mode only)
-    wwe2k14::half2::SyncGeneration(cp);
-    wwe2k14::half2::RecordShadowFlush(ctx.r4.u64, ctx.r5.u32);
-  }
-  __imp__sub_82CBD7C0(ctx, base);
-}
-REX_HOOK_RAW(sub_82CBE368) {
-  if (auto* cp = wwe2k14::half2::Cp(); cp && cp->half2_full()) {  // (Session 50: the compare mode only)
-    wwe2k14::half2::SyncGeneration(cp);
-    wwe2k14::half2::RecordLiterals(base, ctx.r4.u32, ctx.r5.u32);
-  }
-  __imp__sub_82CBE368(ctx, base);
-}
+// hooks: half2_hooks.hooks.cpp
 REX_EXTERN(__imp__sub_82CB1520);
 REX_EXTERN(__imp__sub_82CB4B00);
 REX_EXTERN(__imp__sub_82CAEA30);
@@ -319,67 +270,7 @@ inline void LayeredWriterNoted(PPCContext& ctx, uint8_t* base) {
   __imp__sub_82CB19E0(ctx, base);
   wwe2k14::d3d_noring::NoteWriter("fallback: indexed draw 0x82CB19E0", before, wwe2k14::d3d_layer::Ld32(base, dev + 48));
 }
-// SKIP-ORIGINAL: the indexed draw: the stream reader takes a D3 marker, owner mode keeps device bookkeeping only, the layered writer replaces the library packets (its fallback runs the original, noted); otherwise AroundWriter runs the original
-REX_HOOK_RAW(sub_82CB19E0) {
-  // Session 87: the D3D layer's writer (its own state flush into a token, then the original writer for the draw packets;
-  // the original untouched when the switch is off or on a counted fallback), inside the half2 wrapper as before.
-#if WWE2K14_STREAM()  // S103 P9 (A5, A7): the stream's D3 markers and the old path's timer
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */ && wwe2k14::rdr_reader::OnDrawIndexed(ctx, base)) return;   // lane 152 (S2): a D3 marker is ours only: it never reaches the D3D writer
-  wwe2k14::rdr_reader::ScopedNs old_timer(wwe2k14::rdr_reader::g_times.old_draws);  // S100 speed: the old path's share of the game's thread
-#endif
-  if (wwe2k14::d3d_layer::OwnerNullDraw(ctx, base)) return;  // S100 speed: owner mode, the device bookkeeping only (d3d_layer.h)
-  if (REXCVAR_GET(wwe2k14_d3d_layer)) {
-    wwe2k14::half2::AroundWriter<LayeredWriterNoted>(1, ctx, base);
-    return;
-  }
-  wwe2k14::half2::AroundWriter<__imp__sub_82CB19E0>(1, ctx, base);
-}
 REX_EXTERN(__imp__sub_82CB1510);
-// SKIP-ORIGINAL: BeginVertices: owner mode keeps device bookkeeping only, the layer's Begin takes the draw end to end (no library packets); otherwise AroundWriter runs the original
-REX_HOOK_RAW(sub_82CB1520) {
-  // Session 87 (F3): the layer's BeginVertices (the draw is then ours end to end: no library packets, no half2 entry).
-#if WWE2K14_STREAM()  // S103 P9 (A6, A7)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnBeginVertices(ctx, base);
-  wwe2k14::rdr_reader::ScopedNs old_timer(wwe2k14::rdr_reader::g_times.old_draws);
-#endif
-  if (wwe2k14::d3d_inline::OwnerNullBegin(ctx, base)) return;  // S100 speed: owner mode, the device bookkeeping only
-  if (wwe2k14::d3d_inline::Begin(ctx, base)) return;
-  wwe2k14::half2::AroundWriter<__imp__sub_82CB1520>(2, ctx, base);
-}
-// SKIP-ORIGINAL: EndVertices: owner mode keeps device bookkeeping only, the layer's End takes the draw end to end (no library packets); otherwise the original runs
-REX_HOOK_RAW(sub_82CB1510) {
-#if WWE2K14_STREAM()  // S103 P9 (A6, A7)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnEndVertices(ctx, base);
-  wwe2k14::rdr_reader::ScopedNs old_timer(wwe2k14::rdr_reader::g_times.old_draws);
-#endif
-  if (wwe2k14::d3d_inline::OwnerNullEnd(ctx, base)) return;  // S100 speed: (before End: both use the open-draw record)
-  if (wwe2k14::d3d_inline::End(ctx, base)) return;
-  __imp__sub_82CB1510(ctx, base);
-}
-// The library's clear (0x82CB4B00, db d3d_clear_impl) and resolve core (0x82CAEA30): attributed as kinds 3 / 4 (r3 =
-// the device in both, listings).
-REX_HOOK_RAW(sub_82CB4B00) {
-#if WWE2K14_STREAM()  // S103 P9 (A7)
-  wwe2k14::rdr_reader::ScopedNs old_timer(wwe2k14::rdr_reader::g_times.old_copies);  // S100 speed: includes the reader's own clear hooks inside
-#endif
-  wwe2k14::half2::AroundWriter<__imp__sub_82CB4B00>(3, ctx, base);
-}
-// Session 100: the library's display lookup emitter (the game's gamma table to the GPU's display LUT): the adapter reader keeps a copy for
-// the new renderer's present (reader.h OnGammaRamp). Only reads guest memory; then the original as before.
-REX_EXTERN(__imp__sub_82CBABB0);
-REX_HOOK_RAW(sub_82CBABB0) {
-  wwe2k14::frame_tick::OnGammaRamp(ctx.r4.u32, base);  // S103 P6: the table is kept in every build (renderer_game\frame_tick.h)
-#if WWE2K14_STREAM()  // S103 P9 (A3)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnGammaRamp(ctx, base);  // the reader's null-table note only
-#endif
-  __imp__sub_82CBABB0(ctx, base);
-}
-REX_HOOK_RAW(sub_82CAEA30) {
-#if WWE2K14_STREAM()  // S103 P9 (A7)
-  wwe2k14::rdr_reader::ScopedNs old_timer(wwe2k14::rdr_reader::g_times.old_copies);  // S100 speed: includes the reader's own resolve hooks inside
-#endif
-  wwe2k14::half2::AroundWriter<__imp__sub_82CAEA30>(4, ctx, base);
-}
 
 // Session 51 (STATE LOG, gpu_native_half2 3; docs\native\STATE_LOG.md): two more library calls for the SDK's state log.
 // - The present 0x82CB37C0 (db gpu_sync.json d3d_swap_present: the swap packets, VdSwap, the segment kick; r3 = the
@@ -413,8 +304,6 @@ inline void AroundBoundary(PPCContext& ctx, uint8_t* base) {
 }  // namespace wwe2k14::half2
 REX_EXTERN(__imp__sub_82CB37C0);
 REX_EXTERN(__imp__sub_82CB6EA8);
-REX_EXTERN(__imp__sub_82CB5D80);
-REX_HOOK_RAW(sub_82CB5D80) { wwe2k14::half2::AroundBoundary<__imp__sub_82CB5D80>(ctx, base); }
 namespace wwe2k14::half2 {
 inline bool g_no_gpu_set = false;  // (step 3) the no-GPU bit is set by this hook
 inline uint8_t* NoGpuByte(uint8_t* base, uint32_t device) {
@@ -422,54 +311,3 @@ inline uint8_t* NoGpuByte(uint8_t* base, uint32_t device) {
   return base + address + ::rex::memory::detail::PhysicalHostOffset(address);
 }
 }  // namespace wwe2k14::half2
-REX_HOOK_RAW(sub_82CB37C0) {
-  using namespace wwe2k14::half2;
-  const uint64_t hook_t0 = wwe2k14::frame_split::NowNs();  // S112 ENDFREEZE: our work at the present, wall, into frame_split.h t_waits.hooks (not the original below: its fence waits are timed on their own)
-  // S103 P6: the frame boundary runs on every present: through the reader (which calls renderer_game\frame_tick.h at its own points) or, with the
-  // reader off, frame_tick's stream-free present (the record's EndFrame, one Tick for the render thread). Exactly one of the two per present.
-#if WWE2K14_STREAM()  // S103 P9 (A1, A2)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnPresent(ctx, base);
-  else wwe2k14::frame_tick::StreamFreePresent(base, ctx.r3.u32, ctx.r4.u32);
-  wwe2k14::rdr_reader::KoLatchAtPresent();  // S102 KO: the reader_none switch is taken after the reader's own present (never mid-frame)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */ && REXCVAR_GET(wwe2k14_rdr_readback_defer)) wwe2k14::thumb_defer::OnPresent(ctx, base);  // lane 232: deferred replay-thumbnail jobs whose picture landed
-#else
-  // S103 P9 (A1): no stream in this build: the frame boundary is frame_tick's alone (the record's EndFrame, one Tick for the render thread). The replay thumbnails: S103 RBC fix, thumb_defer_off.h (a landed scene picture is written and the job run here).
-  wwe2k14::frame_tick::StreamFreePresent(base, ctx.r3.u32, ctx.r4.u32);
-  if (wwe2k14::readbacks_start::On()) wwe2k14::thumb_off::OnPresent(ctx, base);   // S111 RBSWITCH: the start value
-#endif
-  rex::graphics::CommandProcessor* cp = Cp();
-  wwe2k14::frame_split::t_waits.hooks += wwe2k14::frame_split::NowNs() - hook_t0;  // S112 ENDFREEZE (after the #endif line pair frame_tick_unit.py's plants read)
-  if (!cp || !cp->half2_logging()) {
-    const uint32_t device = ctx.r3.u32;
-    __imp__sub_82CB37C0(ctx, base);
-    if (g_no_gpu_set) {  // (step 3) logging switched off while detached: the library back to the ring
-      uint8_t* flag = NoGpuByte(base, device);
-      *flag = uint8_t(*flag & ~0x02);
-      g_no_gpu_set = false;
-      if (cp) cp->Half2DetachedSwitch(false, Load32(base, device + kWritePointerOffset) + 4);
-    }
-    return;
-  }
-  const uint32_t device = ctx.r3.u32;
-  cp->Half2LogCall(5, Load32(base, device + kWritePointerOffset) + 4);
-  __imp__sub_82CB37C0(ctx, base);
-  cp->Half2LogCallEnd(Load32(base, device + kWritePointerOffset) + 4);
-  // Session 51 step 3 (gpu_native_detached 2): at the end of a present, the library's no-GPU mode on or off - device
-  // byte 11069 bit 0x02 (HALF2_MAP section 5: run 039; listing 0x82CB5EF0: with it set nothing goes to the ring). The
-  // library sets the bit itself on its own path (0x82CB6EA8): only a bit this hook set is cleared again. Bit 0x10 of
-  // the same byte is per-frame (set by 0x82CB3300, cleared by the present): left alone.
-  uint8_t* flag = NoGpuByte(base, device);
-  const bool want = cp->half2_detached_wanted(), on = (*flag & 0x02) != 0;
-  if (want && !on) {
-    *flag = uint8_t(*flag | 0x02);
-    g_no_gpu_set = true;
-    cp->Half2DetachedSwitch(true, Load32(base, device + kWritePointerOffset) + 4);
-  } else if (!want && on && g_no_gpu_set) {
-    *flag = uint8_t(*flag & ~0x02);
-    g_no_gpu_set = false;
-    cp->Half2DetachedSwitch(false, Load32(base, device + kWritePointerOffset) + 4);
-  }
-  // The present's own wait for the previous frame, which the no-GPU mode drops (the SDK waits for the command thread).
-  cp->Half2DetachedPace();
-}
-REX_HOOK_RAW(sub_82CB6EA8) { wwe2k14::half2::AroundBoundary<__imp__sub_82CB6EA8>(ctx, base); }

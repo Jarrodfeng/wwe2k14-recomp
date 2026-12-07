@@ -29,10 +29,11 @@ def main():
                 return 1
 
     def read(p):
-        with open(os.path.join(REPO, p), encoding='utf-8') as f:
-            return f.read()
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(REPO, p)
     wiring = [('src/scenario.h', 'g_page_tick(ctx, base)'), ('src/live_control.h', 'directive == "page"'),
-              ('src/live_control.h', 'g_page_live(page_args)'), ('src/wwe2k14_app.h', '#include "menu_goto.h"'),
+              ('src/live_control.h', 'g_page_live(page_args)'), ('CMakeLists.txt', 'src/menu_goto.hooks.cpp'),
               ('src/menu_goto.h', 'g_page_live = &LiveCommand'), ('src/menu_goto.h', 'REX_HOOK_RAW(sub_828426D0)'),
               ('src/menu_goto.h', 'ServesOurCall(true, uint32_t(ctx.lr)'), ('src/input_script.h', 'case Op::kPage:'),
               ('src/input_script.h', 'menu_goto::ParseScriptLine('),

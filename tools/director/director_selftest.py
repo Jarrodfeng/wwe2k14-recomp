@@ -255,13 +255,13 @@ def rd(rel):
 
 
 def wiring():
-    live, sd, app, inp, glue, core = rd('src/live_control.h'), rd('src/scene_director.h'), rd('src/wwe2k14_app.h'), rd('src/input_script.h'), rd('src/situation_director.h'), rd('src/situation_director_core.h')
+    live, sd, app, inp, glue, core = rd('src/live_control.h'), rd('src/scene_director.h'), rd('src/app/app_registrations.cpp'), rd('src/input_script.h'), rd('src/situation_director.h'), rd('src/situation_director_core.h')
     for ok, msg in [
         ('g_director_live' in live and 'director_cmd' in live and '"director"' in live, 'live_control.h does not route !director'),
         ('g_situation_tick(ctx, base)' in sd and '(*g_situation_tick)(PPCContext&, uint8_t*) = nullptr' in sd, 'scene_director.h does not call the director tick'),
         ('uint32_t withf(' in rd('src/guest_call.h') and 'ctx.f1.f64 = f1;' in rd('src/guest_call.h') and '#include "guest_call.h"' in sd,
          'guest_call.h Caller has no float call (withf / ctx.f1), or scene_director.h does not include it (EXEB-B1 moved Caller there)'),
-        ('#include "situation_director.h"' in app, 'wwe2k14_app.h does not include situation_director.h'),
+        ('#include "situation_director.h"' in app, 'src/app/app_registrations.cpp does not include situation_director.h (its registrations then run nowhere)'),
         ('Op::kDirector' in inp and 'situation::Submit(step.text)' in inp and 'situation::IsVerb(cmd)' in inp, 'input_script.h does not carry the director verbs'),
         ('call.withf(sub_825F1F10, {r3}, f1)' in glue, 'the momentum setter is not called with f1'),
         ('call(sub_823C8FB8, {r3, r4})' in glue and 'sub_8241DAB0' not in glue.replace('B1', '') .replace('lane 161 review B1', '') and 'call(sub_82C31CB0, {r3, r4})' in glue and 'call(sub_825E7168, {})' in glue, 'a leaf call in the glue changed'),

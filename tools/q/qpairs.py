@@ -173,11 +173,8 @@ class Owners:
 
 
 def _stamp(path):
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return '%d:%d' % (st.st_size, st.st_mtime_ns)
+    import qcontent     # S115 QTAIL: the file's bytes, not its mtime: a store seeded from main's copy keeps every row whose file is unchanged
+    return qcontent.stamp(path)
 
 
 def _unit_rel(root, rel):
@@ -255,9 +252,30 @@ def scan_file(root, rel, text, src_cache):
 
 # ---------------------------------------------------------------------------------------------------------------- the db-sourced pairs
 
-def _db_rows(root, src_cache):
-    """-> (rows, targets): the pair rows of db/claims + db/seams, and the src files they point into"""
+def _db_docs(root, sub, texts):
+    """-> [(repo-relative path, parsed json)] of root's db/<sub>/*.json in file-name order; texts {repo-relative path: text, None = absent}
+    stands in for those files (S115 CDIFFNARROW: another version of some db files read against the same src)"""
     import glob
+    texts = texts or {}
+    have = {'db/%s/%s' % (sub, os.path.basename(p)): p for p in glob.glob(os.path.join(root, 'db', sub, '*.json'))}
+    out = []
+    for rel in sorted(set(have) | {k for k in texts if k.startswith('db/%s/' % sub) and k.endswith('.json') and k.count('/') == 2}):
+        try:
+            if rel in texts:
+                if texts[rel] is None:
+                    continue
+                d = json.loads(texts[rel])
+            else:
+                with open(have[rel], encoding='utf-8') as f:
+                    d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        out.append((rel, d))
+    return out
+
+
+def _db_rows(root, src_cache, texts=None):
+    """-> (rows, targets): the pair rows of db/claims + db/seams, and the src files they point into (texts: _db_docs)"""
     import qpairs_rel
     import qseam
     import qsym
@@ -299,12 +317,7 @@ def _db_rows(root, src_cache):
                 q = '(file scope of %s)' % rel
         return q, k
 
-    for p in sorted(glob.glob(os.path.join(root, 'db', 'claims', '*.json'))):
-        try:
-            with open(p, encoding='utf-8') as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            continue
+    for _dbrel, d in _db_docs(root, 'claims', texts):
         for r in d if isinstance(d, list) else []:
             if not isinstance(r, dict) or not r.get('ours'):
                 continue
@@ -323,15 +336,10 @@ def _db_rows(root, src_cache):
             txt = re.sub(r'\s+', ' ', str(r.get('claim') or ''))
             rows.append(relate({'src': 'claim', 'ours': o[0], 'kind': o[1], 'file': rel, 'line': ln, 'game': a, 'off': off,
                                 'text': (txt[:TEXT_CAP - 3] + '...') if len(txt) > TEXT_CAP else txt}, txt))
-    for p in sorted(glob.glob(os.path.join(root, 'db', 'seams', '*.json'))):
-        try:
-            with open(p, encoding='utf-8') as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            continue
+    for dbrel, d in _db_docs(root, 'seams', texts):
         if not isinstance(d, dict):
             continue
-        topic = d.get('topic') or os.path.splitext(os.path.basename(p))[0]
+        topic = d.get('topic') or os.path.splitext(os.path.basename(dbrel))[0]
         games = [(norm(g.get('addr')), re.sub(r'\s+', ' ', str(g.get('what') or ''))) for g in d.get('game') or [] if isinstance(g, dict)]
         games = [(a, w) for a, w in games if a]
         for o_row in d.get('ours') or []:
@@ -354,6 +362,35 @@ def _db_rows(root, src_cache):
     return rows, sorted(targets)
 
 
+def _put_db_rows(con, rows):
+    """the db rows (owner '@db') of the table replaced by `rows` (_db_rows), each with its src file's build unit"""
+    con.execute("DELETE FROM pairs WHERE owner = '@db'")
+    unit_of = {r['rel']: r['unit'] for r in con.execute('SELECT rel, unit FROM files')}
+    con.executemany('INSERT INTO pairs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    [(r['src'], r['ours'], r['kind'], r['file'], r['line'], unit_of.get(r['file'], r['file']), r['game'], r['off'], r['text'], '@db',
+                      r['rel0'], r['why0'], r['rel0'], r['why0']) for r in rows])
+
+
+def with_db(con, texts, root=None):
+    """S115 CDIFFNARROW: -> an in-memory copy of the table `con` (update's, up to date) whose db/claims + db/seams rows are rebuilt with
+    the files of `texts` ({repo-relative path: text, None = absent}) in place of root's: the pairs another version of those db files
+    makes against the same src. The src rows and the hooks are copied as they are (no src row reads a db file); rule 3 is rerun."""
+    import qpairs_rel
+    mem = sqlite3.connect(':memory:')
+    con.backup(mem)
+    mem.row_factory = sqlite3.Row
+    rows, _targets = _db_rows(_root(root), {}, texts)
+    with mem:
+        _put_db_rows(mem, rows)
+        qpairs_rel.finish(mem)
+    return mem
+
+
+def db_row_set(con):
+    """the db rows (owner '@db') of a table as a sorted list of tuples: two tables with the same list pair every function alike from db"""
+    return sorted(tuple(r) for r in con.execute("SELECT src, ours, kind, file, line, unit, game, off, text, rel, why FROM pairs WHERE owner = '@db'"))
+
+
 def _db_stamp(root):
     import glob
     parts = []
@@ -366,6 +403,7 @@ def _db_stamp(root):
 # ---------------------------------------------------------------------------------------------------------------- the table
 
 def _walk(root):
+    import qcontent     # S115 QTAIL: content stamps (see _stamp)
     out = {}
     top = os.path.join(root, 'src')
     stack = [top]
@@ -385,7 +423,7 @@ def _walk(root):
                 except OSError:
                     continue
                 if st.st_size <= MAX_BYTES:
-                    out[os.path.relpath(e.path, root).replace('\\', '/')] = '%d:%d' % (st.st_size, st.st_mtime_ns)
+                    out[os.path.relpath(e.path, root).replace('\\', '/')] = qcontent.stamp(e.path, st)
     return out
 
 
@@ -420,6 +458,9 @@ def update(root=None, force=False, log=None):
             os.remove(path)
         except OSError:
             pass
+    if not force:
+        import qcontent     # S115 QTAIL: a worktree without the table starts from main's copy; the per-file stamps below rescan only what differs
+        qcontent.seed(root, path)
     con = sqlite3.connect(path, timeout=60)
     con.row_factory = sqlite3.Row
     con.executescript(SQL)
@@ -475,11 +516,7 @@ def update(root=None, force=False, log=None):
         db_rebuilt = False
         if m.get('db_stamp') != dbs or (changed | gone) & set(targets) or 'db_stamp' not in m:
             rows, targets = _db_rows(root, src_cache)
-            con.execute("DELETE FROM pairs WHERE owner = '@db'")
-            unit_of = {r['rel']: r['unit'] for r in con.execute('SELECT rel, unit FROM files')}
-            con.executemany('INSERT INTO pairs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                            [(r['src'], r['ours'], r['kind'], r['file'], r['line'], unit_of.get(r['file'], r['file']), r['game'], r['off'], r['text'], '@db',
-                              r['rel0'], r['why0'], r['rel0'], r['why0']) for r in rows])
+            _put_db_rows(con, rows)
             con.executemany('INSERT OR REPLACE INTO meta VALUES(?,?)', [('db_stamp', dbs), ('db_targets', json.dumps(targets))])
             db_rebuilt = True
         if n or gone or db_rebuilt:

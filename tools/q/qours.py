@@ -314,7 +314,7 @@ def text_cmd(args):
     elif args.cmd == 'includers' and (len(args.arg.split()) > 1 or any(c in args.arg for c in '*?[')):   # S106 QM: a glob / several files (the .inc data files), one walk
         rels = sorted({x for part in args.arg.split() for x in (qtext.expand_glob(args.root, part) if any(c in part for c in '*?[') else [qtext.find_cpp(args.root, part)]) if isinstance(x, str)})
         if not rels:
-            raise QOError(f'{args.arg}: the glob matches no file (name its folder: src/renderer/shaders/spv/fx_y*_data.inc)')
+            raise QOError(f'{args.arg}: the glob matches no file (name its folder: src/renderer/shaders/spv/fx_y*.h)')
         r, pr = qtext.cmd_includers_many(args.root, rels), qtext.print_includers
     else:
         rel = qtext.find_cpp(args.root, args.arg)

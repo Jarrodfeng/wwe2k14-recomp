@@ -45,7 +45,6 @@ wait_file titantron 9600
 wait_state entrance_step_0 >=5 2400 2 optional
 log six: wrestler 1 segment (step 5)
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_1
 screenshot s6_1
 log six: wrestler 1, START until the next titantron opens
 press_until_state START entrance_step_0 <5 40 30 5 unreadable
@@ -54,7 +53,6 @@ wait_file titantron 3600
 wait_state entrance_step_1 >=5 2400 2 optional
 log six: wrestler 2 segment (step 5)
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_2
 screenshot s6_2
 log six: wrestler 2, START until the next titantron opens
 press_until_state START entrance_step_1 <5 40 30 5 unreadable
@@ -63,7 +61,6 @@ wait_file titantron 3600
 wait_state entrance_step_2 >=5 2400 2 optional
 log six: wrestler 3 segment (step 5)
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_3
 screenshot s6_3
 log six: wrestler 3, START until the next titantron opens
 press_until_state START entrance_step_2 <5 40 30 5 unreadable
@@ -72,7 +69,6 @@ wait_file titantron 3600
 wait_state entrance_step_3 >=5 2400 2 optional
 log six: wrestler 4 segment (step 5)
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_4
 screenshot s6_4
 log six: wrestler 4, START until the next titantron opens
 press_until_state START entrance_step_3 <5 40 30 5 unreadable
@@ -81,7 +77,6 @@ wait_file titantron 3600
 wait_state entrance_step_4 >=5 2400 2 optional
 log six: wrestler 5 segment (step 5)
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_5
 screenshot s6_5
 log six: wrestler 5, START until the next titantron opens
 press_until_state START entrance_step_4 <5 40 30 5 unreadable
@@ -90,7 +85,6 @@ wait_file titantron 3600
 wait_state entrance_step_5 >=5 2400 2 optional
 log six: wrestler 6 segment (step 5)
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_6
 screenshot s6_6
 log six: wrestler 6, START until the match scene loads
 press_until_state START entrance_step_5 <5 40 30 5 unreadable
@@ -98,7 +92,6 @@ press_until_state START entrance_step_5 <5 40 30 5 unreadable
 wait_file m3.pac 4800
 log six: match scene
 wait_frames 300
-cvar wwe2k14_rdr_live_picture s6_match
 screenshot s6_match
 wait_frames 60
 log six: end

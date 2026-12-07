@@ -65,11 +65,10 @@ pixel-identical or MAD <= 0.02), and run `--aa` once to measure the route's nois
    effect needs together instead of a whole half.
 
 `--preset NAME` expands a preset into candidates, parsed from `src\wwe2k14_app.h` (OnPreSetup), so it follows the code:
-`s6`, `s7` (each with a base flag `--wwe2k14_s6_defaults=false` / `--wwe2k14_s7_defaults=false`, so every component is
-a real change), `1440p60`, `4k60`. `py tools\bisect\autobisect.py presets` lists them. Note that the 1440p/4K presets'
-`gpu_upload_skip_unchanged` and `vulkan_texture_load_direct` are S7 defaults already: with the default base they are
-no-ops; add `--wwe2k14_s7_defaults=false` to `--base` to test them for real. A `--flags` value overrides the preset
-component of the same name (e.g. `--preset 4k60 --flags="--resolution_scale=2"`), with a NOTE in the output.
+`1440p60`, `4k60`. `py tools\bisect\autobisect.py presets` lists them. (The `s6` / `s7` presets and their
+`--wwe2k14_s6_defaults` / `_s7_defaults` flags left with the command stream, S115 DEADPATH: the demonstrations below
+are dated records and pass a flag the game no longer has.) A `--flags` value overrides the preset component of the same
+name (e.g. `--preset 4k60 --flags="--resolution_scale=2"`), with a NOTE in the output.
 
 **Exe snapshot (flags mode):** the exe and its staged SDK DLLs (+ map/PDBs) are copied under the run lock to
 `out\harness\bisect\exe\snap_<sha12>\` (sha of the copied exe + DLLs; the same build reuses its folder) and every probe

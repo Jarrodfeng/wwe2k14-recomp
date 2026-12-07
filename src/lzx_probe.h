@@ -57,7 +57,8 @@
 #include <vector>
 
 #include "decode_probe.h"  // Ticks, TicksMs, HostTid, GuestPtr, Fnv1a64, HashName
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "native_lzx.h"
 
 REXCVAR_DECLARE(bool, wwe2k14_lzx_probe);
@@ -518,11 +519,4 @@ inline void LzxCallBody(PPCContext& ctx, uint8_t* base) {
   }
   wwe2k14::lzx_probe::GuestCall(ctx, base);
 }
-// ORIGINAL-IN: LzxCallBody
-REX_HOOK_RAW(sub_82CA4088) {
-  const uint32_t dst = ctx.r4.u32, len_ptr = ctx.r5.u32;
-  LzxCallBody(ctx, base);
-  if (dst && len_ptr) {
-    wwe2k14::host_write::NoteBy(dst, wwe2k14::lzx_probe::Be32(wwe2k14::lzx_probe::GuestPtr(base, len_ptr)), wwe2k14::host_write::Writer::Decompress);  // S101 A1c
-  }
-}
+// hooks: lzx_probe.hooks.cpp

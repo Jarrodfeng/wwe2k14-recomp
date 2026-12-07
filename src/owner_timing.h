@@ -53,13 +53,10 @@
 #include "owner_boot_submit.h"
 #include "owner_hires_wait.h"
 #include "owner_timing_core.h"
+#include "owner_null_copy.h"  // S115 SPLIT-4: the B3 counters the report reads (the header compiles on its own)
 #include "guest_gpu_only.h"
 #include "owner_timing_det.h"  // S110 DETBOOT: the thread takes turns under det_serial
 #include "load_turbo.h"  // S102 H2: g_load_turbo_ingame_window
-#include "keep_stream.h"  // S103 P9: WWE2K14_KEEP_STREAM
-#if WWE2K14_STREAM()  // S103 P9 (A18)
-#include "renderer_adapter/reader.h"
-#endif
 #include "renderer_adapter/swap_tail2.h"  // S102 R25-A
 
 REXCVAR_DECLARE(bool, wwe2k14_owner_timing);
@@ -298,27 +295,8 @@ inline owner_core::Core<GuestEnv> g_core;
 // waits the thread keeps its own duties: every wake runs Turn (the vblanks that fell due, then the gate), so a long wait (a backlog of texture reads at a load) is not a
 // stall of the game's vblank (Turn also runs before every item, so dispatching here is the same order).
 inline void JoinForItem(const Item& it, GuestEnv& env) {
-#if !WWE2K14_STREAM()  // S103 P9 (A18): no reader workers, no ticket (JoinReader's Mark is 0): nothing to wait for
   (void)it; (void)env;
   return;
-#else
-  if (!it.join) return;
-  namespace st = wwe2k14::swap_tail2;
-  const auto t0 = std::chrono::steady_clock::now();
-  const uint32_t ticks = rdr_reader::g_workers.WaitBelowUntil(it.join, [&] {
-    g_core.Turn(env);
-    auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);  // (a vblank deadline of ours replaces this)
-    if (VblankOurs() && g_t.clock.NextDeadline() > 0) until = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(g_t.clock.NextDeadline()));
-    if (g_core.gate_open) until = std::min(until, std::chrono::steady_clock::now() + std::chrono::nanoseconds(owner_wait::kGatePollNs));
-    return std::max(until, std::chrono::steady_clock::now() + std::chrono::microseconds(200));  // (never a spin: a deadline already past, e.g. no device yet, waits 200 us)
-  });
-  const uint64_t ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
-  if (ticks) {  // the jobs were still running at the first look
-    st::g_census.timing_waits.fetch_add(1, std::memory_order_relaxed);
-    st::g_census.timing_wait_ns.fetch_add(ns, std::memory_order_relaxed);
-    st::NoteMax(st::g_census.timing_wait_max_ns, ns);
-  }
-#endif
 }
 
 // One turn of the thread: the vblanks that fell due (ours only), then the gate; then the item, if any (S110 DETBOOT: both loops).
@@ -389,9 +367,14 @@ inline int Loop() {
           last_wake_ns = owner_wait::HiResWait::NowNs();
           lock.lock();
         }
-      } else if (VblankOurs()) {  // 3e: wake for the next vblank deadline as well (and, behind a flip, every 1 ms since lane 306, 250 us before)
-        auto until = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(g_t.clock.NextDeadline()));
-        if (core.gate_open) until = std::min(until, std::chrono::steady_clock::now() + std::chrono::nanoseconds(owner_wait::kGatePollNs));  // (lane 306: 1 ms, was 250 us)
+      } else if (VblankOurs()) {  // 3e: wake for the next vblank deadline or an item, nothing else
+        // S115 HEATWAKE (docs\research\s115\HEATWAKE.md): no gate poll here any more (it woke every 1 ms behind a flip: up to ~1,000 wakes a second on a
+        // phone in a 60 fps menu, the branch every Android build takes). Every writer of the flip word runs on this thread: the game's vblank handler
+        // 0x82CB28F8 and flip scheduler 0x82CB2A28 through the interrupt dispatcher 0x82CB5758 (with vblank_ours, which needs guest_gpu_only, there is no
+        // command processor and no SDK VSync thread to run it), Core::RunInterrupt (sets it), and AnswerBoot's boot_scratch write-backs (SCRATCH_REG1 at
+        // device init). Core::Vblank and Core::RunInterrupt re-read the gate after their dispatch; anything else is re-read by Turn at the next vblank
+        // deadline, which this wait always wakes for: at worst one vblank late, never stuck.
+        const auto until = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(g_t.clock.NextDeadline()));
         g_t.cv.wait_until(lock, until, has_item);
       } else if (core.gate_open) {
         g_t.cv.wait_for(lock, std::chrono::microseconds(250), has_item);
@@ -478,9 +461,6 @@ inline void Push(const Item& it) {
 inline void JoinReader() {
   // Only that the reader's workers have finished reading guest memory (texture jobs read it; geometry jobs read copies made at the draw):
   // their own wait, not the reader's lock (a library call made under it would deadlock); the results are committed at the frame's join.
-#if WWE2K14_STREAM()  // S103 P9 (A18)
-  rdr_reader::g_workers.WaitAll();
-#endif
 }
 
 // S102 R25-A (wwe2k14_rdr_swap_tail2 bit 1, docs\renderer\SWAP_TAIL.md section 9): the same guarantee, paid where the guest can first see it. The hook (the game's swap thread) takes a
@@ -493,11 +473,7 @@ inline uint64_t JoinReaderTicket() {
     st::g_census.hooks_waited_all.fetch_add(1, std::memory_order_relaxed);
     return 0;
   }
-#if WWE2K14_STREAM()  // S103 P9 (A18)
-  const uint64_t t = rdr_reader::g_workers.Mark();
-#else
   const uint64_t t = 0;  // no reader workers: nothing to wait for (an empty ticket)
-#endif
   (t ? st::g_census.tickets : st::g_census.tickets_empty).fetch_add(1, std::memory_order_relaxed);
   return t;
 }
@@ -520,9 +496,6 @@ inline void FellBack() {
   g_t.c.fallbacks.fetch_add(1, std::memory_order_relaxed);
   // S102 R25-A (review 4): the SDK's processor will write the fence words of this segment itself (not through our item): every ticket already on the queue must be settled first, or the
   // timing thread could still be waiting for fence k's jobs while the processor has written fence k + 2 and the guest has seen it.
-#if WWE2K14_STREAM()  // S103 P9 (A18)
-  rdr_reader::g_workers.WaitAll();
-#endif
   NeedsProcessor("an unusual call (tiling wrapper / recording / predication / original depth)");
   g_t.ring_needed.store(true, std::memory_order_release);
 }
@@ -771,21 +744,4 @@ inline bool Submit(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::owner_timing
 
-// B6: the raw primary-ring writer 0x82CB5560 (advances the software write index without CP_RB_WPTR; callers: the boot set-up 0x82CB7228,
-// the tiling worker's bin select 0x82CC94C8, never-seen others): its dwords are seen by the processor at the next WPTR write, so the next
-// submit runs the original.
-REX_HOOK_RAW(sub_82CB5560) {
-  if (wwe2k14::owner_timing::Active()) {
-    auto& t = wwe2k14::owner_timing::g_t;
-    t.c.raw_ring_writes.fetch_add(1, std::memory_order_relaxed);
-    // 3a (lane 231): the boot's own raw write (the call inside the init-idle 0x82CB7228, return address 0x82CB753C) leaves ring_needed alone; the next
-    // submit is the boot submit and AnswerBoot decides it. Any other caller (the tiling worker's bin select ...) still wakes the processor.
-    if (REXCVAR_GET(wwe2k14_owner_boot_submit_ours) && REXCVAR_GET(wwe2k14_owner_no_ring) && ctx.lr == wwe2k14::owner_boot::kBootRingWriteReturn) {
-      t.c.boot_raw_writes.fetch_add(1, std::memory_order_relaxed);
-      t.boot_pending.store(true, std::memory_order_release);
-    } else {
-      t.ring_needed.store(true, std::memory_order_release);
-    }
-  }
-  __imp__sub_82CB5560(ctx, base);
-}
+// hooks: owner_timing.hooks.cpp

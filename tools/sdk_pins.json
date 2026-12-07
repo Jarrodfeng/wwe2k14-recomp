@@ -13637,6 +13637,90 @@
           "size": 11954176
         }
       ]
+    },
+    {
+      "id": "pin-9e981c6-1206-1107",
+      "sdk_commit": "9e981c6ed93ea49cc29e283e81584c144660d307",
+      "sdk_branch": "wwe2k14-local",
+      "patch": null,
+      "patch_match": "none: newest patch 0019-session24-dlss.patch does not match the tree",
+      "date": "2026-12-06",
+      "built": "build_sdk.ps1 -Run s115-timerq, 2026-12-06T11:07:13 (log C:\\Users\\Jarrod\\wwe2k14-recomp\\logs\\sdk_build_s115-timerq.log)",
+      "verified": "SDK tree clean at pin time (submodule working-tree noise ignored)",
+      "note": "S115 SDKTIMERQ: the timer queue sleeps on a condition variable off Windows (patch 122)",
+      "files": [
+        {
+          "name": "rexglue.exe",
+          "sha256": "dff738ff844ebd20a1ce328858657169d0323f190799d9cd3b00ebb04491bc5b",
+          "size": 3647488
+        },
+        {
+          "name": "rexgpu-xenos.dll",
+          "sha256": "b18b8963403a09a193e901ae1219bc15cd49a4c9122266ae98ad9cc1c1f5340b",
+          "size": 19508224
+        },
+        {
+          "name": "rexruntime.dll",
+          "sha256": "09a1131964abf6c2af7ede20b60d68423c585e1a33d80986d2ce3695dce7fba2",
+          "size": 11954176
+        }
+      ]
+    },
+    {
+      "id": "pin-99c92f2-1206-1156",
+      "sdk_commit": "99c92f26d9f55227adf76d58e122a9cf636761bf",
+      "sdk_branch": "wwe2k14-local",
+      "patch": null,
+      "patch_match": "none: newest patch 0019-session24-dlss.patch does not match the tree",
+      "date": "2026-12-06",
+      "built": "build_sdk.ps1 -Run s115-waitblock, 2026-12-06T11:56:52 (log C:\\Users\\Jarrod\\wwe2k14-recomp\\logs\\sdk_build_s115-waitblock.log)",
+      "verified": "SDK tree clean at pin time (submodule working-tree noise ignored)",
+      "note": "S115 SDKWAITBLOCK: POSIX waits on per-thread wait blocks (patch 123)",
+      "files": [
+        {
+          "name": "rexglue.exe",
+          "sha256": "dff738ff844ebd20a1ce328858657169d0323f190799d9cd3b00ebb04491bc5b",
+          "size": 3647488
+        },
+        {
+          "name": "rexgpu-xenos.dll",
+          "sha256": "b18b8963403a09a193e901ae1219bc15cd49a4c9122266ae98ad9cc1c1f5340b",
+          "size": 19508224
+        },
+        {
+          "name": "rexruntime.dll",
+          "sha256": "09a1131964abf6c2af7ede20b60d68423c585e1a33d80986d2ce3695dce7fba2",
+          "size": 11954176
+        }
+      ]
+    },
+    {
+      "id": "pin-573d774-1206-2011",
+      "sdk_commit": "573d77446059fef364de42aeaa67c872aae95ae0",
+      "sdk_branch": "wwe2k14-local",
+      "patch": null,
+      "patch_match": "none: newest patch 0019-session24-dlss.patch does not match the tree",
+      "date": "2026-12-06",
+      "built": "build_sdk.ps1 -Run s115-codegen, 2026-12-06T20:11:55 (log C:\\Users\\Jarrod\\wwe2k14-recomp\\logs\\sdk_build_s115-codegen.log)",
+      "verified": "SDK tree clean at pin time (submodule working-tree noise ignored)",
+      "note": "S115 CODEGEN: codegen keys on rexglue.exe (/Brepro) + RuntimeViewHash; manifest stamped only when it changes, before the recompile",
+      "files": [
+        {
+          "name": "rexglue.exe",
+          "sha256": "9eb08b39557d88b28a9a5db96b59d3ded7fdb86f26b41654b56233ab024c118d",
+          "size": 3651584
+        },
+        {
+          "name": "rexgpu-xenos.dll",
+          "sha256": "8ec336bbef932d5237592ce7efd8ffdb3983be8128cbfc79f97ac7e0e6cd2867",
+          "size": 19508224
+        },
+        {
+          "name": "rexruntime.dll",
+          "sha256": "7d75564afbe991c9835288155b91369d1f66ae87c2d6a8940b03f6f8df28cd9d",
+          "size": 11954176
+        }
+      ]
     }
   ]
 }

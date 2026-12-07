@@ -28,8 +28,7 @@ def main():
     main_dir = gs.main_checkout(root)
     lines = gs.build_lines_for(root, main_dir, a.build)   # S106 GSMAIN: the tree's own configure (syntax_cfg), not main's out\build
     fl = gs.flags_for(lines, main_dir.replace('\\', '/'), a.unit)
-    if a.unit == 'src/main.cpp':
-        fl = fl + ['-include', os.path.abspath(os.path.join(root, 'src', 'pch_main.h')).replace('\\', '/')]
+    fl = gs.with_pch(root, a.unit, fl)   # S115 SPLIT: every unit of the main group (main.cpp, the hook parts) gets pch_main.h
     t0 = time.time()
     label, rc, text, key, hit = gs.compile_unit(root, main_dir, fl, os.path.join(root, a.unit), '%s [%s]' % (a.unit, a.build))
     print('%s: rc %d, %.1f s, cache %s' % (label, rc, time.time() - t0, 'hit' if hit else 'not used'))

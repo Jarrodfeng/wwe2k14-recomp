@@ -386,6 +386,12 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
     }
   }
 
+  // S115 RIGTOOLS (rig_dump.inc; offline rigs only: rigdump::g_who_on): every draw of the pass counts its samples inside the who box (an occlusion query); a pass of the
+  // box's shape has each draw's scissor cut to the box (outside it that target is not drawn in this render: a who render is not a picture)
+  const bool who_on = rigdump::WhoOn() && slot.who && !layered_pass;   // (a constant false outside RDR_DEV: the who sites below fold away in the game)
+  VkRect2D who_rect{};
+  bool who_mapped = false;
+  if (who_on) RigWhoRect(pass, who_rect, who_mapped);
   for (uint32_t i = pass.first_op; i < pass.end_op; ++i) {
     if (!half_skip.empty() && half_skip[i - pass.first_op]) continue;  // S102 C4: a draw of the half-size tail (drawn after this pass's first part, RecordHalfTail)
     const Op& op = frame.ops[i];
@@ -574,6 +580,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
       vkCmdSetScissor(cmd, 0, 1, &tiny);
       bound_dynamic = ~0u;
     }
+    if (who_on && who_mapped) RigWhoScissor(cmd, frame.dynamics[draw.dynamic], factor_x, factor_y, who_rect, mod_scissor);   // S115 RIGTOOLS: set for every draw (the block above sets it only on a change)
     const uint32_t offsets[3] = {uint32_t(ring_base + draw.vs_constants),
                                  uint32_t((draw.flags & kDrawOpPrevConstants) ? prev_constants_base + draw.vs_constants : ring_base + draw.fs_constants),
                                  uint32_t(ring_base + draw.cam_constants)};   // S112 CAMBLOCK-A
@@ -619,6 +626,9 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
     }
     const bool occ_on = trace && !layered_pass && slot.occ && slot.occ_count < 512;   // (S102 C1 review F6: not inside a multiview pass)  // S102 G11
     if (occ_on) vkCmdBeginQuery(cmd, slot.occ, slot.occ_count, device.caps().occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0), slot.occ_meta.push_back(trace_pass), slot.occ_meta.push_back(i), ++slot.occ_count;
+    const bool who_q = who_on && !occ_on && slot.who_count < rigdump::kWhoCap;   // S115 RIGTOOLS (one occlusion query may be active at a time: never beside the frame trace's)
+    if (who_q) RigWhoBeginDraw(cmd, frame, draw, slot, trace_pass, i, op.index, first_target.image, pass_w, pass_h, who_rect, who_mapped);
+    else if (who_on) ++slot.who_overflow;
     if (draw.index.buffer != kNoBuffer) {
       if (draw.index.buffer != bound_index.buffer || draw.index.offset != bound_index.offset || draw.index_32bit != bound_index_32) {
         bound_index = draw.index;
@@ -636,6 +646,7 @@ void Renderer::Impl::RecordPass(VkCommandBuffer cmd, const Frame& frame, const P
       ++pc.draws, pc.vertices += uint64_t(draw.count) * draw.instances;  // S102 M1
     }
     if (occ_on) vkCmdEndQuery(cmd, slot.occ, slot.occ_count - 1);  // S102 G11
+    if (who_q) vkCmdEndQuery(cmd, slot.who, slot.who_count - 1);  // S115 RIGTOOLS
     pc.area_px += dyn_area;  // S102 M1
     if (trace) {  // S102 G11: the draw's own state: blend of target 0, depth, the viewport rectangle, the pixels bound (area)
       const DrawState& ds = frame.states[draw.state];

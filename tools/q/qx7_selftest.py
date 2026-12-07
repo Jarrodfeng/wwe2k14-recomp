@@ -242,17 +242,39 @@ def test_map_entry():
     check('yBG_Default.frag' in o and 'yMovieDefault.frag' in o and 'rf_c_core.cpp' in o, 'map screens 800 shader: names the scene shader, the game-draw shader and the loop', o[:900])
     c = qq('map', '--check')
     check('which shader files draw the arena screens' not in c, 'map --check: no stale anchor on the screens entry', c)
-    # S111 SPLIT-WIRE review: a log line printed from a split part (src/renderer_adapter/reader/*.inc) is found, at the part's file:line
-    import glob
-    import re
-    for p in sorted(glob.glob(os.path.join(HERE, '..', '..', 'src', 'renderer_adapter', 'reader', '*.inc'))):
-        m = re.search(r'REXLOG_INFO\("(\[rdr\]\[[a-z_]+\] [A-Za-z][^"{}\\%]{20,})"\)', open(p, encoding='utf-8', errors='replace').read())
-        if m:
-            o = qq('map', '--line', m.group(1))
-            check('reader/' + os.path.basename(p) in o, 'map --line: a log line of the split reader (%s) names its part file' % os.path.basename(p), o[:600])
-            break
-    else:
-        print('SKIP  map --line of a split part: no reader part holds a plain REXLOG_INFO line')
+    # S111 SPLIT-WIRE review: a log line printed from a split part (a <parent>/*.inc) is found, at the part's file:line. S115 STREAMSRC: the tree's split parts with a
+    # log call were the stream reader's (deleted; no part holds one now), so the part is a FIXTURE: qmap's code walk is pointed at a temp src\ under the checkout
+    # (out\q\, removed after) holding parent.h + parent/part.inc; `map --line` with a run's line must name part.inc at the log call's line. Planted twin: the
+    # same walk with .inc left out of qmap.CODE_EXT must NOT find it (the S111 gap this guards).
+    import shutil
+    import qmap
+    fx = os.path.join(qmap.ROOT, 'out', 'q', 'qx7_split_fixture_%d' % os.getpid())
+    try:
+        os.makedirs(os.path.join(fx, 'src', 'parent'), exist_ok=True)
+        with open(os.path.join(fx, 'src', 'parent.h'), 'w', encoding='utf-8') as f:
+            f.write('#pragma once\n#include "parent/part.inc"  // split: part\n')
+        with open(os.path.join(fx, 'src', 'parent', 'part.inc'), 'w', encoding='utf-8') as f:
+            f.write('// part\ninline void PartCensus(int n) {\n  REXLOG_INFO("[qx7][split_part] the fixture census line of a split part, {} rows", n);\n}\n')
+        saved = (qmap.CODE_ROOTS, qmap.CACHE, qmap.TOOL_ROOT, qmap.CODE_EXT)
+
+        def line_of_part(code_ext):
+            qmap.CODE_ROOTS, qmap.CACHE, qmap.TOOL_ROOT, qmap.CODE_EXT = [os.path.join(fx, 'src')], os.path.join(fx, 'map_gen.json'), os.path.join(fx, 'no_tools'), code_ext
+            qmap.CODE_ROOTS = [qmap.Path(p) for p in qmap.CODE_ROOTS]
+            qmap.CACHE, qmap.TOOL_ROOT = qmap.Path(qmap.CACHE), qmap.Path(qmap.TOOL_ROOT)
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    qmap.main(['--line', '[12:00:01.5] [info] [t3] [qx7][split_part] the fixture census line of a split part, 42 rows'])
+            finally:
+                qmap.CODE_ROOTS, qmap.CACHE, qmap.TOOL_ROOT, qmap.CODE_EXT = saved
+            return buf.getvalue()
+        want = os.path.relpath(os.path.join(fx, 'src', 'parent', 'part.inc'), qmap.ROOT).replace('\\', '/') + ':3'
+        o = line_of_part(saved[3])
+        check(want in o, 'map --line: a log line of a split part names the part file and the log call\'s line (%s)' % want, o[:600])
+        o = line_of_part(saved[3] - {'.inc'})
+        check(want not in o, 'map --line planted twin: with .inc out of the code walk the part\'s line is NOT found (the check can fail)', o[:600])
+    finally:
+        shutil.rmtree(fx, ignore_errors=True)
 
 
 def real_tree():

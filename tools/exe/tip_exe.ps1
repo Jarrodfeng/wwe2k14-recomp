@@ -1,14 +1,15 @@
-# S109 WARM2: the exe of the session tip, for run_list.ps1 -Exe tip | tip-stream (docs\research\s109\WARM_plan.md, docs\systems\worktree_game_build.md "The tip exe").
-#   pwsh -NoProfile -File C:\Users\Jarrod\wwe2k14-recomp\tools\exe\tip_exe.ps1 [-Preset win-amd64-release]     (foreground only: what run_list.ps1 -Exe tip calls)
-# The tip = the main checkout's HEAD. The pointer out\exe\tip.json (stream-keeping: tip-stream.json) names the exe of the newest tip state; it is CURRENT when
+# S109 WARM2: the exe of the session tip, for run_list.ps1 -Exe tip (docs\research\s109\WARM_plan.md, docs\systems\worktree_game_build.md "The tip exe").
+#   pwsh -NoProfile -File C:\Users\Jarrod\wwe2k14-recomp\tools\exe\tip_exe.ps1     (foreground only: what run_list.ps1 -Exe tip calls; S115 STREAMDEL: no stream-keeping preset)
+# The tip = the main checkout's HEAD. The pointer out\exe\tip.json names the exe of the newest tip state; it is CURRENT when
 # tools\bench\exe_vs_head.py in HEAD mode finds no code path changed since the exe's stamp (docs / tools commits never stale it, never build). Not current:
-# tools\exe\lane_exe.ps1 -Name tip-<c9> (stream: tipstream-<c9>) -Commit HEAD builds it in slot 1, then the pointer moves (written beside, renamed). Old tip
+# tools\exe\lane_exe.ps1 -Name tip-<c9> -Commit HEAD builds it in slot 1, then the pointer moves (written beside, renamed). Old tip
 # folders stay (each holds its own runs' logs; the previous one is the "before" exe). Then, for the check exe only, the frame rig (out\tools\frame_rig.exe,
 # tools\scene\build_rig.ps1 in the main checkout) is rebuilt when src / tools\scene differ from its stamp's commit, unless the main checkout has uncommitted
 # edits there (said, not built). HEAD moving meanwhile = one more pass. No runner handle: two callers of the same tip-<c9> meet in lane_exe's BUILD hold, and
 # the second finds the folder built (lane_exe.ps1 "B2" re-judge after the hold; the folder is published by rename).
-# It waits for lane_exe's lock wait (the build share answers at once: S112 ADMITSTALL); the last line is TIP_EXE <path> on success.
-# Every event: a line in out\exe\tip.log. Exit: 0 ok, 2 bad arguments, 4 BUILD lock not free, 5 build failed, 6 refused, 75 not admitted.
+# It waits for lane_exe's lock wait; the last line is TIP_EXE <path> on success. S115 GAMELAUNCH: no memory ask here (each compile of the build is
+# admitted at its own launch by the reservation ledger, CMakeLists.txt's compiler launcher): lane_exe builds at -Jobs (default 10).
+# Every event: a line in out\exe\tip.log. Exit: 0 ok, 2 bad arguments, 4 BUILD lock not free, 5 build failed, 6 refused.
 # Test hooks: -Main (a fake checkout), -LaneExe / -RigBuild (stubs), -NoRig.
 param([string]$Preset = 'win-amd64-release-off', [int]$Jobs = 10,
       [string]$Main = 'C:\Users\Jarrod\wwe2k14-recomp', [string]$LaneExe = '', [string]$RigBuild = '', [switch]$NoRig)
@@ -22,7 +23,7 @@ if (-not $LaneExe) { $LaneExe = Join-Path $PSScriptRoot 'lane_exe.ps1' }
 if (-not $RigBuild) { $RigBuild = Join-Path $Main 'tools\scene\build_rig.ps1' }
 $judge = Join-Path $PSScriptRoot '..\bench\exe_vs_head.py'
 $names = Get-TipNames $Preset
-if (-not $names) { 'tip_exe: REFUSED: -Preset is win-amd64-release-off (the check exe) or win-amd64-release (the stream-keeping exe)'; exit 2 }
+if (-not $names) { 'tip_exe: REFUSED: -Preset is win-amd64-release-off (the one game build; S115 STREAMDEL: the stream-keeping exe is gone)'; exit 2 }
 if (-not (Test-Path -LiteralPath (Join-Path $Main '.git') -PathType Container)) { "tip_exe: REFUSED: $Main is not the main checkout (its .git is not a folder)"; exit 2 }
 $exeRoot = Join-Path $Main 'out\exe'
 [void][IO.Directory]::CreateDirectory($exeRoot)
@@ -40,13 +41,8 @@ function Update-TipExe([string]$Target) {
     $c9 = $Target.Substring(0, 9)
     $name = "$($names.Prefix)-$c9"
     Say "building $name ($why)"
-    . (Join-Path $PSScriptRoot '..\admit\Admit.ps1')
-    try { $n = Request-BuildParallel -Want $Jobs -Kind cc.game_src }
-    catch { return @{ Ok = $false; Code = 75; Why = "not admitted: $($_.Exception.Message)" } }
-    try {
-        $a = @('-NoProfile', '-File', $LaneExe, '-Name', $name, '-Commit', $Target, '-Preset', $Preset, '-Jobs', "$n", '-Main', $Main)
-        $lines = @(& pwsh @a 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE
-    } finally { Release-BuildParallel }
+    $a = @('-NoProfile', '-File', $LaneExe, '-Name', $name, '-Commit', $Target, '-Preset', $Preset, '-Jobs', "$Jobs", '-Main', $Main)
+    $lines = @(& pwsh @a 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE
     try { [IO.File]::AppendAllLines((Join-Path $exeRoot 'tip_build.log'), [string[]](@("== $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $name exit $code") + $lines)) } catch { }
     $last = $lines | Where-Object { $_ -match '^LANE_EXE (.+)$' } | Select-Object -Last 1
     if ($code -eq 0 -and $last -and ($last -match '^LANE_EXE (.+)$') -and (Test-Path -LiteralPath $Matches[1].Trim())) {

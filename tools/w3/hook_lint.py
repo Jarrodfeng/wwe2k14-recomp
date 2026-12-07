@@ -69,7 +69,9 @@ def lint2(watch_text):
 
 
 def tree_texts(root):
-    watch = open(os.path.join(root, 'src', 'replay_watch.h'), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import module_text   # S115 SPLIT-3: the hooks live in replay_watch.hooks.cpp; the module = header + part
+    watch = module_text(root, 'src/replay_watch.h')
     table = open(os.path.join(root, 'src', 'renderer_adapter', 'rdr_switches.h'), encoding='utf-8').read()
     return watch, table
 

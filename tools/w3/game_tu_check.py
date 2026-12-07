@@ -25,7 +25,8 @@ def flags(main_root):
         print('game_tu_check: %s is missing (no main build to take the flags from)' % ninja)
         sys.exit(2)
     lines = open(ninja, encoding='utf-8', errors='replace').read().splitlines()
-    i = next((k for k, l in enumerate(lines) if l.startswith('build CMakeFiles/wwe2k14.dir/src/main.cpp.obj')), None)
+    # S115 SPLIT: main.cpp is a unit of the object library wwe2k14_main (a build from before the split: of wwe2k14)
+    i = next((k for k, l in enumerate(lines) if l.startswith(('build CMakeFiles/wwe2k14_main.dir/src/main.cpp.obj', 'build CMakeFiles/wwe2k14.dir/src/main.cpp.obj'))), None)
     if i is None:
         print('game_tu_check: no main.cpp rule in build.ninja')
         sys.exit(2)

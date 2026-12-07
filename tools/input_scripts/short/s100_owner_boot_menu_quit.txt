@@ -9,7 +9,6 @@ on_fail quit
 log bmq: start
 include boot_to_menu
 wait_state menu 1 1200 30
-cvar wwe2k14_rdr_live_picture bmq_main_menu
 screenshot bmq_main_menu
 log bmq: main menu
 # (owner twin) time for the last live picture

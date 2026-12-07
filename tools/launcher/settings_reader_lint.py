@@ -43,8 +43,8 @@ UI_FILES = {"pc": "src/launcher/launcher_main.cpp", "phone": "src/launcher_mobil
             "pccode": "src/launcher/launcher_main.cpp", "phonecode": "src/launcher_mobile/mobile_main.cpp", "menucode": "src/gfx_menu.h",
             "core": "src/launcher/launcher_core.h"}
 UI_CALL = re.compile(r"OptionRow|OptionToggle|Toggle|Choice|GroupTitle|SubHeading|MenuRow|BuildUpscaleOrder|AddRow")
-GUARD = re.compile(r"kStreamFreeTarget|WWE2K14_STREAM\(\)")
-GUARD_WINDOW = 80
+# S115 STREAMDEL: one game build, so a hidden control is no longer behind a kStreamFreeTarget / WWE2K14_STREAM() guard: it is GONE (or pinned off). A hidden row's ui entry
+# `KEY:LABEL` names the control / code that must NOT be in the file any more; `KEY:=TEXT` names the code that must be there (the pin that keeps the setting off).
 # A reader found in these is a reporter / producer, not the game reading the setting.
 REPORTER = ("src/perf_report.h", "src/bookmark.h", "src/case/", "src/replay_carried.h", "src/xdet_check.h", "src/inspector.h",
             "src/gfx_applied.h", "src/gfx_menu.h", "src/gfx_settings.h", "src/dlaa.h", "src/launcher/", "src/launcher_mobile/", "tools/")
@@ -318,17 +318,17 @@ def evaluate(ctx, assume_live=False):
                     continue
                 key, label = u.split(":", 1)
                 lines = ctx["ui"][key]
-                if key.endswith("code") or key == "core":  # a code line, not a control: the label is plain text
+                pin = label.startswith("=")
+                label = label[1:] if pin else label
+                if key.endswith("code") or key == "core" or pin:  # a code line, not a control: the label is plain text
                     hits = [i for i, l in enumerate(lines) if label in l.split("//")[0]]
                 else:
                     hits = [i for i, l in enumerate(lines) if '"%s"' % label in l and UI_CALL.search(l)]
-                if not hits:
-                    errors.append("%s: control %r not found in %s (the row's ui entry is stale)" % (row["name"], label, UI_FILES[key]))
-                for i in hits:
-                    window = lines[max(0, i - GUARD_WINDOW):i + 1]
-                    if not any(GUARD.search(w) for w in window):
-                        errors.append("%s: %s:%d control %r is not behind a stream-free guard (kStreamFreeTarget / WWE2K14_STREAM()) within %d lines above" %
-                                      (row["name"], UI_FILES[key], i + 1, label, GUARD_WINDOW))
+                if pin and not hits:
+                    errors.append("%s: the pin %r that keeps the setting off is not in %s any more (the row's ui entry is stale, or the setting is offered again)" % (row["name"], label, UI_FILES[key]))
+                for i in ([] if pin else hits):
+                    errors.append("%s: %s:%d %r is there, but the row is hidden: the game build cannot do the switch (S115 STREAMDEL: no build guard hides it any more)" %
+                                  (row["name"], UI_FILES[key], i + 1, label))
     for name, locs in sorted(produced.items()):
         if name not in covered:
             errors.append("%s emitted at %s:%d has no row in settings_map.txt (a new flag cannot land unmapped)" % (name, locs[0][0], locs[0][1]))
@@ -380,8 +380,8 @@ def plant(ctx, which):
         d = c["q"]["wwe2k14_vsync"]
         d["defs"] = [x for x in d["defs"] if "OFF" not in x["builds"]]
         want = {"V-SYNC (PC)"}
-    elif which == "P6":  # unguarded_hidden: the stream-free guard text removed from the launcher source
-        c["ui"] = {k: [GUARD.sub("always_shown", l) for l in v] for k, v in c["ui"].items()}
+    elif which == "P6":  # shown_hidden: the UPSCALING control back in the launcher (S115 STREAMDEL: there is no guard to remove any more)
+        c["ui"]["pc"] = c["ui"]["pc"] + ['  OptionRow("UPSCALING", s.upscale, kUpscaleNames);']
         want = {"UPSCALING (PC)"}
     else:
         raise Fail("unknown plant " + which)

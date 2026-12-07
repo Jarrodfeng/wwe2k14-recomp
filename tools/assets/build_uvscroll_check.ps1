@@ -13,6 +13,6 @@ if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) {
   $main = (Resolve-Path (Join-Path $repo '..\..\..')).Path
   $stb = Join-Path $main 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 }
-& clang++ -O2 -std=c++20 -D_CRT_SECURE_NO_WARNINGS "-I$stb" (Join-Path $repo 'tools\assets\uvscroll_check.cpp') -o $exe
+& clang++ -O2 -std=c++20 -D_CRT_SECURE_NO_WARNINGS "-I$stb" (Join-Path $repo 'tools\assets\uvscroll_check.cpp') (Join-Path $repo 'src\assets\asset_load.cpp') -o $exe
 if ($LASTEXITCODE -ne 0) { throw "clang++ failed ($LASTEXITCODE)" }
 Write-Host "built $exe"

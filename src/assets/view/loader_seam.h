@@ -31,6 +31,12 @@ std::vector<std::string> ViewerDlcMotionFiles();
 bool ViewerLoad(const std::string& kind, int id, int attire, assets::Model& out, std::string& err);
 // ids available for kind ("wrestler" / "arena"); empty when unknown.
 std::vector<int> ViewerList(const std::string& kind);
+// S115 TECAA (src\assets\created_arenas.h): the player's created arenas (Create an Arena, ids 200-249) from the save under `user_data_u8`
+// (the game's user data root, e.g. Documents\wwe2k14; "" = none). Once set, ViewerList("arena") adds the created ids (the save re-read)
+// and ViewerLoad("arena", id) loads one as the game composes it. Returns a one-line summary. Never writes the save.
+std::string ViewerSetUserData(const std::string& user_data_u8);
+// The created arena's name for id 200..249 ("" = a shipped arena, or none in the save).
+std::string ViewerArenaName(int id);
 // Session 97 (motions): the raw bytes of a file under the game folder / disc image, e.g. "pac\mot00.pac" (the motion pacs
 // are plain EPK8, not XCTD). False with err when there are no game files or the file is missing.
 bool ViewerReadFile(const std::string& rel, std::vector<uint8_t>& out, std::string& err);

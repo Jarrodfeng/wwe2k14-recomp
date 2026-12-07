@@ -38,7 +38,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../keep_stream.h"   // S103 AUSF: WWE2K14_STREAM() (the no-walk rules below)
 #include "../renderer_scene/live_scene.h"
 #include "frame_delta.h"   // S103 A3 (F3)
 #include "tail_latch.h"  // S102 U1

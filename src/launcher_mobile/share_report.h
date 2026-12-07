@@ -75,8 +75,7 @@ struct GameLog {
   std::vector<Window> windows;
   std::vector<Heat> heat;
   std::string driver_used;  // Session 95 (LADDER): "[driver] using X (custom driver)"; empty = the phone's own driver
-  std::vector<std::string> gpu_notes;  // b77: the GPU clock source, GPU time reports, keep-warm switches
-  int warm_switches = 0;
+  std::vector<std::string> gpu_notes;  // b77: the GPU clock source, GPU time reports
   // Session 95 (Lane E): the open Android items (r3_report.txt:187,200): the Savage attire latch, read-back slot failures, the crowd rank diag. Capped.
   std::vector<std::string> readback_notes, slot_notes, window_notes, rank_notes;  // latch / slot failures / window on-off + wide resolves / rank
   int readback_seen = 0, slot_seen = 0, window_seen = 0, rank_seen = 0;
@@ -156,10 +155,6 @@ inline void ReadGameLog(const fs::path& file, GameLog& g) {
     }
     if (wwe2k14::thread_cpu::Window tw; wwe2k14::thread_cpu::ParseLine(line, "[wwe2k14][perf][threads] ", tw)) {  // S105 A10
       g.threads.push_back(std::move(tw));
-      continue;
-    }
-    if (line.find("[wwe2k14][warm] keep-warm") != std::string::npos) {
-      ++g.warm_switches;
       continue;
     }
     if (const size_t at = line.find("[s59][readback] attire latch"); at != std::string::npos) {  // (the SDK logs at 1, 2, 4, 8 ...)
@@ -457,7 +452,6 @@ inline std::string Build(const Inputs& in) {
              hi->gpu_mhz, hi->t);
   }
   for (const std::string& n : g.gpu_notes) r += n + "\n";
-  if (g.warm_switches) r += Fmt("Keep-warm switched on / off %d times (the log's [warm] lines)\n", g.warm_switches);
   if (!lo && g.gpu_notes.empty()) r += "GPU lines: " + kNot + "\n";
   // Session 95 (Lane E): the read-back and crowd lines the open Android items need.
   r += "\nREAD-BACK AND CROWD\n-------------------\n";

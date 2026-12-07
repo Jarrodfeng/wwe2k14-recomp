@@ -86,6 +86,7 @@ def env():
 
 def run_launcher(inst, rel_json, args, timeout=90):
     cmd = [str(inst / "wwe2k14_launcher.exe"), "--settings", str(ROOT / "settings.json"), "--no-save", "--no-open",
+           "--user-data", str(ROOT / "userdata"),  # S115 SLOTPC review: never Documents\wwe2k14 (the launcher moves a save it finds into a slot)
            "--update-file", str(rel_json), "--update-version", "v0.2.15"] + args
     return subprocess.run(cmd, env=env(), timeout=timeout, cwd=str(inst))
 

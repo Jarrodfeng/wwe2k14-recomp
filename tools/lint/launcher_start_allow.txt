@@ -1,0 +1,5 @@
+# tools\lint\launcher_start_lint.py: files that name wwe2k14_launcher.exe and start some OTHER process (each read, S115 SLOTPC review)
+tools/compile/pp_same.py          # a build target name (clang -E of the launcher's units); starts clang, never the launcher
+tools/harness/proc_sweep.py       # the protected-process name list; kills strays, never starts the launcher
+tools/owned/fast_game_exe.ps1     # copies the launcher exe into an exe folder; starts the build, never the launcher
+tools/perf/guest_variant_exe.py   # copies the launcher exe into a variant folder; starts the build, never the launcher

@@ -14,12 +14,10 @@
 
 #include <atomic>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "load_turbo.h"
 
 REX_EXTERN(__imp__sub_82851888);
 
-REX_HOOK_RAW(sub_82851888) {
-  __imp__sub_82851888(ctx, base);
-  wwe2k14::g_load_turbo.OnSequenceExitAnswer(ctx.r3.u32, wwe2k14::g_guest_frame.load(std::memory_order_relaxed));
-}
+// hooks: load_turbo_preload.hooks.cpp

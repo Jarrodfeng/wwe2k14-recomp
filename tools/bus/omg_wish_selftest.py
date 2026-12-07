@@ -85,8 +85,10 @@ def clang():
 
 
 def read(rel):
+    sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
+    from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
     with open(os.path.join(REPO, *rel.split('/')), encoding='utf-8') as f:
-        return f.read()
+        return f.read() + part_text(REPO, rel)
 
 
 def build_run(inc, tmp, tag):
@@ -135,7 +137,9 @@ def main():
         check(read(rel).count(text) == 1, 'text check: %s (%r once in %s)' % (what, text, rel))
     hooks = sum(read('src/' + n).count('REX_HOOK_RAW(sub_825FCEB8)') for n in os.listdir(os.path.join(REPO, 'src')) if n.endswith('.h'))
     check(hooks == 1, 'REX_HOOK_RAW(sub_825FCEB8) appears %d times in src/*.h (want 1)' % hooks)
-    includers = [n for n in os.listdir(os.path.join(REPO, 'src')) if n.endswith(('.h', '.cpp')) and '#include "omg_wish.h"' in read('src/' + n)]
+    sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
+    from module_text import includers as file_includers   # S115 SPLIT-4 review: the header's own hooks part is not a second includer
+    includers = file_includers(REPO, 'src/omg_wish.h')
     check(includers == ['situation_director.h'], 'omg_wish.h (it defines a hook) must have ONE includer, situation_director.h: %s' % includers)
     print('omg_wish selftest: %d problems' % len(problems))
     return 1 if problems else 0

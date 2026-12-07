@@ -43,6 +43,7 @@ PRECISE = ('comment', 'code', 'claim', 'seam-why')
 NEVER = ('no_blend',)
 STATES = ('PAIRED', 'PAIRED-NO-FACTS', 'UNPAIRED', 'OURS-ONLY', 'NEVER-COMPARED')
 OUTSIDE_DIRS = ('src/renderer_scene', 'src/renderer_host', 'src/renderer_adapter')
+OUT_REBUILDS = {'out/sweep/assume.json': 'qassume.run'}   # tools\lint\out_reader_lint.py: assume_rows makes the listing with `q assume --json --out` when it is absent
 STORE_RE = re.compile(r'\.\s*(depth_test|depth_write|depth_compare|cull|stencil_test|blend\[0\]\.(?:enable|src_color|dst_color|color_op|write_mask)'
                       r'|blend\[0\])\s*=(?!=)')
 SUB_RE = re.compile(r'\bsub_(8[0-9A-Fa-f]{7})\b')
@@ -258,7 +259,23 @@ def assume_rows(root):
                     return json.load(fh).get('rows', []), p
             except (OSError, ValueError):
                 pass
-    return [], None
+    return _rebuild_assume(root)
+
+
+def _rebuild_assume(root):
+    """No listing here or in the main checkout: `q assume --json --out <root>\\out\\sweep\\assume.json` makes it (qassume.run), then it is read."""
+    if not root:
+        return [], None
+    p = os.path.join(root, 'out', 'sweep', 'assume.json')
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    import contextlib
+    import qassume
+    with contextlib.redirect_stdout(sys.stderr):    # its totals line, never into a --json answer
+        rc = qassume.run(['--json', '--out', p, '--root', root])
+    if rc != 0 or not os.path.exists(p):
+        return [], None
+    with open(p, encoding='utf-8') as fh:
+        return json.load(fh).get('rows', []), p
 
 
 def _main_checkout(root):

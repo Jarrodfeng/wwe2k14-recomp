@@ -25,6 +25,7 @@ $defs = @('-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_CRT_SECURE_NO_WARNINGS', '-
 $s = Join-Path $repo 'src\renderer_scene'
 $srcs = @((Join-Path $PSScriptRoot 'tq2_unit.cpp'), (Join-Path $s 'record_io.cpp'), (Join-Path $s 'front_end.cpp'), (Join-Path $s 'char_effects.cpp'), (Join-Path $s 'shader_reload.cpp'),
           (Join-Path $s 'post_pass.cpp'), (Join-Path $s 'draw_lists.cpp'), (Join-Path $s 'live_particles.cpp'), (Join-Path $repo 'src\scene_live\particle_contrib.cpp'), (Join-Path $repo 'src\scene_live\particle_reader.cpp'))
+$srcs += @(Join-Path $repo 'src\assets\asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only)
 $srcs += @(Get-ChildItem (Join-Path $repo 'src\renderer') -Recurse -Filter '*.cpp' | Where-Object { $_.FullName -notmatch '\\player\\' -and $_.Name -notlike '*_test.cpp' } | Select-Object -ExpandProperty FullName)
 $newestHdr = (Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.h, *.hpp | Measure-Object LastWriteTimeUtc -Maximum).Maximum
 $repoLen = $repo.Path.Length + 1

@@ -10,6 +10,7 @@ if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) { $stb = Join-Path (Resolve
 $v = Join-Path $repo 'src\assets\view'
 $flags = @('-std=c++20', '-O1', '-g', '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-D_CRT_SECURE_NO_WARNINGS', '-D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING', '-Wno-deprecated-declarations')
 $srcs = @('tools\wrestler\w2_skin_path_check.cpp', 'src\renderer_scene\record_io.cpp', 'src\renderer_scene\char_effects.cpp', 'src\assets\view\loader_seam_game.cpp', 'src\importer\importer_core.cpp', 'src\assets\view\mods_win32.cpp', 'src\assets\crowd_body.cpp', 'src\assets\crowd_prop_game_space.cpp') | ForEach-Object { Join-Path $repo $_ }
+$srcs += @(Join-Path $repo 'src\assets\asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only)
 & clang++ @flags -I $stb -I (Join-Path $repo 'src\launcher') @srcs -o (Join-Path $out 'w2_skin_path_check.exe') -lole32 -luser32 -lshell32 -ladvapi32 -lshlwapi -lwindowscodecs -luuid -lgdi32 -lcomdlg32 -lpropsys -lmfplat -lmfreadwrite -lmfuuid
 if ($LASTEXITCODE -ne 0) { throw 'skin check build failed' }
 Write-Host "built $out"

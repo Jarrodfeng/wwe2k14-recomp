@@ -17,6 +17,11 @@ B. Real re-finds (our code at frozen refs, the game index; SKIP without the refs
    tip not. S111 CDARMS at the tip: FrontEnd::BindMaterial's wrestler colour arm stands against the translucent node sub_8259FAE8 only
    (UNSETTLED: a rule of ours); no row against the shadow-map / rim passes (sub_82C01FE0, sub_82BF9878), the nodes that set no alpha
    test (sub_825A3908, sub_82C04DF0) or the mask sampler's sub_8339F0E0.
+N. S115 CDIFFNARROW (check's db part): a claim row that pairs a function with a game function it differs from flags that function
+   (the narrowed join: only the functions whose pair rows differ, each version's pairs over the same src); a function whose pairs did
+   not change is not judged; a DIFF the base already had is not new. On the real q pairs table, a planted claims file (a copy of a
+   live claim row, through qpairs.with_db) names that row's function as changed, and a version that adds nothing changes nothing.
+   Twin: db_narrow_none (the narrowing keeps no function: the planted claim passes).
 C. S111 CDARMS (tools/q/qcdarms.py): a planted bind (BindMaterial's shape: a wrestler arm that returns, then the material store) read by
    q ostate (qostate.collect, dict reader) and joined by qcodediff.run: the arm stands against the cited node that sets the field (its
    comment block above the store); not against the map pass its comment's scope words (`colour pass only`) leave out (its technique
@@ -509,6 +514,64 @@ def part_b():
     check('B2 tip: not a DIFF (ours draws ALWAYS for those rows)', t and all(r['verdict'] not in C.FAILING for r in t), str(t))
 
 
+def part_dbnarrow():
+    """S115 CDIFFNARROW: check's db part joins only the functions whose q pairs rows the db edit changes"""
+    was = {fn: rows for fn, rows in PAIRS.items() if fn != 'Syn::Diff'}
+    was['Syn::Diff'] = []
+    now = dict(was, **{'Syn::Diff': [prow('Syn::Diff', G['diff'], 1, src='claim')]})
+    marks = C.Marks(reader, lambda cvars: ['src/renderer_scene/syn_switch.h'])
+    kw = {'game': GAMEF, 'units': C.Units(PS), 'marks': marks, 'game_callers': lambda g: CALLERS.get(g, [])}
+    ch = C.changed_fns(now, was)
+    check('N a claim row pairing Syn::Diff with the game function: the one changed function', ch == {'Syn::Diff'}, str(ch))
+    new, judged = C.db_new_failing(OURS, now, was, ch, **kw)
+    check('N ... flagged: its z_enable DIFF against the newly paired game function',
+          [(r['fn'], r['game'], r['field'], r['verdict']) for r in new] == [('Syn::Diff', G['diff'], 'z_enable', 'DIFF')], str(new))
+    check('N ... and only it is judged (Syn::Marks\' DIFFs, unchanged pairs, are not)', {r['fn'] for r in judged} == {'Syn::Diff'},
+          str(sorted({r['fn'] for r in judged})))
+    same = C.changed_fns(PAIRS, dict(PAIRS))
+    check('N the same pairs in both versions: no function changed, nothing judged', same == set() and C.db_new_failing(OURS, PAIRS, PAIRS, same, **kw) == ([], []),
+          str(same))
+    old = dict(now, **{'Syn::Diff': [prow('Syn::Diff', G['diff'], 1)]})
+    n2, _j = C.db_new_failing(OURS, now, old, C.changed_fns(now, old), **kw)
+    check('N a pair source moved (comment -> claim) with a DIFF the base already had: changed, not new', n2 == [], str(n2))
+    C.PLANT = 'db_narrow_none'
+    try:
+        ch2 = C.changed_fns(now, was)
+        twin('N the narrowing keeps no function: the new claim pair is not flagged', not C.db_new_failing(OURS, now, was, ch2, **kw)[0])
+    finally:
+        C.PLANT = ''
+    import qpairs
+    con, _i = qpairs.update(None)
+    try:
+        pick = con.execute("SELECT * FROM pairs WHERE owner = '@db' AND src = 'claim' AND kind = 'func' AND rel = 'MIRRORS' ORDER BY ours LIMIT 1").fetchone()
+        if pick is None:
+            print('SKIP D live (no MIRRORS claim row in the q pairs table)')
+            return
+        plant = 'db/claims/zz_cdiffnarrow_selftest.json'
+        row_ = [{'function': 'sub_' + pick['game'], 'offset': pick['off'] or '0', 'ours': f"{pick['file']}:{pick['line']}", 'claim': pick['text']}]
+        import json
+        fn = pick['ours']
+        absent = qpairs.with_db(con, {plant: None})
+        planted = qpairs.with_db(con, {plant: json.dumps(row_)})
+        try:
+            def rows_of(c):
+                return {fn: [qpairs._rowd(r) for r in qpairs.by_ours(c, fn)]}
+            got = C.changed_fns(rows_of(planted), rows_of(absent))
+            check(f'N live: a planted claims file (a copy of a live claim row) changes its function {fn}', got == {fn},
+                  f'{got}; planted {len(rows_of(planted)[fn])} rows, absent {len(rows_of(absent)[fn])}')
+            check('N live: the version without the planted file has the table\'s own db rows', qpairs.db_row_set(absent) == qpairs.db_row_set(con))
+            C.PLANT = 'db_narrow_none'
+            try:
+                twin('N live: the narrowing keeps no function: the planted claim changes nothing', C.changed_fns(rows_of(planted), rows_of(absent)) != {fn})
+            finally:
+                C.PLANT = ''
+        finally:
+            absent.close()
+            planted.close()
+    finally:
+        con.close()
+
+
 def part_kinds():
     """S111 QOBJ-RM: `codediff --mode kinds` is the table `q rstdiff` printed (the verb is gone): the sweat blend DIFF is listed, a kind no window
     names is refused, and the default mode is untouched (it needs no --mode)"""
@@ -529,6 +592,7 @@ def main():
     part_cdfollow()
     part_arms()
     part_b()
+    part_dbnarrow()
     part_kinds()
     print(f'{len(FAILS)} failed, {len(CAUGHT)} planted twins not caught')
     return 2 if CAUGHT else 1 if FAILS else 0

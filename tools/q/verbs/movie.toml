@@ -1,0 +1,15 @@
+name = "movie"
+module = "qmovie"
+errors = ["qmovie.MovieError", "qmovie.D.MovieDataError"]
+
+[[usage]]
+text = '''  movie files|id N|ids|pick|arena NN|caen[K]|arenas|sheet N|events|channels [--json] | movie --check   S115 QMOVIE: the tron / movie system's DATA from the
+                               player's own files: every Bink file (header words, alpha, rate; a per-kind summary), one movie id in every id space (set bytes /
+                               bits, table 106, LSD rows, PRO words, event set, free / taken) or all ids (ids [--free|--taken] [--range A..B]), the per-channel
+                               pick of video_tron.md block C, per arena the screen keys 800..814 (channel, UV islands in frame pixels, material words, blend /
+                               z write, alpha byte, light set 500, per-look rules) or every arena in one table (arenas [--key K]), the sheet rows each key
+                               samples, the entrance EV records (banks per kind), the channel table; every row carries its file offset or code address
+                               (tools/q/qmovie.py, qmovie_all.py)'''
+
+[[route]]
+text = '''- which movie a stage screen shows, its UV rect, material and when it switches; what a tron number does / is it free (all free ids: movie ids --free); every arena's screens in one table: movie arenas; Bink file headers: movie arena NN | pick | id N | files'''

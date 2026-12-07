@@ -11,7 +11,7 @@ import sys
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 PLANTS = {
     'swapped_yz': 'flash.position', 'array_early': 'flash.array', 'all_pending': 'flash.live_rule', 'scale_off': 'flash.scale', 'color_off': 'flash.color', 'not_drawn': 'flash.live_rule', 'test_drawn': 'flash.lifecycle',
-    'mode_ignored': 'mode.off_reads_nothing', 'lose_flags': 'record.roundtrip', 'hold_never_releases': 'hold.k2_sequence',
+    'lose_flags': 'record.roundtrip', 'hold_never_releases': 'hold.k2_sequence',
     'factor_word60': 'hold.factor_table', 'hold_fn_unwired': 'hold.contrib_take',
     'rows_own_latch': 'period.rows_take_record_camera',   # S111 FLASHCAM review: one record, one clock
 }
@@ -45,8 +45,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     need = [
         ('src/scene_live/stage_fx_glue.h', 'RegisterFlashFx()', 'the glue registers the flash contributor (OnPostSetup already calls scene_stagefx_glue::Register)'),
         ('src/scene_live/stage_fx_glue.h', 'FlashFx().SetReader(&wwe2k14::scene_inputs_glue::ReadChecked)', 'the flash writer reads guest memory through the page-checked reader'),

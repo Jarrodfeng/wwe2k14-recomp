@@ -24,7 +24,6 @@
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
 
-#include "../keep_stream.h"  // WWE2K14_STREAM() (S112 CROWDSKIP)
 #include "crowd_hooks.h"  // wwe2k14::crowd_live::Be32
 #include "crowd_skip_core.h"
 #include "skin_skip_hook.h"
@@ -59,15 +58,8 @@ inline void MaybeCensus(int64_t now_ms) {
   if (last == 0) last = now_ms;
   if (now_ms - last < 10000) return;
   last = now_ms;
-#if WWE2K14_STREAM()
-  const Gate& g = g_gate;
-  REXLOG_INFO("[rdr][crowd] skin skip: frames proven {}, skin loops skipped {} of {} (unknown group {}), proof voided: ours did not draw {}, stream draw kept {}, binder silent {}",
-              g.proven_frames.load(), g_loops_skipped.load(), g_loops_total.load(), g_loops_unknown_group.load(), g.void_not_drawn.load(), g.void_kept.load(),
-              g.void_stale.load());
-#else
   REXLOG_INFO("[rdr][crowd] skin skip (stream-free: ours draws the crowd, no game draw reads the skinned ring): skin loops skipped {} of {} (unknown group {})",
               g_loops_skipped.load(), g_loops_total.load(), g_loops_unknown_group.load());
-#endif
 }
 
 // The decision the loops' hooks ask (skin_skip_hook.h SkinLoopSkipped tests the cvar before calling this): true = skip.
@@ -75,7 +67,7 @@ inline bool SkipSkinLoop(PPCContext& ctx, uint8_t* base) {
   const int64_t now = NowMs();
   MaybeCensus(now);
   auto read32 = [base](uint32_t a) { return wwe2k14::crowd_live::Be32(base, a); };
-  return SkipSkin(read32, ctx.r3.u32, ctx.r6.u32, true, now, !WWE2K14_STREAM());   // S112 CROWDSKIP: stream-free, no gate (crowd_skip_core.h SkipSkin)
+  return SkipSkin(read32, ctx.r3.u32, ctx.r6.u32, true, now, true);   // S112 CROWDSKIP: stream-free, no gate (crowd_skip_core.h SkipSkin)
 }
 
 // The seam (skin_skip_hook.h) is installed at start-up.
@@ -83,10 +75,4 @@ inline const bool g_installed = (g_skip_skin_loop = &SkipSkinLoop, true);
 
 }  // namespace wwe2k14::crowd_skip
 
-// The getter sub_82512E80 (r3 = the manager, r4 = the group; only caller sub_8276EAA0): notes that someone reads the group's skinned buffer.
-REX_HOOK_RAW(sub_82512E80) {
-#if WWE2K14_STREAM()   // S112 CROWDSKIP: a build without the stream decides P2c without the read note (the floor draw's records reach no picture there)
-  if (REXCVAR_GET(wwe2k14_rdr_crowd_skip_skin)) wwe2k14::crowd_skip::g_reads.NoteRead(ctx.r4.u32, wwe2k14::crowd_skip::NowMs());
-#endif
-  __imp__sub_82512E80(ctx, base);
-}
+// hooks: crowd_skip.hooks.cpp

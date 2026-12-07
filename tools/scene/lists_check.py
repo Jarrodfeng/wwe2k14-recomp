@@ -69,10 +69,12 @@ def main():
     # S103 SL: the old pixel twin --lists-plant-specular (SpecularCol's mask without the light) is dead: since L5 no plain arena / prop draw has a highlight (variant_rule 244/244),
     # so it moves no pixel (docs/research/s103/SL_stage_look_lists.md Q2). Review B1's claim is checked pixel-free on the field table instead: pacing_unit must pass clean
     # and --plant-specmask (the mask without kStLight) must fail it (the table check and the light-change stale check). frame_rig still has the switch, unused here.
-    unit = os.path.join(ROOT, "out", "tools", "pacing_unit.exe")
-    b = subprocess.run(["pwsh", "-NoProfile", "-File", os.path.join(ROOT, "tools", "scene", "build_pacing_unit.ps1")], capture_output=True, text=True, timeout=600)
-    if b.returncode != 0:
-        print(b.stdout + b.stderr)
+    sys.path.insert(0, os.path.join(ROOT, "tools", "scene"))
+    import pacing_unit_selftest as pu   # S115 FASTTESTS-B: the unit's one source / flag list and its cached build (was build_pacing_unit.ps1's own copy)
+    b = pu.build()
+    unit = pu.EXE
+    if not b.ok:
+        print(b.log)
         print("lists_check: pacing_unit BUILD FAILED")
         return 2
     rc, out = run(unit, [])

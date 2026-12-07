@@ -331,4 +331,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_memcpy_fwd
 
-WWE2K14_NATIVE_FN(sub_82C79000, wwe2k14::nf_memcpy_fwd::Spec)
+// hooks: memcpy_fwd.hooks.cpp

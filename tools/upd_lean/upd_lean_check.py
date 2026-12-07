@@ -8,7 +8,7 @@ Default: builds tools\\upd_lean\\upd_lean_test.cpp against the SHIPPED upd_lean.
 with the switch off and on; each arm also proves the lever TOOK (a lever that takes 0 frames does nothing). Then the 7 planted faults (`test plant N`) must each make it
 exit 1 with a FAIL line. Then the glue lints on reader.h / fp_probe.h / model_hooks.h / light_state_glue.h / arena_world_glue.h / scene_crowd.h / rdr_switches.h, each with
 a planted twin (a text mutation of the lint's input that must make it fail; a mutation that does not apply is its own failure).
---syntax: clang -fsyntax-only of main.cpp and live.cpp with the main build's flags (the game compiles Windows headers fview / rplay do not).
+--syntax: clang -fsyntax-only of main.cpp with the main build's flags (the game compiles Windows headers fview / rplay do not; S115: live.cpp is deleted).
 A check that cannot read its input fails loudly."""
 import argparse
 import os
@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-TUS = ['src/main.cpp', 'src/renderer_adapter/live.cpp']
+TUS = ['src/main.cpp']
 GAME_FLAGS = ['-DNOMINMAX', '-DRDR_HAS_STREAMLINE=1', '-DREXGLUE_BUILD_CONFIG="Release"', '-DREX_HAS_D3D12=1', '-DREX_HAS_VULKAN=1', '-DSPDLOG_COMPILED_LIB',
               '-DSPDLOG_FMT_EXTERNAL', '-DWIN32_LEAN_AND_MEAN', '-DWWE2K14_HAS_ICON=1', '-msse4.1', '-D_DLL', '-D_MT', '-O1', '-std=gnu++23', '-fsyntax-only', '-Wno-everything']
 PLANTS = [1, 3, 4, 5, 6, 7, 8]
@@ -43,7 +43,7 @@ def read(root, rel):
     p = os.path.join(root, rel.replace('/', os.sep))
     if not os.path.isfile(p):
         raise FileNotFoundError(p)
-    return read_path(p)
+    return read_path(p)   # a converted header with its hooks part (scene_crowd.h's op-21 hook, fp_probe.h's entry; S115 READPATH)
 
 
 def build(root):
@@ -65,10 +65,6 @@ def build(root):
 
 # (name, file, [required snippets]) : every snippet must be in the file. The planted twin removes ONE snippet from a copy of the text.
 LINTS = [
-    ('reader.h: the switch is read every frame and the marks use the lean report',
-     'src/renderer_adapter/reader.h',
-     ['rdr_sw::IntSeen(rdr_sw::kUpdLean, 0, guest_frame)', 'wwe2k14::upd_lean::g_census.store(SourceCensusOn()', 'wwe2k14::upd_lean::MarkPagesLean(g_written_pages, g_written_pages_geo, g_notified_pages, g_notified_pages_geo',
-      '[rdr][upd_lean]', 'explicit_off']),
     ('prov_map.h: an explicit =false is honoured', 'src/renderer_adapter/prov_map.h', ['if (explicit_off) return capture_frames_at_start;']),
     ('rdr_switches.h: PerFrame, default off', 'src/renderer_adapter/rdr_switches.h', ['X(UpdLean, "wwe2k14_rdr_upd_lean", PerFrame, 0)']),
     ('scene_crowd.h: the op-21 early exit keeps BOTH crowd sites', 'src/scene_crowd.h',

@@ -1,0 +1,14 @@
+name = "incl"
+module = "qincl"
+errors = ["qincl.InclError"]
+
+[[usage]]
+order = 95
+text = '''  incl reach HEADER [--kind game|viewer|host] [--all] | hubs [--top N] | whatif -A:B|+A:B|--drop A:B|--add A:B ... | unit FILE   [--rev REV] [--json]   our include graph
+                               (every #if taken, the forced PCH header a node): the units reaching a header with one chain each and its rebuilds a month;
+                               the hub ranking (own / carried rebuilds); a planned set of include edges: reach before / after, rebuilds cut, the names
+                               each unit still uses that only the dropped headers declare; a unit's closure bytes ours vs PCH (tools/q/qincl.py)'''
+
+[[route]]
+order = 1000
+text = '''- which units reach a header / which headers cost the most rebuilds / what dropping or adding an include cuts and which names break / a unit's closure bytes: incl reach H | hubs | whatif -A:B | unit F'''

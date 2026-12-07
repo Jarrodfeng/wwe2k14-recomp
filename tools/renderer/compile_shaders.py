@@ -5,8 +5,13 @@ Only out-of-date shaders are rebuilt. Vulkan 1.1 target (the floor).
   src\\renderer\\shaders\\*.vert / *.frag        one header each (kSpv_<name>_<stage>)
   src\\renderer\\shaders\\fx\\<effect>.fx.json    one header per effect, every variant, plus an alpha-test twin for each fragment variant
                                                   whose JSON does not say "alpha_test": false; and fx_registry.h, the table the binder reads
+S115 SHADERSOUT: an effect's words are binary files, spv\\fx_<effect>\\<symbol>.spv, that fx_spv_data.cpp #embeds (no word is C++ text);
+spv\\spv_manifest.txt holds every shader group's input hash and every generated file's hash (tools\\renderer\\spv_manifest.py).
 
-  py tools\\renderer\\compile_shaders.py [--force]
+  py tools\\renderer\\compile_shaders.py [--force]     rebuild what the manifest says changed (all effects go through the cache), rewrite the manifest
+  py tools\\renderer\\compile_shaders.py --check       by hash: the inputs and the generated files against the manifest (seconds); only a changed
+                                                      group is recompiled, to name the outputs it would change. Exit 1 on any difference.
+  py tools\\renderer\\compile_shaders.py --check --full    the old arm: recompile everything and compare every generated file
 """
 import concurrent.futures
 import functools
@@ -20,9 +25,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import camera_block   # S112 CAMBLOCK-A: the per-view camera block of the yBG_ / yProp_ vertex stages (tools\renderer\camera_block.py)
+import spv_manifest   # S115 SHADERSOUT: the hash manifest (--check by hash)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'shaders'))
+import spv_emit       # S115 SHADERSOUT: the one embed form of a data unit (embed_lines, UNIT_PRAGMAS)
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 SOURCE = os.path.join(ROOT, 'src', 'renderer', 'shaders')
@@ -448,20 +457,46 @@ def write_if_changed(path, text):
     return True
 
 
+def write_bytes_if_changed(path, data):
+    """S115 SHADERSOUT: one binary .spv (the words fx_spv_data.cpp embeds), written only when its bytes changed; under --check it is reported, never written."""
+    try:
+        with open(path, 'rb') as f:
+            if f.read() == data:
+                return False
+    except OSError:
+        pass
+    if '--check' in sys.argv:
+        STALE.append(os.path.relpath(path, OUT).replace('\\', '/'))
+        return True
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(data)
+    return True
+
+
+def drop_stale_spv(folder, keep):
+    """S115 SHADERSOUT: a .spv the generator no longer writes (a variant or an effect gone) is removed; under --check it is reported."""
+    if not os.path.isdir(folder):
+        return
+    for f in sorted(os.listdir(folder)):
+        if f.endswith('.spv') and f not in keep:
+            if '--check' in sys.argv:
+                STALE.append(os.path.relpath(os.path.join(folder, f), OUT).replace('\\', '/') + ' (no longer generated)')
+            else:
+                os.remove(os.path.join(folder, f))
+    if '--check' not in sys.argv and not os.listdir(folder):
+        os.rmdir(folder)
+
+
 def array_text(name, words):
     lines = [', '.join(f'0x{w:08x}' for w in words[i:i + 8]) for i in range(0, len(words), 8)]
     return f'inline constexpr uint32_t {name}[] = {{\n' + ',\n'.join(lines) + '\n};\n'
 
 
 def array_decl(name, words):
-    """S105 SPV: the effects' arrays are DEFINED in fx_spv_data.cpp (one unit, from the fx_<effect>_data.inc files); a header only declares them, with the size, so sizeof() and
-    address constants in the registry still work and no unit that includes fx_registry.h parses the SPIR-V text."""
+    """S105 SPV: the effects' arrays are DEFINED in fx_spv_data.cpp (S115 SHADERSOUT: each the #embed of its fx_<effect>\\<symbol>.spv); a header only declares them, with the size,
+    so sizeof() and address constants in the registry still work and no unit that includes fx_registry.h sees a word."""
     return f'extern const uint32_t {name}[{len(words)}];\n'
-
-
-def array_def(name, words):
-    lines = [', '.join(f'0x{w:08x}' for w in words[i:i + 8]) for i in range(0, len(words), 8)]
-    return f'extern const uint32_t {name}[{len(words)}] = {{\n' + ',\n'.join(lines) + '\n};\n'
 
 
 def compile_plain(path, defines=(), suffix=''):
@@ -559,8 +594,8 @@ def compile_effect(json_path):
     effect = spec['effect']
     def source_of(variant, extension):   # a variant may reuse another effect's shader ("source", written by solve_cross.py)
         return os.path.join(FX, variant.get('source', effect) + extension)
-    text = [f'// Generated from {effect}.fx.json by tools\\renderer\\compile_shaders.py. Our own shaders. Declarations only: the words are in fx_{effect}_data.inc (compiled in fx_spv_data.cpp).\n#pragma once\n#include <cstdint>\n']
-    data = [f'// Generated from {effect}.fx.json by tools\\renderer\\compile_shaders.py. Our own shaders. Included by fx_spv_data.cpp only.\n']
+    text = [f'// Generated from {effect}.fx.json by tools\\renderer\\compile_shaders.py. Our own shaders. Declarations only: the words are fx_{effect}\\<symbol>.spv (embedded by fx_spv_data.cpp).\n#pragma once\n#include <cstdint>\n']
+    data = []   # S115 SHADERSOUT: (symbol, words), each written as fx_<effect>\<symbol>.spv
     rows = {'effect': effect, 'vertex': [], 'fragment': []}
     vertex_variants = list(spec.get('vertex', []))
     if effect.startswith('yCh_'):  # S10b: the wrestlers' velocity twins
@@ -574,7 +609,7 @@ def compile_effect(json_path):
         cam_on = camera_block.opted(effect)   # S112 CAMBLOCK-A
         vwords = compile_text(wrapped_source(vert, 'vert', False, None, integer_locations, defines=defines, camera=cam_on), defines, 'vert')
         text.append(array_decl(symbol, vwords))
-        data.append(array_def(symbol, vwords))
+        data.append((symbol, vwords))
         offsets, size = block_layout(vert, defines, 'VertexConstants')
         camera = {}
         if cam_on:
@@ -595,7 +630,7 @@ def compile_effect(json_path):
         target_16 = variant.get('target_16')
         words = compile_text(wrapped_source(frag, 'frag', False, target_16, defines=defines), defines, 'frag')
         text.append(array_decl(symbol, words))
-        data.append(array_def(symbol, words))
+        data.append((symbol, words))
         if effect == LITE_EFFECT:   # S102 R18-B2: the static sample count per variant, printed (read by tools/r18/r18_b2_check.py)
             print(f'[fetches] {effect}_{variant["name"]}: {spirv_samples(words)} image samples (static)')
         offsets, size = block_layout(frag, defines, 'FragmentConstants')
@@ -604,11 +639,16 @@ def compile_effect(json_path):
             row['symbol_alpha'] = symbol + '_alpha'
             awords = compile_text(wrapped_source(frag, 'frag', True, target_16, defines=defines), defines, 'frag')
             text.append(array_decl(row['symbol_alpha'], awords))
-            data.append(array_def(row['symbol_alpha'], awords))
+            data.append((row['symbol_alpha'], awords))
         rows['fragment'].append(row)
     write_if_changed(os.path.join(OUT, f'fx_{effect}.h'), '\n'.join(text))
-    write_if_changed(os.path.join(OUT, f'fx_{effect}_data.inc'), '\n'.join(data))
-    rows['data_sha'] = hashlib.sha256('\n'.join(data).encode()).hexdigest()
+    folder = os.path.join(OUT, f'fx_{effect}')
+    blobs = [(s, struct.pack(f'<{len(w)}I', *w)) for s, w in data]
+    for s, b in blobs:
+        write_bytes_if_changed(os.path.join(folder, s + '.spv'), b)
+    drop_stale_spv(folder, {s + '.spv' for s, _ in blobs})
+    rows['data_sha'] = hashlib.sha256(b''.join(s.encode() + b'\0' + b for s, b in blobs)).hexdigest()   # S115 SHADERSOUT: over the effect's .spv files (names and bytes)
+    rows['arrays'] = [(s, len(b) // 4, b) for s, b in blobs]
     return rows
 
 
@@ -753,14 +793,21 @@ def write_registry(all_rows, own=()):
     ownu.append('}  // namespace rdr::fx')
     write_if_changed(os.path.join(OUT, 'fx_own_shaders.cpp'), '\n'.join(ownu) + '\n')
     # S105 SPV: the ONE unit that holds every effect's words. S111 TOOLLINK: only a build whose units call rdr::fx::Words (the pipeline builders, the catalog registrars) needs it.
-    data = ['// Generated by tools\\renderer\\compile_shaders.py. Our own shaders. The only unit that parses the effects\' SPIR-V text.', '#include <cstdint>', '#include "fx_registry.h"']
+    data = ['// Generated by tools\\renderer\\compile_shaders.py. Our own shaders. The effects\' SPIR-V: each array is the #embed of its fx_<effect>\\<symbol>.spv (S115 SHADERSOUT; no word is C++ text).', '#include <cstdint>', '#include "fx_registry.h"']
     for rows in all_rows:
         data.append(f'#include "fx_{rows["effect"]}.h"')
     # the tool build scripts compare an object with the newest .h / .cpp only: each effect's sha line changes whenever its words do, so the data object is never stale.
-    # One line per effect (F6): two branches that change different effects touch different lines and merge cleanly. spv_split_lint recomputes each from the .inc.
+    # One line per effect (F6): two branches that change different effects touch different lines and merge cleanly. spv_split_lint recomputes each from the .spv files.
+    # S115 SHADERSOUT: each array is embedded from its .spv under its own name and aliased by the header's symbol (spv_emit.embed_lines, the form the scene / post units use too).
+    data += spv_emit.UNIT_PRAGMAS
     for rows in all_rows:
         data.append(f'// fx_{rows["effect"]} words sha256: {rows["data_sha"]}')
-        data.append(f'#include "fx_{rows["effect"]}_data.inc"')
+        for s, n, b in rows['arrays']:
+            data += spv_emit.embed_lines(s, n, f'fx_{rows["effect"]}/{s}.spv', b)
+    known = {f'fx_{rows["effect"]}' for rows in all_rows}
+    for d in sorted(os.listdir(OUT)):
+        if d.startswith('fx_') and d not in known and os.path.isdir(os.path.join(OUT, d)):
+            drop_stale_spv(os.path.join(OUT, d), set())   # an effect gone: its folder
     # S111 TOOLLINK: the words of every kVariants row (same order), reached only through Words: the one place an effect's address is taken.
     data.append('namespace rdr::fx {')
     data.append('static const uint32_t* const kWords[][2] = {')
@@ -771,19 +818,60 @@ def write_registry(all_rows, own=()):
     write_if_changed(os.path.join(OUT, 'fx_spv_data.cpp'), '\n'.join(data) + '\n')
 
 
+MANIFEST_TOOLS = [os.path.abspath(__file__), os.path.abspath(camera_block.__file__), os.path.abspath(spv_manifest.__file__), os.path.abspath(spv_emit.__file__)]
+
+
+def header_of(job):
+    """The header a plain / compute job writes (compile_plain's name)."""
+    return os.path.basename(job[0]).replace('.', '_') + job[2] + '.h'
+
+
+def cache_line():
+    return (f'spv cache ({CACHE_DIR if CACHE_ON else "off"}): {CACHE_STATS["hit"]} compiles reused, {CACHE_STATS["miss"]} compiled, {CACHE_STATS["pp_hit"]} preprocesses reused, {CACHE_STATS["pp_miss"]} run, '
+            f'{CACHE_STATS["rejected"]} damaged entries rejected, {CACHE_STATS["unstored"]} not stored (inputs changed during the build)')
+
+
+def check_by_hash(now_in, man_in, man_out, effects, jobs, t0):
+    """S115 SHADERSOUT: --check without --full. Current = every input hash and every generated file equal the manifest (no compile). Otherwise only the groups whose
+    input hash changed are recompiled (nothing written) to name the outputs they would change; any difference FAILs, a stale manifest too."""
+    if not man_in:
+        print('compile_shaders --check: no manifest (src\\renderer\\shaders\\spv\\spv_manifest.txt): run compile_shaders')
+        return 1
+    changed = sorted(k for k in set(now_in) | set(man_in) if now_in.get(k) != man_in.get(k))
+    outs = sorted(set(man_out) | set(spv_manifest.embedded_on_disk(OUT)))
+    bad_out = [p for p in outs if spv_manifest.out_hash(OUT, p) != man_out.get(p)]
+    if not changed and not bad_out:
+        print(f'compile_shaders --check: current by hash ({len(now_in)} inputs, {len(outs)} generated files, {time.time() - t0:.2f} s; --check --full recompiles everything)')
+        return 0
+    by_effect = {spv_manifest.effect_key(p): p for p in effects}
+    by_plain = {spv_manifest.plain_key(j): j for j in jobs}
+    redo = [k for k in changed if k in by_effect or k in by_plain]
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+        futures = [(k, pool.submit(compile_effect, by_effect[k]) if k in by_effect else pool.submit(compile_plain, *by_plain[k])) for k in redo]
+        for k, future in futures:
+            try:
+                future.result()
+            except (RuntimeError, KeyError, ValueError) as error:
+                failed += 1
+                print(f'FAILED {k}\n{error}')
+    print(cache_line())
+    print('compile_shaders --check: inputs changed since the manifest: ' + (', '.join(changed) or 'none'))
+    if bad_out:
+        print('compile_shaders --check: generated files that differ from the manifest: ' + ', '.join(bad_out[:20]) + (' ...' if len(bad_out) > 20 else ''))
+    verdict = ('STALE headers: ' + ', '.join(STALE)) if STALE else ('the changed groups\' outputs are the same: only the manifest is stale (run compile_shaders)' if redo else 'nothing to recompile')
+    print(f'compile_shaders --check: recompiled {len(redo)} changed group(s) only ({failed} failed, {time.time() - t0:.1f} s); {verdict}')
+    return 1
+
+
 def main():
+    t0 = time.time()
     os.makedirs(OUT, exist_ok=True)
-    force = '--force' in sys.argv or '--check' in sys.argv   # S102 R18-B2 review F5: --check recompiles everything (a header newer than its source hid a stale one)
-    newest_include = max([os.path.getmtime(p) for p in glob.glob(os.path.join(FX, '*.glsl')) + glob.glob(os.path.join(SOURCE, '*.glsl'))], default=0)
-
+    check, full = '--check' in sys.argv, '--full' in sys.argv
     plain = sorted(glob.glob(os.path.join(SOURCE, '*.vert')) + glob.glob(os.path.join(SOURCE, '*.frag')))
-    plain_todo = []
-    for path in plain:
-        header = os.path.join(OUT, os.path.basename(path).replace('.', '_') + '.h')
-        if force or not os.path.exists(header) or os.path.getmtime(header) < max(os.path.getmtime(path), newest_include):
-            plain_todo.append(path)
+    jobs = [(p, (), '') for p in plain]
 
-    # S102 lane L1b (docs\renderer\PRELIGHT_DIRECT.md section 9): the light-cube compute shader (rdr_skin_once.comp is built by tools\shaders\build_skin_once.py, not here) and its planted twin (the faces swapped)
+    # S102 lane L1b (docs\renderer\PRELIGHT_DIRECT.md section 9): the light-cube compute shader (rdr_skin_once.comp is compiled by tools\g7\g7_check.py, not here) and its planted twin (the faces swapped)
     # S112 RCOMPUTE: rdr_compute_selftest.comp = the compute unit's program (tools\renderer\compute_unit.cpp)
     # S112 MOVIEYUV: rdr_yuv_rgba.comp (a movie frame's planes -> RGBA words, renderer_parts\yuv_convert.inc)
     # S112 BCASTCGPU: rdr_bc_astc.comp (BC1 / BC2 / BC3 blocks -> ASTC 4x4 blocks, renderer_parts\bc_astc_gpu.inc)
@@ -793,31 +881,49 @@ def main():
     for comp, defines, suffix in (('rdr_light_cubes.comp', (), ''), ('rdr_light_dirs.comp', (), ''), ('rdr_light_dirs.comp', ('FACE_SWAP',), '_swap'), ('rdr_compute_selftest.comp', (), ''), ('rdr_yuv_rgba.comp', (), ''),
                                   ('rdr_bc_astc.comp', (), ''), ('rdr_crowd_pose.comp', (), ''), ('rdr_crowd_cull.comp', (), ''),
                                   ('rdr_compute_image_selftest.comp', (), ''), ('rdr_compute_image_selftest.comp', ('COPY_STEP',), '_copy')):
-        path = os.path.join(SOURCE, comp)
-        header = os.path.join(OUT, comp.replace('.', '_') + suffix + '.h')
-        if force or not os.path.exists(header) or os.path.getmtime(header) < max(os.path.getmtime(path), newest_include):
-            plain_todo.append((path, defines, suffix))
+        jobs.append((os.path.join(SOURCE, comp), defines, suffix))
     effects = sorted(glob.glob(os.path.join(FX, '*.fx.json')))
+    inputs = spv_manifest.Inputs(ROOT, SOURCE, FX, SDK, MANIFEST_TOOLS)
+    now_in = inputs.all(effects, jobs)
+    _, man_in, man_out = spv_manifest.read(OUT)
+    if check and not full:
+        return check_by_hash(now_in, man_in, man_out, effects, jobs, t0)
+    # S115 SHADERSOUT: a plain / compute shader is rebuilt when the manifest says its inputs or its header changed (no mtimes: a checkout's are arbitrary). --force and
+    # --check --full rebuild all (S102 R18-B2 review F5). Every effect goes through compile_effect (the content cache makes an unchanged one cheap).
+    force = '--force' in sys.argv or check
+    plain_todo = [j for j in jobs if force or man_in.get(spv_manifest.plain_key(j)) != now_in[spv_manifest.plain_key(j)]
+                  or spv_manifest.out_hash(OUT, header_of(j)) is None or spv_manifest.out_hash(OUT, header_of(j)) != man_out.get(header_of(j))]
     failed = 0
     all_rows = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-        for path, future in [((p[0] if isinstance(p, tuple) else p), pool.submit(compile_plain, *(p if isinstance(p, tuple) else (p,)))) for p in plain_todo]:
+        for job, future in [(j, pool.submit(compile_plain, *j)) for j in plain_todo]:
             try:
                 future.result()
             except RuntimeError as error:
                 failed += 1
-                print(f'FAILED {os.path.basename(path)}\n{error}')
+                print(f'FAILED {os.path.basename(job[0])}{job[2]}\n{error}')
         for path, future in [(p, pool.submit(compile_effect, p)) for p in effects]:
             try:
                 all_rows.append(future.result())
             except (RuntimeError, KeyError, ValueError) as error:
                 failed += 1
                 print(f'FAILED {os.path.basename(path)}\n{error}')
-    write_registry(sorted(all_rows, key=lambda r: r['effect']), own_shader_names(plain))
-    print(f'spv cache ({CACHE_DIR if CACHE_ON else "off"}): {CACHE_STATS["hit"]} compiles reused, {CACHE_STATS["miss"]} compiled, {CACHE_STATS["pp_hit"]} preprocesses reused, {CACHE_STATS["pp_miss"]} run, {CACHE_STATS["rejected"]} damaged entries rejected, {CACHE_STATS["unstored"]} not stored (inputs changed during the build)')
+    all_rows.sort(key=lambda r: r['effect'])
+    write_registry(all_rows, own_shader_names(plain))
+    print(cache_line())
     print(f'shaders: {len(plain)} plain, {len(plain_todo)} rebuilt; {len(effects)} effects compiled; {failed} failed')
-    if '--check' in sys.argv:   # S102 R18-B2
-        print('compile_shaders --check: ' + ('headers are current' if not STALE else 'STALE headers: ' + ', '.join(STALE)))
+    if not failed:
+        outs = [header_of(j) for j in jobs] + ['fx_registry.h', 'fx_own_shaders.cpp', 'fx_spv_data.cpp']
+        outs += [f'fx_{r["effect"]}.h' for r in all_rows] + [f'fx_{r["effect"]}/{s}.spv' for r in all_rows for s, _, _ in r['arrays']]
+        manifest = spv_manifest.text(inputs.identity(), now_in, OUT, outs)
+        path = os.path.join(OUT, spv_manifest.NAME)
+        if not check:
+            write_if_changed(path, manifest)
+        else:   # the full arm judges the generated files; the manifest's state is said, not judged (a comment-only edit leaves the files current)
+            old = open(path, encoding='utf-8').read().replace('\r\n', '\n') if os.path.exists(path) else ''
+            print('compile_shaders --check --full: manifest ' + ('current' if old == manifest else 'stale (run compile_shaders to refresh it)'))
+    if check:   # S102 R18-B2
+        print('compile_shaders --check: ' + ('headers are current' if not STALE else 'STALE headers: ' + ', '.join(STALE)) + f' ({time.time() - t0:.0f} s, the full arm)')
         return 1 if (failed or STALE) else 0
     return 1 if failed else 0
 

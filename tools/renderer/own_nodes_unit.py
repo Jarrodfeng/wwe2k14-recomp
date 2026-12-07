@@ -37,8 +37,10 @@ def main():
         print('twin %d: caught' % plant)
 
     def text(rel):
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(root, rel)
     hook, sw, do, core = text('src/scene_live/own_node_hook.h'), text('src/renderer_adapter/rdr_switches.h'), text('src/draw_origin.h'), text('src/renderer_game/own_shadow_rim.h')
     # S112: the cvar definitions moved out of the hook into src/cvars/cvars_N.cpp (the cvar split); look them up wherever they are defined
     cvdir = os.path.join(root, 'src', 'cvars')
@@ -60,7 +62,7 @@ def main():
         (core, 'RequireInput(Pass::ShadowModule, b)', 'the shadow module registers its inputs'),
     ]
     # S103 L31A: the real classification (the arena path included) is source-linted: the unit cannot build a live arena set without game files
-    lsd, lv, ral, core2 = text('src/renderer_scene/live_scene_draw.cpp'), text('src/renderer_adapter/live.cpp'), text('src/renderer_scene/rf_arena_live.cpp'), text('src/renderer_scene/rf_c_core.cpp')
+    lsd, ral, core2 = text('src/renderer_scene/live_scene_draw.cpp'), text('src/renderer_scene/rf_arena_live.cpp'), text('src/renderer_scene/rf_c_core.cpp')   # S115 STREAMSRC: the stream sink's strike caller went with it
     i_load, i_built = lsd.find('if (loading) *loading = live_cache_->misses_this_frame() > 0;'), lsd.find('why = "frame not built: "')
     # S103 FOB (9222f11a4 review fix 1): EnsureArena owns the loading miss (rf_c_core.cpp), no longer ApplyArenaLive: the note sits before the 'not resident' return there, and ApplyArenaLive still returns !miss
     i_note, i_ret = core2.find('if (ctx.models.misses_this_frame() == 0) ctx.models.NoteMiss();'), core2.find('return why = "arena " + std::to_string(view.arena_id) + " not resident", nullptr;')
@@ -68,16 +70,12 @@ def main():
         print('FAIL: ApplyArenaLive must return !miss (a not-resident arena keeps the frame the games own)'); return 1
     need += [
         (lsd, 'if (loading) *loading = live_cache_->misses_this_frame() > 0;', 'DrawLive classifies loading on the cache miss count'),
-        (lv, 'scene_frame::Miss(m.guest_frame, loading)', 'the strike caller passes the loading flag'),
-        (lv, 'scene_draw->ReleaseRetiredLive(m.guest_frame)', 'SceneOurs releases retired models every frame'),
         (core2, 'st.deb.Step(st.sig_h, h, ctx.t.header.guest_frame)', 'EnsureArena debounces the signature'),
     ]
     if not (0 <= i_load < i_built):
         print('FAIL: DrawLive must classify loading BEFORE the "frame not built" return'); return 1
     if not (0 <= i_note < i_ret):
         print('FAIL: EnsureArena must NoteMiss before returning the not-resident miss (the arena path is a loading miss)'); return 1
-    if '"not resident") != std::string::npos' in lv:
-        print('FAIL: the strike caller must not classify on the error text'); return 1
     bad = 0
     for src, needle, what in need:
         ok = needle in src
@@ -92,7 +90,7 @@ def main():
                     s = open(os.path.join(dp, f), encoding='utf-8', errors='replace').read()
                     if re.search(r'REX_HOOK(_RAW)?\(%s\)' % fn, s):
                         hits.append(f)
-        ok = hits == ['own_node_hook.h']
+        ok = len(hits) == 1 and hits[0] in ('own_node_hook.h', 'own_node_hook.hooks.cpp')   # S115 SPLIT-4 review: one file, own_node_hook.h's module (the hook bodies are in its part)
         print(('ok   ' if ok else 'FAIL ') + 'exactly one hook on %s (%s)' % (fn, ', '.join(hits)))
         bad += 0 if ok else 1
     # the Ours branch of the rim hook runs nothing; the shadow hook's Ours branch must not call the original or any draw function
@@ -101,21 +99,8 @@ def main():
     ok = '__imp__sub_827E9740' not in ours_branch
     print(('ok   ' if ok else 'FAIL ') + 'the shadow hook\'s Ours branch does not call the original')
     bad += 0 if ok else 1
-    # the readiness call has a caller outside its own header (review 5), and a deleted call fails the lint
-    def ready_caller(files):
-        return any('SetReadyFromSwitches(' in t for name, t in files.items() if not name.endswith('own_shadow_rim.h'))
-    files = {}
-    for dp, _, fs in os.walk(os.path.join(root, 'src')):
-        for f in fs:
-            if f.endswith(('.h', '.cpp')):
-                files[os.path.join(dp, f)] = open(os.path.join(dp, f), encoding='utf-8', errors='replace').read()
-    ok = ready_caller(files)
-    print(('ok   ' if ok else 'FAIL ') + 'SetReadyFromSwitches has a caller in src (live.cpp)')
-    bad += 0 if ok else 1
-    deleted = {k: v.replace('SetReadyFromSwitches(false, false);', '') for k, v in files.items()}
-    ok = not ready_caller(deleted)
-    print(('ok   ' if ok else 'FAIL ') + 'the planted deletion of the call fails the lint')
-    bad += 0 if ok else 1
+    # (S115 STREAMSRC: review 5's "SetReadyFromSwitches has a caller" went with the function: its one caller, the deleted stream sink, passed false, false, the
+    # readiness default, so the shadow module and the rim stay NotReady in the game build exactly as before; own_shadow_rim.h says so.)
     return 1 if bad else 0
 
 

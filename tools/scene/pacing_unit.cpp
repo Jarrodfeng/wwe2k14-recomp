@@ -4,6 +4,8 @@
 //   pacing_unit --plant-nofree   the lists never free                            -> must exit 1
 //   pacing_unit --plant-stale    the stamp compare ignores the world             -> must exit 1
 //   pacing_unit --plant-fieldkey the effect fields' ids are shifted by one field -> must exit 1 (S112 FIELDID)
+// The units row (tools\handback\check_units.py) runs the clean run and every plant through the one driver:
+// check-cmd: py -I tools\scene\pacing_unit_selftest.py
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -113,6 +115,14 @@ static void MailboxVirtual() {
 
 // Order, barriers, last frames: a random mix posted by a real thread against a real consumer. Every message is handled exactly once, in post order (dropped
 // ones first, then the newest, then the next run); a Barrier is never dropped; a run never contains anything after a Last; a Barrier is never inside a run.
+// S115 FASTTESTS-A: a short wait that lasts what it says. std::this_thread::sleep_for(150us) on Windows sleeps a whole timer tick (up to 15.6 ms): 558
+// draws x 7 runs of this exe made the selftest's ~45 s. A yield loop on the steady clock keeps the consumer slower than the producer (the drops this test
+// needs) at the stated time; the whole test spends ~0.1 s in it.
+static void ShortWait(std::chrono::microseconds d) {
+  const auto until = std::chrono::steady_clock::now() + d;
+  while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
+}
+
 static void MailboxMixed() {
   std::printf("[mailbox, mixed kinds, real threads]\n");
   std::deque<Msg> q;
@@ -132,7 +142,7 @@ static void MailboxMixed() {
         q.push_back(std::move(m));
       }
       cv.notify_one();
-      if (s % 7 == 0) std::this_thread::sleep_for(std::chrono::microseconds(30));
+      if (s % 7 == 0) ShortWait(std::chrono::microseconds(30));
     }
     {
       std::lock_guard lock(mu);
@@ -166,7 +176,7 @@ static void MailboxMixed() {
     last = run.newest.seq;
     if (!run.newest.Whole()) ++torn;
     (void)past_last;
-    std::this_thread::sleep_for(std::chrono::microseconds(150));  // a draw
+    ShortWait(std::chrono::microseconds(150));  // a draw
   }
   prod.join();
   CHECK(handled == kN, "mixed: %llu of %llu messages handled (each exactly once)", (unsigned long long)handled, (unsigned long long)kN);

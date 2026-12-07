@@ -17,17 +17,4 @@
 REX_EXTERN(__imp__sub_822B79B8);  // the placement raster (r3 = the encoder, r4 = the argument picture)
 REX_EXTERN(__imp__sub_822B5298);  // the placement close (r3 = the encoder)
 
-REX_HOOK_RAW(sub_822B79B8) {
-  namespace co = rdr_scene::live::caaoverlay;
-  const uint32_t enc = ctx.r3.u32;   // read before the original (it does not keep r3)
-  const bool ok = enc >= 0x10000u && enc < 0xC0000000u;
-  const uint32_t before = ok ? wwe2k14::scenario::U32(enc + co::kEncToggle) : 0u;
-  __imp__sub_822B79B8(ctx, base);
-  if (ok) co::OnRaster(enc, before, wwe2k14::scenario::U32(enc + co::kEncToggle));   // the bind block ran (+80 moved): a placement buffer is at fetch 14
-}
-
-REX_HOOK_RAW(sub_822B5298) {
-  const uint32_t enc = ctx.r3.u32;
-  __imp__sub_822B5298(ctx, base);
-  rdr_scene::live::caaoverlay::NoteDefaultBound(enc);   // the encoder's default (all zero) is at fetch 14
-}
+// hooks: caa_overlay_hooks.hooks.cpp

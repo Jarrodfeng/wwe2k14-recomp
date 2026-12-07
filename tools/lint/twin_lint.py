@@ -69,9 +69,15 @@ def text_of(n):
     return ''.join(x.value for x in ast.walk(n) if isinstance(x, ast.Constant) and isinstance(x.value, str))
 
 
-def root_name(f):
+def receiver(f):
+    """the node at the root of a call / attribute / subscript chain: a Name, or an expression with no name (a comprehension, a literal, a parenthesised call ...)"""
     while isinstance(f, (ast.Attribute, ast.Subscript, ast.Call)):
         f = f.value if not isinstance(f, ast.Call) else f.func
+    return f
+
+
+def root_name(f):
+    f = receiver(f)
     return f.id if isinstance(f, ast.Name) else None
 
 
@@ -227,8 +233,15 @@ class Module:
         for c in (n for n in ast.walk(expr) if isinstance(n, ast.Call)):
             f = c.func
             root = root_name(f)
-            if root is None:
-                plain = True
+            if root is None:   # S115 LINTBLIND: `{r['k']: r for r in used[...]}.get(k)`: a method of the value its receiver expression makes; judged by what that reaches
+                rcv = receiver(f)
+                r = self.reach(rcv, scopes, seen) if rcv is not f else False
+                if r is True:
+                    return True
+                if r is None:
+                    unknown = True
+                else:
+                    plain = True
                 continue
             if isinstance(f, ast.Name) and root in TRANSPARENT and not any(root in self.binds(s) for s in scopes):
                 continue

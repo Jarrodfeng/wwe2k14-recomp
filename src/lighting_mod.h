@@ -783,23 +783,4 @@ inline void OnLightObject(uint8_t* base, uint32_t mgr, uint32_t obj) {
 
 }  // namespace wwe2k14::lighting_mod
 
-// SetStageMotionKey (see the header): patch the key in place when a lighting mod matches this arena's key.
-REX_HOOK_RAW(sub_827F7BA0) {
-  if (wwe2k14::mods::g_lighting_on) wwe2k14::lighting_mod::ApplyArenaKey(base, ctx.r4.u32);
-  __imp__sub_827F7BA0(ctx, base);
-}
-
-// Light set -> light object copy (see the header): our entrance values over what it just wrote. ctx is not touched after
-// the call (the callers keep using the registers the original left).
-REX_HOOK_RAW(sub_827F70D0) {
-  const uint32_t mgr = ctx.r3.u32, obj = ctx.r4.u32;
-  __imp__sub_827F70D0(ctx, base);
-  wwe2k14::lighting_mod::OnLightObject(base, mgr, obj);
-}
-
-// Entrance state builder (see the header): latch the cue.
-REX_HOOK_RAW(sub_8233B418) {
-  const uint32_t S = ctx.r5.u32;
-  __imp__sub_8233B418(ctx, base);
-  wwe2k14::lighting_mod::OnEntranceState(base, S);
-}
+// hooks: lighting_mod.hooks.cpp

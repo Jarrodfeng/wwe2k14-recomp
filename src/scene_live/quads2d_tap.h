@@ -18,14 +18,12 @@
 
 #include "../dev_build.h"     // wwe2k14::IsDevBuild
 #include "../renderer_scene/rows_quad2d.h"   // S106 G4-2
-#include "../keep_stream.h"  // WWE2K14_STREAM() (S103 PN4: the OFF-only arming in Active())
-#include "../frame_stats.h"  // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../renderer_scene/quads2d_core.h"
 #include "../renderer_scene/walk_cat.h"   // S105 A4B
 #include "../renderer_game/fallback_census.h"   // S103 L2b
-#if !WWE2K14_STREAM()
 #include "../renderer_game/thumb_scope.h"   // S103 RBC: the replay-thumbnail render scope (the frame-restore draw is a 360 habit, not a hole)
-#endif
 #include "wrestler_hook.h"  // wwe2k14::wrestlers::ReadGuest
 #include "picture_tap.h"   // S103 PN3: the first sight of a row's picture key (the stream-free picture source; dev only, default off)
 
@@ -39,11 +37,7 @@ inline std::atomic<int> g_state{-1};   // -1 = the cvar not read yet, 0 off, 1 o
 inline bool Active() {
   const int s = g_state.load(std::memory_order_relaxed);
   if (s >= 0) return s != 0;
-#if !WWE2K14_STREAM()
   const int v = 1;   // S103 PN4: the 2D rows are the host's only 2D layer in a build without the stream: armed always. (The ON build / player default: the line below, unchanged.)
-#else
-  const int v = (wwe2k14::IsDevBuild() && REXCVAR_GET(wwe2k14_rdr_2d_record)) ? 1 : 0;
-#endif
   g_state.store(v, std::memory_order_relaxed);
   return v != 0;
 }
@@ -122,13 +116,11 @@ class LeafScope {
 
 // T1: before the original op-19 recorder runs (r4 primitive, r5 vertex count, r6 stride in bytes, r7 the vertex pointer; ctx.lr = the caller's return address).
 inline void OnOp19(const PPCContext& ctx, const uint8_t* base) {   // q2d-lint: census-first (the fallback census sees every op-19 site, the 2D record on or off; the 2D part below tests Active())
-#if !WWE2K14_STREAM()   // S103 RBC fix: stream-free only (the scope hook is not built in the stream build)
   if (wwe2k14::thumb_scope::Active() && !t_scope.open && uint32_t(ctx.lr) - 4 == wwe2k14::thumb_scope::kRestoreSite) {   // S103 RBC / P2D: the thumbnail render's frame restore (an EDRAM restore, a 360 habit): counted, never a hole / unknown_site
     const uint64_t n = wwe2k14::thumb_scope::NoteRestore(uint32_t(ctx.lr) - 4);
     if (n <= 4 || (n & (n - 1)) == 0) REXLOG_INFO("[rdr][habit] habit_thumb_restore {}: the replay-thumbnail render's full-frame redraw (op-19 site {:08X}) dropped, an EDRAM restore the 360 needed after the 128x128 pass; {} thumbnail renders", n, uint32_t(ctx.lr) - 4, wwe2k14::thumb_scope::g_scopes.load(std::memory_order_relaxed));
     return;
   }
-#endif
   fallback_census::OnOp19Site(Frame(), uint32_t(ctx.lr) - 4, t_scope.open);   // S103 L2b: an op-19 from a 2D site that makes no row = unknown_site (the fallback census; one relaxed load when the scene is not ours)
   if (Active()) EnsureFrame();   // S103 PFR: the thread's first tap op of a new guest frame
   if (!t_scope.open) {   // (a thread_local flag; Active() was tested when the scope opened)

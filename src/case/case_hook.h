@@ -2,9 +2,10 @@
 // A handful of inline calls: the live sink feeds the ring (OnContent / DropGeometry / SetImages / ReleaseImage / OnFrame), the guest-frame
 // path adds timing rows (OnTiming), the app says where the game is (SetWhere) and a trigger (key, chord, tap, auto hitch ...) writes the zip
 // on the worker thread (Trigger). Every call returns at once when the ring is off.
-// The cvars (--wwe2k14_case=true, --wwe2k14_case_auto, --wwe2k14_case_window_s, --wwe2k14_case_mb, --wwe2k14_case_dir) are defined here only
-// when the includer defines WWE2K14_CASE_CVARS before this header (the game exe does, once); the standalone builds (selftest, phone) call
-// Configure directly.
+// The cvars (--wwe2k14_case=true, --wwe2k14_case_auto, --wwe2k14_case_window_s, --wwe2k14_case_mb, --wwe2k14_case_dir) are not this header's:
+// src\bookmark.h, their one reader, declares them and builds the Config from them (ConfigFromCvars); src\cvars\cvars_hand.cpp defines them.
+// This header needs no SDK: the standalone builds (selftest, phone) call Configure directly. (S115 S3 review: the includer macro
+// WWE2K14_CASE_CVARS that used to select the declarations here is gone: the first include of this header in a unit decided, a trap.)
 // S101 lane 11 (defaults): the ring is OFF unless asked for: players and phones pay nothing they did not turn on. bookmark.h Install turns it
 // on for a PC +dev build in owner mode, or when --wwe2k14_case=true (the phone launcher passes it when the player turns the report button on).
 #pragma once
@@ -23,15 +24,6 @@
 #include "case_info.h"  // S101 lane 19
 #include "case_ring.h"
 #include "case_writer.h"
-
-#ifdef WWE2K14_CASE_CVARS   // S110 CVARSHARD: now only "this includer reads the cvars" (the game exe); the five are DEFINED, always, in src\cvars\cvars_hand.cpp (not generated: the macro kept them out of the standalone builds)
-#include <rex/cvar.h>
-REXCVAR_DECLARE(bool, wwe2k14_case);
-REXCVAR_DECLARE(bool, wwe2k14_case_auto);
-REXCVAR_DECLARE(double, wwe2k14_case_window_s);
-REXCVAR_DECLARE(int32_t, wwe2k14_case_mb);
-REXCVAR_DECLARE(std::string, wwe2k14_case_dir);
-#endif
 
 namespace case_hook {
 
@@ -104,20 +96,6 @@ inline void Configure(const Config& c, std::function<void(const rdr_case::CaseRe
   s.auto_hitch.store(c.on_auto_hitch);
   s.on.store(true);
 }
-
-#ifdef WWE2K14_CASE_CVARS
-// `enabled_by_build`: the app's own reason to turn the ring on without --wwe2k14_case (a PC +dev build in owner mode).
-inline Config ConfigFromCvars(const std::filesystem::path& default_dir, bool enabled_by_build) {
-  Config c;
-  c.enabled = REXCVAR_GET(wwe2k14_case) || enabled_by_build;
-  c.on_auto_hitch = REXCVAR_GET(wwe2k14_case_auto);
-  c.window_s = std::clamp(REXCVAR_GET(wwe2k14_case_window_s), 0.5, 30.0);
-  c.cap_mb = uint64_t(std::max(REXCVAR_GET(wwe2k14_case_mb), 16));
-  const std::string dir = REXCVAR_GET(wwe2k14_case_dir);
-  c.dir = dir.empty() ? default_dir : std::filesystem::path(dir);
-  return c;
-}
-#endif
 
 inline bool Enabled() { return detail::S().on.load(std::memory_order_relaxed); }
 inline bool AutoHitchEnabled() { return detail::S().auto_hitch.load(std::memory_order_relaxed); }

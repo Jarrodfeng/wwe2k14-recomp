@@ -22,6 +22,7 @@ struct FreeCamCtl;
 struct PathUi;
 namespace ui {
 struct ImporterHost;  // ui_importer.h
+struct TronEditorHost;  // ui_tron_editor.h (S115 TEVIEW)
 
 // Session 98 (entrance): what the ENTRANCE panel shows (the viewer fills it every frame); its buttons send entrance_time commands.
 struct EntranceView {
@@ -98,6 +99,8 @@ class Ui {
   // `host` must stay valid. ImporterCommand: the {"cmd":"importer",...} test hooks (outside the frame).
   void SetImporter(ImporterHost* host);
   std::string ImporterCommand(const std::string& json_line);
+  // S115 TEVIEW: the TRON EDITOR (ui_tron_editor.h) replaces the RUNTIME / ASSETS layout (the viewer's --tron-editor). `host` must stay valid.
+  void SetTronEditor(TronEditorHost* host);
 
  private:
   struct Impl;

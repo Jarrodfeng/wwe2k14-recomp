@@ -270,16 +270,28 @@ def _structs_key(root, feed_tsv, roots, fns):
     return h.hexdigest()
 
 
+FORCE_BUILD = False     # S115 QTAIL: True in qrefresh's builder (main): a stale cache is rebuilt, never read
+
+
 def _cached(name, root, key, build):
     """S112 QLOOKFAST (2026-12-03, Jarrod: "Fix the q look absolutely"): qfieldstructs.build (~26 s) and the rest of our_fields (~8 s) scan every
     src file of ours and ran on EVERY `q ours for` / `q look` of one function. Each result depends only on its key, so it is built once per key
     and read after (written whole, tmp + replace; a different key overwrites it)."""
     import pickle
     path = os.path.join(root, 'out', 'harness', 'index', name)
+    import qcontent     # S115 QTAIL: a worktree without the cache starts from main's copy (read only when its key matches, as any cache)
+    qcontent.seed(root, path)
     try:
         with open(path, 'rb') as f:
             got = pickle.load(f)
         if isinstance(got, dict) and got.get('key') == key:
+            return got['data']
+        # S115 QTAIL: the S112 store rule (readers read, qrefresh rebuilds detached) for the MAIN checkout: after a merge that touched src every
+        # `q look` / `q ours for` rebuilt this cache inline (~60 s, own CPU) until qrefresh's `oursfields` store (fired by the post-merge hook)
+        # had; a stale copy is now read as it stands, said in one line. qrefresh's builder (main() below) and a worktree / fixture still build.
+        if isinstance(got, dict) and 'data' in got and not FORCE_BUILD and os.path.isdir(os.path.join(root, '.git')):
+            print('qfieldjoin: %s is stale (a src file, the feed or the code changed since it was built); read as it stands. '
+                  'Rebuild: py -I tools\\q\\qrefresh.py --run --only oursfields' % name, file=sys.stderr)
             return got['data']
     except Exception:            # noqa: BLE001 - missing / unreadable / old form: build
         pass
@@ -460,6 +472,8 @@ def real_join(root=None):
 
 def main(argv):
     import time
+    global FORCE_BUILD
+    FORCE_BUILD = True      # S115 QTAIL: this is qrefresh's `oursfields` builder: build what is stale
     t0 = time.time()
     j = real_join()
     print('join: %d game functions with g:/K reads, %d functions of ours with reads, %.1f s' % (len(j.game), len(j.ours), time.time() - t0))

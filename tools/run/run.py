@@ -18,6 +18,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -118,6 +119,10 @@ def build_plan(ns, rest, dry=False):
             for n in ('--exit', '--no-save'):
                 if n not in have:
                     plan.launcher_args.append(C.Flag(n, None, 'door: launcher default', n))
+            if '--user-data' not in have:   # S115 SLOTPC review: the launcher's own save, a copy of the frozen save in the run's record folder (execute makes it)
+                plan.stamp = now_stamp()
+                ud = RUNS_DIR / f'{plan.stamp}_{route.path.stem}' / 'user_data'
+                plan.launcher_args.append(C.Flag('--user-data', str(ud), 'door: a copy of the frozen save (never the real save folder)'))
         if exe.name.lower() == 'wwe2k14.exe':
             plan.exe = DEFAULT_LAUNCHER
     else:
@@ -217,7 +222,9 @@ def game_command(plan, route_path, extra_flags, timeout):
 
 
 def launcher_command(plan):
-    args = ['--harness', str(plan.route.path)] + [f.text() for f in plan.launcher_args]
+    args = ['--harness', str(plan.route.path)]
+    for f in plan.launcher_args:   # the launcher reads a flag's value as the next word (launcher_main.cpp ParseArgs): --user-data=DIR -> --user-data DIR
+        args += [f.name] if f.value is None else [f.name, f.value]
     if any(' ' in a or "'" in a for a in args):
         raise ValueError('launcher arguments with spaces are not passed by the door (Start-Process splits them: LESSONS S100)')
     inner = f"Start-Process -Wait -FilePath {_q(str(plan.exe))} -ArgumentList {_q(' '.join(args))}"
@@ -273,6 +280,13 @@ def execute(plan, ns):
     hard = ns.timeout + 240
     results = []
     if plan.mode == 'launcher':
+        for f in plan.launcher_args:   # S115 SLOTPC review: the door's --user-data is a fresh copy of the frozen save (3 MB), like run_list's game runs
+            if f.name == '--user-data' and f.source.startswith('door') and not Path(f.value).exists():
+                frozen = MAIN / 'out' / 'bench' / 'userdata_frozen'
+                if frozen.is_dir():
+                    shutil.copytree(frozen, f.value)
+                else:
+                    Path(f.value).mkdir(parents=True, exist_ok=True)
         runs = [('launcher', launcher_command(plan), plan)]
     elif plan.kind == 'picture':
         runs = []

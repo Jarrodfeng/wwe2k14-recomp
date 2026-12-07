@@ -9,7 +9,7 @@ rdr_flash.vert forgot, and every camera flash was drawn mirrored for four releas
 The rule, per own .vert (src\renderer\shaders\*.vert, fx\ is the wrapped set and is not read): every `gl_Position = ...;` statement holds `ndc_scale` (the push-constant block
 member the renderer fills with the flip; the expression the others use is `clip.xyz * fx_sys.ndc_scale.xyz + fx_sys.ndc_offset.xyz * clip.w`). A shader whose positions are already in
 the target's own screen space (a pass that must not be flipped) carries a line `// FLIP-EXEMPT: <reason>` (a reason of 12+ characters). An exempt shader that DOES apply the flip is
-a finding too (a stale exemption). src\scene\*.vert are the viewer's set (tools\shaders\build_viewer_spv.py, xenos_vs.glsl applies ndc_scale_*), not compile_plain's.
+a finding too (a stale exemption).
 Every run also feeds planted twins (synthetic, and the real tree with the flip cut out of rdr_uiquad.vert / the reason cut out of an exemption) and requires each to fire.
 Exit 0 = pass, 1 = a finding (or a twin that did not fire), 2 = shader folder missing. 0 game runs."""
 import argparse

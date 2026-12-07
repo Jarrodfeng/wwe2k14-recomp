@@ -82,8 +82,10 @@ def clang():
 
 
 def read(rel):
+    sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
+    from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
     with open(os.path.join(REPO, *rel.split('/')), encoding='utf-8') as f:
-        return f.read()
+        return f.read() + part_text(REPO, rel)
 
 
 def build_run(inc, tmp, tag):
@@ -134,7 +136,9 @@ def main():
     for fn in ('sub_825FB230', 'sub_82607778'):
         hooks = sum(read('src/' + n).count('REX_HOOK_RAW(%s)' % fn) for n in srcs)
         check(hooks == 1, 'REX_HOOK_RAW(%s) appears %d times in src/*.h (want 1)' % (fn, hooks))
-    includers = [n for n in os.listdir(os.path.join(REPO, 'src')) if n.endswith(('.h', '.cpp')) and '#include "table_fire.h"' in read('src/' + n)]
+    sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
+    from module_text import includers as file_includers   # S115 SPLIT-4 review: the header's own hooks part is not a second includer
+    includers = file_includers(REPO, 'src/table_fire.h')
     check(includers == ['situation_director.h'], 'table_fire.h (it defines two hooks) must have ONE includer, situation_director.h: %s' % includers)
     defs = sum(read('src/' + n).count('inline bool PressCounts(') for n in srcs)   # fix 2: the chooser's press rule lives once
     check(defs == 1, 'PressCounts is defined %d times in src/*.h (want 1: src/chooser_press_core.h)' % defs)

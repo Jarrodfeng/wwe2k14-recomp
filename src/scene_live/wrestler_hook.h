@@ -48,7 +48,8 @@
 #include "piece_link.h"   // S103 ARM2: DescriptorOfBody (the slot manager's descriptor of the body)
 #include "../assets/attire_build.h"   // S103 ARM2: SlotOwner / the build-step latch
 #include "safe_guest_pages.h"
-#include "../frame_stats.h"   // g_guest_frame: the cache epoch
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../guest_read.h"   // GuestWordReadableFast (the off-Windows page check)
 #include "../renderer_scene/body_scale.h"   // S103 W2 (census only)
 #include "../renderer_game/scene_frame.h"   // S103 S: the slot-key read only while the scene switch is on
@@ -336,7 +337,7 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
   }
   w.SubmitWorld(self, slot, c.count, t_world.data(), t_inv.data(), guest_frame);
   const auto rd = [](uint32_t a, uint32_t& v WWE_FEED_LOC_PARAM) { return ReadWord(a, v WWE_FEED_LOC_ARG); };   // S111 FEEDLOC2: the slotkey / attire_build helper's call line, not this one
-  if (slot >= 0 && scene_frame::CurrentMode() != scene_frame::Mode::Off) {   // S103 W3: the body scale of this character slot (the source of the scale, body_scale.h)
+  if (slot >= 0) {   // S103 W3: the body scale of this character slot (the source of the scale, body_scale.h)
     // S110 MGRFINGERS: [[0x83924734] + 864 + 80 x DescIndex(char)] + 12 (slot_key.h DescScale), the SAME record the model key comes from. NOT the slot-table position: under the game's slot
     // remap that position holds another character's record (docs\research\s110\MGRFINGERS.md). 0x83924734 = the match request context word (sub_827E4538 0x827E45A4); sub_8271ED10 0x8271ED48
     // `lfs f0,12(r9)` reads the float at +12 of the 80-byte record (R1: rec80); sub_823BB0C8 writes it.
@@ -350,10 +351,8 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
   }
   {  // S103 SKY / S110 DESCKEY / S111 SLOTKEY: the slot's model key from the character's own model descriptor (slot_key.h SlotKeyOf): desc+92 of [[0x837635A4] + 8] + 192 x [char+3760], slots 0..8.
      // The participant row (entrant_slots A = [0x8376AAF0] + 148 + 56 x row, +16) is a census only: it is wrong in a Royal Rumble (rows rotate), after a slot swap (sub_8251F290) and for slots 6..8.
-     // Only while the scene switch is on (lane A review 1): off = no reads, key cleared.
-    const bool scene_on = scene_frame::CurrentMode() != scene_frame::Mode::Off;
     uint32_t key = 0;
-    if (scene_on && slot >= 0) {
+    if (slot >= 0) {
       key = slotkey::SlotKeyOf(rd, slot, slot_ch);
       {   // census: remap active, and the character constructor's own key [ch+44]
         bool remap = false;
@@ -427,9 +426,9 @@ inline void OnSkelExit(uint32_t self, uint64_t guest_frame) {  // guest_frame: w
     // S112 ALTINVIS2 (docs\systems\wrestler_model_naming.md): the loader the game used for this slot's model (slot_key.h BodyRoute: the route word sub_8258C288 records). A body built from
     // parts (route 1 created-superstar loader, 2 /CASD/ loader; SlotKeyOf gave it no key) is named from no chNNN.pac by any route of the contributor. One line per (slot, character, route), the first
     // 48 of each kind: a parts-built line has its own budget, so a Royal Rumble's stock entrants (one line each) cannot use up the line that tells a report's route 1 from route 2.
-    const int route = scene_on && slot >= 0 ? slotkey::BodyRoute(rd, slot_ch) : -1;
+    const int route = slot >= 0 ? slotkey::BodyRoute(rd, slot_ch) : -1;
     const bool parts_built = route == slotkey::kRouteCreated || route == slotkey::kRouteCasd;
-    if (scene_on && slot >= 0 && slot < 9) {
+    if (slot >= 0 && slot < 9) {
       static std::atomic<uint64_t> last[9];
       static std::atomic<uint32_t> lines{0}, parts_lines{0};
       const uint64_t sig = (uint64_t(slot_ch) << 8) | uint64_t(uint8_t(route));

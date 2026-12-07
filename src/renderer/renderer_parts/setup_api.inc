@@ -200,6 +200,7 @@ void Renderer::Impl::Shutdown() {
     if (slot.timestamps) vkDestroyQueryPool(dev, slot.timestamps, nullptr);  // S101 lane22
     if (slot.gs_pool) vkDestroyQueryPool(dev, slot.gs_pool, nullptr);  // S102 R24-F
     if (slot.occ) vkDestroyQueryPool(dev, slot.occ, nullptr);  // S102 G11
+    if (slot.who) vkDestroyQueryPool(dev, slot.who, nullptr);  // S115 RIGTOOLS
   }
   if (stamp_scratch) {  // S102 S0-3 (test plant 4)
     vkDestroyBuffer(dev, stamp_scratch, nullptr);
@@ -377,16 +378,21 @@ ImageId Renderer::MakeOverlayTexture(uint32_t width, uint32_t height, const uint
   if (image != kNoImage) UpdateImage(image, 0, 0, rgba, size_t(width) * height * 4);
   return image;
 }
-void Renderer::SetOverlayImage(uint32_t id, ImageId image) {  // S102 R21-B (review F1): the thread that renders (the map is RecordOverlay's)
+void Renderer::SetOverlayImage(uint32_t id, ImageId image, bool borrowed) {  // S102 R21-B (review F1): the thread that renders (the map is RecordOverlay's)
   Impl& im = *impl_;
-  if (const auto it = im.overlay_textures.find(id); it != im.overlay_textures.end()) DestroyImage(it->second);
+  if (const auto it = im.overlay_textures.find(id); it != im.overlay_textures.end() && !im.overlay_borrowed.count(id)) DestroyImage(it->second);   // S115 V1WINDOW: a borrowed image is its owner's
   im.overlay_textures[id] = image;
+  if (borrowed) im.overlay_borrowed.insert(id);
+  else im.overlay_borrowed.erase(id);
 }
 
 void Renderer::RemoveOverlayTexture(uint32_t id) {   // S103 AIM: id 0 (the plain white) is never freed
   Impl& im = *impl_;
   if (!id) return;
-  if (const auto it = im.overlay_textures.find(id); it != im.overlay_textures.end()) DestroyImage(it->second), im.overlay_textures.erase(it);
+  if (const auto it = im.overlay_textures.find(id); it != im.overlay_textures.end()) {
+    if (!im.overlay_borrowed.erase(id)) DestroyImage(it->second);   // S115 V1WINDOW: a borrowed image is its owner's
+    im.overlay_textures.erase(it);
+  }
 }
 
 void Renderer::SetOverlay(std::shared_ptr<const OverlayList> list) { impl_->overlay = std::move(list); }

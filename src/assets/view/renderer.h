@@ -30,6 +30,9 @@ struct GpuMesh {
   bool screen = false;          // Session 98: the stage's big screen (slot 800): shows the previous frame's scene colour in the match look
   bool lid_layer = false;       // Session 98 (replay): a wrestler's eyelid layer piece (renderer.cpp upload; not drawn unless lid_layer_on_)
   bool movie = false;           // Session 98 (flash fix): a stage movie surface (slots 800-809)
+  // S115 VKGAMERULES (docs\research\s115\ROBESPARKLE.md): the game's piece cut, from the SAME rule our drawer uses (renderer_scene\piece_draw_rule.h PieceCut,
+  // front_end.cpp AddModelImpl): a translucent mesh of a SUBM piece outside sub_8259E488's ref-1 list is alpha-tested GEQUAL 128/255, blended and writes depth.
+  bool piece_cut = false;
   int buf = -1;                 // the backend's vertex / index buffer pair of this mesh (GpuModelData)
 };
 
@@ -97,6 +100,10 @@ struct GpuModel {
   std::vector<GpuMaterial> materials;
   std::vector<GpuPlacement> placements;
   std::vector<assets::LightSet> lights;        // Session 97: the model's light sets + the default rig (last)
+  // S115 V3LIGHTPOST review: the arena's sets as the game's record holds them: a camera-attached light (LightSet::follow) UNTURNED (view space; the drawer turns it,
+  // rf_c_core.cpp MarkFollowView), where `lights` holds the viewer's turned copy (viewer_main.cpp ArenaLightsFollowCamera). Same size as `lights` when set; empty = `lights`
+  // as they are (no turn, or the entrance rig's sets, which the drawer takes as world space). Read by writer_arena.cpp WriteArena.
+  std::vector<assets::LightSet> record_lights;
   int stage_lm = -1;                           // the stage-wide lightmap (a texture slot; -1 none)
   bool has_bones = false;                      // a skinning palette is uploaded (else identity)
   size_t bone_count = 0;
@@ -122,7 +129,12 @@ struct Surface {
   // Vulkan: the instance extensions the window needs and a function that makes its VkSurfaceKHR (instance -> surface handle).
   std::vector<std::string> vk_instance_exts;
   std::function<bool(void* vk_instance, uint64_t* vk_surface)> vk_create_surface;
-  bool Windowed() const { return hwnd || vk_create_surface; }
+  // S115 V1WINDOW: our renderer's window (rdr::NativeWindow, renderer_own.cpp): Windows = the HWND and the module's HINSTANCE; Android = the
+  // ANativeWindow*, and native_current = the window right now (asked every frame: Android makes a new one on return from the background).
+  void* native_window = nullptr;
+  void* native_instance = nullptr;
+  std::function<void*()> native_current;
+  bool Windowed() const { return hwnd || vk_create_surface || native_window; }
 };
 
 class Renderer {
@@ -176,6 +188,16 @@ class Renderer {
   // curve). The importer's portrait renders the figure over black and over white and takes the alpha from the difference.
   void SetClearColour(float r, float g, float b) { clear_rgb_[0] = r, clear_rgb_[1] = g, clear_rgb_[2] = b; }
   void ResetClearColour() { SetClearColour(0.12f, 0.14f, 0.18f); }
+  // S115 V3LIGHTPOST (scene_writer.h SceneOf: the record writer): the look switches that are rows of the record: the lighting director's edits, the override (null = off), the clear colour
+  // (display values) and the entrance look (SetEntrance on with the ent_lm switch: the entrance light-map variants).
+  const std::map<int, assets::LightSet>& SetEdits() const { return set_edits_; }
+  const assets::LightSet* OverrideSet() const { return light_override_ ? &override_set_ : nullptr; }
+  const float* ClearColour() const { return clear_rgb_; }
+  bool EntranceLook() const { return entrance_ && fx_.ent_lm; }
+
+  // S115 V3LIGHTPOST review: GpuModel::record_lights (the arena's sets unturned, for the record), kept by the code that turns `lights`.
+  void SetRecordLights(size_t model, const std::vector<assets::LightSet>& sets) { if (model < models_.size()) models_[model].record_lights = sets; }
+  void ClearRecordLights(size_t model) { if (model < models_.size()) models_[model].record_lights.clear(); }
 
   // Session 98 (Arena Viewer UI): read-only access for the UI, and a callback drawn into the back buffer after the scene and
   // before Present (windowed only; DrawFrame binds the back buffer and the full viewport first).

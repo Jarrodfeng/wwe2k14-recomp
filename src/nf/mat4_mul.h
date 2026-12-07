@@ -80,4 +80,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_mat4_mul
 
-WWE2K14_NATIVE_FN(sub_82296630, wwe2k14::nf_mat4_mul::Spec)
+// hooks: mat4_mul.hooks.cpp

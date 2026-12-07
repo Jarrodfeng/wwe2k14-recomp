@@ -46,12 +46,12 @@ def main():
     check('an include in a comment is no include (the stream one decides)', so(cmt, ['src/main.cpp']) == {'src/c.h'})
     rel = {'src/main.cpp': '#include "sub/a.h"\n', 'src/sub/a.h': '#if WWE2K14_STREAM()\n#include "../sub2/g.h"\n#endif\n', 'src/sub2/g.h': ''}
     check('an include spelt relative to the includer (../sub2/g.h from src\\sub\\a.h) resolves', so(rel, ['src/main.cpp']) == {'src/sub2/g.h'})
-    # the real tree: reader.h and d3_guest_core.h are stream-only, a plain renderer file is not (when the tree is here)
+    # the real tree: d3_guest_core.h is stream-only, a plain renderer file is not (when the tree is here)
     root = os.path.abspath(os.path.join(HERE, '..', '..'))
     if os.path.isdir(os.path.join(root, 'src', 'renderer_adapter')):
         real = S.stream_only_files(root)
-        check('real tree: renderer_adapter/reader.h and d3_guest_core.h are stream-only; scene_live/arena_hooks.h is not',
-              {'src/renderer_adapter/reader.h', 'src/renderer_adapter/d3_guest_core.h'} <= real and 'src/scene_live/arena_hooks.h' not in real, str(len(real)))
+        check('real tree: renderer_adapter/d3_guest_core.h is stream-only; scene_live/arena_hooks.h is not',
+              'src/renderer_adapter/d3_guest_core.h' in real and 'src/scene_live/arena_hooks.h' not in real, str(len(real)))
     print('qfeedstream_selftest: %s' % ('FAIL (%d)' % len(FAILS) if FAILS else 'PASS'))
     return 1 if FAILS else 0
 

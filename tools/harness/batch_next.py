@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""S111 PIPELINE (Jarrod, 2026-11-29: "Tool vs turns ... smaller batches is faster"): the mechanical part of mapping a page to 100 % read + roles is ONE call.
 
-  py -I tools\harness\batch_next.py PAGE_PREFIX --dir OUT_ROOT [--per-reader 2] [--dry] [--no-agent]        (also: batch_tool.py next ...)
+  py -I tools\harness\batch_next.py PAGE_PREFIX --dir OUT_ROOT [--per-reader 2] [--dry] [--no-agent] [--page FILE]        (also: batch_tool.py next ...)
   py -I tools\harness\batch_next.py --selftest
 
 OUT_ROOT holds one numbered folder per pick: cfNN (code-first sheets, read by the `code-reader` agent type, answers stored with --deep) and rlNN (role sheets, `code-reader`,
@@ -15,6 +15,9 @@ answers stored with --role); the batches of a folder are named cfNN_01, ... (bat
   d2 picks a top-up folder tuNN for the units of stored batches whose reading says `listing needed: yes` (tools\harness\batch_topup.py, tools\q\qreadtopup.py: the full
      decomp of what was asked; stored with --deep; never held by a pilot), and holds a pilot's blind audit prompt while a pilot unit waits for its top-up;
   e  plans every new folder (batch_tool.plan: the lists are checked);
+  e2 S115 TRIAGEGATE: with --page FILE (the system page the pass serves) triages each gathered folder by tool (tools\harness\triage_gate.py prepare: run from
+     the page's cited functions, heads, import of the labeller's answers, apply, store); the hand-off in f (pilot_gate.pilot_step) hands no batch of an
+     untriaged gather (a code-first folder with batch.txt and more than one batch);
   f  prints, for every batch not yet assigned and not stored, the reader prompt lines grouped --per-reader (default 2) batches to a reader, with the agent type, and the
      store command of each (--deep / --role). A folder of several batches shows only its first until `measure` printed GO for it AND the blind audit of its pilot passed
      (tools\harness\pilot_gate.py: S112 PILOTGATE; the audit prompt and the blind / label files are written here; a folder kind that passed under the same sheet-tool stamp is not gated);
@@ -38,6 +41,7 @@ sys.path.insert(0, HERE)
 import batch_tool  # noqa: E402
 import batch_topup  # noqa: E402
 import pilot_gate  # noqa: E402
+import triage_gate  # noqa: E402
 
 CAPPED = os.path.join(HERE, 'capped.py')
 Q = os.path.join(ROOT, 'tools', 'q', 'q.py')
@@ -163,7 +167,7 @@ def pick_folder(out_root, kind, args, out, run, what, stats=None):
     return name, True
 
 
-def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, dry=False, with_agent=True, out=print, changed=False, pilot_dir=None, stp=None):
+def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, dry=False, with_agent=True, out=print, changed=False, pilot_dir=None, stp=None, page=None):
     db = db or batch_tool.READ_DB
     gate = gate_dir or batch_tool.GATE_DIR
     stp = stp or pilot_gate.stamp()
@@ -231,12 +235,15 @@ def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, 
     # e: plan the new folders (the lists are checked; the prompt lines come from f below)
     for n in new:
         buf = []
-        code = batch_tool.plan(n, os.path.join(out_root, n), out=buf.append)
+        code = batch_tool.plan(n, os.path.join(out_root, n), out=buf.append, pilot=False)      # the pilot step runs per folder in f below
         out('batch_next: planned %s: %s' % (n, '; '.join(x.replace('batch_tool: ', '') for x in buf if 'batch_list_' in x and 'sheets' in x) or 'refused'))
         if code:
             ok = False
             for x in buf:
                 out(x)
+    # e2 (S115 TRIAGEGATE): --page: the tool steps of each gathered folder's triage (tools\harness\triage_gate.py prepare); the hand-off in f refuses an untriaged one
+    for f in scan(out_root):
+        triage_gate.prepare(f, page, db, out, dry)
     # f: what to hand to readers
     folders = scan(out_root)
     stored = stored_set(db)
@@ -245,26 +252,14 @@ def next_run(prefix, out_root, per_reader=2, db=None, gate_dir=None, run=run_q, 
     pilots = {'pass': 0, 'stop': 0, 'none': 0}
     for f in folders:
         printable = f['batches']
-        gs = pilot_gate.state(f, pilot_dir, stp)
         first = f['batches'][0][0]
-        npil = pilot_gate.n_pilot(f)                       # S111: the pilot is the leading batches holding SAMPLE units (small 60 KB batches)
-        pilot_done = all(b in stored for b, _l, _s in f['batches'][:npil])
+        # S111: the pilot is the leading batches holding SAMPLE units; S115 PILOTPLAN: its files, STOP line and audit prompt are pilot_gate.pilot_step (shared with batch_tool.plan)
+        gs, npil = pilot_gate.pilot_step(f, stored, verdict_go(first, gate), db, pilot_dir, stp, out)
+        if gs == 'triage':                 # S115 TRIAGEGATE: an untriaged gather: no batch of it goes to a reader
+            ok = False
+            continue
         if gs != 'open':
             pilots[gs] += 1
-            pilot_gate.write_gate(f, pilot_dir)             # the record `q read store` finds the folder of a batch by (the store gate)
-            pilot_gate.write_blind(f, pilot_dir)          # only the audit's input files: no state, so a dry run writes them too
-            if pilot_done:
-                pilot_gate.write_labels(f, db, pilot_dir)
-            if gs == 'stop':
-                out('batch_next: pilot %s: the blind audit STOPPED it: fix the sheet tool, then re-pick the pilot with --changed (the rest stays withheld)' % f['name'])
-            elif gs == 'none' and pilot_done and verdict_go(first, gate):
-                hold = batch_topup.pilot_blocked(f, npil, db)      # S112 LISTINGTOPUP: the audit waits for the pilot's top-up
-                if hold:
-                    out('batch_next: pilot %s: measure is GO; the blind audit is withheld until the top-up is read: %s' % (f['name'], hold))
-                else:
-                    out('batch_next: pilot %s: measure is GO, the blind audit is still to do (the rest withheld until `batch_tool pilot-verdict %s` passes):' % (f['name'], f['name']))
-                    for ln in pilot_gate.audit_prompt(f, pilot_dir):
-                        out(ln)
         if f['kind'] != batch_topup.KIND and len(f['batches']) > 1 and not (verdict_go(first, gate) and gs in ('open', 'pass')):
             printable, withheld = f['batches'][:npil], withheld + [b for b, _l, _s in f['batches'][npil:]]
         todo += [(f, b, lst, len(sh)) for b, lst, sh in printable if b not in stored and b not in assigned]
@@ -445,7 +440,11 @@ def selftest():
         pilot_gate.write_verdict('cf06', 1, 0, 0, stp='T1', pilot_dir=pil, out=lambda s: None)
         expect('store gate: a STOP verdict keeps refusing (1 of 1 right passes, so plant 0 of 3)', pilot_gate.write_verdict('cf06', 0, 3, 0, stp='T1', pilot_dir=pil, out=lambda s: None) is False and rf('cf06_02') is not None, rf('cf06_02'))
         expect('pilot prompt names the tool\'s sample, labels and grades paths', all(x in '\n'.join(pilot_gate.audit_prompt(g5, pil)) for x in ('cf05.pilot_blind.json', 'cf05.pilot_labels.json', 'cf05.pilot_grades.json')), '')
+        expect('S115 QBLIND: the audit prompt (pilot and final share _prompt) runs step 1 under the blind switch, not per-verb flags',
+               'WWE_Q_BLIND=1' in '\n'.join(pilot_gate.audit_prompt(g5, pil)) and '--raw-names' not in '\n'.join(pilot_gate.audit_prompt(g5, pil)), '')
         expect('pilot gate: bar edge cases', pilot_gate.passes(17, 3, 0) and not pilot_gate.passes(16, 4, 0) and not pilot_gate.passes(17, 0, 2) and pilot_gate.passes(19, 0, 1) and not pilot_gate.passes(0, 0, 0), '')
+    import triage_gate_selftest          # S115 TRIAGEGATE: next's hand-off refuses an untriaged gather; --page triages it; a single batch passes
+    ok = triage_gate_selftest.cases() and ok
     expect('q runs: WWE_Q_TIMEOUT is set below the capped.py cap, so q.py (default 120 s) does not kill a long role pick',
            int(q_env()['WWE_Q_TIMEOUT']) > 120 and int(q_env()['WWE_Q_TIMEOUT']) < TIMEOUT_S, q_env().get('WWE_Q_TIMEOUT'))
     print('selftest ' + ('PASSED' if ok else 'FAILED'))
@@ -464,8 +463,9 @@ def main(argv=None):
     ap.add_argument('--dry', action='store_true')
     ap.add_argument('--no-agent', action='store_true')
     ap.add_argument('--changed', action='store_true')
+    ap.add_argument('--page', default=None, help='S115 TRIAGEGATE: the system page the pass serves: next triages its gathered folders from the functions it cites')
     ns = ap.parse_args(a)
-    return next_run(ns.prefix, ns.dir, ns.per_reader, dry=ns.dry, with_agent=not ns.no_agent, changed=ns.changed)
+    return next_run(ns.prefix, ns.dir, ns.per_reader, dry=ns.dry, with_agent=not ns.no_agent, changed=ns.changed, page=ns.page)
 
 
 if __name__ == '__main__':

@@ -25,16 +25,13 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
-#include "../frame_stats.h"   // wwe2k14::g_guest_frame (the stamp of the per-frame tally)
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../renderer_adapter/skips_auto.h"   // S102 K3
 #include "../renderer_adapter/rdr_switches.h"   // S102 T13: the per-frame switch table (no game includes)
 #include "member_thin_core.h"
 
-#include "../keep_stream.h"
 #include "../renderer_game/removed_switches.h"   // S103 P9: with the stream left out the switch is a constant false defined there
-#if WWE2K14_STREAM()
-REXCVAR_DECLARE(bool, wwe2k14_rdr_crowd_ours);   // S102 T13 review F6 (renderer_adapter/reader.h)
-#endif
 REXCVAR_DECLARE(bool, wwe2k14_scene_records);
 REXCVAR_DECLARE(int32_t, wwe2k14_scene_crowd);   // the legacy queue path (scene_crowd.h): same sites, exclusive
 
@@ -77,25 +74,6 @@ inline void LogInertOnce() {   // S102 T13 review F6
 // S112 DEADGATES: in the stream-free build the run's mode is always Off (EffectiveMode: wwe2k14_rdr_crowd_ours is a constant false there), so nothing below that
 // reads the cut's gate (g_gate) or its stamp proof (g_stamp) could run; their reporters (the binder, crowd_ours.cpp) are not compiled there either. Those reads
 // are compiled out under #if WWE2K14_STREAM() (tools\scene\gate_reach_lint.py fails one left in).
-#if WWE2K14_STREAM()
-inline void MaybeLogMembers(Mode mode) {
-  const uint64_t n = g_counters.runs.load(std::memory_order_relaxed);
-  static census_flush::Site cf_site;   // S102 CEN1: a flip phase end prints the census now (census_flush.h)
-  if (n == 0 || (!census_flush::Due(cf_site) && (n % 600 != 1 || g_logged_runs.exchange(n) == n))) return;
-  const Counters& c = g_counters;
-  const ct::GateCounters& g = g_gate.c;
-  const auto L = [](const std::atomic<uint64_t>& a) { return (unsigned long long)a.load(std::memory_order_relaxed); };
-  REXLOG_INFO(
-      "[rdr][crowd] member thin ({}): runs {}, proof runs {}; stands: op-15 calls {}, runs {}, kept as first of a run {}, would drop {}, dropped {}; floor: op-15 calls {}, runs {}, kept as first of a run {}, would drop {}, dropped {}; "
-      "kept because: proof run {}, not proven {}, no palette {}, tiled {}, latched {}, unknown class {}, stamp unproven {}; gate: full ok {}, full refused {}, thin ok {}, thin holes {}, resets {}, hole resets {}, latched {}",
-      mode == Mode::Skip ? "skip" : "census, nothing touched", (unsigned long long)n, L(c.proof_runs), L(c.calls[kStands]), L(c.run_starts[kStands]), L(c.kept_first[kStands]), L(c.would_drop[kStands]), L(c.dropped[kStands]),
-      L(c.calls[kFloor]), L(c.run_starts[kFloor]), L(c.kept_first[kFloor]), L(c.would_drop[kFloor]), L(c.dropped[kFloor]),
-      L(c.kept_why[kStands][kProofRun]) + L(c.kept_why[kFloor][kProofRun]), L(c.kept_why[kStands][kNotProven]) + L(c.kept_why[kFloor][kNotProven]), L(c.kept_why[kStands][kNoPalette]) + L(c.kept_why[kFloor][kNoPalette]),
-      L(c.kept_why[kStands][kTiled]) + L(c.kept_why[kFloor][kTiled]), L(c.kept_why[kStands][kLatched]) + L(c.kept_why[kFloor][kLatched]), L(c.kept_why[kStands][kUnknownClass]) + L(c.kept_why[kFloor][kUnknownClass]), L(c.kept_why[kStands][kStampUnproven]) + L(c.kept_why[kFloor][kStampUnproven]),
-      (unsigned long long)g.full_ok.load(), (unsigned long long)g.full_bad.load(), (unsigned long long)g.thin_ok.load(), (unsigned long long)g.thin_hole.load(), (unsigned long long)g.resets.load(),
-      (unsigned long long)g.hole_resets.load(), g_gate.latched.load() ? "YES" : "no");
-}
-#endif
 
 // S102 UQ2 (wwe2k14_rdr_record_skip bits 2 / 4): census and the loop-exit tail. Plain per-thread counters, flushed at the next run's start; the line is every 600 armed runs.
 inline thread_local MTally t_mtally;
@@ -124,18 +102,8 @@ inline void MaybeLogMSkip() {
 // The op-21 recorder hook's question (scene_crowd.h, AFTER crowd_live::OnOp21 has read the member's world and class). true = do not record this member's op 21.
 template <class TiledFn, class ReadFn>
 inline bool SkipMemberOp21(uint32_t lr, bool floor_on, TiledFn tiled, uint32_t src, ReadFn read32, uint32_t r4 = 76, uint32_t r6 = 3) {
-#if WWE2K14_STREAM()
-  const int site = SiteOfOp21(lr);
-  if (site < 0 || !t_dec.op21_armed[site]) return false;
-  Query q;
-  const ClassNote& cn = t_class[site];
-  q.class_known = cn.known;
-  q.palette_ok = cn.known && ((g_palettes[t_read_ring].load(std::memory_order_relaxed) >> (cn.lod * 20 + cn.type)) & 1ull);
-  return MemberOp21Step(t_dec, lr, site == kStands || floor_on, t_dec.mode, g_gate.policy, g_gate, NowMs(), q, tiled, src, read32, t_tails, t_mtally, r4, r6);
-#else
   (void)lr, (void)floor_on, (void)tiled, (void)src, (void)read32, (void)r4, (void)r6;
   return false;   // S112 DEADGATES: op21_armed needs a Skip run, and every run is Off in this build
-#endif
 }
 inline thread_local bool t_replay = false;   // review F1, as card_thin::t_replay
 inline bool TakeReplay() { const bool r = t_replay; t_replay = false; return r; }
@@ -181,17 +149,7 @@ inline Mode OnCrowdDrawBegin() {   // sub_82519508 entry: the run's mode, decide
   return m;
 }
 inline void OnCrowdDrawRun(uint32_t read_ring) {   // only when the run is observed (the mode is not Off): the ring the draw reads is the palette set the eligibility test uses
-#if WWE2K14_STREAM()
-  const Mode m = t_dec.mode;
-  if (m == Mode::Off) return;
-  t_read_ring = read_ring & 1u;
-  t_class[kStands] = t_class[kFloor] = ClassNote{};
-  const int64_t now = NowMs();
-  t_dec.BeginRun(g_gate.policy, g_counters, g_runs, g_gate, now, g_stamp.Proven(now));
-  MaybeLogMembers(m);
-#else
   (void)read_ring;   // S112 DEADGATES: every run is Off in this build
-#endif
 }
 inline void OnOp14(uint32_t lr) {   // the op-14 recorder: a member run of a site begins at the site's own return address
   const int site = SiteOfOp14(lr);
@@ -211,37 +169,8 @@ inline void OnMemberOp21(int site, const uint32_t words[12], bool class_known, u
 // The op-15 recorder hook (scene_crowd.h): true = do not record this draw. lr = the recorder's return address; tiled = the crowd draw is tiled (MSAA / predicated tiling); floor_on = the floor is ours.
 inline bool IsMemberSite(uint32_t lr) { return SiteOfOp15(lr) >= 0; }
 inline bool DropMember(uint32_t lr, bool tiled, bool floor_on) {
-#if !WWE2K14_STREAM()
   (void)lr, (void)tiled, (void)floor_on;
   return false;   // S112 DEADGATES: every run is Off in this build (the Off run's answer below)
-#else
-  const int site = SiteOfOp15(lr);
-  if (site < 0) return false;
-  const Mode m = t_dec.mode;   // S102 T13: the run's mode, taken at OnCrowdDraw
-  if (m == Mode::Off) return false;
-  Query q;
-  q.tiled = tiled;
-  const ClassNote& cn = t_class[site];
-  q.class_known = cn.known;
-  q.palette_ok = cn.known && ((g_palettes[t_read_ring].load(std::memory_order_relaxed) >> (cn.lod * 20 + cn.type)) & 1ull);
-  const bool allowed = site == kStands || floor_on;   // with the floor switch off the floor draws are the stream's: recorded in full, counted as not proven
-  bool drop = false;
-  if (allowed) {
-    drop = t_dec.DropMemberDraw(site, m, g_gate.policy, g_gate, g_counters, NowMs(), q);
-    if (!drop && m == Mode::Skip) LogRefusalOnce(t_dec.last);
-  } else {
-    t_dec.first[site] = false;
-    g_counters.calls[site].fetch_add(1, std::memory_order_relaxed);
-    g_counters.kept_why[site][kNotProven].fetch_add(1, std::memory_order_relaxed);
-  }
-  {   // S102 UQ2: a member whose op 21 was NOT recorded keeps the pair whole: dropped when the cut drops it; KEPT with its op 21 replayed when the cut now keeps it (review F1: latch / tiling between the two calls)
-    bool replay = false;
-    drop = MemberOp15Pair(t_dec, site, drop, t_mtally, &replay, t_tails);
-    if (replay) t_replay = true;
-  }
-  g_counts.Note(wwe2k14::g_guest_frame.load(std::memory_order_relaxed), site, drop);   // the positive signal and the count the binder checks the record against
-  return drop;
-#endif
 }
 
 }  // namespace wwe2k14::member_thin

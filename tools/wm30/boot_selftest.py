@@ -36,7 +36,10 @@ def find_clang():
 
 
 def read(*parts):
-    return open(os.path.join(REPO, *parts), encoding='utf-8').read()
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    return module_text(REPO, '/'.join(parts))
 
 
 def build_and_run(header_text, tmp, tag):
@@ -148,7 +151,7 @@ def between(t, a, b):
     return t[i:j]
 
 
-def wiring_problems(boot, scenario, jump, kernel):
+def wiring_problems(boot, scenario, jump, kernel, cvars):
     """The text pins on the real calls and the wiring; returns a list of failed pin names (empty = all hold)."""
     bad = []
 
@@ -192,7 +195,7 @@ def wiring_problems(boot, scenario, jump, kernel):
     ex = between(boot, 'bool Idle() {', 'bool Prerequisites()')
     pin('kSmartMenuPtr' in ex and 'kSeqMainMenu' in ex and 'kMenuSelection' in ex and 'sm + 364' in ex, 'the idle test is not the launcher\'s')
     # the cvar and the old drive
-    pin(re.search(r'REXCVAR_DEFINE_BOOL\(wwe2k14_wm30_direct,\s*false,', jump) is not None, 'wwe2k14_wm30_direct is not a bool defaulting to false')
+    pin(re.search(r'REXCVAR_DEFINE_BOOL\(wwe2k14_wm30_direct,\s*false,', cvars) is not None, 'wwe2k14_wm30_direct is not a bool defaulting to false (src\\cvars shards)')
     onf = between(jump, 'inline void OnFrame(uint64_t frame) {', '  g_last_frame = frame;')
     pin('REXCVAR_GET(wwe2k14_wm30_direct)' in onf, 'the menu drive (OnFrame) does not stand down when direct is on')
     pin('kDrive' in jump and 'press_until_state DOWN 0x8392945C>352' in jump, 'the menu drive (inline chains) is gone: the off path must be today\'s')
@@ -201,8 +204,9 @@ def wiring_problems(boot, scenario, jump, kernel):
 
 
 def wiring_main():
-    boot, scenario, jump, kernel = read('src', 'wm30_boot.h'), read('src', 'scenario.h'), read('src', 'wm30_jump.h'), read('src', 'kernel_overrides.h')
-    bad = wiring_problems(boot, scenario, jump, kernel)
+    boot, scenario, jump, kernel = read('src', 'wm30_boot.h'), read('src', 'scenario.h'), read('src', 'wm30_jump.h'), read('src', 'kernel_vdswap.cpp')   # S115 LONGPOLE: VdSwapOverride's unit
+    cvars = ''.join(read('src', 'cvars', n) for n in sorted(os.listdir(os.path.join(REPO, 'src', 'cvars'))) if n.endswith('.cpp'))   # the cvar shards (REXCVAR_DEFINE_*)
+    bad = wiring_problems(boot, scenario, jump, kernel, cvars)
     check(not bad, 'wiring pins failed: %s' % bad)
     twins = {
         'var 215 written (sub_82A9CAD8)': ('boot', 'void Finished()', 'void Junk() { Caller call(ctx, base); call(sub_82A9CAD8, {215, 1}); }\n  void Finished()'),
@@ -213,7 +217,7 @@ def wiring_main():
         'the selection written before the pick function': ('boot', '    call(sub_82A9D9F8, {b, uint64_t(era), pad});\n', '    gfx_menu::Put32(b + wm30::kSelection + 8, uint32_t(code));\n    call(sub_82A9D9F8, {b, uint64_t(era), pad});\n'),
         'S created under a fixed heap 8': ('boot', 'call(sub_82C2DE28, {heap});\n    call(sub_828265C0, {});', 'call(sub_82C2DE28, {8});\n    call(sub_828265C0, {});'),
         'exit action fixed at 2': ('boot', 'uint64_t(action)})', '2})'),
-        'default on': ('jump', 'wwe2k14_wm30_direct, false,', 'wwe2k14_wm30_direct, true,'),
+        'default on': ('cvars', 'wwe2k14_wm30_direct, false,', 'wwe2k14_wm30_direct, true,'),
         'the menu drive does not stand down': ('jump', ' || REXCVAR_GET(wwe2k14_wm30_direct) || frame == g_last_frame', ' || frame == g_last_frame'),
         'the menu drive removed': ('jump', 'press_until_state DOWN 0x8392945C>352', 'press_until_state DOWN X'),
         'the tick does not test the cvar': ('boot', '  if (!REXCVAR_GET(wwe2k14_wm30_direct)) return;\n', ''),
@@ -226,14 +230,14 @@ def wiring_main():
         'adoption reads the wrong word': ('boot', 'uint32_t ExitAction() { return scenario::U32(scenario::kMenuSelection); }', 'uint32_t ExitAction() { return 0; }'),
         'the match description reset lost its heap': ('boot', 'call(sub_82C2DE28, {scenario::U32(kHeapWord)});', ''),
     }
-    src = {'boot': boot, 'scenario': scenario, 'jump': jump, 'kernel': kernel}
+    src = {'boot': boot, 'scenario': scenario, 'jump': jump, 'kernel': kernel, 'cvars': cvars}
     for what, (which, old, new) in twins.items():
         if old not in src[which]:
             check(False, 'planted twin "%s" did not change %s (the test lost its anchor)' % (what, which))
             continue
         mod = dict(src)
         mod[which] = src[which].replace(old, new)
-        check(bool(wiring_problems(mod['boot'], mod['scenario'], mod['jump'], mod['kernel'])), 'planted wiring twin (%s) was not caught' % what)
+        check(bool(wiring_problems(mod['boot'], mod['scenario'], mod['jump'], mod['kernel'], mod['cvars'])), 'planted wiring twin (%s) was not caught' % what)
     print('  wiring: pins hold; %d planted twins caught' % len(twins))
 
 

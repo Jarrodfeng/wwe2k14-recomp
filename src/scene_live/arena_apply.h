@@ -201,19 +201,21 @@ inline ApplyStats ApplyToModel(const RecordView& v, assets::Model& m) {
 }
 
 // ---- the offline snapshot "built from the files" ---------------------------------------------------------------------------------------
-// `m` = the arena as the viewer loads it (its light sets already evaluated at the stage key's time), `slot_text` = the arena pac's entry 50001.
+// `parts` = the part name of every mesh of the arena as the viewer loads it (assets::Mesh::part; the Arena Viewer keeps them in GpuModel::parts),
+// `light_sets` = its light sets (already evaluated at the stage key's time), `slot_text` = the arena pac's entry 50001.
 // Slots = the "slot K" parts the model holds (so the match look's hidden slots are not listed), with the text's choices; sets = the model's
-// non-fallback sets with their evaluated values and falloff.
-inline ArenaSnapshot SnapshotFromModel(const assets::Model& m, int arena_id, std::string_view slot_text, Look look) {
+// non-fallback sets with their evaluated values and falloff. S115 V2ROWS: the Arena Viewer's record writer (src\assets\view\writer_arena.cpp WriteArena)
+// calls this with its model's part names; tools\scene\arena_rec.cpp through SnapshotFromModel below.
+inline ArenaSnapshot SnapshotFromParts(const std::vector<std::string>& parts, const std::vector<assets::LightSet>& light_sets, int arena_id, std::string_view slot_text, Look look) {
   ArenaSnapshot s;
   s.arena_id = arena_id;
   s.look = look;
   std::map<int, SlotSnap> text;
   for (const SlotSnap& r : ParseSlotText(slot_text)) text[r.slot] = r;
   std::map<int, bool> present;
-  for (const assets::Mesh& me : m.meshes) {
+  for (const std::string& part : parts) {
     int k = 0;
-    if (std::sscanf(me.part.c_str(), "slot %d", &k) == 1 && me.part == "slot " + std::to_string(k)) present[k] = true;
+    if (std::sscanf(part.c_str(), "slot %d", &k) == 1 && part == "slot " + std::to_string(k)) present[k] = true;
   }
   for (auto& kv : present) {
     SlotSnap sl;
@@ -228,7 +230,7 @@ inline ArenaSnapshot SnapshotFromModel(const assets::Model& m, int arena_id, std
     }
   }
   std::map<int, bool> seen;
-  for (const assets::LightSet& ls : m.light_sets) {
+  for (const assets::LightSet& ls : light_sets) {
     if (ls.id < 0 || ls.edit_id == -1 || seen[ls.id]) continue;
     seen[ls.id] = true;
     SetSnap n;
@@ -245,6 +247,13 @@ inline ArenaSnapshot SnapshotFromModel(const assets::Model& m, int arena_id, std
     s.sets.push_back(n);
   }
   return s;
+}
+// `m` = the arena as the viewer loads it: SnapshotFromParts with its meshes' part names and its light sets.
+inline ArenaSnapshot SnapshotFromModel(const assets::Model& m, int arena_id, std::string_view slot_text, Look look) {
+  std::vector<std::string> parts;
+  parts.reserve(m.meshes.size());
+  for (const assets::Mesh& me : m.meshes) parts.push_back(me.part);
+  return SnapshotFromParts(parts, m.light_sets, arena_id, slot_text, look);
 }
 
 }  // namespace rdr_scene::live::arena

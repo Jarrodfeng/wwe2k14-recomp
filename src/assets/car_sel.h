@@ -24,6 +24,20 @@ namespace car {
 
 inline constexpr int kFirstId = 200, kLastId = 249;
 inline bool IsCustomId(int id) { return id >= kFirstId && id <= kLastId; }
+// Whether screen key 800..814 of a created arena stays ON under the part-switch word `parts_off` (bit c set = part c off), the game's
+// rule sub_824EA540 (the stage show sub_824EBF48 enables each screen node by it: renderer_scene\stage_show.h): bit 0 -> 800 / 803 / 808,
+// bit 1 -> 806 / 807, bit 4 -> 801 / 804, bit 2 -> 811 / 812, bit 3 -> 813 / 814; the rest are never switched off. (801 / 804 are also off
+// when the stage's [stage+7124] is 0, which no file holds.)
+inline bool ScreenSwitchedOn(uint32_t parts_off, int key) {
+  switch (key) {
+    case 800: case 803: case 808: return !(parts_off & 1u);
+    case 806: case 807: return !(parts_off & 2u);
+    case 801: case 804: return !(parts_off & 16u);
+    case 811: case 812: return !(parts_off & 4u);
+    case 813: case 814: return !(parts_off & 8u);
+    default: return true;
+  }
+}
 inline constexpr const char* kPacRing = "pac\\car\\parts_ring.pac";
 inline constexpr const char* kPacEnt = "pac\\car\\parts_ent.pac";
 inline constexpr const char* kPacStudium = "pac\\car\\parts_studium.pac";
@@ -35,12 +49,19 @@ struct Sel {
   uint32_t caen = 0, casd = 0, carl = 0;
   int bg = -1;
   int arena = -1;   // S103 CAR fix 4: the created arena id (200-249) the stage was built for ([stage + 1216]); a reader of another id never takes this selection
+  // S115 TEVIEW: the player's part-switch word (bit c set = part c OFF; created_arenas.h CreatedArena::parts_off), which screen keys the
+  // viewer loads (ScreenSwitchedOn). 0 = every part on (the live latch does not fill it; the live model loads every key: stage_media all_keys).
+  uint32_t parts_off = 0;
+  // S115 V3LIGHTPOST: the created arena's era (card +202; created_arenas.h CreatedArena::era): the retro overlay's look key (src\assets\view\retro_look.h LookKey). Not part of Key() or ==:
+  // the venue's parts do not change with it. 0 = none (the live latch does not fill it).
+  int era = 0;
   std::string Key() const {
-    char b[72];
-    std::snprintf(b, sizeof b, "car:%d:%u/%u/%u/%d", arena, caen, casd, carl, bg);
+    char b[88];
+    if (parts_off) std::snprintf(b, sizeof b, "car:%d:%u/%u/%u/%d/p%u", arena, caen, casd, carl, bg, parts_off);
+    else std::snprintf(b, sizeof b, "car:%d:%u/%u/%u/%d", arena, caen, casd, carl, bg);
     return b;
   }
-  bool operator==(const Sel& o) const { return valid == o.valid && arena == o.arena && caen == o.caen && casd == o.casd && carl == o.carl && bg == o.bg; }
+  bool operator==(const Sel& o) const { return valid == o.valid && arena == o.arena && caen == o.caen && casd == o.casd && carl == o.carl && bg == o.bg && parts_off == o.parts_off; }
   bool operator!=(const Sel& o) const { return !(*this == o); }
 };
 

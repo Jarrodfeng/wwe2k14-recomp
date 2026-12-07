@@ -1,4 +1,5 @@
 #include "problem.h"
+#include "../diag_log.h"   // S115 DIAGLOG: the one diagnostic sink (rdr::Log / SetLogSink are its renderer names)
 
 #include <atomic>
 #include <cstdarg>
@@ -9,16 +10,7 @@
 namespace rdr {
 namespace {
 
-LogSink g_sink = nullptr;
-
-void Emit(const char* line) {
-  if (g_sink) {
-    g_sink(line);
-  } else {
-    std::fputs(line, stderr);
-    std::fputc('\n', stderr);
-  }
-}
+void Emit(const char* line) { wwe2k14::diag::Line(line); }
 
 constexpr int kMaxNames = kMaxProblemNames;
 struct Slot {
@@ -43,7 +35,7 @@ uint64_t Bump(const char* name) {
 
 }  // namespace
 
-void SetLogSink(LogSink sink) { g_sink = sink; }
+void SetLogSink(LogSink sink) { wwe2k14::diag::SetSink(sink); }
 
 void Log(const char* fmt, ...) {
   char line[8192];   // S101 lane 220: was 1024, which cut the props census (content-differs notes) before its "first failed check" text

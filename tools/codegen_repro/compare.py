@@ -207,6 +207,11 @@ def compare(dir_a, dir_b, out_dir=None, quiet=False):
     return (1 if not same_set else 3 if code_diff else 0), lines
 
 
+def not_a_folder(*dirs):
+    """The first of `dirs` that is not a folder, else None."""
+    return next((d for d in dirs if not os.path.isdir(d)), None)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('dir_a')
@@ -214,10 +219,10 @@ def main():
     ap.add_argument('--out', default=None, help='details folder (default out\\harness\\codegen_repro\\compare_<time>)')
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
-    for d in (a.dir_a, a.dir_b):
-        if not os.path.isdir(d):
-            print(f'compare.py: not a folder: {d}')
-            return 2
+    bad = not_a_folder(a.dir_a, a.dir_b)
+    if bad:
+        print(f'compare.py: not a folder: {bad}')
+        return 2
     out = a.out or os.path.join(REPO, 'out', 'harness', 'codegen_repro', 'compare_' + time.strftime('%Y%m%d_%H%M%S'))
     code, _ = compare(os.path.abspath(a.dir_a), os.path.abspath(a.dir_b), out, a.quiet)
     return code

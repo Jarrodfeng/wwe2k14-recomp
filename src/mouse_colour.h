@@ -33,7 +33,8 @@
 #include <cstdint>
 #include <mutex>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "input_script.h"
 #include "mouse_colour_calls.h"
 #include "mouse_colour_field.h"

@@ -55,7 +55,7 @@
 #include "android_lifecycle.h"  // Session 98: WriteExitRequest (the export's end, straight from the guest thread)
 #include "diag_jpeg.h"        // Session 98 (phone): the PNGs off Windows (stb_image_write)
 #include "input_script.h"     // SavePngWic
-#include "kernel_overrides.h"  // g_vdswap_hook
+#include "vdswap_hook.h"  // g_vdswap_hook (S115 S3h: not kernel_overrides.h)
 #include "tron_shim.h"         // Ld32 / St32, the Bink function symbols, MF startup
 #include "bink_serve.h"        // S112 BINKSERVE1: the shared Bink core (open, frame buffers, plane copy, close, PNG) and the stage-movie list
 

@@ -35,7 +35,7 @@ PROBE_DIR = os.path.join(MAIN, 'out', 's98', 'run1')
 ITEMS = os.path.join(MAIN, 'out', 's98', 'arena_fix2', 'items.json')
 OUT = os.path.join(MAIN, 'out', 's98', 'replay')
 REGMAP = os.path.join(HERE, 'replay', 'regmap.json')
-VS_SWAP = os.path.join(REPO, 'src', 'scene_vs_swap.h')
+SWAP_TABLE = os.path.join(HERE, 'replay', 'swap_shaders.json')   # S115 DEADSWAP: vs_names = the deleted src\scene_vs_swap.h's row labels
 DEFAULT_ONLY = ['ar_8341', 'ar_8941', 'ar_10141', 'ar_10741']
 
 # vertex strides of the wrestler VS families (dwords * 4), out\s98\run1\_attire.py
@@ -55,14 +55,7 @@ class Probe:
         self.c = np.load(os.path.join(d, 'consts.npy'), mmap_mode='r')
         self.swap = np.array([int(r[0]) for r in self.rows])
         self.vs = [r[self.h['vs_hash']] for r in self.rows]
-        self.names = {}
-        try:
-            for line in open(VS_SWAP, encoding='utf-8', errors='replace'):
-                mm = re.search(r'\{0x([0-9A-F]{16})ull,.*"([^"]+)"', line)
-                if mm:
-                    self.names[mm.group(1)] = mm.group(2)
-        except OSError:
-            pass
+        self.names = json.load(open(SWAP_TABLE, encoding='utf-8'))['vs_names']
 
     def vb(self, i):
         return int(self.rows[i][self.h['vfetch_base']], 16)

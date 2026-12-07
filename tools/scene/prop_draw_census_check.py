@@ -46,7 +46,7 @@ def main():
         bad += 0 if caught else 1
     fe, rp = text(root, 'src/renderer_scene/front_end.cpp'), text(root, 'src/renderer_scene/rf_props.cpp')
     la, tdh = text(root, 'src/renderer_scene/live_assets.cpp'), text(root, 'src/renderer_scene/tex_dump.h')
-    pch, cv, app = text(root, 'src/renderer_scene/prop_draw_census.h'), text(root, 'src/prop_census_cvars.h'), text(root, 'src/wwe2k14_app.h')
+    pch, cv, app = text(root, 'src/renderer_scene/prop_draw_census.h'), text(root, 'src/prop_census_cvars.h'), text(root, 'src/app/app_registrations.cpp')
     cvs = ''.join(text(root, 'src/cvars/' + f) for f in sorted(os.listdir(os.path.join(root, 'src', 'cvars'))) if f.endswith('.cpp'))
     wires = [
         ('live_assets.cpp notes the PACH', 'prop_census::NotePach(pid, pach)' in la),
@@ -61,7 +61,7 @@ def main():
         ('NotePach / NoteModel return on the switch first', pch.count('if (!Enabled() && g_plant != 4) return;') == 1 and 'if (asset < 0 || (!Enabled() && g_plant != 4)) return;' in pch),
         ('Active (the front end gate, Line) reads the switch', 'inline bool Active() { return Enabled() &&' in pch),
         ('the switch defaults off', 'REXCVAR_DEFINE_BOOL(wwe2k14_prop_census, false,' in cvs + cv and 'g_source.store(&ReadCvar)' in cv),
-        ('wwe2k14_app.h includes the switch header', '#include "prop_census_cvars.h"' in app),
+        ('app_registrations.cpp includes the switch header', '#include "prop_census_cvars.h"' in app),
     ]
     for what, ok in wires:
         print('wire %-56s %s' % (what, 'ok' if ok else 'MISSING'))

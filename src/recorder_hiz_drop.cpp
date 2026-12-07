@@ -16,9 +16,7 @@
 #include <rex/hook.h>
 #include <rex/ppc/context.h>
 
-#include "keep_stream.h"
 
-#if !WWE2K14_STREAM()
 
 // SKIP-ORIGINAL: render state 360 (the HiZ control word's bit 3) is read by nothing that draws; its record and replay are dropped (RECSKIP)
 REX_HOOK_RAW(sub_82C22CD0) {
@@ -26,4 +24,3 @@ REX_HOOK_RAW(sub_82C22CD0) {
   (void)base;
 }
 
-#endif  // !WWE2K14_STREAM()

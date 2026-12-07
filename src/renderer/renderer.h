@@ -11,6 +11,7 @@
 #include "outside.h"  // S102 G5
 #include "overlay.h"
 #include "present_probe.h"  // S114 MALIDIAG (std only)
+#include "rig_dump.h"  // S115 RIGTOOLS: the offline rigs' step dump and who box (std only)
 
 namespace rdr {
 
@@ -150,7 +151,9 @@ class Renderer {
   // S102 R21-B (review F1): SetOverlayTexture in two halves for the two-stage thread. MakeOverlayTexture (the bind stage, before the hand-over: its
   // upload is sealed with that frame) makes and uploads the image; SetOverlayImage (the thread that renders) puts it under the id (the old one is destroyed).
   ImageId MakeOverlayTexture(uint32_t width, uint32_t height, const uint8_t* rgba);
-  void SetOverlayImage(uint32_t id, ImageId image);
+  // S115 V1WINDOW: borrowed = the image stays its owner's (the Arena Viewer's UI showing a scene texture): neither this call nor RemoveOverlayTexture ever
+  // destroys it, and the owner removes the id before it destroys the image (every present makes each overlay image readable).
+  void SetOverlayImage(uint32_t id, ImageId image, bool borrowed = false);
   // S103 AIM: the ImGui texture of this id is gone (the stream-free host's mailbox): its image is destroyed (DestroyImage: after the frames in flight) and the id leaves the map. Render thread.
   void RemoveOverlayTexture(uint32_t id);
 
@@ -260,6 +263,8 @@ class Renderer {
   bool QueueReadback(ImageRef image, uint64_t tag, ImageId source = kNoImage);
   void PollReadbacks(std::vector<ReadbackResult>& out);
   void WaitIdle();
+  // S115 RIGTOOLS (rig_dump.h, offline rigs only): the who rows of the last render that ran them (rigdump::g_who_on); waits for the GPU. No Render may run beside it.
+  rigdump::WhoResult WhoRows();
   // S101 fview (nothing else calls these): one texel's raw bytes (the image's own format; compare these, not the display copy) and a display RGBA8 of it;
   // AddProgram with the shader-module results checked; whether the validation layer is really loaded.
   bool ReadTexelRaw(ImageRef image, int x, int y, uint8_t raw[8], uint32_t& raw_bytes, uint8_t rgba[4]);

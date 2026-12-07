@@ -1570,10 +1570,6 @@ static int SelfTest() {
     {  // S105 A5a (docs\research\s105\A5a_ADV.md): a CAW's own-skeleton piece (hair / necklace / braces) of a GUEST-ROW owner. PRODUCTION ORDER, as the game runs it: the update hook's exit palettes (SubmitSkin, derived,
        // NOT what the draw reads) -> the latch (LatchTargets: links + the copy probe, then each target's [skel+200] read submitted through SubmitLatchConsumer) -> Collect + EmitItems (Emit). entry: SubmitLatchConsumer / EmitItems.
       using scene_inputs::OwnRowsWhy;
-#if WWE2K14_STREAM()
-      static int a5a_mode = 2;   // mode Ours (the stream build's records follow the mode cvar; the stream-free build is pinned to Ours)
-      scene_frame::g_mode_cvar.store(&a5a_mode);
-#endif
       constexpr uint32_t kOwner = 0x1000, kPiece = 0x70001000;
       static std::map<uint32_t, uint32_t> a5mem;
       static std::set<uint32_t> a5bad;
@@ -1776,9 +1772,6 @@ static int SelfTest() {
         WrestlerContributor w4;
         Check(find(drive(WrestlerContributor::kFaultNoCopyProof, m4, w4), "skel:70001000") != nullptr, "A5a planted twin (no proof): a piece the game hides gets an object (the Hidden check above fails it)");
       }
-#if WWE2K14_STREAM()
-      scene_frame::g_mode_cvar.store(nullptr);   // back to the unit's default (Off)
-#endif
     }
     {  // the piece object is gone (pruned): the latch's link proof alone keeps the flag: a link-only invisible object, no bones
       SceneTables t;
@@ -2044,8 +2037,8 @@ static int EmitMode(const char* in, const char* out, const std::string& fault) {
   w.SetLightSet(0xFFFFFFFFu);
   std::vector<size_t> skinned;
   for (size_t i = 0; i < t.objects.size(); ++i)
-    if ((t.objects[i].flags & kObjSkinned) && t.objects[i].bones_count > 0) skinned.push_back(i);
-  if (skinned.empty()) { std::printf("FAIL  %s holds no skinned object (the viewer placed no posed wrestler?)\n", in); return 2; }
+    if ((t.objects[i].flags & kObjSkinned) && t.objects[i].bones_count > 0 && t.Str(t.objects[i].id).rfind("actor:", 0) == 0) skinned.push_back(i);   // S115 V2ROWS: the wrestler rows only (the crowd's are skinned too)
+  if (skinned.empty()) { std::printf("FAIL  %s holds no skinned wrestler row (the viewer placed no posed wrestler?)\n", in); return 2; }
   const uint64_t kFrame = 7;
   for (size_t k = 0; k < skinned.size(); ++k) {
     const Object& o = t.objects[skinned[k]];

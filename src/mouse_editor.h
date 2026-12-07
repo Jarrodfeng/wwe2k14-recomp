@@ -193,7 +193,8 @@ inline int SliderValue(const Box& r, float ux, int vmin, int vmax) {
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "guest_call.h"
 #include "input_script.h"
 #include "mouse_ask.h"  // S114 ARMCORES: the aim and the slider set, each one word with who armed it

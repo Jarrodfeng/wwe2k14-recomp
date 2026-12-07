@@ -2,7 +2,8 @@
 r"""register_switch_lint (S103 PWI, review of lane PW-1/PW-2 finding 1): a live scene contributor registered in OnPostSetup (src\wwe2k14_app.h) costs the game thread work EVERY frame (a table pull at the latch, a
 guest read at every model call). The player build turns --wwe2k14_scene_records / --wwe2k14_scene_light_states on through the promotions lists (OnPreSetup, src\bundle3.h), so a reader registered under one of those
 switches runs for every player. Rule: every `Register*(` call in OnPostSetup sits under an `if (...)` whose REXCVAR_GET switches all default FALSE and none of them is in the promotions lists, unless
-tools\scene\register_switch_allow.txt gives that callee a reason. (`!WWE2K14_STREAM() || REXCVAR_GET(x)` is the pattern for "on in the stream-free build, a switch in the stream build".)
+tools\scene\register_switch_allow.txt gives that callee a reason. (S115 STREAMDEL: one game build, the stream-free one; a switch src\renderer_game\removed_switches.h makes a constant
+(WWE2K14_REMOVED_SWITCH_FALSE) reads as false, whatever a stream-only header kept for fview defines.)
 A callee that is not on the allowlist and not under such a switch is an error; an allowlisted callee that is no longer called is an error too (the list stays true).
 
   py -I tools\scene\register_switch_lint.py --root .        scan the tree (exit 1 on an error)
@@ -22,6 +23,8 @@ ALLOW = 'tools/scene/register_switch_allow.txt'
 CALL = re.compile(r'\b((?:\w+::)*Register\w*|(?:\w+::)*scene_live::Install\w*)\s*\(')   # PW review 9: the scene contributors' Install* (scene_live::InstallArena) match too; other Install()s (crash handlers, mods, keybinds) are not contributors
 GET = re.compile(r'REXCVAR_GET\s*\(\s*(\w+)\s*\)')
 DEFINE = re.compile(r'REXCVAR_DEFINE_BOOL\s*\(\s*(\w+)\s*,\s*(true|false)\s*,')
+REMOVED = re.compile(r'^\s*WWE2K14_REMOVED_SWITCH_FALSE\s*\(\s*(\w+)\s*\)', re.M)   # S115 STREAMDEL: a constant false in the game build (src/renderer_game/removed_switches.h)
+REMOVED_H = 'src/renderer_game/removed_switches.h'
 LIT = re.compile(r'"(wwe2k14_\w+)"')
 
 
@@ -56,7 +59,7 @@ def strip(text):
 
 
 def preprocess(text, stream=True, android=False):
-    """blank the directive lines and the lines of inactive #if branches: the player's PC stream build (WWE2K14_STREAM() true, not Android); an unknown condition counts as true."""
+    """blank the directive lines and the lines of inactive #if branches: the player's PC build (not Android); an unknown condition counts as true. (`stream`: only a pre-S115 text names WWE2K14_STREAM().)"""
     def ev(expr):
         e = re.sub(r'defined\s*\(\s*__ANDROID__\s*\)', 'True' if android else 'False', expr)
         e = re.sub(r'WWE2K14_STREAM\s*\(\s*\)', 'True' if stream else 'False', e)
@@ -177,13 +180,12 @@ def calls_with_guards(body, first_line=1):
 
 
 def adequate(cond, defaults, promoted):
-    """a condition guards a registration when it evaluates FALSE in the player's stream build with the promotions applied: every REXCVAR_GET(x) is true when x is promoted, else its default (an unknown switch
-    counts as true: not adequate); WWE2K14_STREAM() is true. `!WWE2K14_STREAM() || REXCVAR_GET(x)` (x default false, unpromoted) is false there; `REXCVAR_GET(scene_records)` (promoted) is true."""
+    """a condition guards a registration when it evaluates FALSE in the player's build with the promotions applied: every REXCVAR_GET(x) is true when x is promoted, else its default (an unknown switch
+    counts as true: not adequate; a removed switch is false). `REXCVAR_GET(x)` (x default false, unpromoted) is false there; `REXCVAR_GET(scene_records)` (promoted) is true."""
     def sub(m):
         nm = m.group(1)
         return 'True' if nm in promoted or defaults.get(nm, True) else 'False'
     e = GET.sub(sub, cond)
-    e = re.sub(r'WWE2K14_STREAM\s*\(\s*\)', 'True', e)
     e = re.sub(r'\btrue\b', 'True', e)
     e = re.sub(r'\bfalse\b', 'False', e)
     e = e.replace('&&', ' and ').replace('||', ' or ')
@@ -196,14 +198,32 @@ def adequate(cond, defaults, promoted):
         return False
 
 
+# S115 S3: the App's bodies left the class (tools/compile/app_units.py): OnPostSetup is src/app/app_post_setup.cpp's and the contributor block is
+# RegisterSceneContributors (src/scene_live/register_contributors.cpp); the App's text (module_text of the header) holds both definitions.
+# S115 LONGPOLE: four of RegisterSceneContributors' statements moved into members of their own (src/scene_live/register_contributors_stage.cpp),
+# called inside the scene-records block where they stood; their bodies are read too (each callee there is allowlisted).
+REG_BODIES = ('void Wwe2k14App::OnPostSetup()', 'void Wwe2k14App::RegisterSceneContributors()',
+              'void Wwe2k14App::AddParticleContributor()', 'void Wwe2k14App::AddStageFxContributor()',
+              'void Wwe2k14App::AddScreensContributor()', 'void Wwe2k14App::AddCrowdContributor()')
+
+
+def registration_calls(code):
+    """[(callee, conds, line)] of the Register*( calls in the App's registration bodies (OnPostSetup + RegisterSceneContributors); [] when neither is found."""
+    calls = []
+    for marker in REG_BODIES:
+        body, start = body_of(code, marker)
+        if body:
+            calls += calls_with_guards(body, code.count('\n', 0, start) + 1)
+    return [c for c in calls if c[0] != 'RegisterSceneContributors']   # OnPostSetup's call of the block read here as a body of its own
+
+
 def lint(app_text, defaults, promoted, allow):
     """-> (errors, used_allow): errors = ['file:line: text']"""
     code = strip(app_text)
-    body, start = body_of(code, 'void OnPostSetup()')
     errors, used = [], set()
-    if not body:
-        return ['%s: OnPostSetup() not found (the lint reads nothing: refusing)' % APP], used
-    calls = calls_with_guards(body, code.count('\n', 0, start) + 1)
+    if not any(body_of(code, m)[0] for m in REG_BODIES):
+        return ['%s: OnPostSetup() / RegisterSceneContributors() not found (the lint reads nothing: refusing)' % APP], used
+    calls = registration_calls(code)
     if not calls:
         errors.append('%s: no Register*( call found in OnPostSetup (the lint reads nothing: refusing)' % APP)
     for callee, conds, line in calls:
@@ -213,7 +233,7 @@ def lint(app_text, defaults, promoted, allow):
             used.add(callee)
             continue
         why = 'unguarded' if not conds else 'guarded only by ' + ' / '.join('(%s)' % re.sub(r'\s+', ' ', c).strip()[:90] for c in conds)
-        errors.append('%s:%d: %s is registered %s: put it under a switch that defaults false and is not in the promotions lists (`!WWE2K14_STREAM() || REXCVAR_GET(x)` for "on in the stream-free build"), or '
+        errors.append('%s:%d: %s is registered %s: put it under a switch that defaults false and is not in the promotions lists, or '
                       'give it a reasoned line in %s' % (APP, line, callee, why, ALLOW))
     return errors, used
 
@@ -258,7 +278,9 @@ def load_allow(text):
 
 
 def tree_inputs(root):
-    app = read(root, APP)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))
+    from module_text import module_text   # S115 S3: the App's text = the header + its units
+    app = module_text(root, APP)
     defaults = {}
     for dp, _, fns in os.walk(os.path.join(root, 'src')):
         for fn in fns:
@@ -266,12 +288,14 @@ def tree_inputs(root):
                 try:
                     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
                     from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-                    t = read_path(os.path.join(dp, fn))
+                    t = read_path(os.path.join(dp, fn), header_only=True)   # each file alone: a hooks part is walked as its own .cpp
                 except OSError:
                     continue
                 for nm, dv in DEFINE.findall(t):
                     defaults[nm] = dv == 'true'
-    pre, _ = body_of(app, 'void OnPreSetup(')
+    for nm in REMOVED.findall(read(root, REMOVED_H)):   # last: the game build reads these as a constant false (a stream-only header kept for fview may still define one)
+        defaults[nm] = False
+    pre, _ = body_of(app, 'void Wwe2k14App::OnPreSetup(')
     promoted = set()
     for m in re.finditer(r'for\s*\(\s*const\s+char\*\s+name\s*:\s*\{(.*?)\}\s*\)', pre, re.S):
         k = pre.rfind('if (', 0, m.start())
@@ -290,7 +314,7 @@ def selftest():
         d = {'wwe2k14_rdr_weapons': False, 'wwe2k14_scene_light_states': False, 'wwe2k14_scene_records': False, 'wwe2k14_new_on': True, 'wwe2k14_rdr_ring_d3': False}
         d.update(defaults or {})
         p = {'wwe2k14_scene_light_states', 'wwe2k14_scene_records'} | set(promoted or [])
-        app = 'class A {\n  void OnPostSetup() override {\n' + text + '\n  }\n};\n'
+        app = 'void Wwe2k14App::RegisterSceneContributors() {\n' + text + '\n  }\n'
         errs, _ = lint(app, d, p, allow or {})
         ok = (len(errs) > 0) == want_errors
         print('%s  %s%s' % ('PASS' if ok else 'FAIL', name, '' if ok else '  -> ' + ' | '.join(errs)))
@@ -303,7 +327,7 @@ def selftest():
     case('a default-true switch', '    if (REXCVAR_GET(wwe2k14_new_on)) x::RegisterThing();', True)
     case('a promoted switch', '    if (REXCVAR_GET(wwe2k14_rdr_weapons)) x::RegisterThing();', True, promoted=['wwe2k14_rdr_weapons'])
     case('a new unguarded call in a block', '    if (REXCVAR_GET(wwe2k14_scene_records)) {\n      a::Register();\n      if (REXCVAR_GET(wwe2k14_rdr_weapons)) b::RegisterOk();\n    }', True)
-    case('good: single statement under a false, unpromoted switch', '    if (REXCVAR_GET(wwe2k14_scene_records)) {\n      if (!WWE2K14_STREAM() || REXCVAR_GET(wwe2k14_rdr_weapons)) b::RegisterOk();\n    }', False)
+    case('good: single statement under a false, unpromoted switch', '    if (REXCVAR_GET(wwe2k14_scene_records)) {\n      if (REXCVAR_GET(wwe2k14_rdr_weapons)) b::RegisterOk();\n    }', False)
     case('good: an && of a false unpromoted switch and a promoted one (the ring)', '    if (REXCVAR_GET(wwe2k14_rdr_ring_d3) && REXCVAR_GET(wwe2k14_scene_light_states)) {\n      rdr_scene::live::ringrows::RegisterRingRows();\n    }', False)   # an && of a false unpromoted switch and a promoted one is false for the player (the ring's real condition)
     case('good: block under a false, unpromoted switch only', '    if (REXCVAR_GET(wwe2k14_rdr_ring_d3)) {\n      rdr_scene::live::ringrows::RegisterRingRows();\n    }', False)
     case('an || with a promoted switch is on for every player', '    if (REXCVAR_GET(wwe2k14_rdr_weapons) || REXCVAR_GET(wwe2k14_scene_light_states)) x::RegisterThing();', True)
@@ -317,7 +341,7 @@ def selftest():
         print('%s  %s' % ('PASS' if ok else 'FAIL', name))
         bad += 0 if ok else 1
     # the unused-allowlist rule and the empty-read refusal
-    errs, used = lint('class A { void OnPostSetup() override { } };', {}, set(), {})
+    errs, used = lint('void Wwe2k14App::OnPostSetup() { }\nvoid Wwe2k14App::RegisterSceneContributors() { }\n', {}, set(), {})
     ok = bool(errs)
     print('%s  an OnPostSetup with no Register call is refused (the lint reads nothing)' % ('PASS' if ok else 'FAIL'))
     bad += 0 if ok else 1
@@ -351,7 +375,7 @@ def main():
                 p = os.path.join(dp, fn)
                 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
                 from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-                srcs[os.path.relpath(p, root).replace('\\', '/')] = read_path(p)
+                srcs[os.path.relpath(p, root).replace('\\', '/')] = read_path(p, header_only=True)   # each file alone (S115 READPATH review)
     errors += lint_direct(srcs)
     for callee in sorted(set(allow) - used):
         errors.append('%s: %s is allowlisted but is no longer an unguarded registration in OnPostSetup: remove the line' % (ALLOW, callee))

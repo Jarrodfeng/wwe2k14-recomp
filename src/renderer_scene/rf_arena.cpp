@@ -10,6 +10,7 @@
 #include "../renderer_adapter/rdr_switches.h"   // S103 V1: wwe2k14_rdr_stage_vis (no game or SDK includes)
 #include "../scene_live/arena_apply.h"
 #include "rf_appliers.h"
+#include "front_end.h"   // S115 HUBSPLIT2: ctx.models.front_end() / ctx.frame (record_frame.h no longer includes it)
 #include "stage_vis_core.h"                       // S103 V1
 
 namespace rdr_scene::rf {

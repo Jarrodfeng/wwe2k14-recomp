@@ -5,11 +5,13 @@
 
 Rule: bundle levers == base_flags.txt entries minus EXCLUDED (each with a reason). Fixes in WWE2K14_BUNDLE3_FIXES are bundle-only and must be in FIXES_OK
 (a reason each); an entry of base_flags.txt that is also a fix is fine (the bench then measures the player config). Values must be equal.
-Every cvar must be defined in src (REXCVAR_DEFINE_*), so a typo cannot silently set nothing, and each lever must be a PerFrame table switch or in START_TIME_OK.
+Every cvar must be defined or declared in src (REXCVAR_DEFINE_* / REXCVAR_DECLARE), so a typo cannot silently set nothing, and each lever must be a PerFrame table switch or in START_TIME_OK.
+The one exception is UNDEFINED_OK: a lever game units read through the rdr_sw table but the game build must not define (each with its reason; a name there that IS defined fails).
+(S115 STREAMSRC: the command stream's binder levers, declared only by the deleted stream reader, left the bundle; those rplay still takes are EXCLUDED lines of base_flags.txt.)
 Prints both lists (the player bundle and the bench @BASE) so the equality is read, not assumed.
 
 S103 SLV2: WWE2K14_BUNDLE3_OFF_LEVERS (src/bundle3.h) names the levers the STREAM-FREE build reads. Each must be a bundle lever AND its cvar must be defined in a unit the stream-free exe compiles
-(not a unit of tools/scene/keep_stream_sources.txt, not a header of keep_stream_headers.txt, and outside any `#if WWE2K14_STREAM()` region): the SLV review found two levers in the bundle for weeks with
+(S115 STREAMDEL: a src .cpp CMakeLists.txt gives the game target, or a header; the keep_stream lists are gone): the SLV review found two levers in the bundle for weeks with
 no such cvar in the stream-free build, so the bundle set nothing there. Apply() also reports such a name at run time (bundle3::g_missing, an ERROR line), so it cannot be silent either way.
 """
 import os
@@ -26,23 +28,28 @@ EXCLUDED = {
     'wwe2k14_display_720p_mode': 'the graphics settings decide the output size, not a bundle',
     'wwe2k14_rdr_device_lost_message': 'bench fidelity: =false keeps an unattended test run from opening the S105 A9 device-lost box (players get the box: default true); not a speed lever',
 }
-# Correctness fixes shipped with the bundle that are not measured speed levers.
-FIXES_OK = {
-    'wwe2k14_rdr_run_end_keep': 'K1 / K2 round 2: a copy run ending on a skipped frame no longer leaves an image one frame stale (a shipped picture bug)',
+# S115 STREAMSRC: the command stream's binder levers the frame player still takes: tools\surface\rplay_remote.ps1 -Base passes each as an rplay flag. The game build has no cvar for
+# any of them (the stream reader that declared them is deleted; bundle3::Apply set nothing), so they left the player bundle.
+RPLAY_ONLY = ('wwe2k14_rdr_lazy_banks', 'wwe2k14_rdr_fb_fast', 'wwe2k14_rdr_pack_once', 'wwe2k14_rdr_members_instanced', 'wwe2k14_rdr_alias_fullsize', 'wwe2k14_rdr_lasting_nogroup',
+              'wwe2k14_rdr_skip_lean', 'wwe2k14_rdr_copy_direct', 'wwe2k14_rdr_prelight_compute', 'wwe2k14_rdr_arena_fragments', 'wwe2k14_rdr_frame_facts', 'wwe2k14_rdr_frame_roundtrip',
+              'wwe2k14_rdr_crowd_fast', 'wwe2k14_rdr_bank_blocks', 'wwe2k14_rdr_frame_direct', 'wwe2k14_rdr_shadow_direct', 'wwe2k14_rdr_alias_small', 'wwe2k14_rdr_plan_memo',
+              'wwe2k14_rdr_run_end_keep')
+EXCLUDED.update({k: 'rplay only (rplay_remote.ps1 -Base): a stream binder lever the game build has no cvar for (S115 STREAMSRC)' for k in RPLAY_ONLY})
+# Correctness fixes shipped with the bundle that are not measured speed levers (none since S115 STREAMSRC: run_end_keep was the stream binder's).
+FIXES_OK = {}
+# Bundle levers game units read through the rdr_sw table but the game build must NOT define (S103 SMF review A1: bundle3::Apply would switch a defined lever on, and these were never proven
+# without the stream; tools\scene\switch_defined_lint.py BUNDLE_EXEMPT): Apply() sets nothing for them and the table keeps its default (off).
+UNDEFINED_OK = {
+    'wwe2k14_rdr_crowd_ids_once': 'read by src\\scene_live\\crowd_contrib.cpp Contributor::Emit (rdr_sw::kCrowdIdsOnce)',
+    'wwe2k14_rdr_scene_strings_once': 'read by src\\renderer_scene\\live_scene.cpp BuildFrame (rdr_sw::kSceneStringsOnce)',
+    'wwe2k14_rdr_swap_once': 'read by src\\renderer_scene\\live_scene.cpp BuildFrame (rdr_sw::kSwapOnce)',
 }
 # Levers that are not rdr_switches.h PerFrame table entries but are read after OnPreSetup (so applying them there is early enough).
 START_TIME_OK = {
     'wwe2k14_nf_replay_loop': 'read once per replay through rdr_sw::BoolSeen (replay_watch.h)',
     'wwe2k14_nf_render_dispatch': 'read once per replay through rdr_sw::BoolSeen (replay_watch.h)',
-    # Plain cvar reads in reader.h that run after OnPreSetup: StartLive (reader/start_live.inc, called from the frame hook) copies the low_* levers into the
-    # renderer options at renderer start (the tier is resolved by then: ApplyLauncherSettings runs in OnPreSetup, after the bundle), and the three below are
-    # stored into atomics each frame (7194 / 7195) or once at start (2279).
-    'wwe2k14_rdr_low_shadow_small': 'reader.h StartLive (2754), only under the LOW tier (low_levers.h)',
-    'wwe2k14_rdr_low_present_noclear': 'reader.h StartLive (2762), only under the LOW tier',
-    'wwe2k14_rdr_low_no_fullsize_copies': 'reader.h StartLive (2763), only under the LOW tier',
-    'wwe2k14_rdr_fb_fast': 'reader.h 7194, stored every frame',
-    'wwe2k14_rdr_pack_once': 'reader.h 7195, stored every frame',
-    'wwe2k14_rdr_skip_dead_prelight': 'reader.h 2279, stored at StartLive (census flag; the drop itself is dead_work.h)',
+    # a plain cvar read after OnPreSetup (the tier is resolved by then: ApplyLauncherSettings runs in OnPreSetup, after the bundle)
+    'wwe2k14_rdr_low_present_noclear': 'start_settings.cpp ApplyStartSettings (only under the LOW tier, low_levers.h PresentNoClear) -> host_start.cpp ro.present_noclear',
 }
 
 
@@ -63,6 +70,8 @@ def parse_base(text):
 
 def parse_header(text):
     def block(macro):
+        if re.search(r'#define\s+%s\(X\)[ \t]*(?:\n|$)' % macro, text):   # an empty list (no continuation line)
+            return {}
         m = re.search(r'#define\s+%s\(X\)\s*\\\n((?:.*\\\n)*.*)' % macro, text)
         if not m:
             raise SystemExit('bundle3.h: macro %s not found' % macro)
@@ -110,7 +119,8 @@ def off_stored(start_text):
     return got
 
 
-def check(base_text, header_text, src_text, table_text, off_defined=None, start_text=None):
+def check(base_text, header_text, src_text, table_text, off_defined=None, start_text=None, undefined_ok=None):
+    undefined_ok = UNDEFINED_OK if undefined_ok is None else undefined_ok
     problems = []
     base = parse_base(base_text)
     levers, fixes = parse_header(header_text)
@@ -133,9 +143,18 @@ def check(base_text, header_text, src_text, table_text, off_defined=None, start_
         problems.append('EXCLUDED names %s but base_flags.txt no longer has it (remove the exclusion)' % k)
     for k in sorted(set(levers) & set(EXCLUDED)):
         problems.append('excluded lever %s is in the bundle' % k)
+    for k in sorted(set(undefined_ok) - set(levers)):
+        problems.append('UNDEFINED_OK names %s but the bundle has no such lever (remove it from lint.py)' % k)
     for k in sorted(set(levers) | set(fixes)):
-        if not re.search(r'REXCVAR_DEFINE_[A-Z0-9_]+\(\s*%s\s*,' % re.escape(k), src_text):
-            problems.append('cvar %s is not defined anywhere in src (typo? it would set nothing)' % k)
+        known = re.search(r'REXCVAR_DEFINE_[A-Z0-9_]+\(\s*%s\s*,' % re.escape(k), src_text) or re.search(r'REXCVAR_DECLARE\(\s*[\w:]+\s*,\s*%s\s*\)' % re.escape(k), src_text)
+        if k in undefined_ok:
+            if known:
+                problems.append('%s is in UNDEFINED_OK but src now defines or declares it (the game build would get it from Apply: prove it without the stream, then take it out of UNDEFINED_OK)' % k)
+            elif not re.search(r'X\(\w+,\s*"%s"\s*,\s*PerFrame' % re.escape(k), table_text):
+                problems.append('%s is in UNDEFINED_OK but is not a PerFrame switch of rdr_switches.h (nothing reads it through the table)' % k)
+            continue
+        if not known:
+            problems.append('cvar %s is not defined or declared anywhere in src (typo? it would set nothing)' % k)
         elif k not in START_TIME_OK and not re.search(r'X\(\w+,\s*"%s"\s*,\s*PerFrame' % re.escape(k), table_text):
             problems.append('%s is not a PerFrame switch of rdr_switches.h and not in START_TIME_OK (a start-only read before OnPreSetup would miss it)' % k)
     if off_defined is not None:
@@ -150,7 +169,7 @@ def check(base_text, header_text, src_text, table_text, off_defined=None, start_
             if k not in levers:
                 problems.append('WWE2K14_BUNDLE3_OFF_LEVERS names %s which is not a bundle lever' % k)
             if k not in off_defined:
-                problems.append('%s is listed as read by the stream-free build but no cvar of that name is defined in a unit the stream-free build compiles (define it in start_settings.cpp under #if !WWE2K14_STREAM(), as combine_lite / skip_blank_plane are)' % k)
+                problems.append('%s is listed as read by the stream-free build but no cvar of that name is defined in a unit the stream-free build compiles (define it in start_settings.cpp, as combine_lite / skip_blank_plane are)' % k)
             if start_text is not None and k not in off_stored(start_text):
                 problems.append('%s is a WWE2K14_BUNDLE3_OFF_LEVERS name but start_settings.cpp never REXCVAR_GET-stores it inside its START-ONLY-BEGIN(OFF) block: the bundle sets a cvar nothing reads (S103 CHS C5 / SLV2 class)' % k)
     return problems, base, levers, fixes
@@ -160,10 +179,12 @@ def load(root):
     r = Path(root)
     src = []
     off_files = []
-    def listed(name):
-        f = r / 'tools/scene' / name
-        return {ln.strip().replace('\\', '/') for ln in f.read_text(encoding='utf-8').splitlines() if ln.strip() and not ln.strip().startswith('#')} if f.exists() else set()
-    only_units, only_headers = listed('keep_stream_sources.txt'), listed('keep_stream_headers.txt')
+    # S115 STREAMDEL: the units the game build does not compile (kept for the frame viewer) are the src .cpp files CMakeLists.txt does not give the game target (tools\handback\cvar_pp.py cmake_sources)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'handback'))
+    import cvar_pp
+    game_units = cvar_pp.cmake_sources((r / 'CMakeLists.txt').read_text(encoding='utf-8', errors='replace'))
+    if not game_units:
+        raise SystemExit('bundle3 lint: CMakeLists.txt names no game unit (the lint reads nothing: refusing)')
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
     from read_unit import read_path, part_files  # a split file is read with its parts expanded; its part files are not scanned again
     parts = part_files(r / 'src')
@@ -175,7 +196,7 @@ def load(root):
             rel = p.relative_to(r).as_posix()
             if p.suffix in ('.h', '.cpp'):
                 src.append(text)
-            off_files.append((text, rel in only_units or rel[len('src/'):] in only_headers))
+            off_files.append((text, p.suffix == '.cpp' and rel not in game_units))
     load.off_defined = off_visible_defines(off_files)
     return ((r / 'tools/surface/base_flags.txt').read_text(encoding='utf-8'), (r / 'src/bundle3.h').read_text(encoding='utf-8'),
             '\n'.join(src), (r / 'src/renderer_adapter/rdr_switches.h').read_text(encoding='utf-8'))
@@ -212,9 +233,9 @@ def main():
             'extra lever planted in the bundle': (base_t, head_t.replace('#define WWE2K14_BUNDLE3_LEVERS(X) \\\n', '#define WWE2K14_BUNDLE3_LEVERS(X) \\\n  X("wwe2k14_rdr_lasting_draw_pct", "50") \\\n', 1)),
             'lever removed from the bundle': (base_t, re.sub(r'  X\("%s", "[^"]*"\)( \\)?\n' % re.escape(any_lever), '', head_t, count=1)),
             'value changed in the bundle': (base_t, head_t.replace('X("wwe2k14_rdr_swap_once", "7")', 'X("wwe2k14_rdr_swap_once", "3")', 1)),
-            'typo cvar in the bundle': (base_t + '\nwwe2k14_rdr_no_such_lever=true\n', head_t.replace('X("wwe2k14_rdr_lazy_banks", "true")', 'X("wwe2k14_rdr_no_such_lever", "true")\\\n  X("wwe2k14_rdr_lazy_banks", "true")', 1)),
+            'typo cvar in the bundle': (base_t + '\nwwe2k14_rdr_no_such_lever=true\n', head_t.replace('X("wwe2k14_rdr_card_cut", "true")', 'X("wwe2k14_rdr_no_such_lever", "true")\\\n  X("wwe2k14_rdr_card_cut", "true")', 1)),
         }
-        plants['OFF lever with no cvar in the stream-free build (reader.h only)'] = (base_t, head_t.replace('X("wwe2k14_rdr_skip_blank_plane")', 'X("wwe2k14_rdr_skip_blank_plane") \\\n  X("wwe2k14_rdr_lazy_banks")', 1))
+        plants['OFF lever with no cvar in the game build'] = (base_t, head_t.replace('X("wwe2k14_rdr_skip_blank_plane")', 'X("wwe2k14_rdr_skip_blank_plane") \\\n  X("wwe2k14_rdr_crowd_ids_once")', 1))
         plants['OFF lever that is not a bundle lever'] = (base_t, head_t.replace('X("wwe2k14_rdr_skip_blank_plane")', 'X("wwe2k14_rdr_skip_blank_plane") \\\n  X("wwe2k14_rdr_not_a_lever")', 1))
         # S103 CHS: the lever is DEFINED in the stream-free build but never stored by its start (the shape C5's bug had once the define existed), and the exact pre-CHS state: listed as an OFF lever with no define and no store
         stored_gone = re.sub(r'.*REXCVAR_GET\(wwe2k14_rdr_stencil_dead\).*\n', '', start_t)
@@ -231,8 +252,14 @@ def main():
             if bad_start:
                 return 1
         bad = 0
+        # S115 STREAMSRC twin: a read-but-undefined lever (crowd_ids_once) without its UNDEFINED_OK reason must fail as an unknown cvar
+        pr, *_ = check(base_t, head_t, src_t, tab_t, load.off_defined, start_t, {k: v for k, v in UNDEFINED_OK.items() if k != 'wwe2k14_rdr_crowd_ids_once'})
+        hit = any('cvar wwe2k14_rdr_crowd_ids_once is not defined' in x for x in pr)
+        print('plant %-42s -> %s' % ('undefined lever without its UNDEFINED_OK row', 'caught' if hit else 'NOT CAUGHT'))
+        if not hit:
+            bad += 1
         # S103 SMF (review A1) twin: a bundle lever (swap_once) defined where the stream-free build sees it, and not an OFF lever: the shape of the SMF define that would have switched it on stream-free
-        pr, *_ = check(base_t, head_t, src_t, tab_t, load.off_defined, start_t + '\n#if !WWE2K14_STREAM()\nREXCVAR_DEFINE_INT32(wwe2k14_rdr_swap_once, 0, "wwe2k14", "x");\n#endif\n')
+        pr, *_ = check(base_t, head_t, src_t, tab_t, load.off_defined, start_t + '\nREXCVAR_DEFINE_INT32(wwe2k14_rdr_swap_once, 0, "wwe2k14", "x");\n')
         hit = any('swap_once is a bundle lever defined in a unit the stream-free' in x or 'wwe2k14_rdr_swap_once is a bundle lever defined' in x for x in pr)
         print('plant %-42s -> %s' % ('bundle lever defined stream-free, not OFF', 'caught' if hit else 'NOT CAUGHT'))
         if not hit:

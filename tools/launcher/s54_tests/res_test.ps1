@@ -7,7 +7,8 @@ $R = Join-Path (Resolve-Path "$PSScriptRoot\..\..\..").Path 'out\s54'
 New-Item -ItemType Directory -Force "$R\localdata" | Out-Null
 function Settings($name, $renderer, $resolution, $height) {
     $p = "$R\$name.json"
-    "{`n  `"first_run_done`": true,`n  `"settings_version`": 2,`n  `"renderer`": $renderer,`n  `"resolution`": $resolution,`n  `"draw_height`": $height,`n  `"upscale`": 0`n}" |
+    # S115 SLOTPC review: user_data_dir = a test save folder (the launcher moves a save it finds into a save slot; never Documents\wwe2k14)
+    "{`n  `"user_data_dir`": $(ConvertTo-Json "$R\userdata"),`n  `"first_run_done`": true,`n  `"settings_version`": 2,`n  `"renderer`": $renderer,`n  `"resolution`": $resolution,`n  `"draw_height`": $height,`n  `"upscale`": 0`n}" |
         Set-Content -Encoding utf8NoBOM $p
     return $p
 }

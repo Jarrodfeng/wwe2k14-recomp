@@ -1,4 +1,5 @@
 #version 450
+// FLIP-EXEMPT: test shader (crowd_pose_unit only): each float lands on a fixed pixel of the offscreen target's own clip space, no FxSystem push constant bound; a flip would mirror the rows the unit reads back.
 // S112 CROWDSKIN: crowd_pose_unit's read-back draw (tools\renderer\crowd_pose_unit.cpp). The posed buffer the pose pass wrote (rdr_crowd_pose.comp) is bound as vertex
 // binding 0, exactly as the crowd's instanced draws bind it; instance k (0..7) of posed vertex v writes component k of that vertex, as its raw bits, to pixel
 // v * 8 + k of a 256 x 256 RGBA8 target (one point each), so the read-back holds every float bit for bit.

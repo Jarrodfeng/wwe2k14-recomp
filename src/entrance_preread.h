@@ -72,10 +72,4 @@ inline void AtGateLookup(PPCContext& ctx, uint8_t* base, uint32_t return_address
 
 }  // namespace wwe2k14::entrance_preread
 
-// sub_82C35FC0 (r3 = a row's path): the original; then, at sub_827E48E0's gate only, the slot's buffer sized by the row (switch on only).
-REX_HOOK_RAW(sub_82C35FC0) {
-  const bool grow = REXCVAR_GET(wwe2k14_mem_unbound);
-  const uint32_t return_address = uint32_t(ctx.lr);
-  __imp__sub_82C35FC0(ctx, base);
-  if (grow) wwe2k14::entrance_preread::AtGateLookup(ctx, base, return_address);
-}
+// hooks: entrance_preread.hooks.cpp

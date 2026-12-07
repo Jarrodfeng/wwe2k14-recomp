@@ -72,7 +72,7 @@ class Win32Dx11 : public Backend {
     D3D11_TEXTURE2D_DESC d{};
     d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1;
     d.Format = bc3 ? DXGI_FORMAT_BC3_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
-    d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    d.SampleDesc.Count = 1; d.Usage = bc3 ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;  // (S115 TEFIX: RGBA8 = DEFAULT: UpdateTexture rewrites it)
     D3D11_SUBRESOURCE_DATA init{px, (UINT)(bc3 ? (w + 3) / 4 * 16 : w * 4), 0};
     Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;
     ID3D11ShaderResourceView* srv = nullptr;
@@ -82,6 +82,19 @@ class Win32Dx11 : public Backend {
   }
   void FreeTexture(ImTextureID id) override {
     if (auto* s = (ID3D11ShaderResourceView*)(uintptr_t)id) s->Release();
+  }
+  bool UpdateTexture(ImTextureID id, const uint8_t* rgba, int w, int h) override {  // S115 TEFIX (ui_backend.h)
+    auto* s = (ID3D11ShaderResourceView*)(uintptr_t)id;
+    if (!s || !rgba || w <= 0 || h <= 0) return false;
+    Microsoft::WRL::ComPtr<ID3D11Resource> res;
+    s->GetResource(&res);
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;
+    if (!res || FAILED(res.As(&tex))) return false;
+    D3D11_TEXTURE2D_DESC d{};
+    tex->GetDesc(&d);
+    if (d.Usage != D3D11_USAGE_DEFAULT || d.Format != DXGI_FORMAT_R8G8B8A8_UNORM || d.Width != UINT(w) || d.Height != UINT(h)) return false;
+    r_->Context()->UpdateSubresource(tex.Get(), 0, nullptr, rgba, UINT(w) * 4, 0);
+    return true;
   }
 
   void ListModels(std::vector<ModelMeta>& out) override { ListRendererModels(*r_, out); }

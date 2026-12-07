@@ -17,7 +17,6 @@ mark 1 match_clock
 wait_event render roster_ready 2400
 wait_frames 60
 mark 2 roster_wait_done
-cvar wwe2k14_rdr_live_picture sc_checkK_fin_1
 screenshot sc_checkK_fin_1
 mark 3 shot1
 momentum 0 100
@@ -30,7 +29,6 @@ log_state 0x8376ACCC
 log_state match_clock
 mark 4 finish
 wait_frames 600
-cvar wwe2k14_rdr_live_picture sc_checkK_fin_victory
 screenshot sc_checkK_fin_victory
 mark 5 victory
 # the post-match screens to the main menu (the game's own flow; seq 75 = the menu sequence)
@@ -40,7 +38,6 @@ mark 6 menu
 log scene=menu_after_match
 # 1300 frames at the main menu: two census windows (600 each) with the title logo drawn after a match
 wait_frames 700
-cvar wwe2k14_rdr_live_picture sc_checkK_fin_menu
 screenshot sc_checkK_fin_menu
 mark 7 logo_window
 wait_frames 700

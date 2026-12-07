@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """S103 L33F (review F1): which game translation units can SEE WWE2K14_VERSION, and does a dev-only test anywhere read the macro where it is not defined?
 
-CMakeLists.txt defines WWE2K14_VERSION for ONE game source file per set_property(SOURCE ... WWE2K14_VERSION ...) (main.cpp, src/dev_build.cpp): a target-wide define would rebuild the
+CMakeLists.txt defines WWE2K14_VERSION for ONE game source file per set_property(SOURCE ... WWE2K14_VERSION ...) (src/dev_build.cpp only since S115 RELEASEFOLLOW): a target-wide define would rebuild the
 generated code on every version change. Any other game .cpp (and every header it includes) that tests `#ifdef WWE2K14_VERSION` / `defined(WWE2K14_VERSION)` or uses the macro sees it UNDEFINED,
 so a "+dev only" guard there falls to its #else branch in every build (live.cpp before L33F: `dev = true` in player release builds: force_inputs, sentinel, unrequire honoured).
 The rule: outside the TUs that get the define, a dev-only decision calls wwe2k14::IsDevBuild() (src/dev_build.h, compiled in src/dev_build.cpp, which gets the define).

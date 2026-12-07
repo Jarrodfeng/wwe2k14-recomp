@@ -61,7 +61,12 @@ def writer_text(c, name, rows, unit_of, units=None):
         out.append('## unit %d%s' % (u, rng))
         if a:
             out.append('reading: %s' % a['purpose'])
-            out.append('confidence: %s   system: %s   read %s by %s' % (a['confidence'], a['system'] or '(not stated)', a['when'], a['model'] or '?'))
+            # S115: the batch name says WHICH reading this is (a *correct* batch = a verifier's checked reading, qreadbest tier 1); without it the
+            # tron page writers could not tell a verified reading from a first pass and reported "0 troncorrect in the input"
+            out.append('confidence: %s   system: %s   read %s by %s   batch %s' % (a['confidence'], a['system'] or '(not stated)', a['when'], a['model'] or '?',
+                                                                            a['batch'] or '?'))
+            import qreadbest
+            out.append('trust: %s' % qreadbest.trust({'batch': a['batch'], 'model': a['model']}))
             out.append('because: %s' % a['because'])
             out.append('fun: %s' % (a['fun'] or 'none'))
             out.append('missing: %s' % a['missing'])

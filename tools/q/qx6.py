@@ -901,10 +901,14 @@ def _git_grep_lines(root, rxs, words, rev=None, docs=False, regex=False, any_=Fa
     args = ['git', '-C', root, 'grep', '-n', '-I', '-i', '-P' if regex else '-E']
     if not rev:
         args.insert(4, '--untracked')
-    for i, w in enumerate(words):
-        if i:
-            args.append('--or' if any_ else '--and')
-        args += ['-e', _word_pat(w, regex)]
+    alt = _alt_pat([_word_pat(w, regex) for w in words], regex) if any_ and len(words) > 1 else None
+    if alt is not None:     # S115 QTAIL2: ONE alternation, not `-e A --or -e B`: git's --or tests every line pattern by pattern (13 s against 0.5 s over src + tools
+        args += ['-e', alt]     # for `is a hole`, whose `a` hits 867k lines); the line set is the same
+    else:
+        for i, w in enumerate(words):
+            if i:
+                args.append('--or' if any_ else '--and')
+            args += ['-e', _word_pat(w, regex)]
     if rev:
         args.append(rev)
     args += ['--'] + list(paths or (DOCS_PATHS if docs else CODE_PATHS))     # paths: S111 QGAPS, `--in FILE|FOLDER` searched whatever the code / docs split
@@ -917,18 +921,38 @@ def _git_grep_lines(root, rxs, words, rev=None, docs=False, regex=False, any_=Fa
             raise XError(f'text: git cannot search revision {rev!r}: {p.stderr.strip()[:200]}')
         return None
     out = []
+    keep = {}       # rel -> passes the SKIP / TEXT_EXT filter (one test per file, not per line)
+    pre = rev + ':' if rev else None
     for ln in p.stdout.splitlines():
-        if rev and ln.startswith(rev + ':'):
-            ln = ln[len(rev) + 1:]
-        m = re.match(r'^(.*?):(\d+):(.*)$', ln)
-        if not m:
-            continue
-        rel = m.group(1)
-        parts = rel.split('/')
-        if any(x in SKIP for x in parts) or not rel.endswith(TEXT_EXT):
-            continue
-        out.append((rel, int(m.group(2)), m.group(3)))
+        if pre and ln.startswith(pre):
+            ln = ln[len(pre):]
+        parts = ln.split(':', 2)        # `rel:N:text`; a rel holding ':' (not on Windows) goes through the regex as before
+        if len(parts) == 3 and parts[1].isdecimal():
+            rel, no, text = parts
+        else:
+            m = re.match(r'^(.*?):(\d+):(.*)$', ln)
+            if not m:
+                continue
+            rel, no, text = m.group(1), m.group(2), m.group(3)
+        ok = keep.get(rel)
+        if ok is None:
+            ok = keep[rel] = not (any(x in SKIP for x in rel.split('/')) or not rel.endswith(TEXT_EXT))
+        if ok:
+            out.append((rel, int(no), text))
     return out
+
+
+_BACKREF = re.compile(r'\\[1-9gkK]|\(\?P[=>]|\(\?[aiLmsux-]')
+
+
+def _alt_pat(pats, regex):
+    """S115 QTAIL2: the words' patterns as ONE alternation (any of them), or None when they cannot be joined safely (a regex with a back-reference,
+    a named group or an inline flag: joined, its numbering / scope would change)"""
+    if regex:
+        if any(_BACKREF.search(p) for p in pats):
+            return None
+        return '|'.join('(?:%s)' % p for p in pats)
+    return '|'.join(pats)
 
 
 def cmd_text(root, words, limit_files=60, per_file=4, allhits=False, rev=None, docs=False, regex=False, any_=False, paths=None):
@@ -951,10 +975,28 @@ def cmd_text(root, words, limit_files=60, per_file=4, allhits=False, rev=None, d
     if got is None and rev:
         raise XError(f'text: git cannot answer for revision {rev!r}')
     if got is not None:
+        first = None    # S115 QTAIL2: ANY of several words = one alternation; its leftmost match IS the smallest start of the words' own matches
+        if any_ and len(rxs) > 1 and not any(_BACKREF.search(rx.pattern) for rx in rxs):
+            try:
+                first = re.compile('|'.join('(?:%s)' % rx.pattern for rx in rxs), re.I).search
+            except re.error:
+                first = None
+        exts = {}
         for rel, i, ln in got:
-            ms = line_hit(ln)
-            if ms:
-                hits.append({'file': rel, 'line': i, 'kind': _span_kind(os.path.splitext(rel)[1], '', 0, min(m.start() for m in ms), ln), 'text': ln.strip()[:160]})
+            ext = exts.get(rel)
+            if ext is None:
+                ext = exts[rel] = os.path.splitext(rel)[1]
+            if first is not None:
+                m = first(ln)
+                if m is None:
+                    continue
+                at = m.start()
+            else:
+                ms = line_hit(ln)
+                if not ms:
+                    continue
+                at = min(m.start() for m in ms)
+            hits.append({'file': rel, 'line': i, 'kind': _span_kind(ext, '', 0, at, ln), 'text': ln.strip()[:160]})
     else:   # no git: the plain walk
         for p in walk(root, ('docs', '.claude', 'cmake') if docs else CODE_PATHS, TEXT_EXT):
             t = read_text(p)

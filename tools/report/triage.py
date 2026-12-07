@@ -102,7 +102,7 @@ CLASSES = [
     dict(name="reflect_fallback", prio=6, marker="reflect fallback:", writer="src/renderer_scene/front_end.cpp", lit="reflect fallback:",
          regex=r"\[scene\]\[front_end\] reflect fallback: (?P<why>\S+ technique \d+:.*)$",
          fields={"n": "one", "why": "first"}, finding="n", text="{n} reflect fallback line(s)"),
-    dict(name="mem_alloc_failed", prio=9, marker="MmAllocatePhysicalMemoryEx failed", writer="src/kernel_overrides.h", lit="MmAllocatePhysicalMemoryEx failed",
+    dict(name="mem_alloc_failed", prio=9, marker="MmAllocatePhysicalMemoryEx failed", writer="src/kernel_alloc.cpp", lit="MmAllocatePhysicalMemoryEx failed",
          regex=r"MmAllocatePhysicalMemoryEx failed #(?P<k>\d+).*?size=(?P<size>0x[0-9A-Fa-f]+)",
          fields={"n": "one", "size": "set"}, finding=None, text="{n} MmAllocatePhysicalMemoryEx failures (sizes {size})"),
     dict(name="heap_alloc_failed", prio=9, marker="BaseHeap::Alloc failed", writer="thirdparty/rexglue-sdk-src/src/system/xmemory.cpp", lit="BaseHeap::Alloc failed",
@@ -132,7 +132,7 @@ for _ctr, _ln in (("no_record", 526), ("no_picture", 526), ("no_size", 526), ("r
 EXTRA_WRITERS = [
     ("sequence line", "src/session_log.h", "sequence {} -> {} ({})"),
     ("sequence line frame", "src/session_log.h", "[wwe2k14][scene] {} at frame {}"),
-    ("file open", "src/kernel_overrides.h", "[wwe2k14][file] {} '{}'{} {} access=0x{:X}"),
+    ("file open", "src/kernel_file_open.cpp", "[wwe2k14][file] {} '{}'{} {} access=0x{:X}"),
     ("report condensed marker", "src/launcher/launcher_main.cpp", "[report] lines left out after their first 30 copies"),
     ("report cut marker", "src/launcher/launcher_main.cpp", "[report] ... "),
     ("black frames run line", "src/renderer_host/black_spans.h", "[host] black frames %llu-%llu (n %llu, held %llu): "),   # S111 BLACKFRAME (RX_BLACK)

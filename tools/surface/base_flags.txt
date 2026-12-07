@@ -3,18 +3,16 @@
 # carry every one of them (add ;Base=none to the line for a deliberate exception: it is stripped before the Surface sees it).
 # Why: ab9b's arm A left out T11 / T12 / T14 (kept at 19:55 / 21:44), so its "base" was an older state and every B arm was read against it.
 # Add a lever here when its Surface row says KEEP (ledger); remove it when a later row drops it.
+# S115 STREAMSRC: the stream binder's levers that neither the game build (no cvar) nor rplay (no flag) takes were removed: handoff_memory, lasting_draw, low_no_fullsize_copies,
+# low_shadow_small, skip_dead_prelight, origin_memo, bank_dirty, note_memo, shader_memo, pin_hash, origin_index, upd_lean, slot_content_skip, slot_ways, sampler_memo, geo_hash_once.
+# The binder levers left below are for rplay_remote.ps1 -Base only (tools\bundle3\lint.py EXCLUDED: the game build has no cvar for them).
 # --- shipped AUTO LOW levers (S101 / S102 first rows)
 wwe2k14_rdr_lazy_banks=true
 wwe2k14_rdr_card_cut=true
 wwe2k14_rdr_fb_fast=true
 wwe2k14_rdr_pack_once=true
-wwe2k14_rdr_handoff_memory=true
 wwe2k14_rdr_members_instanced=true
-wwe2k14_rdr_lasting_draw=true
-wwe2k14_rdr_low_no_fullsize_copies=true
 wwe2k14_rdr_low_present_noclear=true
-wwe2k14_rdr_low_shadow_small=true
-wwe2k14_rdr_skip_dead_prelight=true
 # S102 2026-11-15 08:3x: wwe2k14_rdr_low_present_bilinear REMOVED from the base (BUNDLE3 Opus review F1: a look change on LOW that cancels the SGSR present players choose; never shipped; the bench measures the player config)
 wwe2k14_rdr_alias_fullsize=1
 # --- true 720 output (draw 720 + the display mode)
@@ -22,12 +20,6 @@ wwe2k14_display_720p=true
 wwe2k14_display_720p_mode=1280x720
 # --- T11 crowd ids once + origin memo (ab7 abt11: +3.2 fps, swap -1.7 ms at 18 W)
 wwe2k14_rdr_crowd_ids_once=true
-wwe2k14_rdr_origin_memo=true
-# --- T12 + T14 banks group (ab8 g2banks: reader_draw -0.91 ms, +1.6 fps, 3 of 3 pairs power-matched)
-wwe2k14_rdr_bank_dirty=true
-wwe2k14_rdr_note_memo=true
-wwe2k14_rdr_shader_memo=true
-wwe2k14_rdr_pin_hash=true
 # --- measuring aid (GPU role stamps; on in every arm)
 wwe2k14_rdr_gpu_stamps=true
 # --- K2 lasting_nogroup + K1 skip_lean, NO guard decay (ab13 k2l 2026-11-15 02:04: +5.4 fps, 1% low +7.2, swap -3.6 ms, presented ~100 %)
@@ -36,12 +28,10 @@ wwe2k14_rdr_skip_lean=true
 # --- all merged levers, kept together (ab16 Bryan +2.6 fps; ab17 Brock +4.6 vs the valid A arms). Out of the base 03:00-03:1x on a
 #     FALSE Brock reading: the "fast" Brock runs were a lost Vulkan device (frame_submit_failed VkResult -4), now refused by bench_line.py.
 wwe2k14_rdr_copy_direct=true
-wwe2k14_rdr_origin_index=true
 wwe2k14_rdr_scene_strings_once=true
 wwe2k14_rdr_prelight_compute=true
 wwe2k14_rdr_arena_fragments=1
 wwe2k14_rdr_combine_lite=1
-wwe2k14_rdr_upd_lean=15
 # --- R21-A frame facts once + R18-B1 frame round trip (ab19 2026-11-15 03:42: +6.6 fps, swap / gpu / render each ~-2 ms)
 wwe2k14_rdr_frame_facts=true
 wwe2k14_rdr_frame_roundtrip=2
@@ -51,10 +41,6 @@ wwe2k14_rdr_crowd_fast=true
 # --- W3 native replay + T15 + bank_blocks (ab23 flip 2026-11-15 04:48: frame_ms -1.49 CLEAR; lost earlier when other threads were the walls)
 wwe2k14_nf_replay_loop=true
 wwe2k14_nf_render_dispatch=true
-wwe2k14_rdr_slot_content_skip=true
-wwe2k14_rdr_slot_ways=true
-wwe2k14_rdr_sampler_memo=true
-wwe2k14_rdr_geo_hash_once=true
 wwe2k14_rdr_bank_blocks=true
 # S102 2026-11-15 06:32: R24 rows 3+4 (ab26 flipgpu, in-run flip, 3 pairs: gpu -0.47 / -0.71 / -0.77 ms, frame -0.38 / -0.29 / -1.02, pair 3 CLEAR on both): C3 frame_direct + shadow_direct, G12 alias_small=2, G4b skip_blank_plane
 wwe2k14_rdr_frame_direct=true

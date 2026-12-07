@@ -11,7 +11,7 @@
   std::string HelperPathFlags() const {
     std::string a;
     if (!s.game_data_dir.empty()) a += "--game_data_root=" + Quote(s.game_data_dir) + " ";
-    if (!s.user_data_dir.empty()) a += "--user_data_root=" + Quote(s.user_data_dir) + " ";
+    for (const std::string& x : SaveOf(s).flags) a += x + " ";  // S115 SLOTPC: the active save slot + the shared root (SaveOf)
     for (const auto& x : DlcFlags(s, paths_)) a += x + " ";
     if (const std::string f = GameSettingsFlag(); !f.empty()) a += f + " ";
     return a;
@@ -30,6 +30,7 @@
       Status("The game is already running");
       return;
     }
+    if (!SlotsAllowStart(cmd, ok_msg)) return;  // S115 SLOTPC (saves.inc): never on a half-moved save; the save's missing DLC asked first
     if (cmd.exe == paths_.game_exe.wstring() && MusicAutomation() && MusicBusy()) MusicCancelAll();  // an automated start never runs alongside a conversion
     if (cmd.exe == paths_.game_exe.wstring() && !music_skip_ && MusicWaitWanted()) {  // lane 283: songs are converting: PLAY waits (with the bar)
       music_start_pending_ = true, want_music_popup_ = true;
@@ -58,6 +59,7 @@
     if (cmd.exe == paths_.game_exe.wstring()) {
       game_proc_ = h, last_cmd_ = cmd, stars_ok_for_.clear(), music_skip_ = false;
       stars_in_start_ = cmd.display.find("--wwe2k14_mods_superstars=true") != std::string::npos;  // (review N4)
+      SlotPlayed(cmd);  // S115 SLOTPC: the slot's "last played"
     }
     else CloseHandle(h);
     Status(logo_note.empty() ? ok_msg : ok_msg + ". " + logo_note);

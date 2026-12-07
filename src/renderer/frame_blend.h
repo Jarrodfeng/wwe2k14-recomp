@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "api.h"
+#include "rig_dump.h"   // S115 RIGTOOLS: the halfway_off twin (TEST ONLY)
 
 namespace rdr {
 
@@ -37,7 +38,7 @@ class TickBlender {
   const Frame& Blend(const Frame& frame, float alpha, uint32_t& matched) {
     matched = 0;
     blended_ = frame;
-    blended_.halfway = true;   // S112 CROWDBAND: a picture between two ticks: the tick's history copy (Frame::tick_copy) is not made again in it
+    blended_.halfway = !rigdump::HalfwayOffPlant();   // S112 CROWDBAND: a picture between two ticks: the tick's history copy (Frame::tick_copy) is not made again in it (S115 RIGTOOLS: host_rig --tween-plant halfway_off, TEST ONLY, leaves it false = the steps before the fix)
     if (!valid_ || frame.blend_ranges.count == 0) return blended_;
     mixed_.assign(frame.constants.data, frame.constants.data + frame.constants.count);
     for (uint32_t i = 0; i < frame.draws.count; ++i) {

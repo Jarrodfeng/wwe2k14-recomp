@@ -1,5 +1,5 @@
 name = "units"
 order = 110
-reads = '''every offline unit (tools\**\build_X_unit.ps1 + X_unit.cpp) whose source, #include closure or script the diff touches: built, then run (a build error / non-zero exit = FAIL); `py -I tools\handback\check_units.py --list` names them (the diff)'''
+reads = '''every offline unit (tools\**\build_X_unit.ps1 + X_unit.cpp) whose source, #include closure or script the diff touches: built, then run (a build error / non-zero exit = FAIL); `py -I tools\handback\check_units.py --list` names them (the diff); each unit's build + run seconds printed; a unit that passed on the same inputs before is not rebuilt (tools\handback\unit_record.py, S115 FASTTESTS-C); the full arm: check_units.py --all'''
 func = "check_units"
 gate = "units"

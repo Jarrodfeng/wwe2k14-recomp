@@ -14,7 +14,7 @@ PLANTS = {
     'join_shift': 'join.arena_worlds', 'feed_no_cache': 'feed.shared',
     'slot_worlds_lead': 'cutreach2.record_takes_previous_latch_slot_worlds',   # S111 CUTREACH2: the old pairing (the record's own latch's slot world): record 601 shows period 601's place
     'stage_look_lead': 'cutreach2.record_takes_previous_latch_stage_look',   # S111 CUTREACH2 review: the show bits / vis marker of the record's own latch (one period ahead of its slot rows)
-    'mode_ignored': 'mode.off_reads_nothing', 'swap_uv': 'yuv.values', 'chroma_swapped': 'yuv.chroma_halved', 'lose_section': 'record.roundtrip', 'arena_g64_only': 'arena.id_from_stage', 'stage_free_ignored': 'stage.freed_by_game', 'slots_ready_published_only': 'arena.slots_ready_of_stage', 'phase_is_entrance': 'phase.entrance_from_page',
+    'swap_uv': 'yuv.values', 'chroma_swapped': 'yuv.chroma_halved', 'lose_section': 'record.roundtrip', 'arena_g64_only': 'arena.id_from_stage', 'stage_free_ignored': 'stage.freed_by_game', 'slots_ready_published_only': 'arena.slots_ready_of_stage', 'phase_is_entrance': 'phase.entrance_from_page',
     'arena_without_stage': 'arena.none_without_stage',
 }
 
@@ -28,10 +28,12 @@ def main():
     os.makedirs(out, exist_ok=True)
     exe = os.path.join(out, 'stage_fx_unit.exe')
     srcs = [os.path.join(root, 'tools', 'scene', 'stage_fx_unit.cpp'), os.path.join(root, 'src', 'renderer_scene', 'record_io.cpp'), os.path.join(root, 'src', 'renderer_scene', 'live_scene.cpp')]
-    flags = ['-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-g', '-O1', '-D_CRT_SECURE_NO_WARNINGS', '-fuse-ld=lld']
-    b = subprocess.run([CLANG] + flags + srcs + ['-o', exe], capture_output=True, text=True, cwd=out)
-    if b.returncode:
-        print('FAIL: did not compile\n' + b.stdout + b.stderr)
+    flags = ['-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-g', '-O1', '-D_CRT_SECURE_NO_WARNINGS']
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))
+    import unit_cache   # S115 FASTTESTS-A: compiled only when a source, a header it reads, the flags or clang changed
+    b = unit_cache.build(exe, srcs, flags, clang=CLANG, link_flags=['-fuse-ld=lld'])
+    if not b.ok:
+        print('FAIL: did not compile\n' + b.log)
         return 1
     r = subprocess.run([exe], capture_output=True, text=True, cwd=out)
     print(r.stdout.strip())
@@ -47,8 +49,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     need = [
         ('src/wwe2k14_app.h', 'scene_stagefx_glue::Register()', 'OnPostSetup registers the stage-fx contributor'),
         ('src/scene_live/arena_world_glue.h', 'stagefx::StageFx().SetStage(self)', 'the MotionSetup post-hook hands over the stage object'),

@@ -119,7 +119,8 @@
 #include "platform/compat.h"  // <windows.h> on Windows (Session 63)
 #endif
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "guest_read.h"
 #include "xdet_check.h"  // Session 77 (P7): the identity line
 

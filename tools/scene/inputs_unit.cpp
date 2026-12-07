@@ -13,12 +13,11 @@
 //   haze_off         the fake guest writes the haze pair S+688 / +692 one word late                    -> "post.combine_haze_bright"
 //   bright_off       the fake guest writes the bright threshold at S+204, not S+196                    -> "post.combine_haze_bright"
 //   alpha_off        MdlAlpha lives at [model+248] in the fake guest (the reader reads +252)           -> "model.alpha"
-//   drop_missing     the decision ignores a missing input                                              -> "decide.missing_input"
+//   missing_walks    S115 STREAMRIGS: the stream build's rule (a missing input walks the frame)          -> "decide.missing_input"
 //   lose_section     the round trip loses the model rows                                               -> "record.roundtrip"
 //   cam_slot1        the main camera sits in slot 1 of the real 2-slot table, the shadow camera in slot 0 -> "camera.eye"
 //   unlatched_reads  the unit makes the old fallback read (a take of the frame: here its Latch) before an inputs Emit with no latch of its own -> "contrib.unlatched_writes_nothing"
 //   sentinel0        a never-stamped input starts at 0 (a lag-1 input then passes at frame 1)           -> "stamp.fresh_not_satisfied"
-//   mode_ignored     the latch ignores --wwe2k14_rdr_scene = 0                                           -> "mode.off_reads_nothing"
 //   pal_decoy        [skeleton+200] holds the decoy palette's address (the reader must follow +200)     -> "palette.values"
 //   pal_stamp_bad    an unreadable palette still stamps kInWrestlerPalette                               -> "palette.unreadable_no_stamp"
 //   dead_refeed      the latch reader ignores the update hook's liveness (a wrestler who left is fed forever) -> "wrestler.dead_leaves"
@@ -75,7 +74,6 @@
 //   b4x_f3_no_row_none S103 B4X F3: a slot < 399 with no row has no default                                                    -> "b4x.f3_no_row_default"
 //   lh_old_hold      S103 LH: a default-100 slot whose learned entry equals the computed one is NOT re-dated (the old rule: it ages, plans a refresh walk) -> "lh.default_equal_entry_plans_no_hold"
 //   b4x_f5_oldest_all S103 B4X F5: an entry nobody asked about gates the refresh plan                                           -> "b4x.f5_unasked_entry_plans_no_hold"
-//   unrequire_ignored S103 L33F: --wwe2k14_rdr_scene_unrequire applies nothing                                    -> "unrequire.drops_named_bits_only"
 //   handed_ignored   S110 CUTCROWD: the scene camera is always the composer's copy +1488 / +1552 (the old read)          -> "handed.gated_takes_block"
 //   handed_any_block S110 CUTCROWD: any non-zero engine block is taken (not only the main manager's two)               -> "handed.other_block_live"
 //   handed_mirror_taken S110 CUTCROWD: a mirrored block (negative determinant) is taken                                 -> "handed.mirror_live"
@@ -257,7 +255,8 @@ static void ResetStamps() {
     scene_inputs::g_counters.last[b].store(0);
   }
 }
-// The decision the plants corrupt: `drop_missing` ignores a missing input, `lag0_is_lag1` accepts the previous frame for every input.
+// The decision the plants corrupt: `missing_walks` walks a frame with a missing input (the stream build's rule), `lag0_is_lag1` accepts the previous frame for every input.
+static uint32_t s_req() { return rdr_own::S(rdr_own::Pass::Scene3D).required_inputs.load(); }
 static rdr_own::OwnedPassStamp Decide(uint64_t frame) {
   auto st = scene_frame::DecideNow(frame);
   if (Plant("lag0_is_lag1")) {   // the faulty rule: every registered input is judged with lag 1
@@ -268,11 +267,9 @@ static rdr_own::OwnedPassStamp Decide(uint64_t frame) {
       if (((req >> b) & 1u) && (s.input_frame[b].load() == frame || s.input_frame[b].load() == frame - 1)) have |= 1u << b;
     st.inputs_mask = have;
   }
-  if (Plant("drop_missing")) st.why_not = uint8_t(rdr_own::WhyNot::None), st.decision = uint8_t(rdr_own::Decision::Ours);
+  if (Plant("missing_walks") && (st.inputs_mask & s_req()) != s_req()) st.why_not = uint8_t(rdr_own::WhyNot::InputsMissing), st.decision = uint8_t(rdr_own::Decision::GameWalks);
   return st;
 }
-static int g_mode = 2;
-
 int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not eat the lines before it
   std::string write_record;
@@ -280,7 +277,6 @@ int main(int argc, char** argv) {
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
     else if (!std::strcmp(argv[i], "--write-record") && i + 1 < argc) write_record = argv[++i];
   }
-  scene_frame::g_mode_cvar.store(&g_mode);
   scene_frame::SetReady(true);
   ResetStamps();
   BuildGuest();
@@ -339,15 +335,15 @@ int main(int argc, char** argv) {
     const uint64_t got = rdr_own::S(rdr_own::Pass::Scene3D).input_frame[scene_inputs::kInPostSettings].load();
     Check(got == j, "stamp.same_frame", "stamped " + std::to_string(got) + " for " + std::to_string(j));
   }
-  // a missing input keeps the decision at InputsMissing (planted twin: drop_missing)
+  // S103 ONF / S115 STREAMRIGS: a missing input never walks the frame in the one build (a walk draws nothing): OURS, the bit absent from the mask (counted, missing_hist); planted twin: missing_walks
   {
     ResetStamps();
     for (int b = 0; b < scene_inputs::kInputCount; ++b)
       if (b != scene_inputs::kInLightStates) scene_inputs::Capture(b, j - 1);   // everything but one (the latch inputs are stamped at the end of the frame before)
     rdr_own::InputCaptured(rdr_own::Pass::Scene3D, 20, j);
     const auto st = Decide(j);
-    Check(st.decision == uint8_t(rdr_own::Decision::GameWalks) && st.why_not == uint8_t(rdr_own::WhyNot::InputsMissing), "decide.missing_input",
-          "decision " + std::to_string(st.decision) + " why " + std::to_string(st.why_not));
+    Check(st.decision == uint8_t(rdr_own::Decision::Ours) && st.why_not == uint8_t(rdr_own::WhyNot::None) && !(st.inputs_mask & (1u << scene_inputs::kInLightStates)), "decide.missing_input",
+          "decision " + std::to_string(st.decision) + " why " + std::to_string(st.why_not) + " mask 0x" + std::to_string(st.inputs_mask));
     // frame j + 1 with the stamps of j: lag 1 inputs pass, the lag-0 one does not (j + 1 wants j + 1)
     const auto st2 = Decide(j + 1);
     Check(!(st2.inputs_mask & (1u << 20)), "decide.old_stamp_not_current", "mask 0x" + std::to_string(st2.inputs_mask));
@@ -519,13 +515,10 @@ int main(int argc, char** argv) {
                              out = {{kM0, 3}};
                            },
                            [](uint32_t, uint32_t, const Mat4*, uint64_t) { return 0; });
-        const int keep_mode = g_mode;
-        g_mode = 2;
         sc.LatchPalettes(800);
         rel_reads = 0;
         live::inputs::InputsContributor::Frame fr;
         sc.Take(800, fr);
-        g_mode = keep_mode;
         objs.clear();
         for (const ModelRuntimeRow& r : fr.models) objs.push_back(r.object);
         Check(objs == std::vector<uint32_t>{kM0} && rel_reads == 0, "rds.slot_path_released_model_not_read", "rows " + std::to_string(objs.size()) + ", reads of the released block / the wild address " + std::to_string(rel_reads));
@@ -606,25 +599,6 @@ int main(int argc, char** argv) {
     live::tail_detail::t_deferred_emit = false;
     Check(t3.post_params.empty() && t3.model_runtime.empty() && !t3.has_camera && t3.input_stamps.empty() && c3.stale == 1, "emit.deferred_no_read", "stale " + std::to_string(c3.stale));
   }
-  {   // the mode gate (review 1): --wwe2k14_rdr_scene = 0 reads nothing and writes nothing, latched or not
-    g_mode = Plant("mode_ignored") ? 2 : 0;
-    live::inputs::InputsContributor off;
-    off.SetReader(ReadThunk);
-    off.SetModels(ModelsThunk);
-    ResetStamps();
-    FrameInfo f4;
-    f4.guest_frame = 400;
-    const bool latched4 = off.Latch(f4);
-    SceneTables t4;
-    Counters c4;
-    off.Emit(f4, t4, c4);
-    FrameInfo f5;
-    f5.guest_frame = 401;   // and an unlatched Emit
-    off.Emit(f5, t4, c4);
-    const bool stamped = rdr_own::S(rdr_own::Pass::Scene3D).input_frame[scene_inputs::kInPostSettings].load() == 399;
-    Check(latched4 && t4.post_params.empty() && t4.model_runtime.empty() && !t4.has_camera && t4.input_stamps.empty() && !stamped, "mode.off_reads_nothing");
-    g_mode = 2;
-  }
 
   // ---------------------------------------------------------------- 3a. W1 (S103 A2): the skin palette at [skeleton+200], read at the latch and handed to the wrestlers contributor as a consumer palette
   {
@@ -681,12 +655,6 @@ int main(int argc, char** argv) {
     if (Plant("pal_stamp_bad")) scene_inputs::Capture(scene_inputs::kInWrestlerPalette, 300);
     const uint64_t got2 = rdr_own::S(rdr_own::Pass::Scene3D).input_frame[scene_inputs::kInWrestlerPalette].load();
     Check(submitted.empty() && got2 != 300, "palette.unreadable_no_stamp", "submits " + std::to_string(submitted.size()) + " stamp " + std::to_string(got2));
-    g_mode = 0;
-    submitted.clear();
-    ResetStamps();
-    pc.LatchPalettes(302);
-    Check(submitted.empty() && rdr_own::S(rdr_own::Pass::Scene3D).input_frame[scene_inputs::kInWrestlerPalette].load() != 301, "palette.off_reads_nothing");
-    g_mode = 2;
     BuildGuest();   // restore the fake guest for the checks below
   }
 
@@ -865,7 +833,6 @@ int main(int argc, char** argv) {
       g_guest.Put(kCh + 52, kPiece);   // a decoy next to the skeleton word
       g_guest.Put(kCh + 1208, 1u), g_guest.Put(kCh + 224, 1u), g_guest.Put(kCh + 232, 1u);   // S107 CAM: the three words of the game's shown predicate sub_823CBC50 ([char+232] is also the flag the draw ask reads)
     };
-    g_mode = 2;
     {   // 1. the hook goes quiet, the character stays in the table: read every latch, emitted with the CURRENT palette, palettes read == wrestler objects, the stamp given
       BuildGuest();
       g_guest.Put(kSkel + scene_inputs::kPaletteOff, kPal);
@@ -1196,10 +1163,6 @@ int main(int argc, char** argv) {
         walked = walked && o.stamp != r - 1;
       }
       Check(none && walked && w.StaleDropped() > 0, "l31b.stale_never_emitted", "objects " + std::to_string(o.objects) + " bone " + std::to_string(o.bone0) + " stamp " + std::to_string((unsigned long long)o.stamp) + " dropped " + std::to_string((unsigned long long)w.StaleDropped()));
-      g_mode = 1;   // mirror: unchanged (the stale entry is emitted, counted stale, for the compare)
-      o = frame(w, pc, 230, false);
-      Check(o.objects == 1 && o.stale == 1, "l31b.mirror_unchanged", "objects " + std::to_string(o.objects) + " stale " + std::to_string(o.stale));
-      g_mode = 2;
     }
     {   // 3. the character leaves the table (hook quiet too) the way the game does it: released from the table, then destroyed (the base destructor sub_823CCDD0 +108 clears [char+48]). While in the table
         // the game draws him (asks: visible). From his departure: never drawn again, dropped once its update hook's liveness window closes, and NOT a reason to walk (the game no longer draws it).
@@ -1379,17 +1342,6 @@ int main(int argc, char** argv) {
       if (Plant("light_lose_sec")) back.light_objects.clear();
       Check(parsed && back.light_objects.size() == tl.light_objects.size() && std::memcmp(back.light_objects.data(), tl.light_objects.data(), tl.light_objects.size() * sizeof(LightObjectRow)) == 0 && SerializeRecord(back) == by,
             "lights.roundtrip", er);
-      g_mode = 0;
-      live::inputs::InputsContributor off;
-      off.SetReader(ReadThunk);
-      FrameInfo fo;
-      fo.guest_frame = 501;
-      off.Latch(fo);
-      SceneTables to;
-      Counters co;
-      off.Emit(fo, to, co);
-      Check(to.light_objects.empty(), "lights.off_reads_nothing");
-      g_mode = 2;
       {   // S111 CUTREACH (docs\research\s111\CUTREACH.md): record r carries the light objects read at latch r - 1 (model-class: the model draw installs them in the walk whose stream is r)
         scene_inputs::period::g_plant = Plant("lights_lead") ? 1 : 0;
         const Guest keepl = g_guest;
@@ -1661,7 +1613,7 @@ int main(int argc, char** argv) {
       pc.Emit(fp, t2, cp);
       live::plane::PlaneContributor plane2;
       plane2.Latch(fp);
-      if (t2.plane_frames.empty()) { Check(false, "plane.second_emit_empty", "mode " + std::to_string(g_mode) + " stamps " + std::to_string(t2.input_stamps.size()) + " post " + std::to_string(t2.post_params.size())); return 1; }
+      if (t2.plane_frames.empty()) { Check(false, "plane.second_emit_empty", "stamps " + std::to_string(t2.input_stamps.size()) + " post " + std::to_string(t2.post_params.size())); return 1; }
       PlaneFrame w2 = t2.plane_frames[0];
       w2.camera[3] += 1.f, w2.flags = 78;
       plane2.TestInject(w2);
@@ -2741,7 +2693,6 @@ int main(int argc, char** argv) {
                            for (const auto& x : t) out.push_back({x.skel, x.count});
                          },
                          [](uint32_t m, uint32_t n, const Mat4* skin, uint64_t f) { return KW->SubmitLatchConsumer(m, n, skin, f); });
-      g_mode = 2;
       ResetStamps();
       struct Rec { uint32_t body0 = 0; float bone0 = -1.f; bool ha = false, hb = false; std::string name; uint32_t rows = 0; };   // S111 PERIODALL review R3: name = the slot-0 body's asset (pac / entry; empty = unnamed)   // S111 PIECECARRY: rows = the slot-0 body's spring-hair rows (bones after its own kKN)
       const auto rw = [](uint32_t a, uint32_t& v) { auto it = g_guest.words.find(a); if (it == g_guest.words.end()) return false; v = it->second; return true; };
@@ -3009,7 +2960,6 @@ int main(int argc, char** argv) {
                              },
                              [](uint32_t, uint32_t, const Mat4*, uint64_t) { return 0; });
           pc.SetHgfFaultsForTest(faults);
-          g_mode = 2;
           slot_calls = table_reads = 0;
           const uint64_t r0 = scene_inputs::g_piece_rows_reads.load();
           pc.LatchPalettes(rec);
@@ -3064,7 +3014,6 @@ int main(int argc, char** argv) {
           for (int j = 0; j < 16; ++j) hm.m[j] = 7.f;   // the update-exit head: CHIK / the shifts rewrote +200 after it, so the parked guest block (the good palette) differs from it
         g_head = head;
         ResetStamps();
-        g_mode = 2;
         w.SubmitSkin(kM0, slot ? 0 : -1, kCount, head.data(), 1002);
         pc.LatchPalettes(1004);   // hook frame 1003: reads the guest block
         g.stamp = rdr_own::S(rdr_own::Pass::Scene3D).input_frame[scene_inputs::kInWrestlerPalette].load();
@@ -3177,19 +3126,13 @@ int main(int argc, char** argv) {
         hold::ApplyHold(1u << scene_inputs::kInLightStates);
         Check(!rdr_scene::live::lightstamp::g_on && !rdr_scene::live::lightstamp::g_from_ids && !rdr_scene::live::wlatch::g_on && !scene_inputs::g_light_map_consumer, "hold.bit4_turns_its_feeds_off");
         hold::ApplyHold(0);
-        {   // S103 L33F: the dev-only un-require (--wwe2k14_rdr_scene_unrequire): the same parser; the named bits leave the required mask (and stay out after a later registration); a release build ignores it
+        {   // S103 L33F: the un-require list's parser (the hold's tokens). S115 STREAMRIGS: applying it was the stream build's dev switch (scene_frame::g_unrequire_mask, gone): its checks went with it
           auto& rq = rdr_own::S(rdr_own::Pass::Scene3D).required_inputs;
           const uint32_t sv_req = rq.load();
           scene_inputs::RegisterAll();
           const uint32_t before = rq.load();
           const uint32_t m = hold::ParseHoldList("light_states, 3");
           Check(m == ((1u << 4) | (1u << 3)) && (before & m) == m, "unrequire.parse");
-          Check(hold::ApplyUnrequire(m, /*dev=*/false) == 0 && rq.load() == before && scene_frame::g_unrequire_mask.load() == 0, "unrequire.ignored_in_release");
-          hold::ApplyUnrequire(Plant("unrequire_ignored") ? 0u : m, /*dev=*/true);
-          scene_inputs::RegisterAll();   // a registration after the switch must not bring them back
-          const uint32_t after = rq.load();
-          Check(after == (before & ~m) && after != 0, "unrequire.drops_named_bits_only", "before " + std::to_string(before) + " after " + std::to_string(after));
-          hold::ApplyUnrequire(0, true);
           rq.store(sv_req);
         }
         rdr_scene::live::lightstamp::g_on = sv_g_on, rdr_scene::live::lightstamp::g_from_ids = sv_ids, rdr_scene::live::wlatch::g_on = sv_wl, scene_inputs::g_light_map_consumer = sv_cons;

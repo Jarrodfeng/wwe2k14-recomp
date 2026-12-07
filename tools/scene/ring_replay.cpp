@@ -34,7 +34,6 @@ int main(int argc, char** argv) {
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
     else files.push_back(argv[i]);
   }
-  scene_frame::g_mode_cvar.store(&g_mode);
   float inv_t[3] = {0, 0, 0};
   bool have_inv = false;
   uint64_t recs = 0, cov_inst = 0, cov_equal = 0, cov_differ = 0, sk_inst = 0, sk_equal = 0, sk_differ = 0, sk_count_equal = 0, whole_clean = 0, skipped = 0;

@@ -6,9 +6,10 @@
 Checks (text only, nothing is run):
   1. no header under src\\renderer\\shaders\\spv\\ holds a word array (`= {`): fx_<effect>.h and fx_registry.h only DECLARE (`extern const uint32_t kFx_x[N];`), so no unit that includes the
      registry parses the SPIR-V text (13 s per unit before S105 SPV);
-  2. every declared array is defined exactly once, in fx_<effect>_data.inc, with the same size, and fx_spv_data.cpp includes every effect's header and data file;
-  3. no .cpp / .h / .inc outside fx_spv_data.cpp includes a *_data.inc;
-  4. every effect has one `// fx_<effect> words sha256: H` line right before its `#include "fx_<effect>_data.inc"`, and H is the sha256 of that file (a hand-resolved merge or a stale line FAILs);
+  2. S115 SHADERSOUT: every declared array has its binary fx_<effect>\\<symbol>.spv of exactly the declared size, fx_spv_data.cpp embeds it once (`#embed`, aliased by the
+     symbol with the declared count), no .spv lacks a declaration, and fx_spv_data.cpp includes every effect's header and embeds from every effect's folder;
+  3. no .cpp / .h / .inc outside fx_spv_data.cpp includes a *_data.inc or embeds an effect's .spv;
+  4. every effect has one `// fx_<effect> words sha256: H` line before its embeds, and H is the sha256 over its embedded files (name, NUL, bytes, in the unit's order) (a hand-resolved merge or a stale line FAILs);
   5. S111 TOOLLINK: fx_registry.h names no kFx_ array outside `sizeof(` (sizeof's operand is unevaluated: no link reference; the whole header, not only the kVariants rows). The words are reached only through
      rdr::fx::Words (defined in fx_spv_data.cpp from its kWords table), so a unit that reads kVariants for names, sizes or constants links without the 86 MB data unit, and a unit
      that uploads words and lacks it fails at its own link with `undefined symbol: rdr::fx::Words`. Its planted twins (a row holding the address again; a new table outside kVariants
@@ -30,6 +31,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spv_readers   # S111 TOOLLINK-D: which build scripts list the data unit for nothing
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'shaders'))
+import spv_files     # S115 SHADERSOUT: the words in either form (the tree's .spv, an old base's text) for --base
+EMBED = re.compile(r'^#embed "(fx_\w+)/(kFx_\w+)\.spv"$')
+ALIAS = re.compile(r'^extern const uint32_t (kFx_\w+)\[(\d+)\] __attribute__\(\(alias\("wwe_spv_\1"\)\)\);$')
 
 REL = 'src/renderer/shaders/spv/'
 DEF = re.compile(r'(?:inline constexpr|extern const) uint32_t (kFx_\w+)\[(\d*)\] = \{(.*?)\};', re.S)
@@ -86,15 +91,42 @@ def own_bad(lines, d):
 
 
 def sha_bad(lines, d):
-    out = []
-    for i, l in enumerate(lines):
-        m = re.match(r'#include "(fx_\w+)_data\.inc"', l)
+    """S115 SHADERSOUT: each `// fx_<effect> words sha256: H` line against the files embedded after it (up to the next effect's line). Returns the stale effects."""
+    out, blocks = [], []
+    for l in lines:
+        m = re.match(r'// (fx_\w+) words sha256: ([0-9a-f]{64})$', l)
         if m:
-            cur = open(os.path.join(d, m.group(1) + '_data.inc'), encoding='utf-8', errors='replace', newline='').read().replace('\r\n', '\n')
-            prev = re.match(r'// %s words sha256: ([0-9a-f]{64})$' % m.group(1), lines[i - 1]) if i else None
-            if not prev or prev.group(1) != hashlib.sha256(cur.encode()).hexdigest():
-                out.append(m.group(1))
+            blocks.append((m.group(1), m.group(2), []))
+            continue
+        e = EMBED.match(l)
+        if e:
+            if blocks and blocks[-1][0] == e.group(1):
+                blocks[-1][2].append(e.group(2))
+            else:
+                out.append(e.group(1) + ' (an embed outside its sha block)')
+    for effect, claimed, syms in blocks:
+        h = hashlib.sha256()
+        for s in syms:
+            try:
+                h.update(s.encode() + b'\0' + open(os.path.join(d, effect, s + '.spv'), 'rb').read())
+            except OSError:
+                h.update(b'<missing>')
+        if not syms or h.hexdigest() != claimed:
+            out.append(effect)
     return out
+
+
+def embeds(lines):
+    """{symbol: [count of each alias line]} and {symbol: number of #embed lines} of the data unit."""
+    alias, emb = {}, {}
+    for l in lines:
+        m = ALIAS.match(l)
+        if m:
+            alias.setdefault(m.group(1), []).append(int(m.group(2)))
+        e = EMBED.match(l)
+        if e:
+            emb[e.group(2)] = emb.get(e.group(2), 0) + 1
+    return alias, emb
 
 
 def main():
@@ -105,7 +137,7 @@ def main():
     a = ap.parse_args()
     d = os.path.join(a.root, *REL.strip('/').split('/'))
     headers = sorted(glob.glob(os.path.join(d, 'fx_*.h')))
-    incs = sorted(glob.glob(os.path.join(d, 'fx_*_data.inc')))
+    spvs = sorted(glob.glob(os.path.join(d, 'fx_*', '*.spv')))   # S115 SHADERSOUT: the words, one binary file per array
     fat = [os.path.basename(p) for p in headers if '= {' in open(p, encoding='utf-8', errors='replace').read() and not p.endswith('fx_registry.h')]
     reg = open(os.path.join(d, 'fx_registry.h'), encoding='utf-8', errors='replace').read()
     fat += ['fx_registry.h'] if 'uint32_t kFx_' in reg else []
@@ -115,29 +147,30 @@ def main():
         for m in DECL.finditer(open(p, encoding='utf-8', errors='replace').read()):
             declared[m.group(1)] = int(m.group(2))
     now = {}
-    for p in incs:
-        for k, (n, w) in parse(open(p, encoding='utf-8', errors='replace').read()).items():
-            defined[k] = defined.get(k, 0) + 1
-            now[k] = (n, w)
-    bad = [k for k in declared if defined.get(k) != 1 or int(now[k][0] or -1) != declared[k] or len(now[k][1]) != declared[k]]
-    bad += [k for k in defined if k not in declared]
-    say(declared and not bad, '%d arrays declared, each defined once in a data .inc with its size (bad: %s)' % (len(declared), bad[:3] or 'none'))
+    for p in spvs:
+        k = os.path.basename(p)[:-4]
+        defined[k] = defined.get(k, 0) + 1
+        now[k] = (str(os.path.getsize(p) // 4), spv_files.words_of_bytes(open(p, 'rb').read()) if a.base else ())
     unit = open(os.path.join(d, 'fx_spv_data.cpp'), encoding='utf-8', errors='replace').read()
+    alias, emb = embeds(unit.replace('\r\n', '\n').split('\n'))
+    bad = [k for k in declared if defined.get(k) != 1 or int(now[k][0]) != declared[k] or emb.get(k) != 1 or alias.get(k) != [declared[k]]]
+    bad += [k for k in defined if k not in declared]
+    say(declared and not bad, '%d arrays declared, each one .spv of its size, embedded once by fx_spv_data.cpp under its count (bad: %s)' % (len(declared), bad[:3] or 'none'))
     own_unit = open(os.path.join(d, 'fx_own_shaders.cpp'), encoding='utf-8', errors='replace').read()   # S111 TOOLLINK-D: the kOwnShaders table's own unit
     own_lines = own_unit.replace('\r\n', '\n').split('\n')
-    effects = re.findall(r'#include "(fx_\w+\.h)"', reg)   # the effects the registry knows (a stale fx_BumpMap.h with no array is not one)
+    effects = re.findall(r'#include "(fx_\w+\.h)"', reg)   # the effects the registry knows (a stale fx_<name>.h with no array, as the six S115 removed, is not one)
 
     def missing_of(text):
-        return [n for n in effects + [e.replace('.h', '_data.inc') for e in effects] if '"%s"' % n not in text]
+        return [n for n in effects if '"%s"' % n not in text] + [e[:-2] + '/' for e in effects if '#embed "%s/' % e[:-2] not in text]
     missing = missing_of(unit)
     say(bool(effects) and not missing, 'fx_spv_data.cpp includes every effect header and data file (missing %s)' % (missing[:3] or 'none'))
     stray = []
     for root, _, fs in os.walk(os.path.join(a.root, 'src')):
         for f in fs:
-            if f.endswith(('.cpp', '.h', '.inc')) and f != 'fx_spv_data.cpp' and not re.fullmatch(r'(scene|post)_spirv_data(_\d+)?\.cpp', f):   # the S110 SPIRVDATA data units (tools\shaders\spv_data_identity.py checks each .inc is in exactly one)
-                if re.search(r'#\s*include\s+"[^"]*fx_\w+_data\.inc"', open(os.path.join(root, f), encoding='utf-8', errors='replace').read()):
+            if f.endswith(('.cpp', '.h', '.inc')) and f != 'fx_spv_data.cpp':
+                if re.search(r'#\s*include\s+"[^"]*fx_\w+_data\.inc"|#\s*embed\s+"[^"]*fx_\w+/\w+\.spv"', open(os.path.join(root, f), encoding='utf-8', errors='replace').read()):
                     stray.append(f)
-    say(not stray, 'only fx_spv_data.cpp includes a data .inc (strays: %s)' % (stray[:3] or 'none'))
+    say(not stray, 'only fx_spv_data.cpp includes a data .inc or embeds an effect .spv (strays: %s)' % (stray[:3] or 'none'))
     unit_lines = unit.replace('\r\n', '\n').split('\n')
     sb = sha_bad(unit_lines, d)
     say(not sb, 'fx_spv_data.cpp: one current sha line per effect, %d effects (stale or missing: %s)' % (len(effects), sb[:3] or 'none'))
@@ -172,15 +205,10 @@ def main():
         stale_own = [l[:-1] + ('0' if l[-1] != '0' else '1') if l == own_sha else l for l in own_lines]
         say(own_sha is not None and own_bad(stale_own, d) == [re.match(r'// (rdr_\w+) ', own_sha).group(1)], 'planted twin (one stale own sha line) is caught')
     if a.base:
-        base = {}
-        for p in headers + incs:
-            g = subprocess.run(['git', '-C', a.root, 'show', '%s:%s%s' % (a.base, REL, os.path.basename(p))], capture_output=True, text=True, encoding='utf-8', errors='replace')
-            if g.returncode == 0:
-                for k, (n, w) in parse(g.stdout).items():
-                    base[k] = w
+        base = {k: w for k, w in spv_files.arrays(a.root, REL.strip('/'), a.base).items() if k.startswith('kFx_')}   # S115 SHADERSOUT: the base's .inc text or .spv files alike
 
         def compare(cur):
-            return [k for k, w in base.items() if k not in cur or cur[k][1] != w]
+            return [k for k, w in base.items() if k not in cur or tuple(cur[k][1]) != tuple(w)]
         diff = compare(now)
         say(bool(base) and not diff, 'byte-identical to %s: %d arrays compared, changed or missing: %s' % (a.base, len(base), diff[:3] or 'none'))
         if a.plant and base:

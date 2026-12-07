@@ -113,6 +113,10 @@ class Sdl3Vk : public Backend {
     r_->FreeUiImage(it->second);
     own_.erase(it);
   }
+  bool UpdateTexture(ImTextureID id, const uint8_t* rgba, int w, int h) override {  // S115 TEFIX (ui_backend.h): no vkDeviceWaitIdle
+    auto it = own_.find(id);
+    return it != own_.end() && r_->UpdateUiImage(it->second, rgba, w, h);
+  }
   void ListModels(std::vector<ModelMeta>& out) override { ListRendererModels(*r_, out); }
   bool LookLit() override { return r_->LookLit(); }
   bool GrabBackBuffer(std::vector<uint8_t>& bgra, int& w, int& h, std::string& err) override { return r_->GrabBackBuffer(bgra, w, h, err); }

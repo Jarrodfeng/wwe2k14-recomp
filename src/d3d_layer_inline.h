@@ -49,7 +49,8 @@
 
 #include "d3d_layer.h"       // F1: Ld32 / WriteRing (the record is written through its ring reservation)
 #include "d3d_shader_bind.h"  // Plan / Commit: the shader bind read from the device (shared with F1)
-#include "frame_stats.h"    // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 
 REXCVAR_DECLARE(bool, wwe2k14_d3d_inline);
 
@@ -60,7 +61,7 @@ namespace wwe2k14::d3d_tex {
 inline void OnDraw(uint8_t* base, uint32_t dev, uint64_t m_fetch);
 }
 
-// (wwe2k14::half2::Cp(), the command processor lookup, is defined by half2_hooks.h, which includes this file after it.)
+// (wwe2k14::half2::Cp(), the command processor lookup, is defined by half2_cp.h; S115 SPLIT-3 moved it there from half2_hooks.h.)
 
 namespace wwe2k14::d3d_inline {
 

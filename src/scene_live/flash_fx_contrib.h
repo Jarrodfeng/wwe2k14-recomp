@@ -34,7 +34,7 @@ class FlashFxContributor final : public Contributor {
   bool Latch(const FrameInfo& fi) override {
     if (!read_) return false;
     latched_.clear();
-    if (scene_frame::CurrentMode() != scene_frame::Mode::Off) Take(fi.guest_frame, latched_);
+    Take(fi.guest_frame, latched_);
     mark_.Set(fi.guest_frame);
     return true;
   }
@@ -42,7 +42,6 @@ class FlashFxContributor final : public Contributor {
     std::vector<StageFxRow> scratch;
     const std::vector<StageFxRow>* rows = &latched_;
     if (!mark_.Use(fi.guest_frame, Name())) {   // not latched for this frame
-      if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
       if (InDeferredEmit() || !read_) { ++c.stale; return; }   // a deferred emit must not read guest memory
       Take(fi.guest_frame, scratch);
       rows = &scratch;

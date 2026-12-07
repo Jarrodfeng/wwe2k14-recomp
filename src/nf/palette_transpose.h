@@ -118,4 +118,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_palette_transpose
 
-WWE2K14_NATIVE_FN(sub_82BD7630, wwe2k14::nf_palette_transpose::Spec)
+// hooks: palette_transpose.hooks.cpp

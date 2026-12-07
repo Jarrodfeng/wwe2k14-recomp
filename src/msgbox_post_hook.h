@@ -30,6 +30,4 @@ inline void OnPost(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::msgbox_post
 
-// THE reader of a message box's identity for the bus's `msgbox` line (the post's event and caller); the original runs after the note.
-// ORIGINAL-IN: OnPost
-REX_HOOK_RAW(sub_8291FCA0) { wwe2k14::msgbox_post::OnPost(ctx, base); }
+// hooks: msgbox_post_hook.hooks.cpp

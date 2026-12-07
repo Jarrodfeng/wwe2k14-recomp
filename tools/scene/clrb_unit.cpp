@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   for (int i = 1; i < argc; ++i)
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
-  scene_frame::g_mode_cvar.store(&g_mode);
+  (void)g_mode;   // S115 STREAMDEL: the mode is the constant Ours (scene_frame::CurrentMode), no cvar to point at
   scene_frame::SetReady(true);
   float c[4];
   bool fed = false;

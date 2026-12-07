@@ -146,6 +146,12 @@ TWIN_PROC = ("import subprocess\nimport help_data as H\ndef ok(c, w): pass\ndef 
              "    ok(rc == 1, 'plant: exit 1')\n")
 TWIN_IF = ("import help_data as H\ndef ok(c, w): pass\ndef t(x):\n    if H.accepts(x):\n        ok(False, 'planted twin was accepted')\n    else:\n"
            "        ok(True, 'planted twin refused')\n")
+# S115 LINTBLIND: a method call whose receiver is a comprehension (no root name): qincl_selftest.py twin 1 before TIPGREEN115 (14f443915) reworded it
+TWIN_COMP = ("import qincl\ndef check(c, w, *a): pass\ndef t(gr):\n    used = qincl.whatif(gr, [])\n"
+             "    row = {r['header']: r for r in used['headers']}.get('src/used.h')\n"
+             "    check(row is not None and row['before'] == 2, 'twin 1: used.h reach 2 -> 0', row)\n")
+TWIN_COMP_SELF = ("import help_data as H\ndef ok(c, w): pass\ndef t():\n    H.run()\n    rows = [{'header': 'a', 'n': 2}]\n"
+                  "    row = {r['header']: r for r in rows}.get('a')\n    ok(row['n'] == 2, 'planted twin: the row')\n")
 
 
 def judge(src, allow=(), added=None):
@@ -170,6 +176,8 @@ def part2():
     ok(not judge(TWIN_RUNNER)[0], 'a local chk that runs the tool is a runner, not an assertion')
     ok(not judge(TWIN_PROC)[0], 'a twin on the exit code of the tool run as a process passes')
     ok(not judge(TWIN_IF)[0], 'a twin in a branch the module chose passes')
+    ok(not judge(TWIN_COMP)[0], 'a method of a comprehension over the module\'s answer ({..}.get) reaches the module: passes')
+    ok(len(judge(TWIN_COMP_SELF)[0]) == 1, 'the same comprehension over the test\'s own rows is flagged')
     ok(not judge(TWIN_OLD, added={1, 2})[0], 'a flagged twin on lines the change did not add is not reported')
     ok(len(judge(TWIN_OLD, added={13})[0]) == 1, 'and is reported when the change adds its line')
     ok(not judge(TWIN_OLD, allow=[('tools/x/*', 'twin: reading', 'planted allow row')])[0], 'an allow row (path + text of the message) lets it through')

@@ -6,8 +6,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / 'out' / 'tools' / 'crowd_skip_test.exe'
-PLANTS = ['ignore_kept', 'ignore_stale', 'drop_trigger', 'ignore_reads', 'card_without_ours', 'no_clean_wait', 'wrong_ring', 'unknown_group_skips',
-          'scene_crowd_open', 'stale_map', 'ignore_census', 'stream_free_waits']
+# S115 STREAMDEL: scene_crowd_open, ignore_reads and stream_free_waits planted faults in the stream build's decisions only (crowd_skip_test.cpp's header): gone with it
+PLANTS = ['ignore_kept', 'ignore_stale', 'drop_trigger', 'card_without_ours', 'no_clean_wait', 'wrong_ring', 'unknown_group_skips',
+          'stale_map', 'ignore_census']
 
 if not EXE.exists():
     print(f'FAIL: {EXE} does not exist (build it: tools/crowd/build_crowd_skip_test.ps1)')

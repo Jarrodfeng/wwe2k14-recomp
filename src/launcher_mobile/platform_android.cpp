@@ -185,8 +185,8 @@ void Share(const std::vector<fs::path>& files) {
   }
 }
 
-void ExportSaves(const fs::path& save_dir) { Java().CallStr("jExportSaves", U8(save_dir)); }
-void ImportSaves(const fs::path& save_dir) { Java().CallStr("jImportSaves", U8(save_dir)); }
+void ExportSaves(const fs::path& zip) { Java().CallStr("jExportSaves", U8(zip)); }    // S115 SLOTPHONE: one zip to "save as"
+void ImportSaves(const fs::path& dest) { Java().CallStr("jImportSaves", U8(dest)); }  // S115 SLOTPHONE: the picked zip copied to dest
 
 // Session 98 (IMPORT TRON PREVIEWS): the picked zip, read in place through its descriptor (jOpenFd: -2 = cannot seek).
 namespace {

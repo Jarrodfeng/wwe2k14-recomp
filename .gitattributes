@@ -11,3 +11,5 @@ tools/xdet/refs/*.csv text eol=lf
 # route would wait for 'M3.PAC\r' forever), so LF on every checkout.
 tools/xdet/*.txt text eol=lf
 tools/input_scripts/android/*.txt text eol=lf
+# S115 SHADERSOUT: our shaders' SPIR-V words (src\renderer\shaders\spv\fx_*\*.spv, src\scene\spirv, src\post\spirv): binary, embedded by the data units with #embed.
+*.spv binary

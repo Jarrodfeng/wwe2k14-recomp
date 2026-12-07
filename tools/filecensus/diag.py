@@ -30,7 +30,7 @@ def tile_mean_dist(a, b):
 
 def shoot(exe, game, backend, arena, angle, env, name, out):
     err = os.path.join(out, '%s.err.txt' % name)
-    link = census.Link(exe, backend, game, 'diag_%d_%s' % (os.getpid(), name), err, dict(os.environ, WWE_RDR_VALIDATION='1', **env))
+    link = census.Link(exe, backend, game, 'diag_%d_%s' % (os.getpid(), name), err, dict(os.environ, **env), ['--rdr-validation', '1'])
     shot = os.path.join(out, '%s.png' % name).replace(os.sep, '/')
     if os.path.exists(shot):
         os.remove(shot)

@@ -136,10 +136,20 @@ def hook_text(text, fn):
     return (body[:call.start()], True) if call else (body, False)
 
 
+def module_text(texts, f):
+    """The text of a module: its header and, when it has one, the header's hooks part <stem>.hooks.cpp (S115 SPLIT: tools\\compile\\hook_units.py
+    moves a header's hooks there; the header keeps its helpers and specs). None when the header is not in the scanned source."""
+    text = texts.get(f)
+    if text is None or not f.endswith('.h'):
+        return text
+    part = texts.get(f[:-2] + '.hooks.cpp')
+    return text if part is None else text + '\n' + part
+
+
 def check_native(fn, entry, texts):
     """[] when a native function's entry holds: the file hooks fn with WWE2K14_NATIVE_FN, its spec's mode comes from ModeFromCvar and its
     dispatch is never skipped whole (kSkinSkippable), native_fn.h still holds NATIVE_RULES, and the flags are NATIVE_FLAGS."""
-    text, core = texts.get(entry['file']), texts.get(NATIVE_CORE)
+    text, core = module_text(texts, entry['file']), texts.get(NATIVE_CORE)
     if text is None or core is None:
         return [f'{fn}: {entry["file"] if text is None else NATIVE_CORE} is not in the scanned source']
     flat, why = _blank_literals(text), []
@@ -160,7 +170,7 @@ def check_entry(fn, entry, texts):
     """[] when the entry holds against the live hook text, else the reasons it does not."""
     if entry.get('native'):
         return check_native(fn, entry, texts)
-    text = texts.get(entry['file'])
+    text = module_text(texts, entry['file'])
     if text is None:
         return [f'{fn}: {entry["file"]} is not in the scanned source']
     got = hook_text(text, fn)

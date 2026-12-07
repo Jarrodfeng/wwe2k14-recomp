@@ -79,8 +79,4 @@ inline const bool g_log_set = (rdr_scene::live::model_file_note::SetLog(&LogLine
 
 }  // namespace wwe2k14::pac_answer_hook
 
-REX_HOOK_RAW(sub_82C51D20) {
-  const uint32_t path = ctx.r4.u32, out = ctx.r5.u32;
-  __imp__sub_82C51D20(ctx, base);
-  if (ctx.r3.u32 == 1) wwe2k14::pac_answer_hook::OnLookup(base, path, out);
-}
+// hooks: pac_answer_hook.hooks.cpp

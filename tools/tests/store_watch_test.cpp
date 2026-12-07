@@ -207,6 +207,11 @@ int main() {
 #define WWE2K14_FEEDSEEN_TEST 1
 #include "store_watch.h"
 #include "feed_seen.h"
+// S115 SPLIT-3: Add, the slow path wwe2k14_stw_hit and wwe2k14_frc_register are in store_watch.hooks.cpp (tools\compile\hook_units.py),
+// whose #if is the game's route to them (the coverage build): the unit compiles the same text on that route.
+#define WWE2K14_COVERAGE 1
+#include "store_watch.hooks.cpp"
+#undef WWE2K14_COVERAGE
 #include <thread>
 
 static int bad = 0;

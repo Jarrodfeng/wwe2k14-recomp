@@ -17,25 +17,10 @@ STREAM = 'FAIL lite stream == full stream'
 PLANTS = [(1, 'state', STREAM), (2, 'shader', STREAM), (3, 'gap', STREAM), (4, None, STREAM), (5, 'tex', STREAM), (6, 'tex_unmarked', STREAM), (7, None, 'FAIL thin query count'),
           (8, 'z', STREAM), (9, 'header', STREAM), (10, None, 'FAIL C7 hole'), (11, None, STREAM), (12, None, STREAM, 'bryan'), (13, 'cpu_write', 'FAIL EnsureContent calls')]
 MUTATIONS = ('tex', 'shader', 'gap', 'state', 'tex_unmarked', 'header', 'z', 'cpu_write')
-READER = os.path.join('src', 'renderer_adapter', 'reader.h')
 LITE = os.path.join('src', 'renderer_adapter', 'particle_lite.h')
 SW = os.path.join('src', 'renderer_adapter', 'rdr_switches.h')
 REQ = [
-    ('general candidate: every draw when the switch bit is on', READER, r'const bool pl_general = !pl_particle_try && pl::g_on_gen\.load'),
-    ('general gate is its own Gate', READER, r'pl::Gate\* pl_gate = pl_general \? &pl::g_gate_gen : &pl::g_gate;'),
-    ('general key leaves the origin out; an unresolved origin is flagged', READER, r'else pl_key\.origin_ok = false;'),
-    ('origin copy only when origin_same', READER, r'pl_origin_copy = pl_taken && \(!pl_general \|\| \(pl_gate->origin_same && '),
-    ('origin record copied only under pl_origin_copy', READER, r'if \(pl_lite && pl_origin_copy\) \{'),
-    ('thin skip only under pl_origin_copy', READER, r'pl_lite && pl_origin_copy && pl_gate->SkipThin\(\)'),
-    ('F2: a taken general draw calls EnsureContent for its copied slots', READER, r'EnsureContentChecked\(pl_gate->snap\.s\[k\]\.image, pl_gate->snap\.s\[k\]\.w\)'),
-    ('F1: no origin copy for a glyph / widget / run draw', READER, r'pl_key\.run == 0 && pl_key\.widget == 0 && pl_key\.text == 0'),
-    ('F1: the live verify compares the TextRun count', READER, r't\.text_runs\.size\(\) == pl_runs_before'),
-    ('F3: op in the key', READER, r'pl_key\.op = pk\.op'),
     ('F3: op in OriginEqual', LITE, r'a\.op == b\.op && a\.site == b\.site'),
-    ('state gather handed to the full path', READER, r'StateWords& words = pl_have_words \? pl_words : words_local;'),
-    ('taken draw keeps the snapshot', READER, r'pl_gate->RememberTaken\('),
-    ('switch read every frame at the present', READER, r'rdr_sw::IntSeen\(rdr_sw::kDrawLite, 0, guest_frame\)'),
-    ('cvar defined', READER, r'REXCVAR_DEFINE_INT32\(wwe2k14_rdr_draw_lite, 0,'),
     ('switch PerFrame default 0', SW, r'X\(DrawLite, "wwe2k14_rdr_draw_lite", PerFrame, 0\)'),
     ('gate: state key compares shaders, decl, prim, strides', LITE, r'a\.vs_object == b\.vs_object && a\.ps_object == b\.ps_object && a\.decl == b\.decl && a\.prim == b\.prim && a\.vs == b\.vs && a\.ps == b\.ps'),
     ('gate: origin equality needs both resolved', LITE, r'a\.origin_ok && b\.origin_ok'),

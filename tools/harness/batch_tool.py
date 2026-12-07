@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 r"""S111 BATCHTOOL (docs\research\s111\MAINSLOW.md fix 4): a batch of agent work is made by a tool, never by a hand-written brief.
 
-  py -I tools\harness\batch_tool.py plan KIND --sheets DIR [--agent sheet-labeller]
+  py -I tools\harness\batch_tool.py plan KIND --sheets DIR --expect N [--accept "WHO; WHEN; COST"] [--agent sheet-labeller] [--no-triage "WHY"]
+  py -I tools\harness\batch_tool.py triage run|heads|import|apply|store|status KIND --sheets DIR ...   (S115 TRIAGE, tools\q\qtriage.py)
   py -I tools\harness\batch_tool.py measure KIND_NN [--min PCT=30] [--db read.s2.db] [--no-agent]
   py -I tools\harness\batch_tool.py --selftest
 
@@ -14,12 +15,28 @@ plan: DIR holds the lists `batch_list_NN` (one sheet per line, first tab column 
   (.claude\agents\NAME.md) holds the instructions:    label batch_list_NN in DIR as batch KIND_NN
   The agent stores its answers under the batch name KIND_NN (`q read store ... --batch KIND_NN`). With more than one batch, ONLY the first line is printed until
   `measure` has printed GO for the first batch (the verdict is kept in out\harness\batch\KIND_NN.verdict of the main checkout); then every line is printed.
+  S115 PILOTPLAN: plan is also the pilot gate of its folder (tools\harness\pilot_gate.py pilot_step, the code path `next` uses): with more than one batch it writes
+  KIND.pilot_blind.json (the blind sample of the pilot batches, drawn as `next` draws it), KIND.gate.json (so `q read store --deep / --role` refuses KIND_02+) and, once the
+  pilot batches are stored and measure printed GO, the audit prompt with KIND.pilot_labels.json (each sampled unit's best reading, qreadbest); the lines past the pilot are printed only when measure printed GO AND
+  `batch_tool pilot-verdict KIND --grades PATH` passed (RIGHT >= 85 %, WRONG <= 1). A top-up folder (named tuNN, or whose sheets carry the TOP-UP head of
+  tools\q\qreadtopup.py HEAD, whatever `q topup --out DIR` named it) is never a pilot; a folder named as KIND that is cfNN / rlNN
+  is gated as `next` gates it (a kind that passed under the same sheet-tool stamp is open); any other gather is kind `plan` and gated on its own verdict only.
+  S115 REACHGUARD (tools\harness\reach_guard.py): a multi-batch gather's plan states its expected unit count, `--expect N`, on its first plan (set once, kept in
+  KIND.reach.json beside the verdicts). When the real reach (the units of the lists) is 2x the estimate or more, the batches past the pilot stay held until the plan
+  carries `--accept "WHO; WHEN; COST"`; it prints the reach by family, the share inside the entries' own system against what shared dispatchers pulled in, and the
+  projected cost (the pilot reader's tokens a unit x the units), and once GO and the pilot verdict would release the rest plan REFUSES (exit 3).
+  S115 TRIAGE (tools\q\qtriage.py): a gather folder of code-first sheets (DIR\batch.txt present, more than one batch, not a top-up) is planned only
+  once it is triaged: `batch_tool triage run` labels every unit core / touches / unrelated (library blocks and the entry functions' own walk by
+  tool, the rest by the triage-labeller from the sheets' header lines), `triage apply` keeps core + touches in the lists. The hand-off refuses (plan
+  exit 2) a gather with no triage.tsv, with pending units, or whose lists still hold an unrelated unit; `--no-triage "WHY"` passes it on purpose.
+  S115 TRIAGEGATE: that check is tools\harness\triage_gate.py refusal, called by pilot_gate.pilot_step, the one hand-off of plan AND `next`.
 measure: reads what the stored batch KIND_NN (unit_read.batch) did to the readings in read.s2.db: for each unit of the batch, the best reading BEFORE the batch's rows
   (tools\q\qreadbest.py's rule) against the best reading up to the batch's last row. Counted: units that were unknown / low (or unread) and are now medium / high with a
   stated purpose; units that had no page (`system`) and now have one. GO when the share of units improved by either is at least PCT (default 30), else STOP, with the numbers.
   It then prints what the batch's agent spent its calls on (tools\harness\tool_calls.py: the call kinds of the subagent whose prompt names `batch KIND_NN`), so the tool
   question is asked: a column of `q` calls a tool could have made is a tool to write before the next batch.
-Exit: plan 0 / 2 (a list missing or empty, a sheet missing); measure 0 GO / 1 STOP / 2 nothing stored. Stdlib only; 0 game runs."""
+Exit: plan 0 / 2 (a list missing or empty, a sheet missing, no estimate, a bad --accept) / 3 (the reach holds the batches past the pilot); measure 0 GO / 1 STOP /
+2 nothing stored. Stdlib only; 0 game runs."""
 import argparse
 import glob
 import json
@@ -107,7 +124,34 @@ def is_screen_input(folder, batches):
     return False
 
 
-def plan(kind, folder, agent=None, gate_dir=None, out=print):
+def is_topup(folder, batches):
+    """S115 PILOTPLAN review: a folder of top-up sheets (`q topup --out DIR`, any DIR name): the first line of its sheets is tools\\q\\qreadtopup.py HEAD
+    (`code-first sheet (unit N) TOP-UP:`)"""
+    import qreadtopup
+    pre, post = qreadtopup.HEAD.split('%d', 1)
+    rx = re.compile(re.escape(pre) + r'\d+' + re.escape(post.split(':', 1)[0] + ':'))
+    for _nn, _p, sheets in batches[:1]:
+        for s in sheets[:3]:
+            try:
+                with open(os.path.join(folder, s), encoding='utf-8', errors='replace') as fh:
+                    if rx.match(fh.readline()):
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def pilot_record(kind, folder, batches):
+    """S115 PILOTPLAN: the folder record pilot_gate takes (as batch_next.scan makes it) for `plan KIND --sheets DIR`: name KIND, batches KIND_NN. Kind: tu for a top-up
+    folder (tuNN, or TOP-UP sheets under any name: is_topup; never a pilot), cf / rl when the folder is cfNN / rlNN named as KIND (as `next` plans it), else `plan` (no other
+    folder's verdict opens it)"""
+    base = os.path.basename(os.path.normpath(folder))
+    m = re.match(r'^(cf|rl|tu)\d+$', base)
+    fk = 'tu' if (m and m.group(1) == 'tu') or is_topup(folder, batches) else m.group(1) if m and base == kind else 'plan'
+    return {'name': kind, 'kind': fk, 'path': folder, 'batches': [('%s_%s' % (kind, nn), p, sheets) for nn, p, sheets in batches]}
+
+
+def plan(kind, folder, agent=None, gate_dir=None, out=print, pilot=True, db=None, pilot_dir=None, stp=None, expect=None, accept=None, no_triage=None):
     batches, problems = check_lists(folder)
     for p in problems:
         out('batch_tool: PROBLEM: ' + p)
@@ -124,6 +168,14 @@ def plan(kind, folder, agent=None, gate_dir=None, out=print):
     out('batch_tool: %d batches, %d units (agent type %s)' % (len(batches), n_units, agent))
     for nn, p, sheets in batches:                    # S112 BATCHSPLIT: the sizes, so the main session sees what each labeller will read (limits: tools\q\qbatches.py)
         out('batch_tool:   %s: %d sheets, %d B' % (os.path.basename(p), len(sheets), sum(sheet_bytes(folder, s) for s in sheets)))
+    rec = pilot_record(kind, folder, batches) if pilot and len(batches) > 1 else None
+    reach = 'ok'
+    if rec is not None and rec['kind'] != 'tu':     # S115 REACHGUARD: the estimate against the real reach (a top-up folder is no gather)
+        import reach_guard
+        reach = reach_guard.guard(kind, folder, batches, expect, accept, gate_dir or GATE_DIR, out)
+        if reach == 'refuse':
+            out('batch_tool: plan refused (no prompt printed)')
+            return 2
     first = '%s_%s' % (kind, batches[0][0])
     go = False
     try:
@@ -131,11 +183,29 @@ def plan(kind, folder, agent=None, gate_dir=None, out=print):
             go = f.readline().strip() == 'GO'
     except OSError:
         pass
-    shown = batches if (go or len(batches) == 1) else batches[:1]
+    head, released, gated = 1, go, False
+    if rec is not None:                              # S115 PILOTPLAN: the pilot files and the store gate, through the code path `next` uses
+        import batch_next
+        import pilot_gate
+        db = db or READ_DB
+        gs, npil = pilot_gate.pilot_step(rec, batch_next.stored_set(db), go, db, pilot_dir, stp, out, who='batch_tool', no_triage=no_triage)
+        if gs == 'triage':                           # S115 TRIAGEGATE: the hand-off's triage check refused the gather (tools\harness\triage_gate.py)
+            out('batch_tool: plan refused (no prompt printed)')
+            return 2
+        gated = gs != 'open'
+        head, released = npil, go and gs in ('open', 'pass')
+    held = released and reach == 'held'              # S115 REACHGUARD: GO and the pilot verdict would release the rest; the reach holds it
+    released = released and not held
+    shown = batches if (released or len(batches) == 1) else batches[:head]
     for nn, p, sheets in shown:
         out('%s: label %s in %s as batch %s_%s   (%d units)' % (agent, os.path.basename(p), folder, kind, nn, len(sheets)))
     if len(shown) < len(batches):
-        out('batch_tool: %d prompts withheld until `py -I tools\\harness\\batch_tool.py measure %s` prints GO for the first batch' % (len(batches) - len(shown), first))
+        out('batch_tool: %d prompts withheld until `py -I tools\\harness\\batch_tool.py measure %s` prints GO for the first batch%s' % (len(batches) - len(shown), first,
+            ' AND `py -I tools\\harness\\batch_tool.py pilot-verdict %s --grades PATH` passes (the blind audit of the pilot)' % kind if gated else '')
+            + (' AND the reach is accepted (`--accept`)' if reach == 'held' else ''))
+    if held:
+        out(reach_guard.refused(kind, folder))
+        return 3
     return 0
 
 
@@ -287,6 +357,9 @@ def selftest():
 
     with tempfile.TemporaryDirectory() as d:
         gate = os.path.join(d, 'gate')
+        import pilot_gate                          # S115 PILOTPLAN: plan writes pilot files: into the temp folder, never out\readaudit
+        pilot_gate.PILOT_DIR = os.path.join(d, 'pil')
+        globals()['READ_DB'] = os.path.join(d, 'none.db')
         # plan: a missing folder, no lists, an empty list, a missing sheet
         code, text = collect(plan, 'k', os.path.join(d, 'nope'), gate_dir=gate)
         expect('plan: a missing sheets folder is refused', code == 2 and 'does not exist' in text and 'as batch' not in text, text)
@@ -307,7 +380,7 @@ def selftest():
         expect('plan: a list naming a sheet that is absent is refused', code == 2 and 'missing from the folder (first: missing.txt)' in text, text)
         with open(os.path.join(d, 's', 'batch_list_02'), 'w') as f:
             f.write('020.txt\tu\t1 B\tweak\n021.txt\tu\t1 B\tweak\n')
-        code, text = collect(plan, 'k', os.path.join(d, 's'), gate_dir=gate)
+        code, text = collect(plan, 'k', os.path.join(d, 's'), gate_dir=gate, expect=5)
         expect('plan: counts the units and prints ONLY the first prompt before a GO', code == 0 and '2 batches, 5 units' in text and 'as batch k_01' in text and 'as batch k_02' not in text
                and '1 prompts withheld' in text, text)
         expect('plan: prints the sheets and bytes of every list (S112)', 'batch_list_01: 3 sheets, ' in text and 'batch_list_02: 2 sheets, ' in text, text)
@@ -354,7 +427,14 @@ def selftest():
         with open(verdict_path('k_01', gate), 'w') as f:
             f.write('GO\n')
         code, text = collect(plan, 'k', os.path.join(d, 's'), gate_dir=gate)
-        expect('plan: after a GO for the first batch every prompt is printed', code == 0 and 'as batch k_01' in text and 'as batch k_02' in text and 'withheld' not in text, text)
+        expect('plan: a GO alone does not release batch 02 (S115 PILOTPLAN: the pilot verdict is missing)', code == 0 and 'as batch k_02' not in text and 'pilot-verdict k' in text, text)
+        pilot_gate.write_verdict('k', 3, 0, 0, pilot_dir=pilot_gate.PILOT_DIR, out=lambda s: None)
+        code, text = collect(plan, 'k', os.path.join(d, 's'), gate_dir=gate)
+        expect('plan: after a GO and a passing pilot verdict every prompt is printed', code == 0 and 'as batch k_01' in text and 'as batch k_02' in text and 'withheld' not in text, text)
+        import plan_pilot_selftest                 # S115 PILOTPLAN: plan on a `q read pick --from` gather writes the pilot files and the store gate
+        plan_pilot_selftest.cases(expect, collect, d)
+        import reach_guard_selftest                # S115 REACHGUARD: the planted twin (estimate 400, reach 3955 refused; accepted or 600 passes)
+        reach_guard_selftest.cases(expect, collect, d)
     print('selftest ' + ('PASSED' if ok else 'FAILED'))
     return ok
 
@@ -370,6 +450,9 @@ def main(argv=None):
     p.add_argument('kind')
     p.add_argument('--sheets', required=True)
     p.add_argument('--agent', default=None, help='default: code-reader for code-first sheets, else sheet-labeller')
+    p.add_argument('--expect', type=int, default=None, help='S115 REACHGUARD: the plan\'s expected unit count (required on the first plan of a multi-batch gather; set once)')
+    p.add_argument('--accept', default=None, help='S115 REACHGUARD: "WHO; WHEN; COST": who accepted a reach of 2x the estimate or more, when, the projected cost')
+    p.add_argument('--no-triage', default=None, help='S115 TRIAGE: "WHY": plan a gather folder that was not triaged, on purpose')
     m = sub.add_parser('measure')
     m.add_argument('batch')
     m.add_argument('--min', type=float, default=30.0)
@@ -392,9 +475,13 @@ def main(argv=None):
     fa.add_argument('page')
     fa.add_argument('--n', type=int, default=20)
     sub.add_parser('topup', help='S112 LISTINGTOPUP: = `q topup ...` (tools\\q\\qreadtopup.py): the top-up sheets (full listing) of readings that say listing needed', add_help=False)
+    sub.add_parser('triage', help='S115 TRIAGE: run|heads|import|apply|store|status KIND --sheets DIR: the relevance triage of a gather (tools\\q\\qtriage.py)', add_help=False)
     if a and a[0] == 'topup':
         import qreadtopup
         return qreadtopup.main(a[1:])
+    if a and a[0] == 'triage':
+        import qtriage
+        return qtriage.main(a[1:])
     ns = ap.parse_args(a)
     if ns.cmd == 'final-audit':
         import pilot_gate
@@ -409,7 +496,7 @@ def main(argv=None):
         import batch_next
         return batch_next.next_run(ns.prefix, ns.dir, ns.per_reader, dry=ns.dry, with_agent=not ns.no_agent, changed=ns.changed)
     if ns.cmd == 'plan':
-        return plan(ns.kind, ns.sheets, ns.agent)
+        return plan(ns.kind, ns.sheets, ns.agent, expect=ns.expect, accept=ns.accept, no_triage=ns.no_triage)
     return measure(ns.batch, ns.min, ns.db, with_agent=not ns.no_agent)
 
 

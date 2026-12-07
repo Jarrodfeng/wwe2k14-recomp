@@ -27,7 +27,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include "frame_stats.h"  // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "input_script.h"  // g_mouse_user, g_input_script (Busy); it includes mouse_script_core.h (Scripted)
 #include "mouse_layout.h"
 #include "mouse_mixin_page_rules.h"

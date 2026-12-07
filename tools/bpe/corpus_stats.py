@@ -13,10 +13,13 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CALLS = REPO / "out" / "harness" / "bpe" / "calls"
+OUT_MEASUREMENTS = {"out/harness/bpe": "load"}   # tools\lint\out_reader_lint.py: a run's corpus, read in the session that made it
 
 
 def load(run):
     path = CALLS / f"calls_{int(run):03d}.csv"
+    if not path.is_file():
+        raise SystemExit("corpus_stats: run %s: no %s (a --wwe2k14_bpe_corpus=true run writes it; out\\ is cleared at session end)" % (run, path))
     with open(path, newline="") as f:
         return list(csv.DictReader(f))
 

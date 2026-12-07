@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""S103 lane ONF: builds (WWE2K14_KEEP_STREAM=0) and runs tools\\renderer\\onf_unit.cpp: the decision of a build with no command stream (missing required inputs are counted, never a Walk;
-READY is the only gate besides the planned hold), then its four planted twins (each must exit 1), then the lints: the OFF branch is guarded by #if !WWE2K14_STREAM() in scene_frame.h and
-scene_host.cpp, and the stream (ON) decision text still holds the InputsMissing rule.
+"""S103 lane ONF: builds and runs tools\\renderer\\onf_unit.cpp: the decision of the one game build (missing required inputs are counted, never a Walk; READY is the only gate besides
+the planned hold), then its four planted twins (each must exit 1), then the lints: scene_frame.h holds the count-only rule and scene_host.cpp the stale-input count-only branch
+(S115 STREAMRIGS: their #if !WWE2K14_STREAM() guards and the stream build's InputsMissing rule went with the stream).
   py -I tools\\renderer\\onf_unit.py [--root DIR]
 Exit 0 = pass, 1 = fail."""
 import argparse
@@ -20,7 +20,7 @@ def main():
     out = os.path.join(root, 'out', 's103', 'onf')
     os.makedirs(out, exist_ok=True)
     exe = os.path.join(out, 'onf_unit.exe')
-    b = subprocess.run([CLANG, '-std=c++20', '-Wall', '-Wextra', '-pthread', '-DWWE2K14_KEEP_STREAM=0', '-o', exe, os.path.join(root, 'tools', 'renderer', 'onf_unit.cpp')], capture_output=True, text=True)
+    b = subprocess.run([CLANG, '-std=c++20', '-Wall', '-Wextra', '-pthread', '-o', exe, os.path.join(root, 'tools', 'renderer', 'onf_unit.cpp')], capture_output=True, text=True)
     if b.returncode:
         print('FAIL: did not compile\n' + b.stdout + b.stderr)
         return 1
@@ -41,18 +41,12 @@ def main():
             return f.read()
     bad = 0
     sf = text('src/renderer_game/scene_frame.h')
-    i = sf.find('else if (true) why = WhyNot::None;')
-    j = sf.rfind('#if', 0, i)
-    ok = i > 0 and sf[j:j + 25].startswith('#if !WWE2K14_STREAM()')
-    print(('ok   ' if ok else 'FAIL ') + 'scene_frame.h: the count-only rule is inside #if !WWE2K14_STREAM()')
-    bad += 0 if ok else 1
-    ok = 'why = WhyNot::InputsMissing;' in sf
-    print(('ok   ' if ok else 'FAIL ') + 'scene_frame.h: the stream build keeps the InputsMissing rule')
+    ok = sf.find('else if (true) why = WhyNot::None;') > 0
+    print(('ok   ' if ok else 'FAIL ') + 'scene_frame.h: DecideNow holds the count-only rule')
     bad += 0 if ok else 1
     sh = text('src/renderer_host/scene_host.cpp')
-    k = sh.find('NoteOursStale(scene_frame::CensusMissing(stale,')
-    ok = k > 0 and sh.rfind('#if !WWE2K14_STREAM()', 0, k) > sh.rfind('#endif', 0, k)
-    print(('ok   ' if ok else 'FAIL ') + 'scene_host.cpp: the stale-input count-only branch is inside #if !WWE2K14_STREAM()')
+    ok = sh.find('NoteOursStale(scene_frame::CensusMissing(stale,') > 0
+    print(('ok   ' if ok else 'FAIL ') + 'scene_host.cpp: the stale-input count-only branch')
     bad += 0 if ok else 1
     print('lints: %d failed' % bad)
     return 1 if bad else 0

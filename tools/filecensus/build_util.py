@@ -2,14 +2,15 @@
 
   ensure_census_exe(root, main) -> path of root\\out\\tools\\wwe2k14_assets_rdr_census.exe, after make_census_build.py + build_viewer.ps1 -Backend rdr when the
   exe is missing or older than the newest file under src\\renderer, src\\renderer_scene, src\\assets (the viewer, its loaders, the fx headers),
-  tools\\assets\\build_viewer.ps1, tools\\filecensus\\make_census_build.py.   stale_reason(root) says why a rebuild is due (None = current)."""
+  tools\\assets\\build_viewer.ps1, tools\\assets\\viewer_ninja.ps1 (S115 VIEWERINC: the ninja writer build_viewer.ps1 dot-sources),
+  tools\\filecensus\\make_census_build.py.   stale_reason(root) says why a rebuild is due (None = current)."""
 import os
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE_DIRS = [('src', 'renderer'), ('src', 'renderer_scene'), ('src', 'assets'), ('src', 'launcher')]
-SOURCE_FILES = [('tools', 'assets', 'build_viewer.ps1'), ('tools', 'filecensus', 'make_census_build.py')]
+SOURCE_FILES = [('tools', 'assets', 'build_viewer.ps1'), ('tools', 'assets', 'viewer_ninja.ps1'), ('tools', 'filecensus', 'make_census_build.py')]
 
 
 def exe_path(root):

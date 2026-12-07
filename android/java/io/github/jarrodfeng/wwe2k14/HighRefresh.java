@@ -26,6 +26,23 @@ final class HighRefresh {
         return best;
     }
 
+    /**
+     * S115 DISPMODE (src/android_frame_rate.h): the slowest mode at the screen's current size whose refresh is a whole multiple of hz
+     * (1 % slack: 59.94 counts as 60), or null when the screen has none.
+     */
+    static Display.Mode multipleOf(Activity activity, float hz) {
+        Display display = activity.getWindowManager().getDefaultDisplay();
+        Display.Mode now = display.getMode(), best = null;
+        if (hz <= 0f) return null;
+        for (Display.Mode m : display.getSupportedModes()) {
+            if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight()) continue;
+            float r = m.getRefreshRate() / hz;
+            if (r < 0.99f || Math.abs(r - Math.round(r)) > 0.02f) continue;
+            if (best == null || m.getRefreshRate() < best.getRefreshRate()) best = m;
+        }
+        return best;
+    }
+
     /** Asks for the fastest mode on the activity's window; returns its refresh rate, 0 when the request failed. */
     static float ask(Activity activity, String who) {
         try {

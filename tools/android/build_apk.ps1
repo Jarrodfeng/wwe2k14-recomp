@@ -17,12 +17,8 @@
 # The finished APK goes through tools\android\check_apk.py.
 #   -Release (lane 280): a release APK. Implies -NoDebuggable and refuses (exit 2) unless the Android SDK install (out\android\sdk-install-arm64\sdk_commit.txt,
 #   stamped by build_sdk_android.ps1) was built from the SDK commit of the PC pin (tools\sdk_pins.json, last entry) with no tracked edits.
-param([switch]$Install, [switch]$NoDebuggable, [switch]$BundleDrivers, [switch]$Release, [switch]$StreamFree, [switch]$Stream)
-# 2026-11-18: the player build is stream-free: -Release implies -StreamFree unless an explicit -Stream (the stream build, for a comparison), as build_all.ps1 does.
-if ($Stream -and $StreamFree) { 'build_apk.ps1: -Stream and -StreamFree together'; exit 2 }
-if ($Release -and -not $Stream) { $StreamFree = [switch]$true }
-# S103 ANS: -StreamFree packs out\android\game-arm64-off (build_game_android.ps1 -StreamFree) into wwe2k14-android-dev-streamfree.apk,
-# versionName + '-streamfree' (dev only: with -Release the stream-free APK keeps the plain name and versionName) (same package and key: it installs over the stream APK and keeps the saves).
+param([switch]$Install, [switch]$NoDebuggable, [switch]$BundleDrivers, [switch]$Release)
+# S115 STREAMDEL: one game build (the stream-free one, out\android\game-arm64-off = $AndroidDirs.Game); -StreamFree / -Stream and the -streamfree dev name are gone.
 . "$PSScriptRoot\env.ps1"
 $ErrorActionPreference = 'Stop'
 # S110 BUILDLOCK (docs\research\s110\BUILDLOCK.md): no run-lock hold (no PC game run loads anything under out\android): folder locks + the compile queue, below.
@@ -40,10 +36,9 @@ $sdl = "$deps\thirdparty\rexglue-sdk-src\thirdparty\sdl3\android-project\app\src
 $ours = "$ProjectRoot\android\java"
 $manifest = "$ProjectRoot\android\AndroidManifest.xml"
 $obj = "$AndroidOut\apk-obj"
-$gameDir = if ($StreamFree) { "$($AndroidDirs.Game)-off" } else { $AndroidDirs.Game }
-$suffixed = $StreamFree -and -not $Release   # a -Release APK never carries the -streamfree marker (dev test APKs only)
+$gameDir = $AndroidDirs.Game
 $relVer = (Get-Content "$ProjectRoot\android\VERSION" -TotalCount 1).Trim()
-$apk = if ($Release) { "$($AndroidDirs.Apk)\wwe2k14-$relVer.apk" } elseif ($suffixed) { "$($AndroidDirs.Apk)\wwe2k14-android-dev-streamfree.apk" } else { "$($AndroidDirs.Apk)\wwe2k14-android-dev.apk" }
+$apk = if ($Release) { "$($AndroidDirs.Apk)\wwe2k14-$relVer.apk" } else { "$($AndroidDirs.Apk)\wwe2k14-android-dev.apk" }
 $keystore = "$env:USERPROFILE\.android\wwe2k14-debug.jks"
 $fingerprintFile = "$ProjectRoot\tools\android\signing_fingerprint.txt"
 # S112 HOTFIXVER: the code is check_apk.py's (one rule; it refuses a malformed version and a code not above the highest shipped one).
@@ -79,7 +74,7 @@ if ($Release) {
     $pinCommit = $pins[-1].sdk_commit
     $stampFile = "$($AndroidDirs.SdkInstall)\sdk_commit.txt"
     if (-not (Test-Path $stampFile)) {
-        "build_apk.ps1 -Release: no $stampFile (the Android SDK install predates the stamp). Rebuild: pwsh -File tools\android\build_sdk_android.ps1 -Run NAME [-AllowBranch wwe2k14-local]; the PC pin is $($pins[-1].id) = $pinCommit"; exit 2
+        "build_apk.ps1 -Release: no $stampFile (the Android SDK install predates the stamp). Rebuild: pwsh -File tools\android\build_sdk_android.ps1 -Run NAME; the PC pin is $($pins[-1].id) = $pinCommit"; exit 2
     }
     $stamp = @{}; Get-Content $stampFile | ForEach-Object { if ($_ -match '^(\w+)=(.*)$') { $stamp[$Matches[1]] = $Matches[2] } }
     if ($stamp['commit'] -ne $pinCommit) {
@@ -91,8 +86,6 @@ if ($Release) {
     "release pin check: Android SDK install = $pinCommit (pin $($pins[-1].id)), clean"
 }
 foreach ($k in $libs.Keys) { if (-not (Test-Path $libs[$k])) { "build_apk.ps1: missing $k ($($libs[$k]))"; exit 2 } }
-# S105 A1b: the launcher in this APK must be the one built for the same game library (src\stream_free_target.h): a stream-free game with a stream launcher
-# would still offer PREPARE SHADERS / DLSS, a stream game with a stream-free launcher would hide settings that work.
 $launcherCache = "$AndroidOut\launcher-arm64\CMakeCache.txt"
 # S105 ADEV: a release APK's game library must be configured with WWE2K14_RELEASE=ON (else the player's version line says "+dev" and the dev-only paths are on)
 if ($Release) {
@@ -104,20 +97,15 @@ if ($Release) {
     # R1 (review_ADEV): a test APK must not carry a release libmain.so (no "+dev", dev_flags.txt ignored)
     $gameCache = In "$gameDir\CMakeCache.txt"
     if ((Test-Path $gameCache) -and (Select-String -LiteralPath $gameCache -Pattern '^WWE2K14_RELEASE:BOOL=ON' -Quiet)) {
-        "build_apk.ps1: the game library in $gameDir is the RELEASE build (WWE2K14_RELEASE=ON), a test APK would ignore dev_flags.txt: run build_game_android.ps1$(if ($StreamFree) { ' -StreamFree' }) (dev) first, or pass -Release"; exit 2
+        "build_apk.ps1: the game library in $gameDir is the RELEASE build (WWE2K14_RELEASE=ON), a test APK would ignore dev_flags.txt: run build_game_android.ps1 (dev) first, or pass -Release"; exit 2
     }
 }
-if ($Release -and -not (Test-Path $launcherCache)) { "build_apk.ps1: -Release needs $launcherCache (run build_launcher.ps1 -Target android$(if ($StreamFree) { ' -StreamFree' }))"; exit 2 }
+if ($Release -and -not (Test-Path $launcherCache)) { "build_apk.ps1: -Release needs $launcherCache (run build_launcher.ps1 -Target android)"; exit 2 }
 # a failed launcher build after a reconfigure leaves the new cache with the old liblauncher.so: a release needs the library newer than the cache
 if ($Release -and (Test-Path $launcherCache) -and ((Get-Item $libs['liblauncher.so']).LastWriteTime -lt (Get-Item $launcherCache).LastWriteTime)) {
-    "build_apk.ps1: liblauncher.so is older than its CMakeCache.txt (a launcher build failed after a reconfigure?): run build_launcher.ps1 -Target android$(if ($StreamFree) { ' -StreamFree' }) again"; exit 2
+    "build_apk.ps1: liblauncher.so is older than its CMakeCache.txt (a launcher build failed after a reconfigure?): run build_launcher.ps1 -Target android again"; exit 2
 }
-if ((Test-Path $launcherCache) -and ($Release -or (Select-String -LiteralPath $launcherCache -Pattern '^WWE2K14_KEEP_STREAM:BOOL=' -Quiet))) {  # (a dev tree from before S105 has no entry: its next build_launcher run adds it; a release must have it)
-    $want = if ($StreamFree) { 'OFF' } else { 'ON' }
-    if (-not (Select-String -LiteralPath $launcherCache -Pattern "^WWE2K14_KEEP_STREAM:BOOL=$want" -Quiet)) {
-        "build_apk.ps1: liblauncher.so was built for the other game build (WWE2K14_KEEP_STREAM is not $want in $launcherCache): run build_launcher.ps1 -Target android$(if ($StreamFree) { ' -StreamFree' }) first (build_all.ps1 does)"; exit 2
-    }
-}
+# (S115 STREAMDEL: the launcher's WWE2K14_KEEP_STREAM cache check is gone with the option: one launcher for the one game build.)
 # Session 72: the custom Vulkan drivers built from source (tools\android\drivers\build_drivers.ps1); optional.
 # S101 (Jarrod, 2026-11-13: "packaging the drivers doesn't seem to fix things really"): NOT packaged unless -BundleDrivers.
 # The phone's own driver is the default; a player can still import their own (launcher, src\android_driver.h), and the
@@ -176,7 +164,7 @@ try {
 } finally { $icon.Dispose() }
 Run 'aapt2 compile' { & "$BuildTools\aapt2.exe" compile --dir "$obj\res" -o "$obj\res.zip" }
 $aaptArgs = @('link', '--manifest', $manifest, '-I', $AndroidJar, '--min-sdk-version', "$MinApi",
-              '--target-sdk-version', "$ApiLevel", '--version-code', "$versionCode", '--version-name', $(if ($suffixed) { "$versionName-streamfree" } else { $versionName }),
+              '--target-sdk-version', "$ApiLevel", '--version-code', "$versionCode", '--version-name', $versionName,
               '-A', "$obj\assets", '-R', "$obj\res.zip", '--auto-add-overlay',
               '-o', "$obj\base.apk")
 if (-not $NoDebuggable) { $aaptArgs += '--debug-mode' }
@@ -215,7 +203,7 @@ if (-not (Test-Path $keystore)) {
 Run 'apksigner' { & "$BuildTools\apksigner.bat" sign --ks $keystore --ks-pass pass:android --ks-key-alias wwe2k14-debug `
     --out $apk "$obj\aligned.apk" }
 # Session 95: the manifest's flags, the version and the key's fingerprint, read back from the APK (prints the SHA-256).
-& py "$ProjectRoot\tools\android\check_apk.py" $apk --build-tools $BuildTools $(if ($Release) { '--release' }) $(if ($Release -and -not $Stream) { '--stream-free' })
+& py "$ProjectRoot\tools\android\check_apk.py" $apk --build-tools $BuildTools $(if ($Release) { '--release'; '--stream-free' })
 if ($LASTEXITCODE -ne 0) {
     # R3 (review_ADEV): a failed release check must not leave a signed, release-named APK that could be shipped
     if ($Release -and (Test-Path $apk)) { Move-Item $apk ($apk -replace '\.apk$', '.FAILED.apk') -Force; "renamed the failed APK to *.FAILED.apk" }

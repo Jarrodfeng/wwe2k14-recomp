@@ -16,6 +16,15 @@ import os
 import statistics
 
 REPORTS = r'C:\Users\Jarrod\wwe2k14-recomp\out\bench\reports'
+OUT_MEASUREMENTS = {'out/bench/reports': 'report_csv'}   # tools\lint\out_reader_lint.py: bench_report's CSV of the RUN given
+
+
+def report_csv(run):
+    """bench_report's per-CP-frame CSV of RUN (out\\bench\\reports\\cpframes_RUN.csv); loud when it is not there."""
+    path = os.path.join(REPORTS, 'cpframes_%s.csv' % run)
+    if not os.path.isfile(path):
+        raise SystemExit('ab_gpu: no %s (py tools\\bench\\bench_report.py report RUN --ab CVAR writes it; out\\ is cleared at session end)' % path)
+    return path
 
 
 def main():
@@ -27,7 +36,7 @@ def main():
     ap.add_argument('--pan', default='380-500')
     ap.add_argument('--a-value', type=float, default=0.0, help='the setting value of arm A (default 0)')
     a = ap.parse_args()
-    path = os.path.join(REPORTS, 'cpframes_%s.csv' % a.run)
+    path = report_csv(a.run)
     rows = list(csv.DictReader(open(path, newline='')))
     col = next((c for c in rows[0] if c.startswith('cvar:') and (not a.cvar or c == 'cvar:' + a.cvar)), None)
     if not col:

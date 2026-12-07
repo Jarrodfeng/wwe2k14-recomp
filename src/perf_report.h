@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include "dev_build.h"  // S115 RELEASEFOLLOW: wwe2k14::VersionString (src/dev_build.cpp holds the version: this header no longer reads WWE2K14_VERSION)
+
 #include "thread_name.h"  // S102 H1
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -51,7 +53,8 @@
 #endif
 #endif
 
-#include "frame_stats.h"  // CurrentLogNumber
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "step_rate.h"    // g_in_game, g_entrances
 #include "load_turbo.h"   // g_load_turbo_ingame_window
 #include "sequence_name.h"  // S105 E: session_log::SequenceName (a load is named by its sequence)
@@ -301,11 +304,7 @@ inline void Write() {
     REXLOG_WARN("[wwe2k14][perf_report] could not write {}", path);
     return;
   }
-#ifdef WWE2K14_VERSION
-  std::fprintf(f, "WWE 2K14 recomp performance report (run %03d, version %s)\n\n", std::max(run, 0), WWE2K14_VERSION);
-#else
-  std::fprintf(f, "WWE 2K14 recomp performance report (run %03d)\n\n", std::max(run, 0));
-#endif
+  std::fprintf(f, "WWE 2K14 recomp performance report (run %03d, version %s)\n\n", std::max(run, 0), ::wwe2k14::VersionString());
 #ifdef _WIN32
   WriteHardware(f);
 #endif

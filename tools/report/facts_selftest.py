@@ -333,7 +333,7 @@ def case_table():
     check(not probs, "every report_facts.inc row's writer holds its marker / defines its cvar %s" % probs)
     renamed = [(k, a, (t + "_renamed" if k == "switch" and a == "quick_pace" else t), w) for k, a, t, w in table]
     check(len(lint_table(renamed, roots)) == 1, "a renamed switch fails the lint (planted: wwe2k14_quick_pace_renamed)")
-    moved = [(k, a, t, (w.replace("src/wwe2k14_app.h", "src/session_log.h") if a == "[wwe2k14] version" else w)) for k, a, t, w in table]
+    moved = [(k, a, t, (w.replace("src/app/app_post_setup.cpp", "src/session_log.h") if a == "[wwe2k14] version" else w)) for k, a, t, w in table]
     check(len(lint_table(moved, roots)) == 1, "a marker whose writer file no longer holds it fails the lint (planted)")
     row = [r for r in table if r[0] == "switch" and r[1] == "quick_pace"]
     with tempfile.TemporaryDirectory() as td:   # S110 CVARSHARD: the writer alone (its REXCVAR_DECLARE), no src\cvars unit beside it

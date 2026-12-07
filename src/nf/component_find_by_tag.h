@@ -91,4 +91,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_component_find_by_tag
 
-WWE2K14_NATIVE_FN(sub_82C31CB0, wwe2k14::nf_component_find_by_tag::Spec)
+// hooks: component_find_by_tag.hooks.cpp

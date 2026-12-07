@@ -2,7 +2,7 @@
 param([string]$Launcher, [int]$MaxSeconds = 400)
 $R = 'C:\Users\Jarrod\wwe2k14-recomp\out\s53'
 Remove-Item "$R\localdata\trons" -Recurse -Force -ErrorAction SilentlyContinue
-$a = "--settings $R\set_data.json --local-data $R\localdata --log $R\launcher_f.log --no-wizard --build-previews --wait 5 --exit"
+$a = "--settings $R\set_data.json --user-data $R\userdata_test --local-data $R\localdata --log $R\launcher_f.log --no-wizard --build-previews --wait 5 --exit"
 $l = Start-Process -FilePath $Launcher -ArgumentList $a -PassThru -WorkingDirectory (Split-Path $Launcher)
 $g = $null
 for ($i = 0; $i -lt 60 -and -not $g; $i++) { Start-Sleep -Milliseconds 500; $g = Get-Process wwe2k14 -ErrorAction SilentlyContinue | Select-Object -First 1 }

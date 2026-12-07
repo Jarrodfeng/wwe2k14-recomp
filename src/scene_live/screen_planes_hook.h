@@ -12,7 +12,6 @@ namespace wwe2k14::scene_screens {
 inline std::atomic<void (*)(uint8_t* base, uint32_t display_set)> g_on_flush{nullptr};
 
 inline void OnDisplayFlush(uint8_t* base, uint32_t display_set) {
-  if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
   if (auto f = g_on_flush.load(std::memory_order_relaxed)) f(base, display_set);
 }
 
@@ -25,7 +24,6 @@ inline std::atomic<void (*)(uint8_t* base, uint32_t model, uint32_t part)> g_on_
 inline constexpr uint32_t kScreensPassSite = 0x82C0F4BC;
 inline void OnPartDraw(uint8_t* base, uint32_t model, uint32_t part, uint32_t site) {
   if (site != kScreensPassSite) return;
-  if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
   if (auto f = g_on_part.load(std::memory_order_relaxed)) f(base, model, part);
 }
 }  // namespace wwe2k14::scene_screens

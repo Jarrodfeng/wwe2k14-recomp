@@ -180,6 +180,15 @@ def toast(text):
         pass
 
 
+def alert_lines(wd=WD):
+    """The flag file's lines (ALERT.txt), [] when there is none (no alert). session_start.py prints them; this module writes and reads the file."""
+    p = os.path.join(wd, 'ALERT.txt')
+    if not os.path.exists(p):
+        return []
+    with open(p, encoding='utf-8', errors='replace') as f:
+        return f.read().splitlines()
+
+
 def write_alerts(new, now, wd=WD, notify=toast):
     os.makedirs(wd, exist_ok=True)
     lines = ['%s  %s' % (stamp(now), t) for _, t in new]

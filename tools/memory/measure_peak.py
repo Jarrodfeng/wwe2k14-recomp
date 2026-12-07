@@ -339,6 +339,7 @@ def compdb_line(db, unit, outdir, match=''):
         raise SystemExit(f'{unit}: {len(rows)} entries in {db} (need exactly 1)')
     e = rows[0]
     cmd = e.get('command') or subprocess.list2cmdline(e['arguments'])
+    cmd = re.sub(r'^.*?admit_ledger\.py"?\s+run\s.*?\s--\s+', '', cmd, count=1)   # S115 GAMELAUNCH: `ninja -t compdb` keeps the admission launcher; measure the compiler
     base = re.sub(r'[^A-Za-z0-9_.-]', '_', os.path.basename(unit))
     os.makedirs(outdir, exist_ok=True)
     obj, dep = os.path.join(outdir, base + '.obj'), os.path.join(outdir, base + '.obj.d')

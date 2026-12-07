@@ -9,7 +9,7 @@
 2. planted "rdr's object list drops the flagged copies" (WWE_CENSUS_PLANT_MIRROR): flagged on EXACTLY the arenas whose file flags r / y slots (5 and 2, not 80);
 3. planted S97 fault at the loader level (WWE_CENSUS_PLANT_LOADER: the model holds no mirrored placement, so the in-memory count is 0 as well): same;
 4. planted missing texture (WWE_CENSUS_PLANT_TEX): flagged on that item only (arena_5);
-5. wrestler twin: the same wrestlers with WWE_RDR_NO_PALETTE=1 (bind pose): EVERY wrestler row must fail;
+5. wrestler twin: the same wrestlers with the viewer's --plant-no-palette (bind pose): EVERY wrestler row must fail;
 6. planted hang (WWE_CENSUS_PLANT_HANG, --timeout 5): the hung item becomes a non-pass row and the next item still runs (any status but load failure: the picture verdicts move with the renderer).
 7. lane 257: arenas 0, 2, 29, 40 clean pass (the vk reference follows the game's record cull: WWE_VIEWER_RECORD_CULL=1, S106 FCN); WWE_RDR_NO_LIVE_SCREEN=1 fails
    arena 0 (status is not pass); WWE_RDR_SPEC_NO_LIGHTCOL=1 on arena 2 is judged against the SAME run's clean arm (S106 FCN: since L5 the plant stays inside the census bar):
@@ -101,6 +101,16 @@ def main():
         print(('PASS' if ok_s else 'FAIL') + '  stale census viewer detection: current -> %s, a newer viewer source -> %s' % (fresh, stale))
         if not ok_s:
             fails.append('stale exe')
+        os.utime(fx, (1000, 1000))  # S115 VIEWERINC review: the ninja writer build_viewer.ps1 dot-sources is a build input too
+        vn = os.path.join(td, 'tools', 'assets', 'viewer_ninja.ps1')
+        os.makedirs(os.path.dirname(vn))
+        open(vn, 'w').write('x')
+        os.utime(vn, (3000, 3000))
+        stale_vn = build_util.stale_reason(td)
+        ok_v = stale_vn is not None
+        print(('PASS' if ok_v else 'FAIL') + '  stale census viewer detection: tools\\assets\\viewer_ninja.ps1 newer than the exe -> %s' % stale_vn)
+        if not ok_v:
+            fails.append('stale exe (viewer_ninja.ps1)')
 
     try:
         exe = build_util.ensure_census_exe(root, census.MAIN)
@@ -168,12 +178,12 @@ def main():
         fails.append('planted texture')
 
     # 5. wrestler twin
-    rows, path = census_run('nopal', ['--only', 'wrestlers', '--env', 'WWE_RDR_NO_PALETTE=1'])
+    rows, path = census_run('nopal', ['--only', 'wrestlers', '--viewer-arg=--plant-no-palette'])
     if rows is None:
         return 1
     passing = [r['key'] for r in rows if r['status'] == 'pass']
     ok_t = len(rows) >= 3 and not passing
-    print(('PASS' if ok_t else 'FAIL') + '  wrestler twin (bind pose, WWE_RDR_NO_PALETTE=1): %d rows, still passing: %s' % (len(rows), passing))
+    print(('PASS' if ok_t else 'FAIL') + '  wrestler twin (bind pose, --plant-no-palette): %d rows, still passing: %s' % (len(rows), passing))
     if not ok_t:
         fails.append('wrestler twin')
 

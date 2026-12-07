@@ -54,8 +54,9 @@
 #include <string>
 #include <vector>
 
-#include "frame_stats.h"
-#include "kernel_overrides.h"  // g_vdswap_hook
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
+#include "vdswap_hook.h"  // g_vdswap_hook (S115 S3h: not kernel_overrides.h)
 #include "replay.h"            // run-in events in recordings (Session 17)
 
 REXCVAR_DECLARE(bool, wwe2k14_runin);
@@ -293,25 +294,7 @@ inline void Install() {
 
 }  // namespace wwe2k14::runin
 
-// The game's run-in enable check (see the header). With --wwe2k14_runin only its settings byte G+32 is set, for one
-// re-check: the game's own simple-match rules still decide (Session 83, GitHub #92: forcing the whole answer to 1 put a
-// run-in manager into a 20-man Rumble, and every finisher / signature there froze both wrestlers for good).
-// TWICE-ORIGINAL: the run-in check is re-run once with the setting forced on (the comment above says so); the first result stands when the setting is already on or the answer is nonzero
-REX_HOOK_RAW(sub_825999F8) {
-  const PPCContext entry = ctx;
-  __imp__sub_825999F8(ctx, base);
-  if (!REXCVAR_GET(wwe2k14_runin) || ctx.r3.u32 != 0 || base[wwe2k14::runin::kRuninSettingAddr] != 0) return;
-  const uint64_t lr = ctx.lr;
-  ctx = entry;
-  base[wwe2k14::runin::kRuninSettingAddr] = 1;
-  __imp__sub_825999F8(ctx, base);
-  base[wwe2k14::runin::kRuninSettingAddr] = 0;
-  ctx.lr = lr;
-  if (!wwe2k14::runin::g_forced_logged.exchange(true))
-    REXLOG_INFO("[wwe2k14][runin] enable check sub_825999F8 with the run-in setting on: {} (frame {}{})", ctx.r3.u32,
-                wwe2k14::g_guest_frame.load(), ctx.r3.u32 ? "" : ", the game's rules exclude this match");
-}
-
+// hooks: runin.hooks.cpp
 // --wwe2k14_runin_probe (Session 17, Track 2 diagnosis): who calls the run-in functions, with what.
 namespace wwe2k14::runin {
 inline int32_t CharId(const uint8_t* base, uint32_t ch) {
@@ -326,34 +309,3 @@ inline std::string Words(const uint8_t* base, uint32_t a, int n) {
 }
 }  // namespace wwe2k14::runin
 
-REX_HOOK_RAW(sub_8259B1E8) {  // trigger wrapper (wrestler, 0)
-  if (!REXCVAR_GET(wwe2k14_runin_probe)) return __imp__sub_8259B1E8(ctx, base);
-  const uint32_t lr = uint32_t(ctx.lr), ch = ctx.r3.u32, a1 = ctx.r4.u32;
-  REXLOG_INFO("[wwe2k14][runin][probe] sub_8259B1E8(character {:08X} id {}, {}) from lr {:08X} frame {}", ch,
-              wwe2k14::runin::CharId(base, ch), a1, lr, wwe2k14::g_guest_frame.load());
-  __imp__sub_8259B1E8(ctx, base);
-}
-REX_HOOK_RAW(sub_8259A5A0) {  // trigger (manager, wrestler)
-  if (!REXCVAR_GET(wwe2k14_runin_probe)) return __imp__sub_8259A5A0(ctx, base);
-  const uint32_t lr = uint32_t(ctx.lr), mgr = ctx.r3.u32, ch = ctx.r4.u32;
-  __imp__sub_8259A5A0(ctx, base);
-  REXLOG_INFO("[wwe2k14][runin][probe] sub_8259A5A0(manager {:08X}, character {:08X} id {}) -> {:08X}, busy {:08X}, "
-              "from lr {:08X} frame {}", mgr, ch, wwe2k14::runin::CharId(base, ch), ctx.r3.u32,
-              mgr ? wwe2k14::runin::U32(base, mgr + 4084) : 0, lr, wwe2k14::g_guest_frame.load());
-}
-REX_HOOK_RAW(sub_8259A268) {  // the controller's other path (manager, wrestler, 101)
-  if (!REXCVAR_GET(wwe2k14_runin_probe)) return __imp__sub_8259A268(ctx, base);
-  const uint32_t lr = uint32_t(ctx.lr), mgr = ctx.r3.u32, ch = ctx.r4.u32, a2 = ctx.r5.u32;
-  __imp__sub_8259A268(ctx, base);
-  REXLOG_INFO("[wwe2k14][runin][probe] sub_8259A268(manager {:08X}, character {:08X} id {}, {}) -> {:08X} from lr "
-              "{:08X} frame {}", mgr, ch, wwe2k14::runin::CharId(base, ch), a2, ctx.r3.u32, lr,
-              wwe2k14::g_guest_frame.load());
-}
-REX_HOOK_RAW(sub_8259CA88) {  // entry setup (entry, record A (48 bytes), record B (48 bytes))
-  if (REXCVAR_GET(wwe2k14_runin_probe)) {
-    REXLOG_INFO("[wwe2k14][runin][probe] sub_8259CA88(entry {:08X}) from lr {:08X} frame {}: A [{}] B [{}]",
-                ctx.r3.u32, uint32_t(ctx.lr), wwe2k14::g_guest_frame.load(),
-                wwe2k14::runin::Words(base, ctx.r4.u32, 12), wwe2k14::runin::Words(base, ctx.r5.u32, 12));
-  }
-  __imp__sub_8259CA88(ctx, base);
-}

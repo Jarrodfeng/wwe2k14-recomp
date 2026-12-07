@@ -363,12 +363,6 @@ requires = ["S93_texture_transcode"]
 proofs = [{ what = "the EAC choice for DXT5A was logged (EAC_R11 chosen by this switch, or the R8 fallback with the reason)", any = ['\[tex\]\[transcode\] DXT5A -> (?:EAC_R11 \(BC missing.*chosen by vulkan_texture_transcode_eac\)|R8 \(BC missing.*no target: EAC_R11 sampled\+filter no\))'] }]
 
 [[feature]]
-name = "S93_shader_mediump"
-cvar = "wwe2k14_shader_mediump"
-on = ["true", "1"]
-proofs = [{ what = "the post combines' mediump variants registered (the ORIGINAL combines; Enhanced keeps full precision)", any = ['\[post_swap\] mediump variants registered [12] \('] }, { what = "the arena materials' mediump variants registered (9 of the shipped list; needs wwe2k14_scene_shaders)", any = ['\[scene_swap\] mediump variants registered [1-9] \('] }]
-
-[[feature]]
 name = "S93_eds"
 cvar = "vulkan_extended_dynamic_state"
 on = ["true", "1"]
@@ -477,23 +471,6 @@ proofs = [
   { what = "the lean bits on", any = ['\[native\]\[lean\] on: gpu_owned_copy_lean bits (\d+)'] },
   { what = "the window counted", any = ['\[native\]\[lean\] frame (\d+): per frame: snapshots left out'] },
 ]
-
-[[feature]]
-name = "S95_post_lite"
-scene = true  # (Session 95: on by default, its proof needs a scene or flag not every route has)
-cvar = "wwe2k14_post_lite"
-on = ["true", "1"]
-# (Session 95: passes dropped is the scene's count: 0.0 through all of s80_lb_quick, a match with no unused pass. The proof is that the drop test ran on frames.)
-proofs = [
-  { what = "the combine variant registered", any = ['\[s95\]\[post_lite\] combine variant registered'] },
-  { what = "frames went through the drop test", any = ['\[s95\]\[post_lite\] (\d+) frames: passes dropped per frame'] },
-]
-
-[[feature]]
-name = "S95_wrestler_lean"
-cvar = "gpu_native_wrestler_lean"
-on = ["true", "1"]
-proofs = [{ what = "LEAN compiles registered", any = ['\[scene_swap\].*gpu_native_wrestler_lean: LEAN compiles'] }]
 
 # Session 95 (diag4): the diagnostic run's GPU layer. The switch's value is a path, so "*" = any value set (arm 0's wwe2k14_diag_arm is the default "0",
 # which no `modified:` line lists, so that switch cannot key it). The debug pipelines are made only in the vtx arm: a feature of their own.
@@ -812,12 +789,6 @@ scene = true
 cvar = "gpu_native_skin_bind_lean"
 on = ["true", "1"]
 proofs = [{ what = "side draws kept the constant slots", any = ['\[skin1\] bind lean: \d+ of \d+ draws reaching the pass were keyed side draws, (\d+) kept'] }]
-
-[[feature]]
-name = "S95_wrestler_pow"
-cvar = "gpu_native_wrestler_pow"
-on = ["true", "1"]
-proofs = [{ what = "the POWLEAN compiles registered", any = ['gpu_native_wrestler_pow: POWLEAN'] }]
 
 [[feature]]
 name = "S95_inline_merge"

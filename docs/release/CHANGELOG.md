@@ -1,5 +1,51 @@
 # Changelog
 
+## v0.5.4
+
+**v0.5.4: save slots with export and import (your created superstars, arenas, logos, songs and titantrons in one zip, PC and phone), the TRON EDITOR, and cooler, steadier phones.**
+
+Your requests and reports since v0.5.3. Each entry says how I checked it, and where it says "not seen in game yet" I mean it. If something still looks wrong, please send it with Report a problem.
+
+### New
+
+- **Save slots, on PC and phone.**
+  Up to 10 saves, each with its own created superstars, arenas, logos and progress. PLAY starts the active one, and its name shows under
+  PLAY GAME. The new SAVES page renames, duplicates, deletes (a second click) and makes new empty slots; settings, controls and achievements
+  are shared by all of them. The first time you open the launcher, your current save moves into slot 1: every file is checked byte for byte,
+  and if anything does not match, it is put back where it was. Checked in game: the game made its new save in slot 2 and left slot 1 exactly
+  as it was. The PC SAVES page checked by screenshot; the phone's not seen on a phone yet.
+- **Export and import a save.**
+  EXPORT makes a plain .zip of a slot: the save, its extra logos, the custom entrance songs and custom titantrons its superstars use, and the
+  list of DLC packs it needs. IMPORT puts a zip into the slot you pick (a slot in use is backed up first). The same zip works on PC and phone.
+  A save that needs DLC you do not have still imports: the slot lists the missing packs and PLAY warns you. If an imported song or titantron
+  uses a number your own files already use for something else, the imported one gets a free number, the save is updated to match, and the
+  import tells you which ones moved. Not in the zip: DLC packs and imported superstars (everyone brings their own). Tested with my own test
+  saves (export and import byte for byte, a clash renumbered); a real PC to phone import not tried yet.
+- **TRON EDITOR** (launcher: under ARENA VIEWER, on PC and phone).
+  Pick an arena and a titantron and see it on the stage's screens, with the screens' picture sheets in the bottom bar, each screen outlined
+  and named (TITANTRON, MINITRON ...). Your created arenas are there too, with their era look, paint and logos. The camera stands at the ring
+  and frames the stage.
+- **The Arena Viewer** lists your created arenas, and draws hair cards (beards, boas) and texture filtering the way the game does.
+
+### Fixed
+
+- **Wrestlers' skin lighting in SmackDown and No Way Out.**
+  Cause: my renderer set the arena light's falloff to zero where the game uses its own value; the skin there is now a little brighter, as the
+  game draws it. Built from the game's code, not seen by eye yet.
+- **The game started without the launcher plays your active save slot** (instead of starting an empty save).
+
+### Android
+
+- **Cooler and steadier phones.**
+  What you saw: phones warming up steadily even when the game was not working hard, and a lower frame rate on some phones (one report: a
+  Snapdragon 870 at about 42 fps). Fixes: the phone is told how long each frame's work really takes (it was told the whole frame time, which
+  kept its clocks up); a thread that checked for work every millisecond now waits until there is some; timers sleep instead of polling;
+  phones that refuse the performance hints the game asks for now run the game's busy threads on the fast cores; when the screen's refresh
+  rate does not fit the game's, the phone is asked for its slowest display mode that does. Built from the code; not measured on a phone yet.
+- **Save slots, export / import and the TRON EDITOR on phones.** They replace the old SAVES snapshots before PLAY and the old export / import of
+  the whole folder; your old snapshots folder is left as it was.
+- **Everything above applies on phones too.**
+
 ## v0.5.3
 
 **v0.5.3: the crowd on the graphics card, logo limits gone in every creation mode, no more "virus detected" on phones, REMOVE or DELETE for imported superstars, and a long list of memory, freeze and 120 fps fixes.**

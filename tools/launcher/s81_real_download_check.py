@@ -21,6 +21,7 @@ rel = subprocess.run([GH, "api", "repos/Jarrodfeng/wwe2k14-recomp/releases/lates
 (R / "release.json").write_text(rel, encoding="utf-8")
 env = dict(os.environ, APPDATA=str(R / "appdata"), LOCALAPPDATA=str(R / "appdata"))
 cmd = [str(inst / "wwe2k14_launcher.exe"), "--settings", str(R / "appdata" / "s.json"), "--no-save", "--no-open",
+       "--user-data", str(R / "userdata"),  # S115 SLOTPC review: never Documents\wwe2k14 (the launcher moves a save it finds into a slot)
        "--update-file", str(R / "release.json"), "--update-version", "v0.0.1", "--show-update", "--wait", "20",
        "--update-install", "--wait", "9000", "--exit", "--log", str(R / "real.log")]
 t0 = time.time()

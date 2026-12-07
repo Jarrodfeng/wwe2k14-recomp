@@ -16,10 +16,19 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT_MEASUREMENTS = {'out/android/runs': 'run_dir'}   # tools\lint\out_reader_lint.py: a phone run's output, read in the session that made it
+
+
+def run_dir(run):
+    """out\\android\\runs\\RUN, the folder a phone run (tools\\android\\run.ps1) wrote; loud when it is not there."""
+    d = os.path.join(ROOT, 'out', 'android', 'runs', run)
+    if not os.path.isdir(d):
+        raise SystemExit('phone run %s: no folder %s (tools\\android\\run.ps1 writes it; out\\ is cleared at session end)' % (run, d))
+    return d
 
 
 def newest(run, pattern):
-    files = glob.glob(os.path.join(ROOT, 'out', 'android', 'runs', run, 'logs', pattern))
+    files = glob.glob(os.path.join(run_dir(run), 'logs', pattern))
     return max(files, key=lambda p: int(re.search(r'_(\d+)\.', p).group(1))) if files else None
 
 

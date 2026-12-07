@@ -42,10 +42,6 @@ file(STRINGS "${REPO}/android/VERSION" WWE2K14_VERSION LIMIT_COUNT 1)
 # Session 72: re-run CMake when it changes (without this an incremental build kept the old version: 0.1.3 showed 0.1.2).
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO}/android/VERSION")
 
-# S105 A1b: the launcher knows whether the game library it starts is the stream-free build (src/stream_free_target.h): tools\android\build_launcher.ps1 -StreamFree
-# passes OFF (build_all.ps1 does, with the game library's -StreamFree; a release implies both). Default ON = the stream build, where every setting works.
-option(WWE2K14_KEEP_STREAM "The game library has the command stream (OFF = the stream-free player build)" ON)
-
 if(ANDROID)
     add_library(launcher SHARED ${SOURCES} platform_android.cpp "${REPO}/src/assets/view/video_player_android.cpp")  # S114 TRONSPHONE: the TRONS card's player
     # SDL's JNI entry points (JNI_OnLoad, nativeSetupJNI, ...) are referenced by nothing native: keep them all.
@@ -66,8 +62,7 @@ else()
 endif()
 target_include_directories(${TARGET} PRIVATE ${IMGUI} ${IMGUI}/backends "${TP}/stb" "${TP}/inja/third_party/include"
                            "${TP}/vulkan-headers/include")  # Session 73: phone_check.h
-target_compile_definitions(${TARGET} PRIVATE "WWE2K14_VERSION=\"${WWE2K14_VERSION}\"" WWE_MUSIC_SDL_PLAYER _SILENCE_CXX20_U8PATH_DEPRECATION_WARNING
-                           WWE2K14_KEEP_STREAM=$<BOOL:${WWE2K14_KEEP_STREAM}>)  # S105 A1b
+target_compile_definitions(${TARGET} PRIVATE "WWE2K14_VERSION=\"${WWE2K14_VERSION}\"" WWE_MUSIC_SDL_PLAYER _SILENCE_CXX20_U8PATH_DEPRECATION_WARNING)
 wwe2k14_add_opus(${TARGET})  # lane 297
 
 # Session 98 (Arena Viewer phone port, stage C): libviewer.so = the Arena Viewer (src\assets\view) for ViewerActivity, its own process
@@ -81,7 +76,8 @@ if(ANDROID)
         ${VIEW}/viewer_main.cpp ${VIEW}/renderer.cpp ${VIEW}/render_shared.cpp ${VIEW}/renderer_vk.cpp ${VIEW}/vk_loader.cpp
         ${VIEW}/shot.cpp ${VIEW}/platform_sdl.cpp ${VIEW}/ui.cpp ${VIEW}/ui_light.cpp ${VIEW}/ui_backend_sdl3_vk.cpp
         ${VIEW}/ui_inspect.cpp ${VIEW}/render_job.cpp ${VIEW}/ui_path.cpp ${VIEW}/ui_timeline.cpp ${VIEW}/ui_mods.cpp
-        ${VIEW}/ui_importer.cpp ${VIEW}/ui_attires.cpp ${VIEW}/mods_android.cpp ${VIEW}/video_player_android.cpp ${VIEW}/loader_seam_game.cpp "${REPO}/src/importer/importer_core.cpp"
+        ${VIEW}/ui_importer.cpp ${VIEW}/ui_attires.cpp ${VIEW}/ui_tron_editor.cpp ${VIEW}/mods_android.cpp ${VIEW}/video_player_android.cpp ${VIEW}/loader_seam_game.cpp "${REPO}/src/importer/importer_core.cpp"
+        "${REPO}/src/assets/asset_load.cpp"   # S115 ASSETONE: the asset loader's bodies (asset_load.h is declarations only)
         ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
         ${IMGUI}/backends/imgui_impl_sdl3.cpp ${IMGUI}/backends/imgui_impl_vulkan.cpp)
     target_link_libraries(viewer PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" android log mediandk)  # mediandk: video_player_android.cpp
@@ -102,3 +98,13 @@ if(ANDROID)
         endif()
     endif()
 endif()
+
+# S115 PCHOPT: the STL (+ nlohmann/json, Dear ImGui) the units parse, precompiled once per target (src/pch_tools.h says what may go in it; C++ only).
+# Dear ImGui's own sources keep their own include order.
+target_precompile_headers(${TARGET} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${REPO}/src/pch_tools.h>")
+if(ANDROID)
+    target_precompile_headers(viewer PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${REPO}/src/pch_tools.h>")
+endif()
+set_source_files_properties(${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
+    ${IMGUI}/backends/imgui_impl_sdl3.cpp ${IMGUI}/backends/imgui_impl_sdlrenderer3.cpp ${IMGUI}/backends/imgui_impl_vulkan.cpp
+    PROPERTIES SKIP_PRECOMPILE_HEADERS ON)

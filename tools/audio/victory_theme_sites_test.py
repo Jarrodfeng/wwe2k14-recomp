@@ -33,18 +33,30 @@ def rows():
     return [(int(a, 16), int(b, 16), int(c, 16), s, p) for a, b, c, s, p in ROW.findall(text)]
 
 
-def check(row, main, cov):
+def asm_all(rs, main):
+    """S115 FASTTESTS-A: every row's `q asm sub_F --range ret-4..ret` in ONE `q multi` call (one python start-up and one listing load, not one
+    per row). -> [the listing text of row i]; a row whose answer is missing gets '' (its check then fails: nothing is passed unread)."""
+    qs = ['asm sub_%08X --range 0x%08X..0x%08X' % (r[1], r[0] - 4, r[0]) for r in rs]
+    p = subprocess.run([sys.executable, '-I', os.path.join(main, 'tools', 'q', 'q.py'), 'multi'] + qs, capture_output=True, text=True, cwd=main)
+    parts = re.split(r'^== \[(\d+)/\d+\] .*$', p.stdout, flags=re.M)
+    out = [''] * len(rs)
+    for i in range(1, len(parts) - 1, 2):
+        k = int(parts[i]) - 1
+        if 0 <= k < len(rs):
+            out[k] = parts[i + 1]
+    return out
+
+
+def check(row, cov, listing):
     ret, func, callee, scen, path = row
     bad = []
-    q = subprocess.run([sys.executable, '-I', os.path.join(main, 'tools', 'q', 'q.py'), 'asm', 'sub_%08X' % func, '--range',
-                        '0x%08X..0x%08X' % (ret - 4, ret)], capture_output=True, text=True, cwd=main)
     if callee:
         want = re.compile(r'^%08X\s+bl 0x%08x\b' % (ret - 4, callee), re.M)
         what = 'bl 0x%08x' % callee
     else:
         want = re.compile(r'^%08X\s+bctrl\b' % (ret - 4), re.M)
         what = 'bctrl'
-    if not want.search(q.stdout):
+    if not want.search(listing):
         bad.append('no "%s" at 0x%08X in sub_%08X' % (what, ret - 4, func))
     if scen:
         for fn in path.split():
@@ -70,8 +82,9 @@ def main():
     if plant:
         rs.append(PLANT)
     fails = 0
-    for r in rs:
-        bad = check(r, main_dir, cov)
+    listings = asm_all(rs, main_dir)
+    for r, listing in zip(rs, listings):
+        bad = check(r, cov, listing)
         print('%s  0x%08X in sub_%08X -> %s (%s)%s' % ('FAIL' if bad else 'ok  ', r[0], r[1],
                                                        'sub_%08X' % r[2] if r[2] else 'vcall', r[3] or '-',
                                                        ''.join('\n      ' + b for b in bad)))

@@ -9,8 +9,8 @@ viewer's old vk backend (Jarrod, 2026-11-26: the Arena Viewer's own renderers ar
 reference for anything). What is checked is that each planted fault CHANGES that picture past the bar, plus validation, coverage and the
 game's effect table.
 Runs the viewer headless (--hidden) on one arena with one camera, writes the shots and a sheet to out\\s101\\scene\\ (of --root). The
-planted-fault twin: the rdr backend with textures off (WWE_RDR_NO_TEXTURES=1) must FAIL the tile comparison against the clean rdr picture.
-Also checks the rdr run reported 0 validation errors (WWE_RDR_VALIDATION=1) and that every effect line of the coverage list is either
+planted-fault twin: the rdr backend with textures off (the viewer's --plant-no-textures) must FAIL the tile comparison against the clean rdr picture.
+Also checks the rdr run reported 0 validation errors (--rdr-validation 1) and that every effect line of the coverage list is either
 "bound to our effect" or "no effect yet".
 Exit 0 only when: the faulty rdr fails, validation errors are 0, the coverage list is present.
 S101 lane 13 (wrestlers): then three wrestlers in arena 5 in their fixed idle stance (one with cloth, one with gear, one with transparency):
@@ -151,7 +151,7 @@ def compare(ref, got):
     return ok, notes
 
 
-def run_viewer(exe, backend, game, outdir, arena, size, name, env_extra, timeout=300):
+def run_viewer(exe, backend, game, outdir, arena, size, name, args_extra, timeout=300):
     w, h = size
     shot = os.path.join(outdir, f'{name}.png')
     if os.path.exists(shot):
@@ -166,10 +166,9 @@ def run_viewer(exe, backend, game, outdir, arena, size, name, env_extra, timeout
             {'cmd': 'quit'},
         ):
             f.write(json.dumps(cmd) + '\n')
-    env = dict(os.environ, **env_extra)
     log = os.path.join(outdir, f'{name}.err.txt')
     with open(os.path.join(outdir, f'{name}.out.txt'), 'w') as out, open(log, 'w') as err:
-        p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'], stdout=out, stderr=err, env=env, timeout=timeout)
+        p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'] + list(args_extra), stdout=out, stderr=err, timeout=timeout)
     return shot, log, p.returncode
 
 
@@ -183,7 +182,7 @@ WRESTLERS = [
 CROP = (0.22, 0.78)  # the wrestler's region of the picture (columns, fraction of the width): the camera frames him in the middle
 
 
-def run_scene(exe, backend, game, outdir, name, env_extra, cmds, timeout=300):
+def run_scene(exe, backend, game, outdir, name, args_extra, cmds, timeout=300):
     shot = os.path.join(outdir, f'{name}.png')
     if os.path.exists(shot):
         os.remove(shot)
@@ -194,10 +193,9 @@ def run_scene(exe, backend, game, outdir, name, env_extra, cmds, timeout=300):
             if c.get('cmd') == 'shot':
                 c['path'] = shot.replace('\\', '/')
             f.write(json.dumps(c) + '\n')
-    env = dict(os.environ, **env_extra)
     log = os.path.join(outdir, f'{name}.err.txt')
     with open(os.path.join(outdir, f'{name}.out.txt'), 'w') as out, open(log, 'w') as err:
-        p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'], stdout=out, stderr=err, env=env, timeout=timeout)
+        p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'] + list(args_extra), stdout=out, stderr=err, timeout=timeout)
     return shot, log, p.returncode
 
 
@@ -276,9 +274,9 @@ def run_wrestlers(exe, game, outdir, size, fails):
         tag = f'w{wid}_{attire}'
         cmds = wrestler_cmds(wid, attire, size)
         got = {}
-        for name, backend, env in ((f'{tag}_rdr', 'rdr', {'WWE_RDR_VALIDATION': '1'}), (f'{tag}_nopal', 'rdr', {'WWE_RDR_VALIDATION': '1', 'WWE_RDR_NO_PALETTE': '1'})):
+        for name, backend, vargs in ((f'{tag}_rdr', 'rdr', ['--rdr-validation', '1']), (f'{tag}_nopal', 'rdr', ['--rdr-validation', '1', '--plant-no-palette'])):
             try:
-                shot, log, code = run_scene(exe, backend, game, outdir, name, env, cmds)
+                shot, log, code = run_scene(exe, backend, game, outdir, name, vargs, cmds)
             except subprocess.TimeoutExpired:
                 print(f'FAIL  {name}: viewer timed out')
                 fails.append(f'{name}: timed out')
@@ -344,10 +342,11 @@ def main():
     ap.add_argument('--root', default=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))
     ap.add_argument('--arena', type=int, default=5)
     ap.add_argument('--size', default='640x360')
+    ap.add_argument('--game', default=os.path.join(MAIN, 'game_data', 'extracted'), help="the player's extracted game files (S115 V0GATE: the units row passes the main checkout's; a worktree has none)")
     args = ap.parse_args()
     root = os.path.abspath(args.root)
     exe = os.path.join(root, 'out', 'tools', 'wwe2k14_assets_rdr.exe')
-    game = os.path.join(MAIN, 'game_data', 'extracted')
+    game = os.path.abspath(args.game)
     for need in (exe, game):
         if not os.path.exists(need):
             print(f'FAIL  cannot read its input: {need}')
@@ -358,9 +357,9 @@ def main():
     fails = []
 
     shots = {}
-    for name, backend, env in (('rdr', 'rdr', {'WWE_RDR_VALIDATION': '1'}), ('rdr_notex', 'rdr', {'WWE_RDR_VALIDATION': '1', 'WWE_RDR_NO_TEXTURES': '1'})):
+    for name, backend, vargs in (('rdr', 'rdr', ['--rdr-validation', '1']), ('rdr_notex', 'rdr', ['--rdr-validation', '1', '--plant-no-textures'])):
         try:
-            shot, log, code = run_viewer(exe, backend, game, outdir, args.arena, size, name, env)
+            shot, log, code = run_viewer(exe, backend, game, outdir, args.arena, size, name, vargs)
         except subprocess.TimeoutExpired:
             print(f'FAIL  {name}: viewer timed out')
             return 1

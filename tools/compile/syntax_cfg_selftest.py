@@ -8,12 +8,11 @@
 Exit 0 = every row as expected; 1 = a row wrong; 3 = BLOCKED (main's build folder / a tree the proof needs is missing: nothing was judged).
 
 Rows (each prints `ok` / `FAIL` / `NOT JUDGED`):
-  P1 parity   syntax_cfg flags of the MAIN checkout's own tree == a FRESH configure of main's real tree in a scratch folder (never out\\build: S106 GSMAINF N3), every src unit, both builds
+  P1 parity   syntax_cfg flags of the MAIN checkout's own tree == a FRESH configure of main's real tree in a scratch folder (never out\\build: S106 GSMAINF N3), every src unit, the one game build
               (-MT/-MF/-o/-c/-include dropped as game_syntax does, the binary-dir `stamp` include dropped). A reference that cannot be built prints NOT JUDGED (exit 3), never ok.
   N1-N12      the GSMAINF fix rows (`--only fix` runs just these): prune racing a reader, lock staleness by a dead pid, NOT JUDGED, deps recorded + re-checked, static read scan + guard twin,
               cmake_state over every real input + fixed-list NEEDS-MAIN, OVERRIDE ACTIVE, T3 only ConfigureFailed, plan bytes read once, unsupported preset forms refused, cvar_pp's tree CMakeLists.
   T1 define   a CMakeLists that REMOVES `_CRT_SECURE_NO_WARNINGS` from the game target: a unit that #errors without it must FAIL with the twin's flags and PASS with the real ones.
-  T2 keep     keep_stream_sources.txt without a unit the stream build compiles: the stream-FREE (off) build must now compile that unit (the old path never saw the change).
   T3 broken   a CMakeLists that does not configure: ConfigureFailed (never lines), and `game_syntax.py --changed` exits 1 with a FAIL line (never PASS).
   T4 mtimes   out\\build\\*\\{build.ninja, CMakeCache.txt, rules.ninja} unchanged (path, mtime, size) across this whole run; the detector itself is shown to see a planted change in a scratch copy.
   T5 fallback syntax_cfg.Unavailable (cmake missing) makes game_syntax print FALLING BACK and use main's out\\build lines: never silent.
@@ -88,7 +87,7 @@ def p1_parity(main, scratch):
     a reference that cannot be built says NOT JUDGED). Returns (problems, notes, {build: judged})."""
     probs, notes, judged = [], [], {}
     tree = cfg.WorkTree(main)
-    for b in ('on', 'off'):
+    for b in ('off',):   # S115 STREAMDEL: the one game build
         try:
             ref_lines = cfg.reference_lines(main, b, os.path.join(scratch, 'p1ref'))
         except cfg.Unavailable as e:
@@ -161,34 +160,16 @@ def twins(root, main, scratch, commands):
     if CRT_BLOCK not in base_text.replace('\r\n', '\n'):
         p.append('T1 cannot be built: CMakeLists.txt has no `%s` block to remove' % CRT_BLOCK.strip())
     else:
-        ok = commands(cfg.WorkTree(root), main, 'on')
+        ok = commands(cfg.WorkTree(root), main, 'off')
         rc, text = compile_probe(root, main, ok, probe)
         if rc:
             p.append('T1 control: the real tree\'s flags do not carry %s (probe failed: %s)' % (CRT, (re.findall(r'error: [^\n]*', text) or ['?'])[0]))
-        tw = commands(cfg.WorkTree(root, {'CMakeLists.txt': base_text.replace('\r\n', '\n').replace(CRT_BLOCK, '').encode()}), main, 'on')
+        tw = commands(cfg.WorkTree(root, {'CMakeLists.txt': base_text.replace('\r\n', '\n').replace(CRT_BLOCK, '').encode()}), main, 'off')
         rc, text = compile_probe(root, main, tw, probe)
         if rc == 0:
             p.append('T1 the removed define still PASSES: the flags came from somewhere that did not follow the tree\'s CMakeLists.txt')
     res['T1 define'] = p
-    # T2
-    p = []
-    tree = cfg.WorkTree(root)
-    ks = (tree.read('tools/scene/keep_stream_sources.txt') or b'').decode().replace('\r\n', '\n')
-    on = commands(tree, main, 'on')
-    off = commands(tree, main, 'off')
-    pre = main.replace('\\', '/').lower() + '/'
-
-    def has(lines, u):
-        return any((re.search(r' -c (\S+)\s*$', ln) or [0, ''])[1].replace('\\', '/').lower() == pre + u.lower() for ln in lines)
-    pick = [u.strip() for u in ks.splitlines() if u.strip().startswith('src/') and has(on, u.strip()) and not has(off, u.strip())]
-    if not pick:
-        p.append('T2 cannot be built: no unit of keep_stream_sources.txt that the stream build compiles and the stream-free build does not')
-    else:
-        u = pick[0]
-        tw = commands(cfg.WorkTree(root, {'tools/scene/keep_stream_sources.txt': ('\n'.join(l for l in ks.splitlines() if l.strip() != u) + '\n').encode()}), main, 'off')
-        if not has(tw, u):
-            p.append('T2 %s left the stream-only list but the stream-free build still does not compile it: the unit moved and nobody noticed' % u)
-    res['T2 keep_stream'] = p
+    # (T2, the stream-only source list, left with the stream build: S115 STREAMDEL)
     res['T3 broken (function)'] = t3_function(root, main, commands)
     return res
 
@@ -310,7 +291,7 @@ def store_rows(root, main, scratch):
     cfg._admit.hold, cfg._lock = hold, lock
     try:
         try:
-            lines = cfg.commands(tree, main, 'on')
+            lines = cfg.commands(tree, main, 'off')
         finally:
             cfg._admit.hold, cfg._lock = oh, ol
         # N10
@@ -326,23 +307,23 @@ def store_rows(root, main, scratch):
         # N4 recorded
         p = []
         try:
-            d = json.load(open(os.path.join(kd[0], 'on.done')))
+            d = json.load(open(os.path.join(kd[0], 'off.done')))
             deps, comp = d.get('deps'), d.get('compiler')
             if not isinstance(deps, dict) or not any(re.search(r'spdlog|fmt|SDL3', k, re.I) for k in deps):
-                p.append('N4 on.done records no SDK config dependency (spdlog / fmt / SDL3): %s' % (list(deps)[:3] if isinstance(deps, dict) else deps))
+                p.append('N4 off.done records no SDK config dependency (spdlog / fmt / SDL3): %s' % (list(deps)[:3] if isinstance(deps, dict) else deps))
             if not isinstance(comp, dict) or not comp.get('version'):
-                p.append('N4 on.done records no compiler version: %s' % comp)
+                p.append('N4 off.done records no compiler version: %s' % comp)
         except (IndexError, OSError, ValueError) as e:
-            p.append('N4 cannot read on.done: %s' % e)
+            p.append('N4 cannot read off.done: %s' % e)
         res['N4 deps recorded'] = p
         # N1 lines file
-        lf = os.path.join(kd[0], 'on.lines') if kd else ''
-        res['N1 lines file'] = [] if lf and os.path.isfile(lf) and len(open(lf, encoding='utf-8').read().splitlines()) == len(lines) else ['N1 no on.lines with the %d compile lines next to on.done' % len(lines)]
+        lf = os.path.join(kd[0], 'off.lines') if kd else ''
+        res['N1 lines file'] = [] if lf and os.path.isfile(lf) and len(open(lf, encoding='utf-8').read().splitlines()) == len(lines) else ['N1 no off.lines with the %d compile lines next to off.done' % len(lines)]
         # N1 race: a prune (another run) deletes the key between the hit check and the read
         for i in range(13):
             fk = os.path.join(store, '%024x' % (i + 1))
             os.makedirs(fk, exist_ok=True)
-            open(os.path.join(fk, 'on.done'), 'w').write('{}')
+            open(os.path.join(fk, 'off.done'), 'w').write('{}')
         for e in os.scandir(kd[0]):
             _age(e.path, 7200)
         _age(kd[0], 7200)
@@ -354,7 +335,7 @@ def store_rows(root, main, scratch):
         cfg._HOOKS['after_hit'] = prune_race
         p = []
         try:
-            again = cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'on')
+            again = cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'off')
             if again != lines:
                 p.append('N1 after the raced prune the lines differ from the first run (%d vs %d)' % (len(again), len(lines)))
         except Exception as e:   # noqa: BLE001
@@ -365,7 +346,7 @@ def store_rows(root, main, scratch):
         # N4 re-check on a hit: a planted dependency outside the tree (a copy standing for an SDK config file) touched -> reconfigure; a changed compiler version -> reconfigure
         p = []
         kd = _key_dirs(store)
-        done = os.path.join(kd[0], 'on.done') if kd else ''
+        done = os.path.join(kd[0], 'off.done') if kd else ''
         if not done or not os.path.isfile(done):
             p.append('N4 no key after the race row: cannot plant')
         else:
@@ -375,18 +356,18 @@ def store_rows(root, main, scratch):
             d.setdefault('deps', {})[fake] = [os.path.getsize(fake), os.stat(fake).st_mtime_ns]
             json.dump(d, open(done, 'w'))
             n0 = len(cfg.STATS['fresh'])
-            cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'on')
+            cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'off')
             if len(cfg.STATS['fresh']) != n0:
                 p.append('N4 control: an unchanged planted dependency reconfigured')
             os.utime(fake, ns=(os.stat(fake).st_atime_ns, os.stat(fake).st_mtime_ns + 5 * 10 ** 9))
-            cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'on')
+            cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'off')
             if len(cfg.STATS['fresh']) == n0:
                 p.append('N4 a touched SDK config file (planted copy) did not reconfigure')
             n1 = len(cfg.STATS['fresh'])
             d = json.load(open(done))
             d['compiler']['version'] = 'planted: another compiler version'
             json.dump(d, open(done, 'w'))
-            cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'on')
+            cfg.commands(CountingTree(root, dict(tree.overrides)), main, 'off')
             if len(cfg.STATS['fresh']) == n1:
                 p.append('N4 a changed compiler version did not reconfigure')
         res['N4 re-checked on a hit'] = p
@@ -479,7 +460,7 @@ def n5_rows(root, scratch, main, store_env):
     # the guard itself: include(src/<tracked file>) reads a placeholder -> ConfigureFailed (about 5 s)
     os.environ['SYNTAX_CFG_DIR'] = store_env
     try:
-        cfg.commands(cfg.WorkTree(root, {'CMakeLists.txt': (base + '\ninclude(src/main.cpp)\n').encode()}), main, 'on')
+        cfg.commands(cfg.WorkTree(root, {'CMakeLists.txt': (base + '\ninclude(src/main.cpp)\n').encode()}), main, 'off')
         p.append('N5 guard twin: include(src/main.cpp) (a placeholder) produced flags')
     except cfg.ConfigureFailed as e:
         if 'placeholder' not in str(e):
@@ -564,11 +545,11 @@ def n12_row(scratch, main):
 
 def n3_row():
     p = []
-    if cfg_status([], {'on': False, 'off': False}) != 'NOT JUDGED':
+    if cfg_status([], {'off': False}) != 'NOT JUDGED':
         p.append('N3 a P1 with nothing judged does not say NOT JUDGED')
-    if cfg_status([], {'on': True, 'off': True}) != 'ok':
+    if cfg_status([], {'off': True}) != 'ok':
         p.append('N3 control: a judged, clean P1 is not ok')
-    if cfg_status(['x'], {'on': True, 'off': True}) != 'FAIL':
+    if cfg_status(['x'], {'off': True}) != 'FAIL':
         p.append('N3 control: a P1 with a difference is not FAIL')
     return p
 
@@ -614,8 +595,8 @@ def run_a7(a7):
     if not re.search(r'^PASS: \d+ unit-builds', out, re.M):
         probs.append('P2 A7: no `PASS: N unit-builds` line')
     # the flags are A7's own: its CMakeLists lacks the CRT define the s106 tip has (git diff s106 tt/A7), so its game-unit flags must lack it, the main tree's must carry it
-    a7_on = norm(cfg.commands(a7, main, 'on'), main)
-    me_on = norm(cfg.commands(cfg.WorkTree(main), main, 'on'), main)
+    a7_on = norm(cfg.commands(a7, main, 'off'), main)
+    me_on = norm(cfg.commands(cfg.WorkTree(main), main, 'off'), main)
     key = (main.replace('\\', '/') + '/src/start_settings.cpp').lower()
     a7_has = any(CRT in ' '.join(t) for t in a7_on.get(key, []))
     me_has = any(CRT in ' '.join(t) for t in me_on.get(key, []))
@@ -641,7 +622,7 @@ def main():
     if a.a7:
         return run_a7(os.path.abspath(a.a7))
     main_dir = gs.main_checkout(root)
-    if not main_dir or not os.path.isfile(os.path.join(main_dir, gs.BUILD_DIRS['on'], 'build.ninja')):
+    if not main_dir or not os.path.isfile(os.path.join(main_dir, gs.BUILD_DIRS['off'], 'build.ninja')):
         print('BLOCKED: the main checkout / its configured out\\build was not found (%s): nothing judged' % main_dir)
         return 3
     scratch = os.path.join(root, 'out', 'syntax_cfg_selftest')

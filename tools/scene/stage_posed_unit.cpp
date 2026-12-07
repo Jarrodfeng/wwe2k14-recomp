@@ -269,8 +269,7 @@ int main(int argc, char** argv) {
     static Guest* gp;
     Guest gg = MakeGuest();
     gp = &gg;
-    static int mode = 2;
-    scene_frame::g_mode_cvar.store(&mode);
+    // S115 STREAMDEL: scene_frame's mode is the constant Ours (no cvar to point at)
     rdr_scene::live::stagefx::StageFxContributor con;
     con.SetReader(+[](uint32_t a, void* d, size_t n) { return gp->Read(a, d, n); });
     con.SetStage(kStage);

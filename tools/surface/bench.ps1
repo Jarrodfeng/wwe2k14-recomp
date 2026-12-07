@@ -351,7 +351,7 @@ if ($Only -contains 'passes_ram') {
 # with its --read). Sequential runs drift with the Surface's heat (14:49: a lever that removes GPU work came out 47% slower
 # as the 4th of 4 runs), so every comparison on it runs inside one run.
 if ($Only -contains 'multi') {
-  # (The route's own switches - e.g. scene_multi's --wwe2k14_scene_shaders=true / _probe=1 - come in -GameFlags:
+  # (The route's own switches - e.g. a route's own --wwe2k14_* settings - come in -GameFlags:
   # a flag given twice drops every startup flag after it.)
   Invoke-Step 'multi' $MultiRoute @('--wwe2k14_replay_play=s21_lb', '--gpu_native_gpu_timers=true', '--vsync=false') $false
 }
@@ -530,9 +530,6 @@ if ($Only -contains 'levers') {
     # (Session 80, look lever, off - Jarrod: "Every other frame looks fine": the wrestlers' shadow maps on alternate
     # frames.)
     'shadow_half'    = @('--gpu_shadow_half_rate=true')
-    # (Session 80, SCENE_SHADERS_PLAN.md step 1, off: our own scene material shaders - so far the crowd's pixel
-    # shaders.)
-    'scene_shaders'  = @('--wwe2k14_scene_shaders=true')
   }
   $chosen = Select-Levers $lever_flags
   foreach ($name in $chosen) {
@@ -556,9 +553,6 @@ if ($Only -contains 'probes') {
     'skip_crowd'        = @('--gpu_debug_skip_vertex_shader=183CC64A4C4E96AC,0E2A3DF5BAA2CA18,C1028A64EFCF8229,CB5B16DA1312E5AB')
     'skip_wrestler_body' = @('--gpu_debug_skip_vertex_shader=F709D14F30FCC95C')
     'skip_4f11'         = @('--gpu_debug_skip_vertex_shader=4F1118D4B3F6D388')
-    # (Session 80: a flat grey in place of the wrestlers' body material, src\scene_swap.h - the most our own shader for
-    # it could save on its pixel side; skip_wrestler_body minus this = its vertices and rasterising.)
-    'flat_wrestler_body' = @('--wwe2k14_scene_shaders_probe=1')
   }
   $chosen = Select-Levers $probe_flags
   foreach ($name in $chosen) {

@@ -23,10 +23,16 @@
 #include "rdr_movie_frag.h"
 // rdr_movie_vert words sha256: 65048d4595baba872e9cc563a239c6f43d5f1c7f217a06401b44f6a0a90ed977
 #include "rdr_movie_vert.h"
+// rdr_outline_frag words sha256: 5703896de88659a010591e7314af7d6e41eb73ac3791bbe7b95d7ef3921de799
+#include "rdr_outline_frag.h"
 // rdr_overlay_frag words sha256: 64648dee40fffa55c850e77ca5280fd3b25fbb1f7ec6a367033f599328ec85c5
 #include "rdr_overlay_frag.h"
 // rdr_overlay_vert words sha256: c886f6c17182bc2c8e22dea4833893c5b5863dd2c27244d167b7d8113a78a9ab
 #include "rdr_overlay_vert.h"
+// rdr_pick_frag words sha256: 9fdf025f4801df033261d7e1243c56aa380276c215cefe04939caba3b6ac3ce5
+#include "rdr_pick_frag.h"
+// rdr_pick_vert words sha256: b2da1cf3ecadb41eab656c9fd528889d43b0415cd53b91893b0c1033245a7bd3
+#include "rdr_pick_vert.h"
 // rdr_plane_bake_frag words sha256: 5969a8fd0fe9ed8302b040919e727ef23c436080d5a18ad8c71c370a62b952c0
 #include "rdr_plane_bake_frag.h"
 // rdr_plane_bake_vert words sha256: 622a1935c49fa0d57ea9a84c38eaf6a87c9982cc91033c62c636fc88f1d51653
@@ -80,7 +86,7 @@
 // rdr_uiquad_vert words sha256: fbd527d36c3c785bdb5e5bacb679244eb2367158e3ddd06d9bd08605ea9dac7b
 #include "rdr_uiquad_vert.h"
 namespace rdr::fx {
-extern const OwnShader kOwnShaders[39] = {
+extern const OwnShader kOwnShaders[42] = {
   {"rdr_2d_quad_frag", ::kSpv_rdr_2d_quad_frag, sizeof(::kSpv_rdr_2d_quad_frag)},
   {"rdr_2d_quad_vert", ::kSpv_rdr_2d_quad_vert, sizeof(::kSpv_rdr_2d_quad_vert)},
   {"rdr_2d_yuv_frag", ::kSpv_rdr_2d_yuv_frag, sizeof(::kSpv_rdr_2d_yuv_frag)},
@@ -92,8 +98,11 @@ extern const OwnShader kOwnShaders[39] = {
   {"rdr_half_depth_frag", ::kSpv_rdr_half_depth_frag, sizeof(::kSpv_rdr_half_depth_frag)},
   {"rdr_movie_frag", ::kSpv_rdr_movie_frag, sizeof(::kSpv_rdr_movie_frag)},
   {"rdr_movie_vert", ::kSpv_rdr_movie_vert, sizeof(::kSpv_rdr_movie_vert)},
+  {"rdr_outline_frag", ::kSpv_rdr_outline_frag, sizeof(::kSpv_rdr_outline_frag)},
   {"rdr_overlay_frag", ::kSpv_rdr_overlay_frag, sizeof(::kSpv_rdr_overlay_frag)},
   {"rdr_overlay_vert", ::kSpv_rdr_overlay_vert, sizeof(::kSpv_rdr_overlay_vert)},
+  {"rdr_pick_frag", ::kSpv_rdr_pick_frag, sizeof(::kSpv_rdr_pick_frag)},
+  {"rdr_pick_vert", ::kSpv_rdr_pick_vert, sizeof(::kSpv_rdr_pick_vert)},
   {"rdr_plane_bake_frag", ::kSpv_rdr_plane_bake_frag, sizeof(::kSpv_rdr_plane_bake_frag)},
   {"rdr_plane_bake_vert", ::kSpv_rdr_plane_bake_vert, sizeof(::kSpv_rdr_plane_bake_vert)},
   {"rdr_plane_blur_frag", ::kSpv_rdr_plane_blur_frag, sizeof(::kSpv_rdr_plane_blur_frag)},

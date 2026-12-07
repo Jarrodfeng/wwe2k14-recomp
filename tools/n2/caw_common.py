@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 WALKS = ['20261112_122353_s101_checkB_caw_walk', '20261112_121944_s101_checkB_caw_walk']
 # Lane 117 extracted the first one under the folder name "case"; accepted when its manifest names the same zip.
 LEGACY = {'20261112_122353_s101_checkB_caw_walk': 'case'}
+OUT_MEASUREMENTS = {'out/s101': 'capture_dir'}   # tools\lint\out_reader_lint.py: the kept walk named by the caller; raises when it has no case zip
 
 results = []
 

@@ -1,18 +1,13 @@
 # Session 85: GPU / GPU-thread CPU / game CPU ms per frame and the frame rate over a phone run's match window (the last
 # 2300 guest frames before the route's `quit`, the route is fixed). py tools\android\s85_gpu_ms.py 192 193 194
 import csv
-import glob
 import os
 import re
 import statistics
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-def newest(run, pattern):
-    files = glob.glob(os.path.join(ROOT, 'out', 'android', 'runs', run, 'logs', pattern))
-    return max(files, key=lambda p: int(re.search(r'_(\d+)\.', p).group(1))) if files else None
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from demo_fps import newest  # noqa: E402  the run's newest file; demo_fps.run_dir is loud when the run folder is not there
 
 
 def quit_frame(run):

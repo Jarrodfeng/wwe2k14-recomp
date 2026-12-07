@@ -726,13 +726,4 @@ inline const bool g_registered = (wwe2k14::scenario::g_seat_tick = &Tick, wwe2k1
 
 }  // namespace wwe2k14::seat_bind
 
-// ---------------------------------------------------------------------------------------------------------------- the hooks
-REX_HOOK_RAW(sub_823BC3F0) {  // LB: the previous page
-  wwe2k14::seat_bind::OnBumper(base, ctx.r3.u32, -1);
-  __imp__sub_823BC3F0(ctx, base);
-}
-
-REX_HOOK_RAW(sub_823BC558) {  // RB: the next page
-  wwe2k14::seat_bind::OnBumper(base, ctx.r3.u32, +1);
-  __imp__sub_823BC558(ctx, base);
-}
+// hooks: seat_bind.hooks.cpp

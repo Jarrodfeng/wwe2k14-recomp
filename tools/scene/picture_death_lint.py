@@ -78,7 +78,9 @@ def main():
     ap.add_argument('--root', default='.')
     a = ap.parse_args()
     root = os.path.abspath(a.root)
-    hooks = open(os.path.join(root, 'src', 'scene_live', 'picture_hooks.h'), encoding='utf-8').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import module_text   # S115 SPLIT-3: the hooks live in picture_hooks.hooks.cpp; the module = header + part
+    hooks = module_text(root, 'src/scene_live/picture_hooks.h')
     tap = open(os.path.join(root, 'src', 'scene_live', 'picture_tap.h'), encoding='utf-8').read()
     bad = []
     # 3 + 4: the hook text, and the planted twins

@@ -414,9 +414,12 @@ static int SelfTest() {
     wl.VerifyBodyLink(kBody, true);
     SceneTables tl = EmitAt(wl, 3);
     Check(tl.objects.size() == 1 && std::string(tl.Str(tl.assets[tl.objects[0].asset].entry)) == "model_key:24902" + want_tag, "a link-time composite tag (decoy set) is overridden by the build step's colours (the game's own)");
-    // switch off: the link's own tag only
+    // switch off: the link's own tag only. S115 STREAMDEL: the unit runs in the one build's mode (scene_frame::CurrentMode() is Ours; the stream build it
+    // compiled before read mode Off here), where a second emit of the same palette is a stale visible body and is dropped: the switch is read on a fresh skin.
     rdr_scene::namedfail::HoleRule().store(false);
-    SceneTables tf = EmitAt(wl, 3);
+    wl.SubmitSkin(kBody, 0, 4, pose.data(), 4);
+    wl.VerifyBodyLink(kBody, true);
+    SceneTables tf = EmitAt(wl, 4);
     Check(tf.objects.size() == 1 && std::string(tf.Str(tf.assets[tf.objects[0].asset].entry)) != "model_key:24902" + want_tag, "switch off: the build-step colours are not used (the old link tag)");
     rdr_scene::namedfail::HoleRule().store(true);
   }

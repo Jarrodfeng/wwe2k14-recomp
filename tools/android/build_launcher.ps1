@@ -6,10 +6,8 @@
 # into it from the SDK source tree (the first build takes a minute or two).
 #   pwsh -File tools\android\build_launcher.ps1 -Target pc
 #   pwsh -File tools\android\build_launcher.ps1 -Target android [-Reconfigure]
-#   -StreamFree (S105 A1b): the launcher of a stream-free game (WWE2K14_KEEP_STREAM=OFF, src\stream_free_target.h): no PREPARE SHADERS precompile,
-#   no DLSS / FSR, the advanced renderer flag ignored. build_all.ps1 passes it with the game library's -StreamFree (a -Release implies both). A change of
-#   this switch reconfigures by itself (the same build tree).
-param([ValidateSet('pc', 'android')][string]$Target = 'pc', [switch]$Reconfigure, [int]$Jobs = 0, [switch]$StreamFree)   # -Jobs 0: the share (S112 RELEASEONE)
+#   (S115 STREAMDEL: -StreamFree is gone: the launcher is always the one game build's, src\launcher_mobile\CMakeLists.txt passes no stream define.)
+param([ValidateSet('pc', 'android')][string]$Target = 'pc', [switch]$Reconfigure, [int]$Jobs = 0)   # -Jobs 0: the share (S112 RELEASEONE)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $src = "$root\src\launcher_mobile"
@@ -20,8 +18,10 @@ $src = "$root\src\launcher_mobile"
 if ($Target -eq 'android') {
     . "$PSScriptRoot\env.ps1"
     $build = "$AndroidOut\launcher-arm64"
+    # S115 ANDROIDLEDGER: every compile admitted at its own launch by the machine-wide ledger (kind cc.android_tool: the NDK clang's peaks apart from the PC's)
+    $admitLaunch = "py;-I;$("$root\tools\admit\admit_ledger.py".Replace('\', '/'));run;--root;$($root.Replace('\', '/'));--kind;cc.android_tool;--"
     $cfg = @("-DCMAKE_TOOLCHAIN_FILE=$NdkToolchainFile", '-DANDROID_ABI=arm64-v8a', "-DANDROID_PLATFORM=android-$MinApi",
-             '-DANDROID_STL=c++_shared', "-DCMAKE_MAKE_PROGRAM=$Ninja")
+             '-DANDROID_STL=c++_shared', "-DCMAKE_MAKE_PROGRAM=$Ninja", "-DCMAKE_C_COMPILER_LAUNCHER=$admitLaunch", "-DCMAKE_CXX_COMPILER_LAUNCHER=$admitLaunch")
     $cmake = $CMake
 } else {
     . "$root\tools\env.ps1" | Out-Null
@@ -29,6 +29,20 @@ if ($Target -eq 'android') {
     $cfg = @('-DCMAKE_C_COMPILER=clang-cl', '-DCMAKE_CXX_COMPILER=clang-cl')
     $cmake = 'cmake'
 }
+# S115 PCHOPT: a proof build (tools\handback\prove.py sets WWE2K14_PROOF_BUILD=1 for its steps) compiles at -O1; every other caller (build_all.ps1, the APK
+# and the release) at the toolchain's Release level. The cache marker WWE2K14_PROOF_OPT says which one a tree holds; a switch reconfigures (and so rebuilds) it.
+# Back to full, the two flag entries are removed and CMake re-initialises them from the toolchain's defaults.
+$proofOpt = $env:WWE2K14_PROOF_BUILD -eq '1'
+$optCache = "$build\CMakeCache.txt"
+$optHave = [bool]((Test-Path $optCache) -and (Select-String -LiteralPath $optCache -Pattern '^WWE2K14_PROOF_OPT:BOOL=ON' -Quiet))
+if ($proofOpt) {
+    $light = if ($Target -eq 'android') { '-O1 -DNDEBUG' } else { '/clang:-O1 /DNDEBUG' }
+    $cfg += @("-DCMAKE_C_FLAGS_RELEASE=$light", "-DCMAKE_CXX_FLAGS_RELEASE=$light", '-DWWE2K14_PROOF_OPT:BOOL=ON')
+} elseif ($optHave) {
+    $cfg += @('-UCMAKE_C_FLAGS_RELEASE', '-UCMAKE_CXX_FLAGS_RELEASE', '-DWWE2K14_PROOF_OPT:BOOL=OFF')
+}
+if ($proofOpt -ne $optHave) { $Reconfigure = $true }
+if ($Target -eq 'android' -and (Test-Path $optCache) -and -not (Select-String -LiteralPath $optCache -SimpleMatch -Pattern "=$admitLaunch" -Quiet)) { $Reconfigure = $true }   # S115 ANDROIDLEDGER: a folder configured before the launcher
 $ErrorActionPreference = 'Continue'
 [void][System.IO.Directory]::CreateDirectory("$root\logs\android")
 $log = "$root\logs\android\launcher_$Target.log"
@@ -52,9 +66,9 @@ if ($Target -eq 'pc') {
     . "$root\tools\harness\folderlock.ps1"
     try { $androidLock = Enter-FolderLocks -Write @($build) -Name "build_launcher.ps1 android" }
     catch { "REFUSED, nothing built: $($_.Exception.Message)"; exit 6 }
-    # S112 RELEASEONE: the queue is asked for the share (was a fixed 16); a given -Jobs is asked for as given
-    try { $Jobs = if ($Jobs -lt 1) { Request-ShareJobs -Who 'build_launcher.ps1 android' -Kind cc.tool } else { Request-BuildParallel -Want $Jobs -Kind cc.tool } }
-    catch { Exit-FolderLocks $androidLock; "NOT BUILT: $($_.Exception.Message)"; exit 75 }
+    # S115 ANDROIDLEDGER: each compile is admitted at its own launch (the launcher above, kind cc.android_tool), so the -j is the thread share alone (this
+    # build holds no run lock: it counts itself); a given -Jobs is used as given
+    if ($Jobs -lt 1) { $Jobs = Get-ThreadShareJobs -Who 'build_launcher.ps1 android' }
 }
 # S106 G2LF F9: the BUILD class lets two of these run at once, and two pc builds would write one folder and one log: a per-folder lock file (open with no sharing,
 # held to the end) refuses the second. Not needed for android: the folder's writer lock (above, S110 BUILDLOCK) keeps a second android build out.
@@ -67,11 +81,9 @@ if ($Target -eq 'pc') {
 try {
     $t0 = Get-Date
     "== launcher build $Target, $(Get-Date -Format 'yyyy-MM-dd HH:mm'), $(git -C $root log --oneline -1)" | Out-File $log
-    $streamVal = if ($StreamFree) { 'OFF' } else { 'ON' }
     $cacheFile = "$build\CMakeCache.txt"
-    $cacheWrong = (Test-Path $cacheFile) -and -not (Select-String -LiteralPath $cacheFile -Pattern "^WWE2K14_KEEP_STREAM:BOOL=$streamVal" -Quiet)
-    if ($Reconfigure -or $cacheWrong -or -not (Test-Path $cacheFile)) {
-        & $cmake -S $src -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DWWE2K14_KEEP_STREAM=$streamVal" @cfg *>&1 | Out-File $log -Append
+    if ($Reconfigure -or -not (Test-Path $cacheFile)) {
+        & $cmake -S $src -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release @cfg *>&1 | Out-File $log -Append
         if ($LASTEXITCODE -ne 0) {
             "configure failed (exit $LASTEXITCODE), log: $log"
             Get-Content $log | Select-String 'CMake Error|error' -Context 0, 3 | Select-Object -First 15 | ForEach-Object { $_.ToString() }

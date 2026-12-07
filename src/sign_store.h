@@ -126,15 +126,4 @@ inline void Apply(uint8_t* base, const Plan& p) {
 
 }  // namespace wwe2k14::sign_store
 
-// WRAP: the game's task step runs unchanged; before it, its words are read; after it, a finished read of one of our occupants' pictures gets his own
-// picture (stored, adopted or blank: sign_store_core.h Decide) and a write marks its block and stores a four-block write under his key.
-REX_HOOK_RAW(sub_83413BF8) {
-  namespace ss = wwe2k14::sign_store;
-  const uint32_t task = ctx.r3.u32;
-  ss::Words w;
-  ss::Plan plan;
-  if (ss::ReadWords(base, task, w)) plan = ss::Before(w);
-  __imp__sub_83413BF8(ctx, base);
-  if (plan.act == ss::Act::None) return;
-  if (ss::Done(plan, wwe2k14::seats::U32(base, task + ss::kOffState))) ss::Apply(base, plan);
-}
+// hooks: sign_store.hooks.cpp

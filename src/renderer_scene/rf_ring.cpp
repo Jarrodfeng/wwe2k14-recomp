@@ -316,7 +316,7 @@ bool RingRun(BuildCtx& ctx, int run) {
             mn[c] = std::min(mn[c], scratch.meshes[mi].vertices[vi].pos[c]), mx[c] = std::max(mx[c], scratch.meshes[mi].vertices[vi].pos[c]);
             smn[c] = std::min(smn[c], piece.stored.meshes[mi].vertices[vi].pos[c]), smx[c] = std::max(smx[c], piece.stored.meshes[mi].vertices[vi].pos[c]);
           }
-      std::fprintf(stderr, "[C4] key %d inst %u nodes %u stored (%.1f %.1f %.1f)-(%.1f %.1f %.1f) posed (%.1f %.1f %.1f)-(%.1f %.1f %.1f) node1 t (%.2f %.2f %.2f)\n", key, idx, unsigned(e->n_nodes), smn[0], smn[1], smn[2], smx[0], smx[1], smx[2], mn[0], mn[1], mn[2], mx[0], mx[1], mx[2], pal.size() > 1 ? pal[1][12] : 0.f, pal.size() > 1 ? pal[1][13] : 0.f, pal.size() > 1 ? pal[1][14] : 0.f);
+      rdr::Log("[C4] key %d inst %u nodes %u stored (%.1f %.1f %.1f)-(%.1f %.1f %.1f) posed (%.1f %.1f %.1f)-(%.1f %.1f %.1f) node1 t (%.2f %.2f %.2f)", key, idx, unsigned(e->n_nodes), smn[0], smn[1], smn[2], smx[0], smx[1], smx[2], mn[0], mn[1], mn[2], mx[0], mx[1], mx[2], pal.size() > 1 ? pal[1][12] : 0.f, pal.size() > 1 ? pal[1][13] : 0.f, pal.size() > 1 ? pal[1][14] : 0.f);
     }
     if (id == -2) {
       id = ctx.models.PosedModel(pool, idx, scratch, scratch.textures.empty() && !piece.stored.textures.empty(), rdr::kGrpRing);   // S103 GSTP: a posed ring piece is the ring

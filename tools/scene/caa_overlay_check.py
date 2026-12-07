@@ -44,8 +44,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     need = [
         ('src/scene_live/stage_fx_contrib.h', 'caaoverlay::OnLatch(f.vis.stage, read_)', 'the latch reads the placement overlay of a created arena\'s stage'),
         ('src/scene_live/stage_fx_contrib.h', 'caaoverlay::Leave()', 'a stage that is not a created arena leaves nothing switched'),
@@ -59,7 +61,7 @@ def main():
         ('src/scene_live/caa_overlay_hooks.h', 'REX_HOOK_RAW(sub_822B79B8)', 'S112 CAAFLASH: the raster\'s fetch-14 bind is noted'),
         ('src/scene_live/caa_overlay_hooks.h', 'REX_HOOK_RAW(sub_822B5298)', 'S112 CAAFLASH: the close\'s default bind is noted'),
         ('src/scene_live/caa_overlay_hooks.h', 'co::OnRaster(enc, before, ', 'S112 CAAFLASH review: the raster hook notes through the tested rule (caa_overlay.h OnRaster)'),
-        ('src/wwe2k14_app.h', '#include "scene_live/caa_overlay_hooks.h"', 'S112 CAAFLASH: the bind hooks are compiled (one unit)'),
+        ('CMakeLists.txt', 'src/scene_live/caa_overlay_hooks.hooks.cpp', 'S112 CAAFLASH: the bind hooks are compiled (one unit; S115 S3: its part is a unit of the game)'),
     ]
     for rel, needle, what in need:
         if needle not in text(rel):

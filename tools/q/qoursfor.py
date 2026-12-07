@@ -204,13 +204,11 @@ def writer_funcs(W, r):
 def _feed_stamp(qfeed):
     """the cache key: the stamps of every feed-scope file, of the fields index, and of the code that builds the table"""
     import qcodestamp
+    import qcontent     # S115 QTAIL: each feed file's bytes, not its mtime (equal in every checkout)
     parts = []
     for p in qfeed.scope_files():
-        try:
-            st = os.stat(p)
-            parts.append('%s:%d:%d' % (os.path.relpath(p, qfeed.ROOT), st.st_size, st.st_mtime_ns))
-        except OSError:
-            parts.append(p)
+        s = qcontent.stamp(p)
+        parts.append('%s:%s' % (os.path.relpath(p, qfeed.ROOT), s) if s else p)
     try:
         st = os.stat(qfeed.DB)
         parts.append('db:%d:%d' % (st.st_size, st.st_mtime_ns))
@@ -226,6 +224,8 @@ def feed_reads(root=ROOT):
     import qfeed
     key = hashlib.sha1(_feed_stamp(qfeed).encode('utf-8')).hexdigest()
     path = os.path.join(root, 'out', 'harness', 'index', 'oursfor_reads.json')
+    import qcontent     # S115 QTAIL: a worktree without the cache starts from main's copy (read only when its key matches)
+    qcontent.seed(root, path)
     try:
         with open(path, encoding='utf-8') as f:
             d = json.load(f)

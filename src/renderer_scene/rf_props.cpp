@@ -20,6 +20,7 @@
 
 #include "../renderer/problem.h"   // S103 LVF: rdr::Log (the run log; stderr never reaches it)
 #include "rf_c.h"
+#include "draw_place_rows.h"   // S115 HUBSPLIT2: draw_place:: (front_end.h no longer includes it)
 #include "props_map_switch.h"   // S103 MBC: mapb_props::On
 #include "../start_settings.h"   // S103 MBC review 5: Quality().shadows
 #include "weapon_draw_core.h"   // S103 PW-3

@@ -7,7 +7,7 @@ Two switches, each PerFrame, default off:
   shadow_direct  wwe2k14_rdr_shadow_direct  (copy_alias.h `sd` rule, binder.h): with shadows_ours on, the whole copies of our shadow map into the game's map texture are not made; the readers sample our map.
   frame_direct   wwe2k14_rdr_frame_direct   (copy_alias.h: the full-size rule at level 3 under its own switch and census, fview / rplay --frame-direct): the scene resolve copies and the Present's copy go.
 Every arm is fview headless (--validation 1) on a standard capture: the presented picture's hash of EVERY frame, the validation error count AND the exit code are read (never "the csv exists").
-wiring   each link of both switches (table PerFrame default 0, cvar default false, live.cpp per-frame read, binder facts, census lines, fview / rplay flags); each removed in a text copy must fail the lint
+wiring   each link of both switches (table PerFrame default 0, binder facts, census lines, fview / rplay flags); each removed in a text copy must fail the lint
          (a text twin that no longer applies fails as DID NOT APPLY).
 core     bryan: the whole bundle off, + shadow direct, + frame direct, + both: byte-equal, validation 0, exit 0, taken counts read from the census lines.
 default  bryan: the DEFAULT bundle the players run (shadows ours + casters + plane + crowd) with both on: frames taken (0 taken = nothing for players).
@@ -150,7 +150,7 @@ def pair(exe, cap, game, work, tag, base_flags, new_flags, frames=FRAMES, want=N
 
 
 # ---- wiring ---------------------------------------------------------------------------------------------------------------------------------------------------------
-FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer_adapter/binder.h', 'src/renderer_adapter/copy_alias.h',
+FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/binder.h', 'src/renderer_adapter/copy_alias.h',
          'src/fview/main.cpp', 'src/renderer/player/rplay.cpp', 'src/fview/session.cpp')
 
 
@@ -161,16 +161,8 @@ def lint(fs):
         m = re.search(r'X\(%s, "%s", (\w+), (\d+)\)' % (name, cvar), t)
         if not m or m.group(1) != 'PerFrame' or m.group(2) != '0':
             bad.append('table line %s (PerFrame, default 0)' % name)
-    r = fs['src/renderer_adapter/reader.h']
-    for cvar in ('wwe2k14_rdr_shadow_direct', 'wwe2k14_rdr_frame_direct'):
-        if 'REXCVAR_DEFINE_BOOL(%s, false,' % cvar not in r:
-            bad.append('cvar %s default false' % cvar)
-    if "G8's full-size alias at level 3" not in r or 'level 3' not in t:
+    if 'level 3' not in t:
         bad.append('F6: the switch texts say "G8 full-size alias at level 3, own switch and census"')
-    lv = fs['src/renderer_adapter/live.cpp']
-    for a, b in (('g_shadow_direct', 'kShadowDirect'), ('g_frame_direct', 'kFrameDirect')):
-        if 'copy_alias::%s = rdr_sw::BoolSeen(rdr_sw::%s,' % (a, b) not in lv:
-            bad.append('live.cpp reads %s every frame' % b)
     b = fs['src/renderer_adapter/binder.h']
     if 'facts.shadow_direct = copy_alias::g_shadow_direct && shadows_active_ && !d3_blind;' not in b:
         bad.append('binder carries shadow direct into the planner (only with shadows ours active, never on a D3 marker frame)')
@@ -228,10 +220,6 @@ def wiring(root):
     line(not bad, 'wiring: both switches are in the table (PerFrame, default 0), defined (default false), read per frame, carried to the planner, with census lines and flags ' + ('' if not bad else 'MISSING: ' + '; '.join(bad)))
     twins = [('src/renderer_adapter/rdr_switches.h', 'X(ShadowDirect, "wwe2k14_rdr_shadow_direct", PerFrame, 0)', 'X(ShadowDirect, "wwe2k14_rdr_shadow_direct", StartOnly, 0)'),
              ('src/renderer_adapter/rdr_switches.h', 'X(FrameDirect, "wwe2k14_rdr_frame_direct", PerFrame, 0)', 'X(FrameDirect, "wwe2k14_rdr_frame_direct", PerFrame, 1)'),
-             ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_shadow_direct, false,', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_shadow_direct, true,'),
-             ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_frame_direct, false,', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_frame_direct, true,'),
-             ('src/renderer_adapter/live.cpp', 'rdr_sw::BoolSeen(rdr_sw::kShadowDirect,', 'rdr_sw::BoolSeen(rdr_sw::kCardCut,'),
-             ('src/renderer_adapter/live.cpp', 'rdr_sw::BoolSeen(rdr_sw::kFrameDirect,', 'rdr_sw::BoolSeen(rdr_sw::kCardCut,'),
              ('src/renderer_adapter/binder.h', 'facts.shadow_direct = copy_alias::g_shadow_direct && shadows_active_ && !d3_blind;', 'facts.shadow_direct = copy_alias::g_shadow_direct && shadows_active_;'),
              ('src/renderer_adapter/binder.h', 'shadow_sets_.Empty() || shadow_sets_.Skips(id) || sd_blocked_dests_.count(id)', 'false'),
              ('src/renderer_adapter/binder.h', 'if (shadow_sets_.Skips(c.source.image)) sd_blocked_dests_.insert(c.dest.image);', ''),
@@ -240,7 +228,6 @@ def wiring(root):
              ('src/renderer_adapter/copy_alias.h', 'if (present_used && g_fault != Fault::FdNoPresentTail', 'if (false && g_fault != Fault::FdNoPresentTail'),
              ('src/renderer_adapter/copy_alias.h', 'return a && b && (a == b || g_fault == Fault::SdSizeBlind);', 'return a && b;'),
              ('src/renderer_adapter/copy_alias.h', 'NoteSdAliased(copy.dest.image);', ''),
-             ('src/renderer_adapter/reader.h', "G8's full-size alias at level 3", "the frame buffer's copies"),
              ('src/renderer_adapter/binder.h', 'facts.frame_direct = copy_alias::g_frame_direct && !(g_dlss || g_velocity_census);', 'facts.frame_direct = copy_alias::g_frame_direct;'),
              ('src/renderer_adapter/binder.h', 'if (facts.frame_direct && facts.fullsize < 3) facts.fullsize = 3;', 'if (facts.frame_direct && facts.fullsize < 3) facts.fullsize = 2;'),
              ('src/renderer_adapter/binder.h', '&& !copy_alias::g_shadow_direct && !copy_alias::g_frame_direct) return;', ') return;'),

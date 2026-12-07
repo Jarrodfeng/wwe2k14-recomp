@@ -1,6 +1,6 @@
 # Session 73 (gpu_native_ps_relaxed_precision): tests the SDK's RelaxedPrecision SPIR-V pass without the game.
-# Builds fp16_pass_test.exe (clang++, the pass compiled standalone), compiles the test shaders in tests\ and our post
-# shaders (src\post\*.frag) with glslangValidator, runs the pass over them and over any dump folders given
+# Builds fp16_pass_test.exe (clang++, the pass compiled standalone), compiles the test shaders in tests\ with glslangValidator
+# (S115 DEADSWAP: our post shaders, src\post\*.frag, were deleted with the SDK shader swap), runs the pass over them and over any dump folders given
 # (--dump_shaders output: *.vk_native.bin.frag / *.vk_fsi.bin.frag / ...; local only, never committed), then runs
 # spirv-val on every input and every changed output. Output in out\fp16\.
 #   pwsh -File tools\android\fp16\run.ps1
@@ -26,9 +26,9 @@ $exe = "$out\fp16_pass_test.exe"
   "$PSScriptRoot\fp16_pass_test.cpp" "$sdk\src\graphics\pipeline\shader\spirv_relaxed_precision.cpp" -o $exe
 if ($LASTEXITCODE) { throw 'clang++ failed' }
 
-# 2. Shaders: the tests and our post shaders.
+# 2. Shaders: the tests.
 $testNames = @(Get-ChildItem "$PSScriptRoot\tests" -File).Name
-$sources = @(Get-ChildItem "$PSScriptRoot\tests" -File) + @(Get-ChildItem "$root\src\post" -Filter '*.frag' -File)
+$sources = @(Get-ChildItem "$PSScriptRoot\tests" -File)
 foreach ($s in $sources) {
   & $glslang -V --target-env $TargetEnv -o "$out\in\$($s.Name).spv" $s.FullName | Out-Null
   if ($LASTEXITCODE) { throw "glslangValidator failed on $($s.Name)" }

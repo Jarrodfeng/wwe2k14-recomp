@@ -89,7 +89,6 @@ inline void Apply() {
       {"gpu_native_epilogue_spec_swap", "true"},
       {"gpu_owned_graph", "9"},  // (Session 95: bit 16, switch 25, stays off everywhere: the round 7 milestone read "reads forgiven 0.00/frame, segments freed 0.00/frame" and no Surface gain.)
       {"gpu_owned_copy_lean", "7"},
-      {"wwe2k14_post_lite", "true"},
       {"gpu_d3d_cull_ours", "true"},
       // Session 94 M1 (Jarrod's rule: pieces that pass their milestone become defaults): the typed draw's lean bind (system
       // constants skipped on unchanged inputs, verify 0 mismatches), the game thread's lean record building (0.84 -> 0.69 ms a
@@ -120,7 +119,6 @@ inline void Apply() {
       {"gpu_d3d_own_crowd", "true"},
       {"gpu_d3d_own_copy", "true"},
       // Stage 4: our own shaders (the translator skipped), the crowd by our program, textures by game object.
-      {"wwe2k14_vs_swap", "true"},
       {"gpu_native_swap_skip_translation", "true"},
       {"gpu_native_swap_skip_translation_pixel", "true"},
       {"gpu_native_own_crowd_all", "true"},
@@ -149,7 +147,6 @@ inline void Apply() {
       // celebrations' background into garbage (report r045628): the game runs celebrations in the entrance scene, our combine then reads only
       // the far blur (fetch 6), and the drop, which picks its pair by position from the previous frame and marks the shared 320-wide target
       // dead, left that page unwritten. It never engaged on Bryan or the match in the release proof (out\s95\all_prove.txt): no measured gain.
-      {"gpu_native_wrestler_pow", "true"},
       {"gpu_scene_crowd_density_track", "true"},
       // Session 95 round 6 (every PC): particle runs as one strip, a read-back window lets the lean paths on after 30 quiet frames, the texture binding memo (all four bits), the skin dispatch beside the
       // hoisted copies (needs vulkan_upload_hoist 2, the Session 22 defaults). Compiled together only, not yet run together: out\s95\defaults_list.md says what the milestone must look at.

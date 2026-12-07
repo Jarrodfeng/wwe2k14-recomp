@@ -99,7 +99,15 @@ def selftest():
         except Exception:
             ok2 = False
         print(('ok   ' if ok2 else 'FAIL ') + 'N2: clear_jobs on a folder with no jobs\\ is a no-op')
-        return 0 if ok and refused and gone and ok2 else 1
+        try:
+            template_record(os.path.join(d, 'no_such_frame.rsc'), ['343:0'])
+            loud = False
+        except SystemExit:
+            loud = True
+        print(('ok   ' if loud else 'FAIL ') + 'S115 OUTREADER: a --template record that is not there stops the census (never a silent skip of arm d)')
+        skip = template_record('', ['343:0']) == ''
+        print(('ok   ' if skip else 'FAIL ') + 'S115 OUTREADER: no --template: the roster arm (d) is skipped and said (no fixed capture default)')
+        return 0 if ok and refused and gone and ok2 and loud and skip else 1
 
 
 def run_job(j, out_dir, game, tools):
@@ -134,6 +142,20 @@ def run_job(j, out_dir, game, tools):
     return j['tag'], None
 
 
+def template_record(template, chars):
+    """The roster arm's template record: --template RSC (a capture's scene frame record, e.g. its frame_000109.rsc), or '' when none is
+    given (arm d is skipped, and said). S115 OUTREADER: a capture is a measurement of the session that made it (out\\ is cleared at
+    session end), so there is no fixed default under out\\; a given record that is not there stops the census."""
+    if not chars:
+        return ''
+    if not template:
+        print('note: no --template: the roster arm (d) is skipped (pass --template RSC, a capture\'s scene frame record)')
+        return ''
+    if not os.path.isfile(template):
+        raise SystemExit('pipeline_census: --template %s: no such record (a capture of this session writes it)' % template)
+    return template
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', default=os.path.join(ROOT, 'out', 'pipeseed', 'census'))
@@ -150,10 +172,7 @@ def main():
         return selftest()
     arenas = choice_ours.MATCH_ARENAS if a.arenas == 'all' else [int(x) for x in a.arenas.split(',')]
     chars = [c for c in a.chars.split(',') if c]
-    template = a.template or os.path.join(choice_ours.main_checkout(), 'out', 'captures', 'brock_losswin', 'scene', 'frame_000109.rsc')   # S110 PIPEHARVEST: the capture names its frames with 6 digits (frame_109.rsc never existed: arm d was skipped)
-    js = jobs(arenas, a.looks.split(','), [int(x) for x in a.maps.split(',')], chars, template if os.path.exists(template) else '')
-    if chars and not os.path.exists(template):
-        print('note: no template record at %s: the roster arm (d) is skipped (pass --template RSC)' % template)
+    js = jobs(arenas, a.looks.split(','), [int(x) for x in a.maps.split(',')], chars, template_record(a.template, chars))
     print('pipeline_census: %d jobs, 2 rig processes at most' % len(js))
     if a.dry:
         for j in js:

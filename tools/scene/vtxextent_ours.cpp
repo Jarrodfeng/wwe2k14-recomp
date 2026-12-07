@@ -1,6 +1,6 @@
-// S111 VTXEXTENT: OUR loaded model's vertex extent per mesh, for tools\scene\vtxextent.py (offline, 0 game runs, header-only build like tools\assets\splatscale_unit.cpp).
+// S111 VTXEXTENT: OUR loaded model's vertex extent per mesh, for tools\scene\vtxextent.py (offline, 0 game runs; built with src\assets\asset_load.cpp like tools\assets\splatscale_unit.cpp).
 // The loaders run exactly as the game exe's GameFilesSource runs them for a bg pac: assets::LoadArena (stage slots 0..399, ring and screen keys: every mesh keeps src_key / src_record) and
-// assets::LoadBloodEntry (key 32000, one JBOY). Other keys (31000 crowd flash, 5000 ...) have no header-only loader: the python side says "no ours".
+// assets::LoadBloodEntry (key 32000, one JBOY). Other keys (31000 crowd flash, 5000 ...) have no loader in asset_load.h: the python side says "no ours".
 //   vtxextent_ours.exe --game DIR --arena N        one line per mesh:  M <arena> <key> <record> <vertices> <lox> <loy> <loz> <hix> <hiy> <hiz>   (viewer space: FinishModel mirrors y; compare WIDTHS)
 //                                                  a loader that fails prints:  E <arena> <what> <error>
 // Build: pwsh -NoProfile -File tools\scene\build_vtxextent_ours.ps1 [-Root DIR] (Root = the checkout whose src\assets is compiled, e.g. a branch worktree).

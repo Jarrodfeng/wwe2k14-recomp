@@ -336,8 +336,8 @@ def static_problems(src, live, scen, app):
         p.append('the !scene directive is not in src/live_control.h')
     if 'g_director_tick' not in scen or 'g_director_tick(ctx, base)' not in scen:
         p.append('the director tick is not wired into src/scenario.h')
-    if '#include "scene_director.h"' not in app:
-        p.append('src/wwe2k14_app.h does not include scene_director.h')
+    if 'src/scene_director.hooks.cpp' not in app:   # S115 S3: `app` is CMakeLists.txt's text: the part compiles scene_director.h and its registrations
+        p.append('src/scene_director.hooks.cpp (it compiles scene_director.h) is not a unit of the game')
     # review fixes (lane 32 review): F1 T saved before the clear and restored after sub_8231D9D8; F2 a victory scene dies with the match; F3 the
     # record +18 byte is written explicitly; F4 a failed create is an error and rolls back, `!scene off` stops the log; the forced marker.
     tick = body_of(src, 'inline void Tick(')
@@ -421,8 +421,10 @@ def static_problems(src, live, scen, app):
 
 
 def static_check():
-    rd = lambda n: open(os.path.join(REPO, 'src', n), encoding='utf-8').read()
-    src, live, scen, app = rd('scene_director.h'), rd('live_control.h'), rd('scenario.h'), rd('wwe2k14_app.h')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    rd = lambda n: module_text(REPO, 'src/' + n)
+    src, live, scen, app = rd('scene_director.h'), rd('live_control.h'), rd('scenario.h'), module_text(REPO, 'CMakeLists.txt')
     got = static_problems(src, live, scen, app)
     check(not got, 'static check: %s' % got[:4])
     man = open(os.path.join(REPO, 'src', 'case', 'case_manifest.h'), encoding='utf-8').read()

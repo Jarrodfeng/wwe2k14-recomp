@@ -5,7 +5,6 @@
 // Compiled only in a WWE2K14_KEEP_STREAM=OFF build (CMakeLists.txt appends it from tools\scene\keep_stream_off_sources.txt), and StartForGame / StopForGame exist only under `#if !WWE2K14_STREAM()`: a call
 // from a stream build fails to link, so the host is never started there, g_post stays null and the keeper is never attached (tools\renderer\host_core_unit.py lints the call site as well).
 // The app calls StartForGame at the end of OnPreLaunchModule: the window is known and the contributors are registered (OnPostSetup), the pipeline store folder is set (OnPreLaunchModule), the guest has not run yet.
-#include "../keep_stream.h"
 #include "../renderer_scene/rows_quad2d.h"   // S106 G4-2
 
 #include <algorithm>
@@ -37,6 +36,7 @@
 #include "../renderer_adapter/stage_view.h"   // S103 SVO: g_enabled (no game or SDK includes)
 #include "../renderer_scene/picture_resolver.h"   // S103 PN4: HostOptions::picture over the stream-free picture source (header-only)
 #include "../renderer_scene/ui_file_index.h"       // S103 PN4: the player's own menu pacs as a file index (the source's join)
+#include "../renderer_scene/tween_planes_log.h"    // S115 TWEENPLANES: g_on (the [wwe2k14][tween] planes line, log only)
 #include "../start_settings.h"                     // S103 SPB: ApplyStartSettings, the settings both start paths apply (replaces HN B1's direct call of scene_start_switches.h)
 #include "../present_safe.h"                       // S114 MALIDIAG: the present-safe flag (the boot check's band-aid)
 #include "../case/case_info.h"                     // S103 SPB (SP2 M5): the bug button's case zip device / render block
@@ -53,7 +53,7 @@
 // Settings the stream build defines in reader.h. A build without the stream defines the ones the host reads here (the launcher passes them on the command line: they must exist).
 namespace wwe2k14::rdr_reader { REXCVAR_DECLARE(bool, wwe2k14_rdr_test_fail_start); }   // S103: DEFINED once, in the main TU (start_failure_show.h via wwe2k14_app.h); this TU includes no header that defines a cvar (tools\lint\cvar_define_once.py)
 REXCVAR_DECLARE(std::string, wwe2k14_gpu);   // gpu_pick.h
-#if !WWE2K14_STREAM()
+REXCVAR_DECLARE(bool, wwe2k14_timing_log);   // S115 TWEENPLANES: defined in cvars_4.cpp (timing_diag.h's switch)
 REXCVAR_DEFINE_BOOL(wwe2k14_vsync, true, "wwe2k14",
                     "Settings parity S13: the launcher's V-SYNC. Only how pictures reach the screen, never the game's pace. True = FIFO, false = mailbox / immediate");
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_display_hz, 0, "wwe2k14",
@@ -81,14 +81,6 @@ REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stage_view, false, "wwe2k14",
                     "S103 SVO (tool view, never a player look): while goto's `scene:` stage push plays through the Create a Story preview, the host leaves the 2D rows (the editor's full-screen red background) out of the picture, so the scene shows.");
 REXCVAR_DEFINE_BOOL(wwe2k14_rdr_scene_copy_sprite, true, "wwe2k14",
                     "S105 A4: the game's own copy of its 3D picture, drawn back as a full-screen 2D sprite (Create a Finisher's preview, the pause background), shows the new renderer's 3D picture of the frame. false = that sprite is dropped (the old behaviour; for A/B)");
-#else
-REXCVAR_DECLARE(bool, wwe2k14_vsync);
-REXCVAR_DECLARE(int32_t, wwe2k14_rdr_bc_decode);
-REXCVAR_DECLARE(int32_t, wwe2k14_rdr_live_validation);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_pipeline_store);
-REXCVAR_DECLARE(bool, wwe2k14_rdr_pipeline_seed);
-REXCVAR_DECLARE(int32_t, wwe2k14_rdr_pipeline_prebuild_slice_us);
-#endif
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_dynamic_state, 3, "wwe2k14",
                      "S111 DYNSTATE: which draw states the new renderer sets per draw instead of baking into each pipeline, where the graphics driver offers it. bit 0 = cull / depth test, write, compare; bit 1 = blend and colour write mask. 3 = both, 0 = none (every state in the pipeline key, as before; a harvest of the pipeline seed uses 0). Read at start");
 REXCVAR_DEFINE_INT32(wwe2k14_rdr_pipeline_delay_ms, 0, "wwe2k14",
@@ -143,9 +135,7 @@ void PostTick(const frame_tick::Tick& t) {
   if (t.display_curve_changed) m.curve = t.display_curve;
   m.record = g_keeper ? g_keeper->ForD3(t.guest_frame) : nullptr;   // the present's OWN record (null unless the writer wrote it for this very frame)
   host->Post(std::move(m));
-#if !WWE2K14_STREAM()   // (an ON build compiles this unit only for its syntax check)
   if (g_on_present) g_on_present();   // S103 AIM: the ImGui dialogs' paint request (the stream build's rdr_reader::g_on_present)
-#endif
 }
 
 // What the SDK presenter fed (frame_events presents + gap) and the hang guard's "presents" beat: owner mode's swapchain feeds neither by itself (live.cpp NotePresent).
@@ -232,10 +222,9 @@ HostOptions BuildOptions() {
   o.log = &HostLog;
   o.present_safe_path = wwe2k14::present_safe::FlagPath();   // S114 MALIDIAG: Android only ("" elsewhere: no flag is written)
   o.present_safe_active = wwe2k14::present_safe::g_active;   // set by ApplyAtStart in OnPreSetup
-#if !WWE2K14_STREAM()   // the cvar is defined only in the OFF build (line 68); an ON build compiles this unit for its syntax check only
   o.scene2d = REXCVAR_GET(wwe2k14_rdr_scene2d);   // S103 SCS   // START-ONLY(OFF): the cvar exists only in the OFF build (host_start.cpp); the host is OFF-only and the stream build has no scene2d host option
+  rdr_scene::tween_planes::g_on.store(REXCVAR_GET(wwe2k14_timing_log), std::memory_order_relaxed);   // S115 TWEENPLANES: the [wwe2k14][tween] planes line (log only); read once here (the scene host and the screens build link no cvar)
   rdr_adapter::stage_view::g_host_enabled.store(REXCVAR_GET(wwe2k14_rdr_stage_view), std::memory_order_relaxed);   // S103 SVO: the guest thread stamps the records (live_scene.cpp) from this; set before the first frame   // START-ONLY(OFF): a tool view, cvar defined only in the OFF build (host_start.cpp); the ON build never carries kSceneStagePlaying by design (stage_view.h (g_host_enabled))
-#endif
   o.on_thread_start = [] { wwe2k14::NameThread(L"rdr_host"); };
   o.on_present = &NotePresent;
   o.on_stop = &StopPictures;   // B1: the resolver and the index worker end before the renderer does
@@ -303,7 +292,6 @@ constexpr const char* kNotReadYet = "FrameBuilder::SetOutput (output cap / bilin
 
 }  // namespace
 
-#if !WWE2K14_STREAM()
 // S103 PN4: the picture side of the host, made once the host's renderer exists (the poster is not registered yet: no tick can be handled). The file index is built on a worker thread: the first tier of the menu pacs
 // plus bgEtc (the arena pacs' pictures arrive as guest copies: the source joins them to the index only when it has them). A pac that cannot be read is logged and left out (its pictures stay guest copies). The hash cache
 // (paths and hashes only, no pixels, made on this machine) lives in the runtime's cache folder next to the pipeline store.
@@ -349,9 +337,7 @@ static void StartPictures(SceneHost& host) {
   REXLOG_INFO("[host][pictures] the sprite / glyph rows' pictures come from the stream-free picture source (guest memory at first sight, joined to the player's own pacs); the movie planes from the plane flush's copies; "
               "particles on flat frames are drawn between the 2D rows by the live particle drawer (flat_particles.h; a group with no drawer is counted particles_not_drawn)");
 }
-#endif  // !WWE2K14_STREAM()
 
-#if !WWE2K14_STREAM()
 // OFF builds only (wwe2k14_app.h OnPreLaunchModule, last: the window is known, the contributors are registered, the pipeline store folder is set, the guest has not run yet). The keeper is attached
 // before the poster is registered, so the first posted tick finds its record (the writer builds no record without a sink).
 // The one failure path of the stream-free start (also taken by the app when there is no game window): the log, the verdict line, the blackbox note and the player's message / exit.
@@ -458,6 +444,5 @@ void StopForGame() {
   (void)g_keeper.release();
   (void)g_host.release();
 }
-#endif  // !WWE2K14_STREAM()
 
 }  // namespace wwe2k14::scene_host

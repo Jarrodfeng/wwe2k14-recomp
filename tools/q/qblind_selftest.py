@@ -23,7 +23,9 @@ F, G, FSITE = 0x82260588, 0x82BB4128, 0x26C          # the game main loop; its c
 TEX = 0x82CA8B40                                      # an XDK function our docs give an API name (qlibapi.ROWS)
 PDB_F, PDB_G, PCLAIM = 'PLANTEDDBNAME_QBLIND_F', 'PLANTEDDBNAME_QBLIND_G', 'PLANTEDCLAIM_QBLIND'
 REAL_F, ROAD, API = 'game_main_thread_loop', 'front_end', 'SetTexture'
-LABELS = (PDB_F, PDB_G, PCLAIM, REAL_F, ROAD, API, 'documented in', 'doc: docs', 'claim:', 'db: ', 'g_sequence_owner')
+BR_FN, BR_NAME = 'sub_828047E8', 'dlc_misc_request_loop'    # S115 QBLIND: a function whose branches store row carries its db name (tronA audit)
+CARD_FN = 'sub_8276A700'                                       # S115 QBLIND: a function whose q asm prints a fact card line (tronA audit)
+LABELS = (PDB_F, PDB_G, PCLAIM, REAL_F, ROAD, API, 'documented in', 'doc: docs', 'claim:', 'db: ', 'g_sequence_owner', BR_NAME)
 FAILS = []
 
 
@@ -59,8 +61,33 @@ def run(argv, blind):
     return rc, out.getvalue() + err.getvalue()
 
 
+DBNAMES = set()
+
+
 def leaks(text):
-    return [w for w in LABELS if w in text]
+    """the planted / real labels, and any db name (a distinctive one: with _ and 12+ characters) as a whole word"""
+    import re
+    if not DBNAMES:
+        DBNAMES.update(e['name'] for _a, _f, e in q.load_db_entries(raw=True)
+                       if isinstance(e.get('name'), str) and '_' in e['name'] and len(e['name']) >= 12 and not e['name'].startswith('sub_'))
+    text = re.sub(r'\S+\.db: ', '', text)      # a store's build note (`xdk.s1.db: 3037 functions ...`) is no db: line
+    return [w for w in LABELS if w in text] + sorted(set(re.findall(r'[A-Za-z_][A-Za-z0-9_]*', text)) & DBNAMES)[:5]
+
+
+# S115 QBLIND review: allowed verbs with no case above or below; each blind answer is checked against the planted labels AND every db name
+VT_SLOT = '0x820346BC'                                # a vtable whose +8 slot is BR_FN (db name BR_NAME)
+ALLOWED_CASES = [
+    ['callees', 'sub_%08X' % F, '--depth', '1'],
+    ['callargs', 'sub_%08X' % G, 'r3', 'r4'],
+    ['tables', 'sub_%08X' % F],
+    ['gstate', 'sub_%08X' % F],
+    ['vtable', '--dump', VT_SLOT, '8'],
+    ['str', 'MainThread'],
+    ['unitfacts', CARD_FN],
+    ['sheet', '7822'],
+    ['look', CARD_FN],
+]
+SAMPLE = {'text': ['text', '12'], 'screens': ['screens', '--input', 'x', '--sheet', 'x']}     # the one allowed form of each
 
 
 # verb words, the labels the plain answer carries today (each must be gone under the switch)
@@ -76,7 +103,30 @@ LABELLED = [
     (['multi', 'decomp sub_%08X --fields' % F, 'fn sub_%08X' % F], [PDB_F, PDB_G, PCLAIM]),
     (['fact', 'sub_%08X' % F, '--limit', '3'], [REAL_F]),                # S111 QBLIND review: q look's fact part (the library: docs / db / claims)
     (['obj', 'g:0x83930050', '--claims-limit', '3'], ['g_sequence_owner']),   # q look's object part: the db names of the object's own addresses
+    (['branches', BR_FN], [BR_NAME]),                                    # S115 QBLIND: the header's db name (store / qdrops.Join)
 ]
+# S115 QBLIND: calls the switch REFUSES (the library, our code, an unknown verb q would answer as q find); each answers without the switch
+REFUSED = [
+    ['read', 'show', '100'],
+    ['fact', 'sub_%08X' % F],
+    ['db', 'sub_%08X' % F],
+    ['note', 'QBLINDPLANT'],
+    ['ours', 'text', 'RenderFrame'],
+    ['find', 'help'],
+    ['show', 'docs/systems/ai_decision.md:1-5'],
+    ['help'],                                       # tronB: an unknown verb fell through to q find (docs lines)
+    ['multi', 'help', 'decomp sub_%08X --where calls' % F],
+    # a --where-led question: qwhere calls main again with the unknown word first. Review: `--where . help` was no such case (qmulti.join_where_regex
+    # joins every word after --where up to the next option into the regex `. help`, so main ran with no verb and printed q's routing screen):
+    # the --context ends the regex, `help` stays the verb
+    ['multi', '--where . --context 0 help'],
+    ['body', 'RenderFrame'],                        # review: the bare ours verbs (q.bare_ours: outline / body / refs / def / lit, text WORD) read our code
+    ['text', 'RenderFrame'],
+    ['outline', 'tools/q/qblind.py'],
+    ['topup', 'audio'],                             # review: the flagged units' stored `missing:` text and batch names (qreadtopup.main)
+    ['brief', 'sub_%08X hangs' % F],                # review: qbrief.plan runs qsettled.py / qclaimview.py (lodged claims) as plain scripts, not through q.main
+]
+PLAIN_ANSWERS = (['read', 'show', '100'], ['help'], ['show', 'docs/systems/ai_decision.md:1-5'])
 # verbs whose answer holds no label of ours today: the switch changes nothing
 GAME_ONLY = [
     ['addr', '0x%08X' % (F + FSITE)],
@@ -103,6 +153,59 @@ def main():
         rc1, blind = run(argv, True)
         ck(f'{" ".join(argv[:2])}: game-only answer unchanged by the switch', rc0 == rc1 and plain == blind and not leaks(blind),
            f'rc {rc0}/{rc1} leaks={leaks(blind)}')
+    # S115 QBLIND: q asm's fact card lines (`; [C] +0x..`): there without the switch, none under it
+    import re
+    card = re.compile(r'^; \[[A-Z]\] \+0x', re.M)
+    rc0, plain = run(['asm', CARD_FN], False)
+    rc1, blind = run(['asm', CARD_FN], True)
+    ck(f'asm {CARD_FN}: a fact card line without the switch, none under it', rc0 == 0 and card.search(plain) and not card.search(blind) and not leaks(blind),
+       f'plain card={bool(card.search(plain))} blind card={bool(card.search(blind))} leaks={leaks(blind)}')
+    # S115 QBLIND review: q unit (a code verb the audit uses) printed the unit's best stored reading (qunits.main: qread.read_line)
+    rc0, plain = run(['unit', CARD_FN], False)
+    rc1, blind = run(['unit', CARD_FN], True)
+    ck(f'unit {CARD_FN}: the stored reading line without the switch, none under it', rc0 == 0 and rc1 == 0 and '\nread: ' in plain
+       and 'read: ' not in blind and CARD_FN in blind, f'rc {rc0}/{rc1}\n{plain[:400]}\n--\n{blind[:400]}')
+    # S115 QBLIND review: the allow-list walk. EVERY verb q knows (q.VERBS: the core verbs and every registered verb) is refused under the
+    # switch unless it is on qblind.ALLOW (in its one allowed form); the refused ones exit 2 before any dispatch
+    import qlibonly
+    ck('every ALLOW word is a q verb (no stale name)', set(qblind.ALLOW) <= set(q.VERBS), sorted(set(qblind.ALLOW) - set(q.VERBS)))
+    ck('the blind list and the exam lock share only multi and missed', set(qblind.ALLOW) & set(qlibonly.ALLOW) == {'multi', 'missed'},
+       sorted(set(qblind.ALLOW) & set(qlibonly.ALLOW)))
+    wrong = []
+    for v in sorted(set(q.VERBS)):
+        av = SAMPLE.get(v, [v])
+        if v in qblind.ALLOW:
+            qblind.set_on(True)
+            why = qblind.refusal(av, q.VERBS, q.bare_ours)
+            qblind.set_on(False)
+            if why is not None:
+                wrong.append('%s refused: %s' % (v, why))
+        else:
+            rc1, blind = run([v], True)
+            if rc1 != 2 or 'REFUSED (blind switch' not in blind:
+                wrong.append('%s answered (rc %s)' % (v, rc1))
+    ck('walk of all %d q verbs: refused unless on qblind.ALLOW (%d allowed)' % (len(set(q.VERBS)), len(qblind.ALLOW)), not wrong, wrong)
+    qblind.set_on(True)
+    forms = [qblind.refusal(['text', 'RenderFrame'], q.VERBS, q.bare_ours), qblind.refusal(['screens', '--input', 'x'], q.VERBS, q.bare_ours),
+             qblind.refusal(['--json', 'find', 'x'], q.VERBS, q.bare_ours)]
+    qblind.set_on(False)
+    ck('the other forms of text / screens and a leading option are refused', all(forms), forms)
+    for argv in ALLOWED_CASES:
+        rc1, blind = run(argv, True)
+        ck(f'{" ".join(argv[:3])}: allowed under the switch, no label of ours', rc1 in (0, None) and 'REFUSED' not in blind and not leaks(blind),
+           f'rc={rc1} leaks={leaks(blind)}\n{blind[:800]}')
+    # S115 QBLIND: the refused calls (rc 2, the REFUSED line, nothing of the library); multi refuses the question, answers the rest
+    for argv in REFUSED:
+        rc1, blind = run(argv, True)
+        ok = 'REFUSED (blind switch' in blind and not leaks(blind) and 'docs:' not in blind and '== find' not in blind
+        if argv[0] == 'multi':
+            ok = ok and (len(argv) < 3 or 'sub_%08X  0x' % F in blind)      # the decomp question beside the refused one is answered
+        else:
+            ok = ok and rc1 == 2
+        ck(f'{" ".join(argv[:3])}: refused under the switch', ok, f'rc={rc1}\n{blind[:1500]}')
+    for argv in PLAIN_ANSWERS:
+        rc0, plain = run(argv, False)
+        ck(f'{" ".join(argv[:3])}: answered without the switch', 'REFUSED' not in plain and len(plain) > 40, f'rc={rc0}\n{plain[:600]}')
     # the environment form, the process binding and the raw readers of the store builders
     qblind.set_on(False)
     os.environ[qblind.ENV] = '1'

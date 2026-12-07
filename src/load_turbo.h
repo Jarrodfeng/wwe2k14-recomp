@@ -68,7 +68,8 @@
 #include <rex/ppc/context.h>
 
 #include "det_loads.h"  // S110 DETLOADS: the det rules for the wall cap / throttle
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "guest_read.h"
 #include "load_turbo_preload_gate.h"  // S111 PRELOADGATE: when the 30 Years menu's exit-wait window opens / closes
 
@@ -147,7 +148,6 @@ class LoadTurbo {
     }
     if (seq_ok) last_seq_ = seq;
     if (seq_ok && seq != 9) season_cut_ = false;  // S111 WM30LOAD: a season-video cut belongs to this in-game sequence only
-    if (seq_ok) g_in_game_sequence.store(seq == 9, std::memory_order_relaxed);  // Session 73 (keep-warm)
     // scene word (states.toml [scene_word]): 1 -> 4 while the entrances are set up, 4 -> 1 when they are over and the
     // match loading screen comes up (run 859: frame 3546, loading screen visible 3536-3650, M3.PAC 3598).
     uint32_t scene = 0;
@@ -405,44 +405,4 @@ inline UiAnimThrottle g_ui_anim_throttle;
 
 }  // namespace wwe2k14
 
-REX_EXTERN(__imp__sub_82BBEC18);
-// SKIP-ORIGINAL: a frozen scene holds the pose, and in a turbo window an animation step inside its 60 Hz slot is held (the last pose stays); every other step runs the original
-REX_HOOK_RAW(sub_82BBEC18) {
-  using namespace wwe2k14;
-  if (g_ui_anim_hold().load(std::memory_order_relaxed)) return;  // Session 36: frozen scene, hold the pose
-  // S110 DETLOADS: under det + fast replay loads every step runs (guest speed), no host-time throttle.
-  if (!g_load_turbo_active_flag().load(std::memory_order_relaxed) || !REXCVAR_GET(wwe2k14_load_turbo_ui_real_time) ||
-      !det_loads::UiThrottleApplies()) {
-    if (g_ui_anim_throttle.dirty.exchange(false, std::memory_order_relaxed)) {
-      std::lock_guard<std::mutex> lock(g_ui_anim_throttle.mutex);
-      if (g_ui_anim_throttle.allowed || g_ui_anim_throttle.skipped) {
-        REXLOG_INFO("[wwe2k14][turbo] ui animation steps in the last window: {} run, {} held", g_ui_anim_throttle.allowed,
-                    g_ui_anim_throttle.skipped);
-      }
-      g_ui_anim_throttle.last.clear();
-      g_ui_anim_throttle.allowed = g_ui_anim_throttle.skipped = 0;
-    }
-    __imp__sub_82BBEC18(ctx, base);
-    return;
-  }
-  const uint32_t anim = ctx.r3.u32;
-  const auto now = std::chrono::steady_clock::now();
-  {
-    std::lock_guard<std::mutex> lock(g_ui_anim_throttle.mutex);
-    auto it = g_ui_anim_throttle.last.find(anim);
-    if (it != g_ui_anim_throttle.last.end()) {
-      const auto due = it->second + std::chrono::microseconds(16667);
-      if (now < due) {
-        ++g_ui_anim_throttle.skipped;
-        return;  // hold the last pose
-      }
-      // Keep the 60 Hz grid (no drift); restart it after a long gap.
-      it->second = (now - due) < std::chrono::milliseconds(50) ? due : now;
-    } else {
-      g_ui_anim_throttle.last.emplace(anim, now);
-      g_ui_anim_throttle.dirty.store(true, std::memory_order_relaxed);
-    }
-    ++g_ui_anim_throttle.allowed;
-  }
-  __imp__sub_82BBEC18(ctx, base);
-}
+// hooks: load_turbo.hooks.cpp

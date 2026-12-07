@@ -132,7 +132,6 @@ def census_check():
 
 WIRING = [
     ('switch table row (PerFrame, default 0)', 'src/renderer_adapter/rdr_switches.h', 'X(PrelightLayered, "wwe2k14_rdr_prelight_layered", PerFrame, 0)'),
-    ('cvar defined', 'src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_prelight_layered, false'),
     ('read every frame with the guest frame (BoolSeen)', 'src/renderer_adapter/binder.h', 'rdr_sw::BoolSeen(rdr_sw::kPrelightLayered, prelight_layered::g_fview.load(std::memory_order_relaxed), frame.header.guest_frame)'),
     ('the planner runs before the alias plan', 'src/renderer_adapter/binder.h', 'PreLightBegin(frame, stats);'),
     ('the group copies are an op another hook drops (alias op_excluded)', 'src/renderer_adapter/binder.h', 'pl_plan_.role[p] == 3'),
@@ -143,7 +142,6 @@ WIRING = [
     ('the cube gets target usage when made', 'src/renderer_adapter/binder.h', 'desc.usage = uint8_t(desc.usage | rdr::kUsageTarget);'),
     ('F1: the post claim is read through PostClaimPlanned at plan time', 'src/renderer_adapter/binder.h', 'post_claim_.drop.data());\n    if (turns_on_ && turns_plan_.drop.size() >= frame.ops.count) ctx.others.push_back(turns_plan_.drop.data());\n    if (plane_blank_on_ && plane_blank_plan_.drop.size()'),
     ('F2: the device enables multiview only when the caller asked', 'src/renderer/device.cpp', 'options.multiview && multiview_available.multiview'),
-    ('F2: the start-time cvar reaches the device options', 'src/renderer_adapter/live.cpp', 'ro.multiview = options.prelight_layered;'),
     ('F3: the layered pass loads CLEAR', 'src/renderer/renderer.cpp', 'plan.load[c] = VK_ATTACHMENT_LOAD_OP_CLEAR;\n        const bool sentinel'),
     ('F4: refused until the draw reaches the builder', 'src/renderer_adapter/binder.h', 'pl_layered_ = true, pl_refused_ = true;'),
     ('F6: no in-pass occlusion query in a multiview pass', 'src/renderer/renderer.cpp', 'const bool occ_on = trace && !layered_pass'),

@@ -18,6 +18,14 @@ What is off under the switch (every one is read through a gate that asks on(), s
   claims read from files   qobj.load_all_claims, qfactkey.load_typed   (q obj's claims block, q struct's claim names: q look's object parts)
   roads                    qroads.real, qroads.main (our road table tools\q\roads.toml: fn's roads: line; the roads verb refuses)
   API names from our docs  qlibapi.lines_for / all_lines, and qlib's XDK rows whose evidence IS a db name (rules db / dblow)
+  branches' db name        qbranches.main           (its store and qdrops.Join hold the db name: withheld in the header and --json)
+ALLOW-LIST (S115 QBLIND review, the main session's call: a deny-list kept leaking, bare `q body`, `q unit`'s reading, topup, brief): under the
+switch q answers ONLY the verbs in ALLOW below, the game-code verbs a blind reader needs and the blind sheet makers, and refuses every other
+first word, registered verbs and unknown words included (refusal, asked by q.main before dispatch; multi's questions and a --where call pass
+through main again). Two are allowed in one form only: `text` as the string-table lookup (all positionals numeric; `text WORD` is q.bare_ours'
+code search) and `screens` with --sheet (the blind sheet maker; its other forms print the stored screen answers' joins). q look runs only its
+allowed parts (qlook.run_sections; the others are named "left out (blind ...)"). q unit keeps its answer without the stored reading line
+(qunits.main). A new verb is refused under the switch until it is added to ALLOW with a leak case in tools\q\qblind_selftest.py.
 Kept (they come from the game's code / image or from a run, not from a reading): the index's own function names (sub_X, the compiler helpers,
 xstart), strings, RTTI class names, vtables, edges, constants, the decomp body, the mechanical shape line, coverage `ran in` lines, observed
 indirect calls, our midasm hook jump targets (config\*.toml: code that moves control, not a label).
@@ -60,6 +68,45 @@ def take(argv):
     if os.environ.get(ENV) == '1':
         _ON[0] = True
     return argv
+
+
+# the ONE list of what q answers under the switch (the exam lock's list, tools\q\qlibonly.py ALLOW, is the library side: the two share only
+# multi, the dispatcher whose questions are each checked, and missed, which logs a question and prints nothing read)
+ALLOW = ('decomp', 'asm', 'branches', 'switch', 'field', 'callers', 'callees', 'callargs', 'words', 'str', 'strref', 'imm', 'addr', 'range',
+         'fn', 'lib', 'vtable', 'tables', 'gstate', 'obj', 'unitfacts', 'unit', 'sheet', 'look', 'text', 'screens', 'multi', 'missed')
+
+
+def allowed(argv, bare=None):
+    """-> None when q answers this call under the switch, else why not (the words without --where / --context, as q.main asks them after
+    qwhere strips them). bare = q.bare_ours (q.main passes it): `text WORD` is our-code search, not the string table."""
+    import qlibonly
+    av = qlibonly._strip_where(list(argv))
+    if not av or av[0] in ('-h', '--help'):
+        return None                          # q's routing screen / help: q's own verb table
+    verb = av[0]
+    if verb not in ALLOW:
+        if verb in qlibonly.LIBRARY:
+            return '`%s` prints the library (stored readings, facts, db entries, notes)' % verb
+        if verb in qlibonly.OUR_CODE:
+            return '`%s` reads our own code and docs, which carry our labels' % verb
+        return '`%s` is not a game-code verb (blind: verb not allowed)' % verb
+    if verb == 'text' and bare is not None and bare(av):
+        return '`text WORD` searches our own code (the string-table lookup `text ID` is allowed)'
+    if verb == 'screens' and '--sheet' not in av:
+        return '`screens` is allowed only as the blind sheet maker (screens --input RX --sheet DIR)'
+    return None
+
+
+def refusal(argv, verbs=None, bare=None):
+    """S115 QBLIND: -> the refusal message of one q call under the switch, or None (switch off, or allowed). q.main asks it before any dispatch.
+    verbs: unused since the allow-list (kept for the call's shape)."""
+    if not on() or not argv:
+        return None
+    why = allowed(argv, bare)
+    if why is None:
+        return None
+    return ('q: REFUSED (blind switch %s / %s=1 is on): %s. Read the game code only: q %s (tools\\q\\qblind.py ALLOW)'
+            % (FLAG, ENV, why, ' / '.join(a for a in ALLOW if a not in ('multi', 'missed'))))
 
 
 def withheld(what):

@@ -13,6 +13,7 @@
     SyncSuperstarsKey();  // the Superstar Importer's USE MY SUPERSTARS switch (it edits this launcher's settings file)
     ReadTouchLayout();    // (SCROLLFEEL review) the touch editor may have written its file
     ModsReadAgain();
+    if (page_ == kSaves) ScanSaves();  // S115 SLOTPHONE: the game may have saved (a slot's counts, last played)
   }
 
  private:
@@ -40,17 +41,6 @@
   // (The library's entries are written only on this thread: Library::Refresh and SetCurrent.)
   std::vector<musiclib::Entry> lib_entries_;
   bool lib_entries_stale_ = true;
-
-  // SAVES > SNAPSHOTS BEFORE PLAY: which snapshots exist and when they were kept (state.txt), read by ScanSaves and after a new snapshot.
-  bool snap_have_[2] = {false, false};
-  std::string snap_time_[2];
-  void ScanSnapshots() {
-    for (int slot = 0; slot < 2; ++slot) {
-      std::error_code ec;
-      snap_have_[slot] = fs::is_directory(SnapDir(slot), ec);
-      snap_time_[slot] = snap_have_[slot] ? SnapTime(slot) : std::string();
-    }
-  }
 
   // 30 YEARS: each match's two lines (its title, else its people; the show and the date), made once when the list is read.
   std::vector<std::pair<std::string, std::string>> wm30_lines_;

@@ -15,10 +15,15 @@
 #include "../assets/asset_model.h"
 #include "../renderer/problem.h"
 #include "../assets/attire_build.h"   // S103 ARM2: ClearFailed also clears the build-step latch
-#include "front_end.h"
+#include "../renderer/api.h"   // S115 HUBSPLIT2: rdr::ImageId (guest_images_). front_end.h is no longer included here: FrontEnd / SceneFrame are named by reference only
 #include "named_load_fail.h"   // S103 DLW
 #include "record_io.h"
 #include "asset_info_memo.h"   // S112 SMALLREPEATS (8c): AssetInfo + the parse memo (BuildFrame)
+
+namespace rdr_scene {
+class FrontEnd;    // S115 HUBSPLIT2: front_end.h (ModelCache holds a reference; BuildFrame / BuildCtx take a SceneFrame by reference)
+struct SceneFrame;
+}  // namespace rdr_scene
 
 namespace rdr_scene::rf {
 

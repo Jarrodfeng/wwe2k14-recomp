@@ -41,8 +41,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(root, rel)
     need = [
         ('src/camera_cut_hold.h', 'REX_HOOK_RAW(sub_825B69E0)', 'the hook on Camera01\'s motion step'),
         ('src/camera_cut_hold.h', 'cc::HoldOdd(t, slot.pose_t, prev, now, read ? ahead.ev : nullptr)', 'the hook runs the unit-tested rule after the original'),
@@ -52,7 +54,7 @@ def main():
         ('src/camera_cut_hold.h', 'cc::GameShowsEvenFramesOnly(lever, gw, hz)', 'the hook runs the unit-tested gate'),
         ('src/motion_fix.h', 'wwe2k14::camera_cut::SampleAhead<__imp__sub_823D91C8, true>(ctx, base);', 'the byte-key sampler reads the evens first'),
         ('src/motion_fix.h', 'wwe2k14::camera_cut::SampleAhead<__imp__sub_823D9608, false>(ctx, base);', 'the 16-bit-key sampler reads the evens first'),
-        ('src/wwe2k14_app.h', '#include "camera_cut_hold.h"', 'the hook is compiled into the app'),
+        ('CMakeLists.txt', 'src/camera_cut_hold.hooks.cpp', 'the hook is compiled into the app (S115 S3: its part is a unit of the game)'),
         ('src/cvars/cvars_1.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_fix_camera_cut, true', 'the switch, default on'),
         ('src/replay_carried.h', '"wwe2k14_fix_camera_cut"', 'a recording carries the switch (it changes what the game computes from its camera)'),
     ]

@@ -104,8 +104,4 @@ inline void Install() {
 
 }  // namespace wwe2k14::roster_abc
 
-// ---------------------------------------------------------------------------------------------------------------- the hook
-REX_HOOK_RAW(sub_82924E00) {
-  if (wwe2k14::roster_abc::AbcOn()) wwe2k14::roster_abc::Reorder(ctx, base, ctx.r4.u32);
-  __imp__sub_82924E00(ctx, base);
-}
+// hooks: roster_abc.hooks.cpp

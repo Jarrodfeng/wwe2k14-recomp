@@ -19,6 +19,8 @@
 // Pictures from the game stay inside the player's report zip (CLAUDE.md rule 1): they are never committed or shipped.
 #pragma once
 
+#include "dev_build.h"  // S115 RELEASEFOLLOW: wwe2k14::VersionString (src/dev_build.cpp holds the version: this header no longer reads WWE2K14_VERSION)
+
 #include "thread_name.h"  // S102 H1
 #include "shown_frame.h"  // S103 lane SHOT: CaptureShownFrame
 #include <rex/cvar.h>
@@ -563,9 +565,7 @@ inline void Init() {
     cv += name + " = " + rex::cvar::GetFlagByName(name) + "\n";
   WriteFile(s.dir / "cvars.txt", cv);
   WriteFile(s.dir / "state.json", "{\"arm\":" + JsonText(s.arm_id) + ",\"stage\":\"start\"}\n");
-#ifdef WWE2K14_VERSION
-  WriteFile(s.dir / "version.txt", std::string(WWE2K14_VERSION) + "\n");
-#endif
+  WriteFile(s.dir / "version.txt", std::string(::wwe2k14::VersionString()) + "\n");
   std::thread([] { wwe2k14::NameThread(L"diag_watchdog"); WatchdogLoop(); }).detach();
   REXLOG_INFO("[diag] diagnostic run on: arm {} in {} (deadline {} s)", s.arm_id, s.dir.string(),
               REXCVAR_GET(wwe2k14_diag_arm_s));

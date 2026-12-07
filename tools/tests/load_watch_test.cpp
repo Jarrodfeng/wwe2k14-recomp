@@ -180,7 +180,7 @@ int main(int argc, char** argv) {
   }
   // Static checks on the real hook sites.
   {
-    const std::string lp = Slurp(root + "/src/load_probe.h");
+    const std::string lp = Slurp(root + "/src/load_probe.h") + Slurp(root + "/src/load_probe.hooks.cpp");   // S115 SPLIT-4: header + hooks part
     const size_t a0 = lp.find("REX_HOOK_RAW(sub_82C37070) {"), b0 = lp.find("REX_HOOK_RAW(sub_82C37E48) {");
     CHECK(a0 != std::string::npos && b0 != std::string::npos && a0 < b0);
     const std::string hook = lp.substr(a0, b0 - a0);
@@ -205,16 +205,17 @@ int main(int argc, char** argv) {
     for (size_t p = 0; (p = lp.find("g_loader_completions.fetch_add(", p)) != std::string::npos; ++p) ++cn;
     CHECK(cn == 2);
     // the counters: PAC opens noted BEFORE the log switch's early return, reads noted in both read overrides
-    const std::string ko = Slurp(root + "/src/kernel_overrides.h");
+    const std::string ko = Slurp(root + "/src/kernel_overrides.h") + Slurp(root + "/src/kernel_overrides.hooks.cpp") +
+                           Slurp(root + "/src/kernel_file_open.cpp");  // S115 LONGPOLE: LogFileOpen is that unit's
     const size_t o0 = ko.find("load_probe::NoteOpen("), o1 = ko.find("if (!REXCVAR_GET(wwe2k14_log_file_opens)) return;");
     CHECK(o0 != std::string::npos && o1 != std::string::npos && o0 < o1);
-    const std::string ft = Slurp(root + "/src/file_trace.h");
+    const std::string ft = Slurp(root + "/src/file_trace.h") + Slurp(root + "/src/file_trace.hooks.cpp");
     size_t n = 0;
     for (size_t p = 0; (p = ft.find("load_probe::NoteRead(file_handle)", p)) != std::string::npos; ++p) ++n;
     CHECK(n == 2);
-    const std::string app = Slurp(root + "/src/wwe2k14_app.h");
+    const std::string app = Slurp(root + "/src/app/app_post_setup.cpp") + Slurp(root + "/src/app/app_close.cpp");  // S115 S3: the App's bodies
     CHECK(app.find("load_probe::StartLoadWatch()") != std::string::npos);
-    const size_t sd = app.find("void OnShutdown() override");
+    const size_t sd = app.find("void Wwe2k14App::OnShutdown()");
     CHECK(sd != std::string::npos && app.find("g_load_watch_stop.store(true", sd) != std::string::npos);
   }
   // ---- S105 A6W2 ----
@@ -263,7 +264,7 @@ int main(int argc, char** argv) {
     WalkGuestStack(0x70000100, 0x70000000, 0x70010000, 24, guarded);
     CHECK(touched_unmapped == 0);
     // static: FlightGuestThreads walks only through the guarded reader and every FlightDump path reaches it
-    const std::string fr = Slurp(root + "/src/flight_recorder.h");
+    const std::string fr = Slurp(root + "/src/flight_recorder.h") + Slurp(root + "/src/flight_recorder.hooks.cpp");
     const size_t f0 = fr.find("inline std::vector<FlightGuestThread> FlightGuestThreads()"), f1 = fr.find("inline std::string FlightLogsPath()");
     CHECK(f0 != std::string::npos && f1 != std::string::npos && f0 < f1);
     const std::string fg = fr.substr(f0, f1 - f0);
@@ -329,7 +330,7 @@ int main(int argc, char** argv) {
     CHECK(QH(rd, plausible) == 0);
     mem.erase(0x839400A8);
     CHECK(QH(rd, plausible) == 0);
-    const std::string lp = Slurp(root + "/src/load_probe.h");
+    const std::string lp = Slurp(root + "/src/load_probe.h") + Slurp(root + "/src/load_probe.hooks.cpp");   // S115 SPLIT-4: header + hooks part
     CHECK(lp.find("FillQueueHead(s,") != std::string::npos && lp.find("SafeRead32(0x839400A8u, &s.queue)") == std::string::npos);
   }
   // (2) the dump fields, production order, from synthetic guest words. Heap: table 0x83A00000, count 2, index 1, entry at +36.
@@ -393,7 +394,7 @@ int main(int argc, char** argv) {
     CHECK(std::string(WhichLoaderThread("CGameWorkerThread", 2, 2)) == "worker" && std::string(WhichLoaderThread("CGameWorkerThread", 3, 2)).empty() &&
           std::string(WhichLoaderThread("x", 0, 0)).empty());
     // static: the tick prints the fields through FireLines with SafeRead32 and reads thread times of g_worker_ktid
-    const std::string lp = Slurp(root + "/src/load_probe.h");
+    const std::string lp = Slurp(root + "/src/load_probe.h") + Slurp(root + "/src/load_probe.hooks.cpp");   // S115 SPLIT-4: header + hooks part
     CHECK(lp.find("FireLines([](uint32_t a, uint32_t* v) { return SafeRead32(a, v); }, s.req, c)") != std::string::npos);
     CHECK(lp.find("ThreadCpuUs(g_worker_ktid") != std::string::npos && lp.find("{}, {} (please send this log)") != std::string::npos);
   }

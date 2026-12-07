@@ -340,8 +340,7 @@ inline std::atomic<uint32_t>& RingSideSlot() {
   static std::atomic<uint32_t> y{0};
   return y;
 }
-inline void NoteRingSide(uint32_t y) {   // the hook's one call: a relaxed store (mode 0: nothing stored)
-  if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
+inline void NoteRingSide(uint32_t y) {   // the hook's one call: a relaxed store
   RingSideSlot().store(y, std::memory_order_relaxed);
 }
 inline uint32_t RingSide() { return RingSideSlot().load(std::memory_order_relaxed); }
@@ -355,7 +354,6 @@ class RingRecomputeContributor final : public Contributor {
   // The ring callback ran in hook frame `hook_frame` with this object. A noted X that is older than the frame being latched (the ring task is not running: a menu, a replay without the ring) is not used (review F3).
   // S103 RLB: `view` = the draw thread's camera as the hook read it (the rope LOD rule's eye + forward, core.h RopeView); null = no camera (every rope HIGH, the offline tools' old behaviour).
   void NoteRing(uint32_t x, uint64_t hook_frame, const RopeView* view = nullptr) {
-    if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;   // mode 0 (every player): the hook stores nothing
     x_.store(x, std::memory_order_relaxed);   // (the view and x are published by the release store of noted_frame_ below)
     if (view && view->has) {
       for (int i = 0; i < 3; ++i) {
@@ -377,7 +375,7 @@ class RingRecomputeContributor final : public Contributor {
   bool Latch(const FrameInfo& fi) override {
     if (!read_) return false;
     latched_.Clear();
-    if (scene_frame::CurrentMode() != scene_frame::Mode::Off) Take(fi.guest_frame, latched_);
+    Take(fi.guest_frame, latched_);
     mark_.Set(fi.guest_frame);
     return true;
   }
@@ -385,7 +383,6 @@ class RingRecomputeContributor final : public Contributor {
     Out scratch;
     const Out* o = &latched_;
     if (!mark_.Use(fi.guest_frame, Name())) {
-      if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;
       if (InDeferredEmit() || !read_) { ++c.stale; return; }
       Take(fi.guest_frame, scratch);
       o = &scratch;
@@ -563,7 +560,7 @@ inline void RegisterRingRecompute() {   // idempotent
 }
 inline bool RingRecomputeRegistered() { return RegisteredFlag().load(std::memory_order_relaxed); }
 inline void NoteRing(uint32_t x, uint64_t hook_frame, const RopeView* view = nullptr) { RingRecompute().NoteRing(x, hook_frame, view); }   // the hook's one call: relaxed stores
-// The hook reads the camera only when something will use it (mode 0 = the stream build: nothing is stored, so nothing is asked).
-inline bool RingViewWanted() { return scene_frame::CurrentMode() != scene_frame::Mode::Off; }
+// The hook reads the camera only when something will use it (always: the one build stores it).
+inline bool RingViewWanted() { return true; }
 
 }  // namespace rdr_scene::live::ringrecompute

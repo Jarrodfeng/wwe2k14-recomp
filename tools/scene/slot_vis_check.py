@@ -56,8 +56,8 @@ def main():
         ('src/renderer_scene/rf_c_core.cpp', 'VisCull(art, st.vis', 'the applier masks the skipped slots per frame (or the old look rule while unread)'),
         ('src/renderer_scene/rf_c_core.cpp', 'VisAdoptRows(ctx.t.stage_fx, as.arena', 'the applier adopts only its own arena\'s marker'),
         ('src/renderer_scene/live_assets.cpp', 'KeepLookSlots() = true', 'the live arena load keeps the e and g slots (masked per frame)'),
-        ('src/assets/asset_load.h', 'KeepLookSlots()', 'the loader skips its e / g delete when asked'),
-        ('src/renderer_adapter/reader.h', 'wwe2k14_rdr_slot_look', 'the switch exists'),
+        ('src/assets/asset_load_impl.h', 'KeepLookSlots()', 'the loader skips its e / g delete when asked'),   # S115 ASSETLOAD: the loader's bodies
+        ('src/start_settings.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_slot_look,', 'the switch exists (the game build defines it; S115: was the stream reader\'s copy)'),
         ('src/renderer_scene/record_io.cpp', 'KeepKnownKinds(tmp, kFxScreen, kFxLast, out.c_errors)', 'the record reader keeps every stage-fx kind up to kFxLast (rows_stage_fx.h) and skips a newer one (S111 FXSKIP)'),
     ]
     for rel, needle, what in need:

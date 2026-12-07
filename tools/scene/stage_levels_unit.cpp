@@ -8,7 +8,7 @@
 //     reads_11_19  entries 11..19 added as well (the game's builder reads keys 0 and 10 only)
 //     stage_loop   LoadStageEntry's body read with its own directory loop (tex.AddDir) in place of stage_levels.h AddStructDirs
 //     cube_at_list key 10 built at key 0's count (the game sets the count word to 0 before the cube list, sub_82577300 +0x218)
-// Check source.* reads LoadStageEntry's and LoadGmEntry's bodies in src\assets\asset_load.h (they need the player's bgEtc.pac and a JBOY model, so the unit cannot call them
+// Check source.* reads LoadStageEntry's and LoadGmEntry's bodies in src\assets\asset_load_impl.h (they need the player's bgEtc.pac and a JBOY model, so the unit cannot call them
 // whole): each must add the stage set through AddStructDirs.
 // Build: pwsh -NoProfile -File tools\scene\build_stage_levels_unit.ps1
 #define STB_IMAGE_IMPLEMENTATION
@@ -180,9 +180,10 @@ static bool FacesOk(const Texture& file, const Texture& up, uint32_t file_levels
   return true;
 }
 
-// The body of `head` in src\assets\asset_load.h (from its definition to the first line that is a lone closing brace); empty when the file or the function is not found.
+// The body of `head` in src\assets\asset_load_impl.h (S115 ASSETLOAD moved the bodies out of asset_load.h; from its definition, a line that starts with `head`,
+// to the first line that is a lone closing brace); empty when the file or the function is not found.
 static std::string Body(const std::string& head) {
-  const std::filesystem::path p = std::filesystem::path(__FILE__).parent_path() / ".." / ".." / "src" / "assets" / "asset_load.h";
+  const std::filesystem::path p = std::filesystem::path(__FILE__).parent_path() / ".." / ".." / "src" / "assets" / "asset_load_impl.h";
   std::ifstream in(p, std::ios::binary);
   std::stringstream ss;
   ss << in.rdbuf();
@@ -264,8 +265,8 @@ int main(int argc, char** argv) {
     Check(CountOf(tex, "body") == 0, "snce: a PACH no request names keeps the file's chain (count " + Num(CountOf(tex, "body")) + ")");
   }
   {  // LoadStageEntry and LoadGmEntry add the stage set through AddStructDirs
-    std::string stage = Body("inline bool LoadStageEntry(");
-    const std::string gm = Body("inline bool LoadGmEntry(");
+    std::string stage = Body("\nbool LoadStageEntry(");
+    const std::string gm = Body("\nbool LoadGmEntry(");
     if (g_plant == "stage_loop") {
       const size_t at = stage.find("stage_levels::AddStructDirs(");
       if (at != std::string::npos) stage.replace(at, std::strlen("stage_levels::AddStructDirs("), "tex.AddDir(");

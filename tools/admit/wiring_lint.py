@@ -8,8 +8,9 @@ Rules (each a FAIL):
      loop, fail too (their width cannot be read: use ForEach-Object -Parallel with Request-BuildParallel). A compile block is one that runs clang / g++ /
      cl.exe, a $using: compiler variable ($using:cxx0, $using:ccExe, $using:clang ...), or passes both -c and -o. "not_yet_wired" (the ratchet) is empty.
   2. Python: every ThreadPoolExecutor / ProcessPoolExecutor / multiprocessing.Pool whose submitted function (or what it calls in the same file) runs a
-     compiler is opened in the same `with` as an admit_py hold. Any finding in a file listed in "exempt" (with its reason: tier 2, or not a compile) is
-     not a FAIL.
+     compiler is opened in the same `with` as an admit_py hold or an admit_py Gate (S115 ADMITDYN: per-launch admission), or compiles only through a
+     per-launch reservation (S115 ADMITLEDGER: obj_store.run / admit_ledger run / reserve in that function or what it calls in the same file). Any
+     finding in a file listed in "exempt" (with its reason: tier 2, or not a compile) is not a FAIL.
   3. tools\admit\Admit.ps1 has no top-level statement (only functions: dot-sourcing it runs nothing).
   4. The table (tools\admit\tool_build_parallel.json "scripts", GENERATED: --write) equals this scan: one row per tools\**\build*.ps1, count = its widest
      compile loop (the -Want of a wired loop, else its -ThrottleLimit, PowerShell's default 5 when none), 1 with no compile loop; wired = every compile
@@ -38,6 +39,7 @@ CMAKE = re.compile(r'(?m)^[^#\n]*?(?:\bcmake(?:\.exe)?[\'"]?\s+--build\b|&\s*[\'
 JOBS = re.compile(r'(?:\s-j\s*|--parallel\s+)(\d+)\b')
 PY_POOL = re.compile(r'^(?:ThreadPoolExecutor|ProcessPoolExecutor|Pool)$')
 PY_COMPILE = re.compile(r"""\bCLANG\w*\b|clang(?:\+\+|-cl)?(?:\.exe)?['"]|\bcl\.exe\b|['"]-fsyntax-only['"]|['"]-c['"]""")
+PY_ADMITTED = re.compile(r'\bobj_store\.run\(|\b_?(?:admit_)?ledger\.(?:run|reserve)\(')   # S115 ADMITLEDGER: a compile that reserves its own launch
 SUBMIT = ('map', 'submit', 'imap', 'imap_unordered', 'starmap', 'apply_async', 'map_async', 'starmap_async')
 
 PLANTS_PS = {
@@ -173,14 +175,14 @@ def py_pools(rel, text):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             funcs.setdefault(n.name, []).append(n)
 
-    def compiles(node, seen):
+    def compiles(node, seen, rx=PY_COMPILE):
         src = ast.get_source_segment(text, node) or ''
-        if PY_COMPILE.search(src):
+        if rx.search(src):
             return True
         for c in ast.walk(node):
             if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in funcs and c.func.id not in seen:
                 seen.add(c.func.id)
-                if any(compiles(f, seen) for f in funcs[c.func.id]):
+                if any(compiles(f, seen, rx) for f in funcs[c.func.id]):
                     return True
         return False
 
@@ -202,7 +204,7 @@ def py_pools(rel, text):
                 name = c.func.attr if isinstance(c.func, ast.Attribute) else c.func.id if isinstance(c.func, ast.Name) else ''
                 if PY_POOL.match(name or '') and isinstance(it.optional_vars, ast.Name):
                     pools.append((it.optional_vars.id, c.lineno))
-                if name == 'hold':
+                if name in ('hold', 'Gate'):   # S115 ADMITDYN: a per-launch Gate admits the pool's compiles too
                     held = True
         for var, line in pools:
             fns = []
@@ -211,7 +213,7 @@ def py_pools(rel, text):
                         and c.func.value.id == var and c.args:
                     fns += callee(c.args[0])
             if any(compiles(f, set()) for f in fns):
-                out.append((line, held))
+                out.append((line, held or any(compiles(f, set(), PY_ADMITTED) for f in fns)))   # S115 ADMITLEDGER: each compile reserves its own launch
     return out
 
 

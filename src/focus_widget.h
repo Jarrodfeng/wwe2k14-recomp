@@ -30,7 +30,8 @@
 #include <rex/ppc/context.h>
 #include <rex/system/kernel_state.h>
 
-#include "frame_stats.h"  // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "game_state.h"   // g_host_state: where the menu_* states read from
 #include "menu_focus.h"
 
@@ -105,14 +106,4 @@ inline const bool g_menu_states_registered = (wwe2k14::g_host_state = &ReadMenu,
 
 }  // namespace wwe2k14::focus
 
-REX_EXTERN(__imp__sub_823BC8C0);
-// The shared input mixin's dispatch (r3 = the mixin), called by its update sub_823BD358 at 0x823BD760 once the gates
-// passed. The cursor fields are read after the move (the dispatch runs the move sub_823BC968).
-REX_HOOK_RAW(sub_823BC8C0) {
-  const uint32_t m = ctx.r3.u32;
-  __imp__sub_823BC8C0(ctx, base);
-  const uint64_t frame = wwe2k14::g_guest_frame.load(std::memory_order_relaxed);
-  std::lock_guard<std::mutex> lock(wwe2k14::focus::g_mutex);
-  wwe2k14::focus::Record(m, frame);
-  wwe2k14::focus::DumpIfAsked(frame);
-}
+// hooks: focus_widget.hooks.cpp

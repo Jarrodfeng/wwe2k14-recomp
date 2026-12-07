@@ -35,7 +35,8 @@
 #include <cstdio>
 #include <filesystem>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "low_power.h"  // Session 37: --wwe2k14_low_power (the poll step below)
 
 REXCVAR_DECLARE(bool, wwe2k14_timeline);
@@ -90,20 +91,7 @@ inline uint32_t FenceCompleted(uint32_t device) {
 
 }  // namespace wwe2k14
 
-// Mid-asm hooks (config/timeline_hooks.toml). Global, non-inline: the generated code declares them extern, and
-// this header is only included from main.cpp.
-void wwe2k14_gpu_wait_begin(PPCRegister& r3, PPCRegister& r4, PPCRegister& r5) {
-  (void)r3;
-  wwe2k14::frame_split::FenceBegin();  // S102 H3: the wait's wall time for the swap-thread split (--wwe2k14_frame_split)
-  // Session 15 (determinism): det_frames counts the thread as blocked while it spins in a GPU wait loop.
-  rex::det::EnterWait();
-  wwe2k14::low_power::Begin();  // Session 37: a new wait (its first --wwe2k14_low_power_spin_us spin, then sleeps)
-  if (!rex::perf::timeline::Enabled()) return;
-  const uint32_t device = r4.u32;
-  rex::perf::timeline::Record("gwait_b", r5.u32, wwe2k14::FenceCompleted(device),
-                              wwe2k14::GuestU32(device + 11036));
-}
-
+// hooks: gpu_timeline.hooks.cpp
 // Session 15 (determinism): det_serial: each poll of a GPU wait loop gives the baton up until the command processor
 // has made progress or a vblank came (the loop then re-checks its fence).
 inline void DetSerialGpuPoll() {
@@ -112,26 +100,3 @@ inline void DetSerialGpuPoll() {
   rex::det::SerialBlock([progress] { return rex::det::CpProgress() != progress; }, rex::det::Vblanks() + 1);
 }
 
-void wwe2k14_gpu_wait_end(PPCRegister& r3) {
-  wwe2k14::frame_split::FenceEnd();  // S102 H3
-  rex::det::LeaveWait();  // Session 15 (determinism): see wwe2k14_gpu_wait_begin
-  if (!rex::perf::timeline::Enabled()) return;
-  const uint32_t device = wwe2k14::GuestU32(r3.u32);
-  rex::perf::timeline::Record("gwait_e", wwe2k14::GuestU32(r3.u32 + 4), wwe2k14::FenceCompleted(device),
-                              wwe2k14::GuestU32(device + 11036));
-}
-
-void wwe2k14_fence_wait_target(PPCRegister& r30, PPCRegister& r31) {
-  if (!rex::perf::timeline::Enabled()) return;
-  rex::perf::timeline::Record("fence_target", r30.u32, wwe2k14::FenceCompleted(r31.u32),
-                              wwe2k14::GuestU32(r31.u32 + 11036));
-}
-
-// Session 15 (determinism): the poll step of every GPU wait loop (sub_82CB1F50, gpu_wait_poll_step).
-REX_EXTERN(__imp__sub_82CB1F50);
-REX_HOOK_RAW(sub_82CB1F50) {
-  DetSerialGpuPoll();
-  __imp__sub_82CB1F50(ctx, base);
-  // Session 37 (--wwe2k14_low_power, default off): "keep waiting" gives the core back instead of busy-spinning.
-  if (REXCVAR_GET(wwe2k14_low_power) && ctx.r3.u32 == 1) wwe2k14::low_power::Between();
-}

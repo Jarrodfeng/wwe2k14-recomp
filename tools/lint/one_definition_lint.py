@@ -165,7 +165,7 @@ def header_texts(root, overlay):
                 try:
                     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
                     from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-                    out[rel] = read_path(p, crlf=True)
+                    out[rel] = read_path(p, crlf=True, header_only=True)   # the header alone: its hooks part is a .cpp, not header text (S115 READPATH review)
                 except OSError:
                     pass
     for k, v in (overlay or {}).items():
@@ -208,7 +208,7 @@ def twins(root):
     # (name, overlay, rule wanted (None = clean), required modes)
     return [
         ('T1 a header hooking %s, included by src/start_settings.cpp (a second unit that hooks it)' % HOOKED,
-         {PLANTED_HOOK: hook_h % HOOKED, 'src/start_settings.cpp': inc % 'odr_planted_hook.h'}, 'duplicate_hook', ('ON', 'OFF')),
+         {PLANTED_HOOK: hook_h % HOOKED, 'src/start_settings.cpp': inc % 'odr_planted_hook.h'}, 'duplicate_hook', ('OFF',)),  # S115 STREAMDEL: one game build (the OFF side) is left
         ('T2 a header with a namespace-scope `static int`', {PLANTED_STATIC: '#pragma once\nnamespace wwe2k14::planted {\nstatic int g_planted = 0;\n}\n'}, 'header_static', None),
         ('T3 a header with an anonymous namespace', {PLANTED_STATIC: '#pragma once\nnamespace wwe2k14::planted {\nnamespace {\nint g_planted = 0;\n}\n}\n'}, 'header_static', None),
         ('C1 control: a header hooking a function nothing else hooks, included by one unit',

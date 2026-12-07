@@ -119,7 +119,7 @@ def run(exe, backend, game, outdir, name, wid, attire, points, size, env_extra, 
     log = os.path.join(shotdir, f'{tag}.err.txt')
     for attempt in range(4):  # (other viewers on the machine can hold the GPU's small host-visible heap for a moment: "renderer init failed" is retried)
         with open(os.path.join(shotdir, f'{tag}.out.txt'), 'w') as out, open(log, 'w') as err:
-            p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'], stdout=out, stderr=err, env=env, timeout=600)
+            p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden', '--rdr-validation', '1'], stdout=out, stderr=err, env=env, timeout=600)
         with open(log, errors='replace') as f:
             if 'renderer init failed' not in f.read():
                 break
@@ -230,11 +230,11 @@ def main():
             print(f'FAIL  {name}: the viewer did not report the entrant\'s place at every clock point ({roots})')
             fails.append(f'{name}: no roots')
             continue
-        for tag, env in (('rdr', {'WWE_RDR_VALIDATION': '1'}),
-                         ('flip', {'WWE_RDR_VALIDATION': '1', 'WWE_RDR_FLIP_LIGHT_DIR': '1', 'tag': 'flip'}),
-                         ('nolive', {'WWE_RDR_VALIDATION': '1', 'WWE_RDR_NO_LIVE': '1', 'tag': 'nolive'}),
-                         ('nolights', {'WWE_RDR_VALIDATION': '1', 'WWE_RDR_NO_ENT_LIGHTS': '1', 'tag': 'nolights'}),
-                         ('nomesh', {'WWE_RDR_VALIDATION': '1', 'WWE_RDR_NO_MESH_SETS': '1', 'tag': 'nomesh'})):
+        for tag, env in (('rdr', {}),
+                         ('flip', {'WWE_RDR_FLIP_LIGHT_DIR': '1', 'tag': 'flip'}),
+                         ('nolive', {'WWE_RDR_NO_LIVE': '1', 'tag': 'nolive'}),
+                         ('nolights', {'WWE_RDR_NO_ENT_LIGHTS': '1', 'tag': 'nolights'}),
+                         ('nomesh', {'WWE_RDR_NO_MESH_SETS': '1', 'tag': 'nomesh'})):
             try:
                 shots, log, code, bad = run(exe, BACKEND, game, outdir, name, wid, attire, points, size, env, roots)
             except subprocess.TimeoutExpired:

@@ -77,19 +77,72 @@ def main():
     check(not mw_ok(F.run(gm, [1], 4, 25)), 'middleware check FAILS the planted twin (no cut: unit 3 listed)')
     gm.mw = {1}
     check(F.run(gm, [1], 1, 25)['units'][0] == (1, 0), 'middleware: an entry unit is never cut')
-    # review: the middleware set is the qlib Havok units whose OWN functions carry the evidence. qlib's `strings` label rests on one hit
-    # anywhere in the unit (real data: unit 100, the CAE screen's unit, has one hkMultipleVertexBuffer slot among 150 functions).
-    # 40: 1 slot of 34 functions + a game db name; 41: one Havok slot function; 42: 4 of 8 functions; 43: one function, a db name not Havok's
-    cand = {40, 41, 42, 43}
-    mem = {40: list(range(1000, 1034)), 41: [2000], 42: list(range(3000, 3008)), 43: [4000]}
-    fev = {1033, 2000, 3000, 3001, 3002, 3003, 4000}
-    dbn = {1001: 'is_value_in_set_5_6_7_8_9_13_20_21', 2000: 'hk_loader_slot7_tail_call', 4000: 'store_zero_word_at_pointer'}
+    # S115 HAVOKCUT: the middleware set is every unit of a Havok library block (havok_blocks), not a per-unit share of named functions.
+    # Address order: 1..5 the game's code, 10..16 the library range, 17 game after it. Evidence as qlib.gather gives it:
+    #   1 a game name; 2 labelled Havok by CGameHavokAction strings (game code that drives Havok); 3 no evidence; 4 labelled Havok by a
+    #   Havok RTTI slot emitted in a game file; 5 a game name; 10 Havok with its source path; 11 no evidence (a `range` unit); 12 Havok,
+    #   1 of its 6 functions named (24795's shape); 13 Havok; 14 a lua binding inside the range; 15 Havok; 16 Havok with a source path;
+    #   17 a game name.
+    hu = [1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17]
+    per = {u: {'texts': [], 'nstr': 0, 'dbs': []} for u in hu}
+    per[1]['texts'] = [('name', 'CMenuFlowBinReader::ReadEndProcess')]
+    per[2]['texts'] = [('str', 'CGameHavokAction'), ('str', 'CGameHavokUpdate')]
+    per[4]['texts'] = [('rtti', 'hkpRayHitCollector')]
+    per[5]['texts'] = [('name', 'CPinfallData::BatPacReaderCallBackParam')]
+    per[10]['texts'] = [('str', 'Dynamics\\Inertia\\hkpInertiaTensorComputer.cpp')]
+    per[12]['texts'] = [('str', 'hkNativeResource')]
+    per[13]['texts'] = [('rtti', 'hkpListShape')]
+    per[14]['texts'] = [('game', 'yFrame.SetPadNo')]
+    per[15]['texts'] = [('rtti', 'hclSkinOperator')]
+    per[16]['texts'] = [('str', 'Mapper\\hkaSkeletonMapper.cpp')]
+    per[17]['texts'] = [('name', 'nCAB::CCabLogoReader::CopyData_TGA')]
+    lab = {u: ('Havok', 'strings') for u in (2, 4, 10, 12, 13, 15, 16)}
+    lab[11] = ('Havok', 'range')
+    kind, src = F.havok_kinds(per, lab)
+    blocks = F.havok_blocks(hu, kind, src)
+    # the old rule on the same units: 12 has 6 functions, one with Havok evidence; 2 has 2 functions, both with the CGameHavok strings
+    mem = {2: [20, 21], 4: [40], 10: [100], 12: list(range(120, 126)), 13: [130], 15: [150], 16: [160]}
+    fev = {20, 21, 40, 100, 120, 130, 150, 160}
+    old = old_middleware_units({u for u in lab if lab[u][1] == 'strings'}, mem, fev, {})
 
-    def mw_rule_ok(s):
-        return s == {41, 42}
-    got = F.middleware_units(cand, mem, fev, dbn)
-    check(mw_rule_ok(got), 'middleware rule: a unit is cut when half its functions carry Havok evidence and no db name is a game one (%s)' % sorted(got))
-    check(not mw_rule_ok(set(cand)), 'middleware rule FAILS the planted twin (the qlib `strings` label as it is: all four)')
+    def blocks_ok(s):
+        return s == {10, 11, 12, 13, 15, 16}
+    check(kind.get(14) == 'G' and kind.get(2) == 'H' and kind.get(11) is None and src == {10, 16},
+          'havok_kinds: the lua binding is G, the CGameHavok unit H, the range unit neither, the source-path units marked (%s %s)' % (kind, sorted(src)))
+    check(blocks_ok(blocks), 'havok_blocks: the library units 10..16 are cut (12 with 1 of 6 functions named, 11 with none), the lua binding 14 '
+          'and the game units 2..4 that drive Havok below the span are not (%s)' % sorted(blocks))
+    check(12 in blocks and 12 not in old, 'the planted Havok unit with 1 of 6 functions named is cut by the block rule, not by the old share rule')
+    check(not blocks_ok(old), 'block check FAILS the planted twin (the old share rule: %s; 12 and 11 missed, game unit 2 cut)' % sorted(old))
+    # review (S115 HAVOKCUT): past the LAST source-path unit the linker puts the merged initializer subsections of every object and the
+    # libraries linked after Havok (real data 0x8346DC28..0x83596990: the game's shader-name registrations 26964 / 27046 / 27085 and the
+    # kernel timer wrappers 26892 / 26893 between Havok's class-descriptor registrations); none of them names the game, so the last stretch
+    # ran through all of it. 18 (a plain string) and 19 (nothing) sit between the source-path unit 16 and the Havok registration 20 (H):
+    # an evidence-free unit is library only inside the source-path extent; an H unit of the span is cut wherever it sits.
+    tu = [10, 11, 16, 18, 19, 20, 17]
+    tper = {u: per[u] for u in (10, 11, 16, 17)}
+    tper[18] = {'texts': [('str', 'g_f4MuscleParam')], 'nstr': 1, 'dbs': []}
+    tper[19] = {'texts': [], 'nstr': 0, 'dbs': []}
+    tper[20] = {'texts': [('str', 'hclSkinOperator')], 'nstr': 1, 'dbs': []}
+    tlab = dict(lab)
+    tlab[20] = ('Havok', 'strings')
+    tk, ts = F.havok_kinds(tper, tlab)
+
+    def tail_ok(s):
+        return s == {10, 11, 16, 20}
+    tb = F.havok_blocks(tu, tk, ts)
+    check(tail_ok(tb), 'havok_blocks: past the last source-path unit only H units are cut (20), the evidence-free 18 / 19 are walked (%s)' % sorted(tb))
+    check(not tail_ok(old_havok_blocks(tu, tk, ts)), 'tail check FAILS the planted twin (the block rule as landed: 18 and 19 cut)')
+    # the walk: game entry 1000 (unit 1) calls the game unit 2000 (unit 2, drives Havok), which calls Havok 12000 (unit 12) -> 13000 (13)
+    gh = F.make_graph([(1000, 2000), (2000, 12000), (12000, 13000)], {1000: 1, 2000: 2, 12000: 12, 13000: 13})
+    gh.expand = 'none'
+
+    def walk_ok(mw):
+        gh.mw = mw
+        rh = F.run(gh, [1000], 3, 25)
+        us = [u for u, _d in rh['units']]
+        return 2 in us and 12 not in us and 13 not in us and rh['middleware'] == [12]
+    check(walk_ok(blocks), 'walk: the game unit 2 that calls Havok is walked, Havok unit 12 is cut and reported, 13 behind it is not reached')
+    check(not walk_ok(old), 'walk check FAILS the planted twin (the old share rule cuts game unit 2 and walks into nothing)')
     # review: --recall names the middleware cut as the reason of a miss (it said "no call path in the index")
     gm.mw = {3}
     gm.expand = 'all'
@@ -256,6 +309,43 @@ def main():
     scale_cases(tmp)
     print('%d failure(s)' % len(fails))
     return 1 if fails else 0
+
+
+def old_havok_blocks(order, kind, src):
+    """the twin: qreadfrom.havok_blocks as landed (every unit of every stretch of the span, the evidence-free ones past the last
+    source-path unit included)"""
+    stretches, run = [], []
+
+    def close():
+        hs = [i for i, u in enumerate(run) if kind.get(u) == 'H']
+        if hs:
+            stretches.append(run[hs[0]:hs[-1] + 1])
+    for u in order:
+        if kind.get(u) == 'G':
+            close()
+            run = []
+        else:
+            run.append(u)
+    close()
+    marked = [i for i, s in enumerate(stretches) if any(u in src for u in s)]
+    if not marked:
+        return set()
+    return {u for s in stretches[marked[0]:marked[-1] + 1] for u in s}
+
+
+def old_middleware_units(cand, members, fev, dbn):
+    """the twin: qreadfrom.middleware_units as it was before S115 HAVOKCUT (a qlib Havok `strings` unit is cut when half or more of its
+    functions carry Havok evidence of their own and no function has a db name that does not name Havok)"""
+    import qlib
+    out = set()
+    for u in cand:
+        fs = members.get(u, ())
+        if not fs or 2 * sum(1 for f in fs if f in fev) < len(fs):
+            continue
+        if any(f in dbn and not qlib.db_name_ok(dbn[f], 'Havok') for f in fs):
+            continue
+        out.add(u)
+    return out
 
 
 def old_load_classes(ix):

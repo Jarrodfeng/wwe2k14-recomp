@@ -1,5 +1,5 @@
 // S102 H3: the per-frame split of the game's render-command (swap) thread: the pure arithmetic, no game types, no clocks (tools\frame_split\frame_split_test.cpp
-// feeds it synthetic counters; src\frame_split.h gathers the real ones; src\frame_stats.h writes the columns, behind --wwe2k14_frame_split, default off).
+// feeds it synthetic counters; src\frame_split.h gathers the real ones; src\frame_stats.cpp writes the columns, behind --wwe2k14_frame_split, default off).
 //
 // The thread is one thread: the game's render-command loop (CRenderCmdManager, sub_82BB5CC0) replays the last frame's command list (sub_82BB5BE8), and a
 // VdSwap record inside that list calls FrameStats::OnSwap (one csv row). Every counter below is a CUMULATIVE nanosecond total for that thread; a row is the

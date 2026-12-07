@@ -9,8 +9,7 @@ Rules:
   2. every fb.Draw / builder.Draw / b.Draw site of src\\renderer_scene\\ is either tagged or on tools\\scene\\own_blend_sites.txt as `untagged` with a reason; a file's site count must match.
   3. an own blend key never takes a raw Object::id (a byte offset into the record's string blob: not stable between ticks) or another per-record table index: the 14 lines before every
      TagOwnBlend( call in src\\ must not read `.id` / `.params_first` / `.bones_first` / `.light_set` / `.mesh_first` of a record object (use the id's TEXT: OwnNameHash(names->Str(id))).
-  4. a cvar named by a string in an OFF-only unit (tools\\scene\\keep_stream_off_sources.txt: GetFlagInfo / GetFlagByName / SetFlagByName / Query / flag_text) is DEFINED by a unit the
-     OFF build compiles: REXCVAR_DEFINE_* in an OFF-only unit, or in a file that is not a stream header (tools\\scene\\keep_stream_headers.txt).
+  (S115 STREAMDEL: rule 4, "a cvar an OFF-only unit reads by name is defined in the OFF build", left with the stream build and its source / header lists.)
 """
 import argparse
 import os
@@ -120,68 +119,6 @@ def check_raw_ids(texts):
     return bad
 
 
-def off_sources(root):
-    out = []
-    for ln in read(os.path.join(root, 'tools/scene/keep_stream_off_sources.txt')).splitlines():
-        ln = ln.strip()
-        if ln and not ln.startswith('#'):
-            out.append(ln.replace('\\', '/'))
-    return out
-
-
-NAME_USE = re.compile(r'(?:GetFlagInfo|GetFlagByName|SetFlagByName|Query<[^>]*>|flag_text)\s*\(\s*"(wwe2k14_[A-Za-z0-9_]+)"')
-DEFINE = re.compile(r'REXCVAR_DEFINE_[A-Z0-9_]+\s*\(\s*(wwe2k14_[A-Za-z0-9_]+)')
-
-
-def not_stream_only_lines(text):
-    """Lines of text that are NOT inside a `#if WWE2K14_STREAM()` branch (those exist only when the stream is kept)."""
-    out, stack = [], []   # stack of "this branch is stream-only"
-    for ln in text.split('\n'):
-        m = re.match(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)', ln)
-        if m:
-            d, rest = m.group(1), re.sub(r'\s|//.*', '', m.group(2))
-            if d == 'if':
-                stack.append([rest.startswith('WWE2K14_STREAM()'), rest.startswith('!WWE2K14_STREAM()'), rest.startswith('WWE2K14_STREAM()')])
-            elif d in ('ifdef', 'ifndef'):
-                stack.append([False, False, False])
-            elif d == 'else' and stack:
-                stack[-1][2] = stack[-1][1]
-            elif d == 'elif' and stack:
-                stack[-1][2] = False
-            elif d == 'endif' and stack:
-                stack.pop()
-            continue
-        if not any(s[2] for s in stack):
-            out.append(ln)
-    return '\n'.join(out)
-
-
-def check_off_cvars(root, texts):
-    bad = []
-    off = off_sources(root)
-    headers = set()
-    for ln in read(os.path.join(root, 'tools/scene/keep_stream_headers.txt')).splitlines():
-        ln = ln.strip()
-        if ln and not ln.startswith('#'):
-            headers.add('src/' + ln.replace('\\', '/'))
-    by_path = dict(texts)
-    defined = set()
-    for path, text in texts:
-        if path in headers:
-            continue
-        body = not_stream_only_lines(text) if path in off else text
-        for m in DEFINE.finditer(strip_comments(body)):
-            defined.add(m.group(1))
-    for path in off:
-        text = by_path.get(path)
-        if text is None:
-            continue
-        for m in NAME_USE.finditer(strip_comments(not_stream_only_lines(text))):
-            if m.group(1) not in defined:
-                bad.append(f'{path}: reads cvar {m.group(1)} by name, but no unit the OFF build compiles defines it (define it in host_start.cpp / owner_cvars_off.cpp under #if !WWE2K14_STREAM())')
-    return bad
-
-
 def selftest():
     fails = 0
 
@@ -215,7 +152,6 @@ def main():
     bad += check_set_blend_tags(texts)
     bad += check_draw_sites(texts, load_sites(root))
     bad += check_raw_ids(texts)
-    bad += check_off_cvars(root, texts)
     for b in bad:
         print('FAIL:', b)
     print(f'own_blend_lint: {len(texts)} files, {len(bad)} problem(s)')

@@ -4,6 +4,10 @@
 # Memory (S112 RELEASEONE review, Jarrod's decision A; S112 ADMITSTALL): Request-ShareJobs sizes the -j from free memory (tools\admit\Admit.ps1
 # Request-BuildParallel, the build share: no queue); the memory is a fake one (WWE_ADMIT_FAKE_MEM), the real PC's is not read.
 # The build scripts' own sites are read as text: each asks for its share with its kind (and keeps its Release-BuildParallel, which releases nothing).
+# S115 GAMELAUNCH (review): the PC game build's compiles are admitted per launch (CMakeLists.txt's compiler launcher, tools\admit\admit_ledger.py), so
+# tools\build.ps1 and make_release size their -j from the run lock's thread share alone (Get-ThreadShareJobs -Lock), never the bare thread count:
+# a release follow's PC build (make_release -BuildOnly) beside the Android build keeps half the threads each.
+# S115 ANDROIDLEDGER: the Android game, SDK and phone-launcher builds too: each compile through the admission launcher (kinds cc.android_*), -j = the share.
 # -Plant: the split ignores the build count (the old fixed share) and the -j ignores free memory (threads only): those rows must FAIL (exit 1).
 param([switch]$Plant)
 $here = $PSScriptRoot
@@ -45,7 +49,7 @@ try {
     $env:WWE_ALONE_FILE = Join-Path ([IO.Path]::GetTempPath()) "thread_share_selftest_$PID.none"   # never created: the real alone pause is not read
     $env:WWE_ADMIT_FAKE_MEM = '22 22'
     $n = Request-ShareJobs -Lock $excl -Kind cc.game_src -Threads 32 -Quiet 6>$null
-    T 'memory: an exclusive game build runs what free memory allows (22 GB free, 3 GB each above a 4 GB floor: 6), not all 32 threads' $n 6
+    T 'memory: an exclusive game build runs what free memory allows (22 GB free, 2.4 GB each above a 4 GB floor: 7), not all 32 threads' $n 7
     $env:WWE_ADMIT_FAKE_MEM = '100 100'
     $n = Request-ShareJobs -Lock $excl -Kind cc.game_src -Threads 32 -Quiet 6>$null
     T 'memory: with memory to spare the share is capped at cc.game_src''s max_slots (admit.json 16)' $n 16
@@ -62,9 +66,7 @@ finally {
 }
 # The build scripts: each asks the queue for its share (its kind) and ends the hold; none sizes its -j from the threads alone.
 $repo = [IO.Path]::GetFullPath((Join-Path $here '..\..'))
-$sites = [ordered]@{ 'tools\build.ps1' = 'cc.game_src'; 'tools\build_sdk.ps1' = 'cc.sdk'; 'tools\android\build_game_android.ps1' = 'cc.game_src'
-                     'tools\android\build_sdk_android.ps1' = 'cc.sdk'; 'tools\android\build_launcher.ps1' = 'cc.tool'; 'tools\release\make_release.ps1' = 'cc.game_src'
-                     'tools\owned\fast_build.ps1' = 'cc.sdk' }
+$sites = [ordered]@{ 'tools\build_sdk.ps1' = 'cc.sdk'; 'tools\owned\fast_build.ps1' = 'cc.sdk' }   # (S115 ANDROIDLEDGER: the Android builds' rows are below)
 foreach ($s in $sites.Keys) {
     $t = Get-Content -Raw -LiteralPath (Join-Path $repo $s)
     $why = @()
@@ -74,6 +76,35 @@ foreach ($s in $sites.Keys) {
     if ($t -notmatch '(?m)^[^#\n]*admit\\Admit\.ps1') { $why += 'Admit.ps1 not dot-sourced' }
     if ($t -match '(?m)^[^#\n]*=\s*Get-ThreadShareJobs\b') { $why += 'a -j from Get-ThreadShareJobs alone' }
     T "memory: $s asks the queue for its share ($($sites[$s])) and ends the hold" ($why -join '; ') ''
+}
+# S115 GAMELAUNCH: the PC game builds. Memory is admitted per compile by the launcher the tree's CMakeLists.txt sets; the -j is the thread share.
+$cm = Get-Content -Raw -LiteralPath (Join-Path $repo 'CMakeLists.txt')
+T 'launch: CMakeLists.txt routes the PC game compiles through tools\admit\admit_ledger.py run (C and C++ launchers)' `
+    ([bool]($cm -match '(?m)^\s*set\(CMAKE_CXX_COMPILER_LAUNCHER\b' -and $cm -match '(?m)^\s*set\(CMAKE_C_COMPILER_LAUNCHER\b' -and $cm -match '(?m)^[^#\n]*admit_ledger\.py"? run')) $true
+foreach ($s in @('tools\build.ps1', 'tools\release\make_release.ps1')) {
+    $t = Get-Content -Raw -LiteralPath (Join-Path $repo $s)
+    $why = @()
+    if ($t -notmatch '(?m)^[^#\n]*=\s*Get-ThreadShareJobs\s+-Lock\s+\$lock\b') { $why += 'no -j from Get-ThreadShareJobs -Lock $lock' }
+    if ($t -match '(?m)^[^#\n]*\$jobs\s*=\s*\[Environment\]::ProcessorCount') { $why += 'a -j from the bare thread count (no share of the threads)' }
+    if ($s -eq 'tools\build.ps1' -and $t -notmatch '(?m)^[^#\n]*\bRequest-ShareJobs\b') { $why += 'no Request-ShareJobs for a -Root tree without the launcher' }
+    T "launch: $s sizes its -j from the run lock's thread share (its compiles are admitted per launch)" ($why -join '; ') ''
+}
+# S115 ANDROIDLEDGER: the Android builds. The game build's compiles go through CMakeLists.txt's launcher under the kinds cc.android_game_src /
+# cc.android_generated; the SDK's and the phone launcher's through the launcher their configure passes (cc.android_sdk, cc.android_tool). Each -j is
+# the thread share; build_launcher.ps1 -Target pc keeps the build share (Request-ShareJobs, kind cc.tool).
+T 'launch: CMakeLists.txt routes the Android game build through the launcher too, under its own kinds (cc.android_game_src, cc.android_generated)' `
+    ([bool]($cm -match '(?m)^[^#\n]*\bcc\.android_game_src\b' -and $cm -match '(?m)^[^#\n]*\bcc\.android_generated\b' -and $cm -notmatch '(?m)^\s*if\(CMAKE_HOST_WIN32 AND NOT ANDROID\)')) $true
+$androidSites = [ordered]@{ 'tools\android\build_game_android.ps1' = ''; 'tools\android\build_sdk_android.ps1' = 'cc.android_sdk'; 'tools\android\build_launcher.ps1' = 'cc.android_tool' }
+foreach ($s in @($androidSites.Keys)) {
+    $t = Get-Content -Raw -LiteralPath (Join-Path $repo $s)
+    $kind = $androidSites[$s]
+    $why = @()
+    if ($t -notmatch '(?m)^[^#\n]*=\s*Get-ThreadShareJobs\b') { $why += 'no -j from Get-ThreadShareJobs' }
+    if ($kind -and $t -notmatch ('(?m)^[^#\n]*admit_ledger\.py[^\n]*--kind;' + [regex]::Escape($kind) + ';--')) { $why += "no admission launcher of kind $kind" }
+    $share = @([regex]::Matches($t, '(?m)^[^#\n]*\bRequest-ShareJobs\b[^\n]*') | ForEach-Object { $_.Value })
+    if ($s -eq 'tools\android\build_launcher.ps1') { if (-not @($share | Where-Object { $_ -match 'cc\.tool' }).Count) { $why += 'the pc target lost its build share (Request-ShareJobs cc.tool)' } }
+    elseif ($share.Count) { $why += 'still sizes its -j once from free memory (Request-ShareJobs)' }
+    T "launch: $s runs its compiles through the admission launcher at the thread share" ($why -join '; ') ''
 }
 "thread_share_selftest: $(if ($fails) { "$fails FAIL" } else { 'all PASS' })$(if ($Plant) { ' (planted)' })"
 exit $(if ($fails) { 1 } else { 0 })

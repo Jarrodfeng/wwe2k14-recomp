@@ -116,8 +116,10 @@ def main():
     bad += 0 if p2.returncode == 0 else 1
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
     need = [
         ('src/scene_live/crowd_hooks.h', 'SetStampSink', 'RegisterCrowd gives the contributor its stamp sink'),
         ('src/scene_live/crowd_hooks.h', 'scene_inputs::kInCrowdSnapshot', 'the sink stamps bit 10'),

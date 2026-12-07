@@ -59,20 +59,4 @@ inline void ApplyHold(uint32_t mask) {
   if (mask & (1u << scene_inputs::kInParticles)) presence::g_particles.store(false, std::memory_order_relaxed);
 }
 
-// S103 L33F: --wwe2k14_rdr_scene_unrequire=<bit list> (same tokens as the hold, ParseHoldList). DEV ONLY: `dev` = a +dev build (live.cpp, like force_inputs); a release build passes false and the mask is 0.
-// The named bits leave the Scene3D required mask (scene_frame::g_unrequire_mask: a later registration of them is ignored; bits already registered are cleared here), so the decision and the record's
-// freshness check (live.cpp) no longer wait on them, while every other input stays required: one run then names the next blocker instead of force_inputs dropping all of them. The stamps themselves are
-// unchanged (an unrequired input is still read and stamped). Unrequiring every registered bit leaves req 0 = NoInputsRegistered (never OURS). Returns the mask applied.
-inline uint32_t ApplyUnrequire(uint32_t mask, bool dev) {
-#if WWE2K14_STREAM()   // S103 OFFT: the unrequire switch does not exist in a build without the stream (live.cpp, its only caller, is not built there)
-  if (!dev) mask = 0;
-  scene_frame::g_unrequire_mask.store(mask, std::memory_order_relaxed);
-  if (mask) rdr_own::S(rdr_own::Pass::Scene3D).required_inputs.fetch_and(~mask, std::memory_order_relaxed);
-  return mask;
-#else
-  (void)mask, (void)dev;
-  return 0;
-#endif
-}
-
 }  // namespace rdr_scene::live::hold

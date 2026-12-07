@@ -27,7 +27,8 @@
 #include <cstdint>
 
 #include "decode_probe.h"  // GuestPtr
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "wm30_fire_watch.h"  // S101 lane 108: the `!wm30 fire` proof lines ride on these two hooks
 #include "load_turbo.h"       // S111 WM30LOAD: g_load_turbo.OnFlowStateLeft (the season card's state left)
 
@@ -46,67 +47,11 @@ inline uint64_t Frame() { return wwe2k14::g_guest_frame.load(std::memory_order_r
 constexpr uint32_t kG = 0x8376AAF4;
 }  // namespace wwe2k14::flow_probe
 
-REX_HOOK_RAW(sub_827A9AE0) {
-  if (REXCVAR_GET(wwe2k14_flow_probe)) {
-    using namespace wwe2k14::flow_probe;
-    const uint32_t flow = ctx.r3.u32, id = ctx.r4.u32, old = W(base, flow + 4);
-    REXLOG_INFO("[wwe2k14][flow] set flow={:08X} vt={:08X} old={:08X} (id {}) -> id {} lr={:08X} frame={}", flow,
-                W(base, flow), old, old ? int32_t(W(base, old + 4)) : -1, int32_t(id), uint32_t(ctx.lr), Frame());
-  }
-  if (wwe2k14::wm30_fire::g_watch.load(std::memory_order_relaxed)) {  // S101 lane 108: log only
-    using namespace wwe2k14::flow_probe;
-    const uint32_t old = W(base, ctx.r3.u32 + 4);
-    wwe2k14::wm30_fire::LogFlowSet(old ? int32_t(W(base, old + 4)) : -1, int32_t(ctx.r4.u32), Frame());
-  }
-  {  // S111 WM30LOAD: leaving the 30 Years season card's state (id 30) re-opens the load turbo's in-game window (load_turbo.h).
-     // Reads only (the old state at flow+4, its id at +4); no guest memory or register is changed.
-    using namespace wwe2k14::flow_probe;
-    const uint32_t old = W(base, ctx.r3.u32 + 4);
-    if (old) wwe2k14::g_load_turbo.OnFlowStateLeft(int32_t(W(base, old + 4)), Frame());
-  }
-  __imp__sub_827A9AE0(ctx, base);
-}
-
-REX_HOOK_RAW(sub_827BDA68) {
-  const bool fire_watch = wwe2k14::wm30_fire::g_watch.load(std::memory_order_relaxed);  // S101 lane 108: log only
-  if (!REXCVAR_GET(wwe2k14_flow_probe) && !fire_watch) {
-    __imp__sub_827BDA68(ctx, base);
-    return;
-  }
-  using namespace wwe2k14::flow_probe;
-  const uint32_t self = ctx.r3.u32;
-  const uint32_t id = W(base, self + 4);
-  const uint32_t ent = W(base, 0x836F2E58);
-  const uint32_t c0 = W(base, 0x839295F0);
-  const uint32_t c1 = c0 ? W(base, c0 + 8) : 0;
-  const uint32_t c2 = c1 ? W(base, c1 + 176) : 0xFFFFFFFFu;
-  const uint32_t g468 = W(base, kG + 468) >> 24;
-  const uint32_t g18576 = W(base, kG + 18576);
-  const uint32_t e9644 = ent ? W(base, ent + 9644) : 0xFFFFFFFFu;
-  __imp__sub_827BDA68(ctx, base);
-  if (REXCVAR_GET(wwe2k14_flow_probe)) {
-    REXLOG_INFO("[wwe2k14][flow] entrance_next id={} -> {} G+18576={} G+468={} ent={:08X} ent+9644={} "
-                "[0x839295F0]={:08X} >+8={:08X} >+176={} frame={}",
-                int32_t(id), int32_t(ctx.r3.u32), int32_t(g18576), g468, ent, int32_t(e9644), c0, c1, int32_t(c2),
-                Frame());
-  }
-  if (fire_watch) wwe2k14::wm30_fire::LogFlowNext(int32_t(id), int32_t(ctx.r3.u32), int32_t(e9644), g468, g18576, Frame());
-}
-
+// hooks: flow_probe.hooks.cpp
 // Session 14 (S1, entrance-transition stall): name the HavokBackThread's host thread so the sampling profiler can
 // sample it (--wwe2k14_profile_threads=...,HavokBackThread). Its guest entry is sub_82506A50 (thread table name word
 // 0x82001990 = 'HavokBackThread', Session 8; host stack of guest thread 27 in flight_1053.txt dump #3). Default off.
 REXCVAR_DECLARE(bool, wwe2k14_name_havok_back);
-REX_EXTERN(__imp__sub_82506A50);
-REX_HOOK_RAW(sub_82506A50) {
-#ifdef _WIN32
-  if (REXCVAR_GET(wwe2k14_name_havok_back)) {
-    SetThreadDescription(GetCurrentThread(), L"HavokBackThread");
-    REXLOG_INFO("[wwe2k14][flow] HavokBackThread = host thread {}", GetCurrentThreadId());
-  }
-#endif
-  __imp__sub_82506A50(ctx, base);
-}
 
 // Session 15 (S1, feasibility only): the two HavokBackThread paths that held the stall in run 1054. sub_82647C00
 // (55%: reached from sub_82503858 -> sub_8259D748 through a vtable; never ran in the coverage scenarios; creates
@@ -127,23 +72,3 @@ inline void HavokProbe(const char* name, std::atomic<uint32_t>& count, uint32_t 
 }
 inline std::atomic<uint32_t> g_havok_c00{0}, g_havok_5d0{0};
 }  // namespace wwe2k14::flow_probe
-REX_EXTERN(__imp__sub_82647C00);
-REX_HOOK_RAW(sub_82647C00) {
-  if (!REXCVAR_GET(wwe2k14_havok_probe)) return __imp__sub_82647C00(ctx, base);
-  const uint32_t r3 = ctx.r3.u32, r4 = ctx.r4.u32, lr = uint32_t(ctx.lr);
-  const auto t0 = std::chrono::steady_clock::now();
-  __imp__sub_82647C00(ctx, base);
-  const int64_t us =
-      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
-  wwe2k14::flow_probe::HavokProbe("sub_82647C00", wwe2k14::flow_probe::g_havok_c00, r3, r4, lr, base, us);
-}
-REX_EXTERN(__imp__sub_826455D0);
-REX_HOOK_RAW(sub_826455D0) {
-  if (!REXCVAR_GET(wwe2k14_havok_probe)) return __imp__sub_826455D0(ctx, base);
-  const uint32_t r3 = ctx.r3.u32, r4 = ctx.r4.u32, lr = uint32_t(ctx.lr);
-  const auto t0 = std::chrono::steady_clock::now();
-  __imp__sub_826455D0(ctx, base);
-  const int64_t us =
-      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
-  wwe2k14::flow_probe::HavokProbe("sub_826455D0", wwe2k14::flow_probe::g_havok_5d0, r3, r4, lr, base, us);
-}

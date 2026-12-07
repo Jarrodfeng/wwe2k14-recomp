@@ -14,6 +14,8 @@ import sys
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pc_watchdog  # noqa: E402  the watchdog's alert file (pc_watchdog.alert_lines: the module that writes it reads it)
 
 
 def run(cmd, timeout=30):
@@ -57,11 +59,11 @@ def log_times(path):
 
 def main():
     print('== session start check, %s' % time.strftime('%Y-%m-%d %H:%M'))
-    alert_f = os.path.join(REPO, 'out', 'harness', 'watchdog', 'ALERT.txt')   # S103: pc_watchdog.py findings (delete the file to clear)
-    if os.path.exists(alert_f):
+    alerts = pc_watchdog.alert_lines()   # S103: pc_watchdog.py findings (delete the file to clear)
+    if alerts:
         print('!' * 78)
         print('!! PC WATCHDOG ALERTS (out\\harness\\watchdog\\ALERT.txt; delete it once handled):')
-        for l in open(alert_f, encoding='utf-8', errors='replace').read().splitlines()[-12:]:
+        for l in alerts[-12:]:
             print('!!  ' + l[:300])
         print('!' * 78)
     # Session 95 (Jarrod: future sessions must know these): CLAUDE.md rule 7 and its Speed block, every session.

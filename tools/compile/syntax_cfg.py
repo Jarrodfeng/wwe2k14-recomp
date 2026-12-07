@@ -46,13 +46,14 @@ sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 import admit_py as _admit   # the machine-wide compile queue
 
 T_GIT, T_CFG, T_NINJA, T_VER = 60, 300, 120, 30
-PRESETS = {'on': 'win-amd64-release', 'off': 'win-amd64-release-off'}
-# What makes a variant that variant: set last, over main's cache AND the preset. Main's play folder (out\build\win-amd64-release) is Jarrod's stream-free player build since
-# S111 (2026-11-26), so its cache says KEEP_STREAM=OFF; without this the 'on' check configured stream-free. Main's cache still supplies compilers / SDK / the other options.
-VARIANT = {'on': {'WWE2K14_KEEP_STREAM': 'ON'},
-           'off': {'WWE2K14_KEEP_STREAM': 'OFF', 'WWE2K14_KEEP_STREAM_RUN': 'ON'}}
+PRESETS = {'off': 'win-amd64-release-off',   # S115 STREAMDEL: the one game build (the stream build and its 'on' variant are gone; the name 'off' stays for the folders that use it)
+           'cov': 'win-amd64-coverage-off'}   # S115 CHECKBUILD review: the coverage build from the tree's own configure too (main's configured one exited 4 on any CMake change)
+# A tree from before S115 (a base commit of game_syntax --changed / pp_same) still has the stream option: its own preset (win-amd64-release-off) sets the stream-free values, and
+# main's cache entries carried below say the same, so the base configures as its stream-free build.
+VARIANT = {'off': {}, 'cov': {'WWE2K14_COVERAGE': 'ON'}}
 OVERRIDE_ENV = 'SYNTAX_CFG_OVERRIDE_JSON'   # selftest planted twins: {"CMakeLists.txt": "<path of a file holding its replacement bytes>"} (part of the key)
 # the in-repo files configure READS (build.ninja's RERUN_CMAKE deps + the two file(STRINGS) / presets readers, GSMAIN E5): real copies, everything else is an empty placeholder
+# (the two keep_stream lists: read only by the configure of a base tree from before S115 STREAMDEL; absent in a newer tree)
 REAL_INPUTS = ('CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'generated/rexglue.cmake', 'third_party/audio/opus/opus_sources.cmake',
                'third_party/audio/opus/sources.txt', 'third_party/libwebp/libwebp.cmake', 'tools/scene/keep_stream_sources.txt', 'tools/scene/keep_stream_off_sources.txt')
 LIST_DIRS = ('src', 'assets', 'third_party', 'probes', 'equiv', 'game_logo.ico')   # probes/, equiv/: the wwe2k14_probes / wwe2k14_equiv_tests targets' sources (CMakeLists.txt add_library)
@@ -220,20 +221,29 @@ def plan(tree, main_dir, build):
     cache = parse_cache(cache_p)
     if cache is None:
         raise Unavailable('main has no %s (never configured): no cache entries to carry' % cache_p)
+    # S115 CHECKBUILD review: the TOOLS (CARRY: compilers, linker, ninja, the SDK folder, the build type and flags) come from the off build's cache, the
+    # OPTIONS (WWE2K14_*) from the build's own. tools\coverage\configure.ps1 configures the coverage build with bare compiler names (LLVM is on its PATH,
+    # not ours), and both builds inherit windows-base: one compiler set
+    tools = cache if build == 'off' else parse_cache(os.path.join(main_dir, 'out', 'build', PRESETS['off'], 'CMakeCache.txt'))
+    if tools is None:
+        raise Unavailable('main has no %s cache (never configured): no tool entries to carry for the %s build' % (PRESETS['off'], build))
     sources_cmake = _read(os.path.join(main_dir, SOURCES_CMAKE))
     if sources_cmake is None:
         raise Unavailable('main has no %s (codegen never ran there)' % SOURCES_CMAKE)
-    cmake_exe = _cmake_exe(cache)
+    cmake_exe = _cmake_exe(tools)
     ver = _proc.run([cmake_exe, '--version'], timeout=T_VER)
     real = {rel: tree.read(rel) for rel in REAL_INPUTS}   # S106 GSMAINF N10: read once; the key, the compiler-free scans and materialise all use these bytes
     cmake_txt = (real['CMakeLists.txt'] or b'').decode('utf-8', 'replace')
     imgui = _imgui_files(cmake_txt) if os.path.isfile(os.path.join(main_dir, IMGUI_DIR, 'imgui.cpp')) else []
     has_sl = os.path.isfile(os.path.join(main_dir, SL_H))
     preset = resolve_preset(real['CMakePresets.json'], PRESETS[build])
-    check_compiler(preset, cache)
+    check_compiler(preset, tools)
     args = {}
+    for k, (_t, v) in tools.items():
+        if k in CARRY:
+            args[k] = v
     for k, (_t, v) in cache.items():
-        if k in CARRY or k.startswith('WWE2K14_'):
+        if k.startswith('WWE2K14_'):
             args[k] = v
     for k, v in preset.items():   # the preset wins, except a bare compiler name main's cache has resolved to a full path
         if k in ('CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER') and k in args:
@@ -256,7 +266,7 @@ def plan(tree, main_dir, build):
     h.update(cmake_exe.lower().encode())
     for n, b in sdk_bytes:
         h.update(n.encode() + b'\0' + hashlib.sha256(b).digest())
-    return h.hexdigest()[:24], dict(cache=cache, cmake=cmake_exe, ninja=_ninja_exe(cache), args=args, build=build, paths=paths, imgui=imgui, has_sl=has_sl, real=real, sources_cmake=sources_cmake)
+    return h.hexdigest()[:24], dict(cache=cache, cmake=cmake_exe, ninja=_ninja_exe(tools), args=args, build=build, paths=paths, imgui=imgui, has_sl=has_sl, real=real, sources_cmake=sources_cmake)
 
 
 def _read(p):
@@ -608,11 +618,20 @@ def _cmake_cmd(pl, src, bdir):
     return cmd
 
 
+LAUNCHER_RE = re.compile(r'^.*?admit_ledger\.py"?\s+run\s.*?\s--\s+(?:"?[^\s"]*sccache(?:\.exe)?"?\s+)?')   # S115 ANDROIDLEDGER: and a chained sccache
+
+
+def strip_launcher(line):
+    """S115 GAMELAUNCH: a compile line of a PC game tree starts with the admission launcher (CMakeLists.txt CMAKE_CXX_COMPILER_LAUNCHER:
+    `py -I <tree>/tools/admit/admit_ledger.py run --root <tree> --kind K -- <compiler> ...`); every reader of the lines wants the compiler's own line."""
+    return LAUNCHER_RE.sub('', line, count=1)
+
+
 def _ninja_c_lines(pl, bdir):
     r = _proc.run([pl['ninja'], '-C', bdir, '-t', 'commands'], timeout=T_NINJA)
     if r.returncode:
         raise ConfigureFailed('ninja -t commands failed in %s: %s' % (bdir, (r.stderr or '')[:500]))
-    return [ln for ln in r.stdout.splitlines() if ' -c ' in ln]
+    return [strip_launcher(ln) for ln in r.stdout.splitlines() if ' -c ' in ln]
 
 
 def configure(pl, src, bdir, build, store):
@@ -807,7 +826,7 @@ def commands(root, main_dir, build, overrides=None):
     """The compile command lines (` -c ` lines of `ninja -t commands`) of the tree's OWN configure, the placeholder root rewritten to main's root (so they read like the lines of
     main's out\\build). Raises Unavailable (fall back, loudly) or ConfigureFailed (a real FAIL)."""
     if build not in PRESETS:
-        raise ValueError('build must be on or off')
+        raise ValueError('build must be one of %s (S115 STREAMDEL: the one game build, and its coverage build)' % ', '.join(sorted(PRESETS)))
     tree = root if isinstance(root, WorkTree) else WorkTree(root, overrides)
     bdir, src, key, fresh, raw = ensure(tree, main_dir, build)
     if fresh is None:
@@ -827,7 +846,7 @@ def note_line():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.')
-    ap.add_argument('--build', choices=('on', 'off'), default='off')
+    ap.add_argument('--build', choices=tuple(sorted(PRESETS)), default='off')
     ap.add_argument('--main', default='')
     ap.add_argument('--show', default='', help='print the rewritten command of this unit (e.g. src/main.cpp)')
     a = ap.parse_args()

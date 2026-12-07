@@ -31,6 +31,7 @@
 #include "ui_light.h"
 #include "ui_inspect.h"
 #include "ui_importer.h"
+#include "ui_tron_editor.h"  // S115 TEVIEW
 #include "json_lite.h"
 
 namespace view {
@@ -99,6 +100,7 @@ struct Ui::Impl {
   bool lists_loaded = false;
   ModsPanel mods;  // Session 98 step 14 (ui_mods.h)
   ImporterPanel importer;  // Session 98 (Superstar Importer, ui_importer.h): active when the viewer runs with --importer
+  TronEditorPanel tron_ed;  // S115 TEVIEW (ui_tron_editor.h): active when the viewer runs with --tron-editor
   ImporterCtx ImpCtx() {
     ImporterCtx c;
     c.d = dpi;
@@ -107,6 +109,7 @@ struct Ui::Impl {
     c.size = [this](float px, const char* t) { return TextSize(px, t); };
     c.make_tex = [this](const uint8_t* px, int w, int h) { return be->MakeTexture(px, w, h, false); };
     c.free_tex = [this](ImTextureID id) { be->FreeTexture(id); };
+    c.update_tex = [this](ImTextureID id, const uint8_t* px, int w, int h) { return be->UpdateTexture(id, px, w, h); };
     c.exec = exec;
     c.queued = &queued;
     return c;
@@ -1105,6 +1108,7 @@ struct Ui::Impl {
     const float head = 54 * dpi;
     const Ids ids = Scan();
     if (importer.Active()) importer.Draw(ImpCtx());  // Session 98: the SUPERSTAR IMPORTER window (ui_importer.cpp)
+    else if (tron_ed.Active()) tron_ed.Draw(ImpCtx());  // S115 TEVIEW: the TRON EDITOR (ui_tron_editor.cpp)
     else {
       if (tab == 1) AssetsTab(ImVec2(0, head), ImVec2(disp.x, disp.y - head));
       else {
@@ -1150,6 +1154,7 @@ bool Ui::Pump() {
   if (!p_->queued.empty()) p_->pace_changed = true;  // S114 VIEWEROPT: an action runs: draw what it changed (FrameDueMs)
   for (auto& a : std::exchange(p_->queued, {})) a();
   const bool long_wait = std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(500);
+  if (p_->tron_ed.Active() && p_->tron_ed.Pump(p_->ImpCtx())) p_->pace_changed = true;  // S115 TEVIEW: the UV bar's new picture (upload outside the frame)
   if (p_->importer.Active()) {  // Session 98: bulk steps / the build's end (not a reason to skip a draw)
     if (p_->importer.Pump(p_->ImpCtx())) p_->pace_changed = true;
   } else if (p_->mods.Poll()) p_->pace_changed = true, p_->custom_read = false;  // Session 98: the MODS panel's ~1 s look at the mods folder
@@ -1185,6 +1190,9 @@ bool Ui::NeedsFrame() const {
 }
 void Ui::SetImporter(ImporterHost* host) {
   if (p_) p_->importer.SetHost(host);
+}
+void Ui::SetTronEditor(TronEditorHost* host) {  // S115 TEVIEW
+  if (p_) p_->tron_ed.SetHost(host);
 }
 std::string Ui::ImporterCommand(const std::string& line) {
   if (!p_ || !p_->importer.Active()) return "{\"ok\":false,\"error\":\"not in importer mode (--importer)\"}";

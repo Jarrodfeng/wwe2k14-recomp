@@ -183,7 +183,6 @@ namespace rdr_scene::live::ringrids {
 // The skip branch of the ring colour callback hook: with bit 0 set and the RIDS component there, pose each slot with the game's own call and copy its palette at once. Does nothing otherwise (the common case: one byte read).
 // Runs on the hook's thread inside the skipped callback's place, so the thread is the one the game would have posed on. `hook_frame` = the frame NoteRing was given.
 inline void PoseRidsRing(PPCContext& ctx, uint8_t* base, uint64_t hook_frame) {
-  if (scene_frame::CurrentMode() == scene_frame::Mode::Off) return;   // mode 0 (every player): nothing is latched, nothing is posed
   const auto word = [&](uint32_t a, uint32_t& v) {
     if (a < kRidsRoot || a >= 0xC0000000u) return false;
     uint32_t raw = 0;

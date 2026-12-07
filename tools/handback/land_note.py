@@ -32,7 +32,10 @@ For a probe (which runs in the MAIN checkout and must never edit it) or the main
        S111 COMPILEOFF: nobody compiles the stream variant unless they ask for it by name). Fail: <= 40 error lines, exit 3
   5. commit on the branch: ONLY the files the note touched + the note (checked: a staged file the note did not name fails, exit 6)
      message `S110 LAND <NAME>: <the note's first heading>` + the Co-Authored-By trailer
-  6. the proof: --proof FILE, else the note's ```proof block (prove.py's file format), run with prove.py in the worktree.
+  6. the proof: --proof FILE, else the note's ```proof block (prove.py's file format), run with prove.py in the worktree. S115 PROOFPARSE: the
+     proof is read and parsed with prove.py's OWN parser (parse_proof) BEFORE anything is created; a line prove.py would refuse (`a; b`) stops
+     the landing with prove.py's refusal lines, exit 2, nothing created (V3WLIGHT: a refused proof ran detached, its log held only the refusal).
+     A detached proof that cannot be started writes prove.py's failing verdict line (refused_verdict) into its log itself (start_detached).
      None: `land_note: NO PROOF RUN`, exit 5 unless --keep-going
   7. ONE final block: branch + sha + worktree, applied counts, quick compile, prove's last line, the log path of each failed command.
      Exit 0 only when everything passed (1 = the proof did not pass).
@@ -72,6 +75,7 @@ LODGE_PLANT = ""  # selftest only: "own_only" = the old landing (lodges only the
 COPY_PLANT = ""   # selftest only: "off" = the old landing (no game_copy lint over the note)
 LOG_PLANT = ""  # selftest only: "fixed" = the old single log name, deleted before each compile (the WinError 32 twin)
 CODE_PATHS = ("src", "tools", "generated/rexglue.cmake")   # what the full compile covers: identical here = identical compile result
+OUT_MEASUREMENTS = {"out/land": "full_compile_status"}   # tools\lint\out_reader_lint.py: the log of the --branch given; "no log ... none was started", exit 3
 MAIN_ROOT = None  # set by main(): the main checkout; git() runs nothing but `worktree add` and read-only queries there
 MAIN_READ_ONLY = {"rev-parse", "status", "cat-file", "hash-object", "check-ref-format", "show", "log", "diff", "config", "ls-files"}
 
@@ -339,6 +343,28 @@ def main(argv=None):
     return rc
 
 
+def start_detached(pcmd, cwd, plog):
+    """S115 PROOFPARSE: start the proof detached, its output in plog. -> True when it started; else plog ends with prove.py's failing verdict
+    line (refused_verdict), so a reader of the log's verdict line never takes a proof that never ran for a pass."""
+    flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)) if os.name == "nt" else 0
+    with open(plog, "w", encoding="utf-8") as lf:
+        try:
+            subprocess.Popen(pcmd, cwd=cwd, stdout=lf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+            return True
+        except OSError as e:
+            lf.write("land_note: the proof could not be started: %r\n%s\n" % (e, load_module("prove").refused_verdict("the proof never started: nothing ran")))
+            return False
+
+
+def read_last_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [x.strip() for x in f if x.strip()]
+        return lines[-1] if lines else "(empty log %s)" % path
+    except OSError as e:
+        return "(no log %s: %s)" % (path, e)
+
+
 def land(a, src_root, main_root, ctx):
     name = a.branch
     ns = load_note_sites()
@@ -396,6 +422,24 @@ def land(a, src_root, main_root, ctx):
             "game data from a file use the deletion form (a ```delete block under the site heading: `lines A-B sha1 <hash>`, `py -I tools\\handback\\note_sites.py --sha1 FILE A-B` "
             "prints the hash), never a quoted ```current block. Nothing was created." % len(probs))
         return 8
+    # S115 PROOFPARSE: the proof is read and parsed by prove.py's own parser now, before anything is created (a refused proof never lands quietly)
+    proof_text = note_proof
+    if a.proof:
+        try:
+            with open(a.proof, encoding="utf-8-sig") as f:
+                proof_text = f.read()
+        except OSError as e:
+            say("land_note: cannot read --proof file: %s. Next: give an existing proof file (prove.py's format) and run again%s." % (e, " with --amend" if a.amend else ""))
+            return 5
+    if proof_text is not None:
+        prove = load_module("prove")
+        _, _, pbad = prove.parse_proof(proof_text)
+        if pbad:
+            for x in prove.refusal_lines(pbad, proof_text):
+                say(x)
+            say("land_note: REFUSED (exit 2): prove.py would refuse this proof (the lines above), so it would never run. Next: fix the named line(s) in the "
+                "%s, then run again (nothing was created)." % ("--proof file" if a.proof else "note's ```proof block"))
+            return 2
     # what this tool could damage in the main checkout: the touched paths and the note (hash + modified + index entry, before anything is created)
     claims_path = load_module("lodge_note").claims_rel(note_rel)   # S111 LODGE: the claims file the lodge writes (in the worktree, never in main)
     ctx["watch"] = snap_paths(main_root, list(touched) + [note_rel, claims_path])
@@ -578,17 +622,7 @@ def land(a, src_root, main_root, ctx):
         return 6
     sha = git(wt, "rev-parse", "HEAD").stdout.strip()
 
-    # --- the proof
-    proof_text = None
-    if a.proof:
-        try:
-            with open(a.proof, encoding="utf-8-sig") as f:
-                proof_text = f.read()
-        except OSError as e:
-            say("land_note: cannot read --proof file: %s. Next: give an existing proof file (prove.py's format) and run again with --amend." % e)
-            return 5
-    elif note_proof:
-        proof_text = note_proof
+    # --- the proof (read and parsed before anything was created)
     has_proof = proof_text is not None
     # a `compile` line leaves the proof: the quick compile above (the off variant) already is that compile (S111 COMPILEOFF)
     plines = proof_text.splitlines() if has_proof else []
@@ -607,10 +641,10 @@ def land(a, src_root, main_root, ctx):
         # proof finishes detached, its log read by the reviewer (who re-proves what it changes anyway). A failing proof is the reviewer's to fix.
         plog = os.path.join(scratch, "proof_%s.log" % safe)
         pcmd = [sys.executable, "-I", os.path.abspath(a.prove_cmd) if a.prove_cmd else os.path.join(HERE, "prove.py"), proof_file, "--root", wt]
-        flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)) if os.name == "nt" else 0
-        with open(plog, "w", encoding="utf-8") as lf:
-            subprocess.Popen(pcmd, cwd=wt, stdout=lf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
-        proof_summary = "prove: running detached (lever 7: the hand-back does not wait); its log: %s (the verdict is its `prove: N passed, M failed` line)" % plog
+        if start_detached(pcmd, wt, plog):
+            proof_summary = "prove: running detached (lever 7: the hand-back does not wait); its log: %s (the verdict is its `prove: N passed, M failed` line)" % plog
+        else:
+            proof_summary, proof_rc = "prove: NOT STARTED: " + read_last_line(plog), 1
         proof_file = None
     if proof_file:
         pcmd = [sys.executable, "-I", os.path.abspath(a.prove_cmd) if a.prove_cmd else os.path.join(HERE, "prove.py"), proof_file, "--root", wt]

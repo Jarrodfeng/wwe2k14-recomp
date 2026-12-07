@@ -327,11 +327,16 @@ def rule_4_settings(plan):
     out = []
     if plan.mode == 'launcher':
         names = {f.name for f in plan.launcher_args}
-        missing = [n for n in ('--exit', '--no-save') if n not in names]
+        missing = [n for n in ('--exit', '--no-save', '--user-data') if n not in names]
         if missing:
             out.append(_finding(plan, 4, 'settings', 'refuse', f'a launcher run is missing {" and ".join(missing)}',
                                 'CLAUDE.md Safety / run_list S95: a launcher with no --exit held the run lock 3 h 51 min; the launcher rewrites its settings file '
-                                'unless --no-save (LESSONS S95 "The launcher rewrites its --settings file").'))
+                                'unless --no-save (LESSONS S95 "The launcher rewrites its --settings file"); S115 SLOTPC: a launcher with no --user-data '
+                                'reads the real save folder and moves the save in it into a save slot.'))
+        ud = next((f for f in plan.launcher_args if f.name == '--user-data'), None)
+        if ud is not None and not _under_out(ud.value, plan):
+            out.append(_finding(plan, 4, 'settings', 'refuse', f'the launcher\'s --user-data ({ud.value}) is not under out\\',
+                                'CLAUDE.md Safety: test runs never touch the real save (S115 SLOTPC: the launcher moves a save it finds into a save slot).'))
         return out
     merged, _ = plan.merged()
     byname = {f.bare: f for f in merged}

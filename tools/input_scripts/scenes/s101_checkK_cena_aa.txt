@@ -19,7 +19,6 @@ wait_event render roster_ready 2400
 wait_frames 60
 mark 2 roster_wait_done
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_checkK_aa_1
 screenshot sc_checkK_aa_1
 mark 3 shot1
 # 8.4 item 1: slot 0's meter full and a finisher in stock
@@ -46,11 +45,9 @@ momentum 0 100
 stock 0 1
 passive 1 on
 wait_frames 120
-cvar wwe2k14_rdr_live_picture sc_checkK_aa_2
 screenshot sc_checkK_aa_2
 mark 5 window
 wait_frames 1500
-cvar wwe2k14_rdr_live_picture sc_checkK_aa_3
 screenshot sc_checkK_aa_3
 wait_frames 60
 log scene=end

@@ -379,4 +379,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_skin_3bone
 
-WWE2K14_NATIVE_FN(sub_82508958, wwe2k14::nf_skin_3bone::Spec)
+// hooks: skin_3bone.hooks.cpp

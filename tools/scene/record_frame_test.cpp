@@ -13,6 +13,7 @@
 
 #include "../../src/renderer/renderer.h"
 #include "../../src/renderer_scene/record_frame.h"
+#include "../../src/renderer_scene/front_end.h"   // S115 HUBSPLIT2: FrontEnd, SceneFrame (record_frame.h no longer includes it)
 #include "../../src/renderer_scene/rf_wrestlers.h"       // S114 RUMBLEHITCH: Plants, LastWrestlerStats
 #include "../../src/renderer_scene/scene_start_wait.h"   // S114 RUMBLEHITCH: a held start (startwait::StartPending)
 

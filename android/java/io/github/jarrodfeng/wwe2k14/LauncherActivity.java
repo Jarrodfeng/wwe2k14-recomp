@@ -626,19 +626,21 @@ public class LauncherActivity extends SDLActivity {
         });
     }
 
-    public void jExportSaves(String dir) {
+    // S115 SLOTPHONE: EXPORT of one save slot. The launcher wrote the zip (saveslots::Export) at `zip`; Android's "save as" places a copy where
+    // the player picks (EV_SAVES_EXPORTED). Nothing is answered when the player cancels.
+    public void jExportSaves(String zip) {
         runOnUiThread(() -> {
-            pendingDir = dir;
-            String name = "wwe2k14_save_" + new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date()) + ".zip";
+            pendingDir = zip;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/zip").putExtra(Intent.EXTRA_TITLE, name);
+                    .setType("application/zip").putExtra(Intent.EXTRA_TITLE, new File(zip).getName());
             startActivityForResult(i, REQ_EXPORT);
         });
     }
 
-    public void jImportSaves(String dir) {
+    // S115 SLOTPHONE: IMPORT: the picked zip copied to `dest` (the launcher reads it there: saveslots::Inspect / Import); EV_SAVES_IMPORTED.
+    public void jImportSaves(String dest) {
         runOnUiThread(() -> {
-            pendingDir = dir;
+            pendingDir = dest;
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, REQ_IMPORT);
         });
@@ -1067,33 +1069,56 @@ public class LauncherActivity extends SDLActivity {
                 }, "wwe2k14-dlc").start();
                 return;
             }
-            case REQ_EXPORT: {
-                if (!ok || data.getData() == null) return;
+            case REQ_EXPORT: {  // S115 SLOTPHONE: the launcher's export zip copied to the picked place, then deleted
+                if (!ok || data.getData() == null) {  // cancelled: the launcher's zip goes too (S115 SLOTPHONE review: nothing left behind)
+                    if (pendingDir != null) new File(pendingDir).delete();
+                    return;
+                }
                 final Uri uri = data.getData();
-                final File dir = new File(pendingDir);
+                final File zip = new File(pendingDir);
                 new Thread(() -> {
-                    try (OutputStream out = getContentResolver().openOutputStream(uri, "w")) {
-                        int n = SaveZip.export(dir, out);
-                        event(EV_SAVES_EXPORTED, true, "Save exported (" + n + " files)", null);
+                    try (InputStream in = new java.io.FileInputStream(zip); OutputStream out = getContentResolver().openOutputStream(uri, "w")) {
+                        if (out == null) throw new java.io.IOException("that place cannot be written");
+                        byte[] buf = new byte[1 << 16];
+                        long n = 0;
+                        for (int r; (r = in.read(buf)) > 0; n += r) out.write(buf, 0, r);
+                        event(EV_SAVES_EXPORTED, true, "Save exported (" + (n + 1023) / 1024 + " KB)", null);
                     } catch (Exception e) {
                         Log.w(TAG, "launcher: export failed", e);
+                        try {  // (review) the place "save as" made holds a cut-off zip: it goes (an import of it would be refused anyway)
+                            android.provider.DocumentsContract.deleteDocument(getContentResolver(), uri);
+                        } catch (Exception ignored) {
+                        }
                         event(EV_SAVES_EXPORTED, false, "Export failed: " + e.getMessage(), null);
+                    } finally {
+                        zip.delete();
                     }
                 }, "wwe2k14-export").start();
                 return;
             }
-            case REQ_IMPORT: {
+            case REQ_IMPORT: {  // S115 SLOTPHONE: the picked zip copied whole to the launcher's file (.part, then renamed), then answered
                 if (!ok || data.getData() == null) return;
                 final Uri uri = data.getData();
-                final File dir = new File(pendingDir);
+                final File dest = new File(pendingDir);
+                final String name = displayName(uri);
                 copiesRunning.incrementAndGet();  // S113 ANDSTORE review: a move waits for it
                 new Thread(() -> {
-                    try (InputStream in = getContentResolver().openInputStream(uri)) {
-                        int n = SaveZip.importTo(in, dir);
-                        event(EV_SAVES_IMPORTED, true, "Save imported (" + n + " files); the old one is kept as a backup", null);
+                    File part = new File(dest.getPath() + ".part");
+                    try {
+                        File parent = dest.getParentFile();
+                        if (parent != null) parent.mkdirs();
+                        try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(part)) {
+                            if (in == null) throw new java.io.IOException("the picked file cannot be read");
+                            byte[] buf = new byte[1 << 16];
+                            for (int r; (r = in.read(buf)) > 0; ) out.write(buf, 0, r);
+                        }
+                        if (dest.exists() && !dest.delete()) throw new java.io.IOException("the last picked zip cannot be replaced");
+                        if (!part.renameTo(dest)) throw new java.io.IOException("the copy cannot be put in place");
+                        event(EV_SAVES_IMPORTED, true, dest.getAbsolutePath(), name);
                     } catch (Exception e) {
-                        Log.w(TAG, "launcher: import failed", e);
-                        event(EV_SAVES_IMPORTED, false, "Import failed: " + e.getMessage(), null);
+                        Log.w(TAG, "launcher: import copy failed", e);
+                        part.delete();
+                        event(EV_SAVES_IMPORTED, false, "The zip could not be read: " + e.getMessage(), null);
                     } finally {
                         copiesRunning.decrementAndGet();
                     }

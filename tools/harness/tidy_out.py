@@ -38,12 +38,16 @@ ALLOW = [
     ('harness/index', 'noregen', 'tools\\q / `q fact` indexes (index.db, fact.db, image.bin): image.bin needs a GAME RUN to remake'),
     ('harness/labelling', 'noregen', 'function-labelling results (labeller output = paid agent work): tools\\labelling'),
     ('harness/determinism', 'noregen', 'determinism reference streams: need game runs to remake'),
+    # S115: a mapped system's sealed exam is re-asked whenever its units or our code on it change (CLAUDE.md "Mapping a system": "understood"
+    # is re-proven, never assumed); its questions / sealed keys / grades and the blind audits' grades are paid agent work (tron1, r100a).
+    ('exam', 'noregen', 'sealed mapping exams (`q exam`: questions, sealed keys, grades): re-asked when a mapped system changes; paid agent work'),
+    ('readaudit', 'noregen', 'blind pilot / final audit grades of the mapping passes (tools\\harness\\pilot_gate.py, batch_tool): paid agent work'),
     ('pgo', 'noregen', 'PGO profiles (guest_match.profdata, ...): need profiling runs; tools\\release\\pgo_build.ps1'),
-    ('android/game-arm64', 'rebuild', 'Android game build tree, a long rebuild: tools\\android\\build_game_android.ps1 (the newest apk is in keep_list.txt)'),
-    ('android/game-arm64-off', 'rebuild', 'Android stream-free (player build) game tree, a long rebuild: tools\\android\\build_game_android.ps1 -StreamFree'),
+    ('android/game-arm64', 'rebuild', 'the stream build\'s Android game tree (before S115 STREAMDEL; nothing builds it now)'),
+    ('android/game-arm64-off', 'rebuild', 'Android game tree (the one game build), a long rebuild: tools\\android\\build_game_android.ps1 (the newest apk is in keep_list.txt)'),
     ('android/symbols-release', 'noregen', 'unstripped libmain.so of the shipped release APK (ndk-stack of a player crash): build_game_android.ps1 -Release'),
-    ('android/symbols-off-release', 'noregen', 'unstripped libmain.so of the shipped stream-free release APK (ndk-stack of a player crash): build_game_android.ps1 -StreamFree -Release'),
-    ('android/symbols-off', 'rebuild', 'unstripped libmain.so of the stream-free Android build (ndk-stack): build_game_android.ps1 -StreamFree'),
+    ('android/symbols-off-release', 'noregen', 'unstripped libmain.so of the shipped release APK (ndk-stack of a player crash): build_game_android.ps1 -Release'),
+    ('android/symbols-off', 'rebuild', 'unstripped libmain.so of the Android game build (ndk-stack): build_game_android.ps1'),
     ('android/launcher-arm64', 'rebuild', 'Android launcher build tree, a long rebuild: tools\\android\\build_launcher.ps1'),
     # (S106 G2LF F4: no 'train' entry: nobody makes out\train; out\wt\exe-slot* is kept by the worktree pass. out\exe is NOT here either: exe folders are taken whole or skipped.)
     ('wt', 'tool', 'out\\wt git worktrees: handled by the worktree pass (merged and finished go at once; real edits are reported only)'),

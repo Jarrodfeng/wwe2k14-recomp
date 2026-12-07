@@ -7,7 +7,7 @@
 //     table_on_20  the table applied to entry 20 too (the game appends entry 20 with no per-name step)
 //     m2_loop      LoadM2Weapon's body read with its own directory loop (tex.AddDir) in place of prop_levels.h AddWeaponDirs
 //     cube_refused S111 CUBELEVELS: the old Relevel, which kept a cube at its file's chain (the game builds entry 20's cubes at 3, every face)
-// PROPLEVELS review: the weapon checks run prop_levels.h AddWeaponDirs, the walk LoadM2Weapon calls; check m2.source reads LoadM2Weapon's body in src\assets\asset_load.h
+// PROPLEVELS review: the weapon checks run prop_levels.h AddWeaponDirs, the walk LoadM2Weapon calls; check m2.source reads LoadM2Weapon's body in src\assets\asset_load_impl.h
 // (LoadM2Weapon needs the player's m2.pac and a JBOY model, so the unit cannot call it whole): it must add its directories through AddWeaponDirs and nothing else.
 // Build: pwsh -NoProfile -File tools\scene\build_prop_levels_unit.ps1
 #define STB_IMAGE_IMPLEMENTATION
@@ -211,15 +211,16 @@ static bool CubeFacesOk(const Texture& file, const Texture& up, uint32_t file_le
   return true;
 }
 
-// LoadM2Weapon's body in src\assets\asset_load.h (from its definition to the first line that is a lone closing brace); empty when the file or the function is not found.
+// LoadM2Weapon's body in src\assets\asset_load_impl.h (S115 ASSETLOAD moved the bodies out of asset_load.h; from its definition, a line that starts with
+// `bool LoadM2Weapon(`, to the first line that is a lone closing brace); empty when the file or the function is not found.
 static std::string M2WeaponBody() {
-  const std::filesystem::path p = std::filesystem::path(__FILE__).parent_path() / ".." / ".." / "src" / "assets" / "asset_load.h";
+  const std::filesystem::path p = std::filesystem::path(__FILE__).parent_path() / ".." / ".." / "src" / "assets" / "asset_load_impl.h";
   std::ifstream in(p, std::ios::binary);
   std::stringstream ss;
   ss << in.rdbuf();
   std::string s = ss.str();
   s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
-  const size_t b = s.find("inline bool LoadM2Weapon(");
+  const size_t b = s.find("\nbool LoadM2Weapon(");
   if (b == std::string::npos) return {};
   const size_t e = s.find("\n}\n", b);
   return e == std::string::npos ? std::string() : s.substr(b, e - b);

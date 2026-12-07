@@ -8,6 +8,10 @@ build their own pools / images). A member there that describes a cache's pools i
 Flagged (members at the struct's top level, not functions):
   - a std::map / unordered_map / set keyed by std::string (a pool / slot key: `scratch[skey]`),
   - any member whose name or comment says pool / scratch / skey / created (a cache-pool bookkeeping word), unless it is keyed by the cache's address (const void* / ModelCache*), which is the fix.
+    S115 TIPGREEN: a member whose TYPE is `assets::stage_pools::...` is arena light-map page data: there pool / pools are the stage's LIGHT pools (the rig's pool
+    sprites on the page), not a cache's pools, so only those two words are not read for it (scratch / skey / created and the std::string-keyed rule still are).
+    ArenaSet::page_delta is that case: a compose memo of the arena's page with its own key; which image holds which page is the front end's held key
+    (rf_arena_live.cpp UpdatePages passes it to FrontEnd::UpdatePageRects, which sends the whole page when it differs), so two caches stay correct.
 BASELINE below = members that are shared on purpose, with the reason."""
 import os
 import re
@@ -19,6 +23,8 @@ FILES = [('src/renderer_scene/rf_c.h', 'ArenaSet'), ('src/renderer_scene/rf_c_co
 KEYED_STR = re.compile(r'std::(?:unordered_)?(?:map|set|multimap)<\s*std::string\b')
 KEYED_CACHE = re.compile(r'std::(?:unordered_)?map<\s*(?:const\s+void\s*\*|const\s+ModelCache\s*\*|ModelCache\s*\*)')
 WORDS = re.compile(r'\b(pool|pools|scratch|skey|created)\b|ring_(?:created|scratch|hash)\b', re.I)
+WORDS_STAGE = re.compile(r'\b(scratch|skey|created)\b|ring_(?:created|scratch|hash)\b', re.I)   # a stage_pools-typed member: pool / pools are the stage's light pools
+STAGE_TYPE = re.compile(r'^\s*(?:const\s+)?assets::stage_pools::\w+\s+\w+')
 BASELINE = {
     # (struct, member): reason
     ('ArenaSet', 'pcache'): 'the arenas own stage light-map pool pages (S103 L2: lightmap00 + span, copied from the arena pac): arena data, identical for every ModelCache, not one caches pools',
@@ -86,7 +92,7 @@ def lint_text(texts):
             why = None
             if KEYED_STR.search(decl):
                 why = 'is a container keyed by std::string (a pool / slot key: it describes one cache)'
-            elif WORDS.search(name) or WORDS.search(cm):
+            elif any((WORDS_STAGE if STAGE_TYPE.match(decl) else WORDS).search(s) for s in (name, cm)):
                 why = 'names pools / scratch / created slots'
             if why:
                 bad.append(f'{path}: {sname}::{name} {why}; ArenaSet / State are shared by every ModelCache: hang it off the cache (ModelCache::RingStateSlot, keyed by the cache address)')
@@ -110,7 +116,10 @@ def selftest(root):
     for label, plant in {'L32F: ring_created / ring_scratch / ring_hash on ArenaSet': old,
                          'a MULTI-LINE member (std::map<std::string,  newline  int> slot_img2;)': '  std::map<std::string,\n      int> slot_img2;\n',
                          'a plain pool map under another name (std::map<std::string, int> slot_img)': '  std::map<std::string, int> slot_img;\n',
-                         'a member whose comment says pool (int ring_pool_n; // the cache pool count)': '  int ring_n = 0;  // the cache pool count\n'}.items():
+                         'a member whose comment says pool (int ring_pool_n; // the cache pool count)': '  int ring_n = 0;  // the cache pool count\n',
+                         'TIPGREEN: a stage_pools-typed member whose comment says created slots': '  assets::stage_pools::PageDelta slot_page;  // the cache\'s created slots\n',
+                         'TIPGREEN: a std::string-keyed map of stage_pools values': '  std::map<std::string, assets::stage_pools::PageDelta> page_by_pool;\n',
+                         'TIPGREEN: a non-stage_pools member whose comment says pools': '  std::vector<int> page_boxes;  // the pools\' old and new boxes\n'}.items():
         t = dict(texts)
         anchor = '  std::map<int, RingPiece> ring_piece;\n'
         if anchor not in t[key]:
@@ -122,6 +131,11 @@ def selftest(root):
         good = bool(got)
         print(f"  {'ok  ' if good else 'FAIL'} {label}: {len(got)} flagged {[g.split(' ')[1] for g in got][:3]}")
         ok &= good
+    t = dict(texts)
+    t[key] = t[key].replace('  std::map<int, RingPiece> ring_piece;\n', '  std::map<int, RingPiece> ring_piece;\n  assets::stage_pools::PageDelta page_delta2;   // the pools\' old and new boxes (the stage light pools)\n')
+    got = lint_text(t)
+    print(f"  {'ok  ' if not got else 'FAIL'} TIPGREEN negative twin: a stage_pools-typed member naming the stage light pools passes: {len(got)} flagged")
+    ok &= not got
     print('selftest ' + ('PASSED' if ok else 'FAILED'))
     return ok
 

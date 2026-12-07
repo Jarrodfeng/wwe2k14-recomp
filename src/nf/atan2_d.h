@@ -186,4 +186,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_atan2_d
 
-WWE2K14_NATIVE_FN(sub_82C7A898, wwe2k14::nf_atan2_d::Spec)
+// hooks: atan2_d.hooks.cpp

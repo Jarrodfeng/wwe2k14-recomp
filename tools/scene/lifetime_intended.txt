@@ -1,0 +1,3 @@
+# S115 RIGTOOLS: image histories that MAY show content a halfway render made (tools\scene\rig_lifetime.py --lint reports them as INTENDED, never a failure).
+# One line each: IMAGE_NAME | why (the name rig_dump.h NameImage gave the image; an unnamed image is `img N`, which is not stable: name the image first).
+# Empty on purpose: no image of ours is meant to advance its history in a halfway render (S112 CROWDBAND).

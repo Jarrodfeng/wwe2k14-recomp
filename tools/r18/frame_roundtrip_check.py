@@ -121,10 +121,9 @@ def wiring(root):
 
     def text(rel):
         return read_path(os.path.join(root, rel))
-    sw, rd, bd = text('src/renderer_adapter/rdr_switches.h'), text('src/renderer_adapter/reader.h'), text('src/renderer_adapter/binder.h')
+    sw, bd = text('src/renderer_adapter/rdr_switches.h'), text('src/renderer_adapter/binder.h')
     fv, rp = text('src/fview/main.cpp'), text('src/renderer/player/rplay.cpp')
     links = [('the switch table row (PerFrame, default 0)', lambda: re.search(r'X\(FrameRoundtrip, "wwe2k14_rdr_frame_roundtrip", PerFrame, 0\)', sw) is not None),
-             ('the cvar (INT32, default 0)', lambda: re.search(r'REXCVAR_DEFINE_INT32\(wwe2k14_rdr_frame_roundtrip, 0,', rd) is not None),
              ('the binder reads it every frame (IntSeen at FrameCutsBegin)', lambda: 'rdr_sw::IntSeen(rdr_sw::kFrameRoundtrip' in bd),
              ('the live census every 600 frames', lambda: 'FrameRoundTripReport().c_str()' in bd),
              ('the fate name', lambda: '"frame_identity"' in fv and 'kFateFrameIdentity = 25' in bd),

@@ -46,30 +46,17 @@ def main():
 
     def text(rel):
         return read_path(os.path.join(root, rel))
-    sw, rd, lv, lp = text('src/renderer_adapter/rdr_switches.h'), text('src/renderer_adapter/reader.h'), text('src/renderer_adapter/live.cpp'), text('src/renderer_adapter/lasting_prune.h')
+    sw, lp = text('src/renderer_adapter/rdr_switches.h'), text('src/renderer_adapter/lasting_prune.h')   # S115 STREAMSRC: the stream sink's reads / census went with it
     need = [
         (sw, 'X(GuardDecay, "wwe2k14_rdr_guard_decay", PerFrame, 0)', 'switch table: guard_decay per-frame, default off'),
         (sw, 'X(SkipLean, "wwe2k14_rdr_skip_lean", PerFrame, 0)', 'switch table: skip_lean per-frame, default off'),
-        (rd, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_guard_decay, false', 'reader.h defines guard_decay (default false)'),
-        (rd, 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_skip_lean, false', 'reader.h defines skip_lean (default false)'),
-        (lv, 'rdr_sw::BoolSeen(rdr_sw::kGuardDecay, false, message.guest_frame)', 'live.cpp reads guard_decay per frame with the guest frame'),
-        (lv, 'rdr_sw::BoolSeen(rdr_sw::kSkipLean, false, message.guest_frame)', 'live.cpp reads skip_lean per frame with the guest frame'),
-        (lv, '[rdr][skip_cost] frames %llu, skipped %llu, lasting binds %llu, skipped-frame ms mean', 'live.cpp logs the [rdr][skip_cost] census line'),
         (lp, 'return r.clean <= hold;', 'the decay rule (positive evidence: reads after the copy since the last read before it, held 2 x the carry cadence)'),
-        (lv, 'streaks.NoteDrawn(frame);', 'live.cpp feeds the stale-read ledger on every drawn frame'),
-        (lv, 'if (window.skip_frames || streaks.guard_decay || streaks.lean) {', 'the census line is printed whenever the window had skipped frames (switches off too)'),
-        (lv, 'decayed-guard stale reads %llu (must be 0)', 'the census line carries the decayed-guard stale-read count'),
-        (lv, 'streaks.CommitOwed();', 'live commits the owed images on the really-skipped branch only (review F4)'),
     ]
     bad = 0
     for src, needle, what in need:
         ok = needle in src
         print(('ok   ' if ok else 'FAIL ') + what)
         bad += not ok
-    i_read, i_note = lv.find('rdr_sw::BoolSeen(rdr_sw::kGuardDecay'), lv.find('      streaks.Note(frame);')
-    ok = 0 <= i_read < i_note and 0 <= lv.find('rdr_sw::BoolSeen(rdr_sw::kSkipLean') < i_note
-    print(('ok   ' if ok else 'FAIL ') + 'live.cpp reads both switches before streaks.Note (every handled frame, drawn or not)')
-    bad += not ok
     # a text plant of the rule itself: made to decay at once, the unit test must fail (and the plant must have applied)
     rule = 'return r && Alive(*r);'
     planted = lp.replace(rule, 'return false;')

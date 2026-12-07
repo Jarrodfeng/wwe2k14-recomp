@@ -72,8 +72,6 @@
       FrameRateRow(wiz_);
       if (wiz_.crowd_density < 100)  // Session 95: LOW's starting values are written into the settings, not applied behind them
         ImGui::TextDisabled("Crowd density starts at %d%% on this PC (Settings -> Graphics).", wiz_.crowd_density);
-      ImGui::TextDisabled("%s", hw_.rtx ? "Upscaling (DLSS / DLAA / FSR) is in Settings -> Graphics."
-                                        : "Upscaling (AMD FSR) is in Settings -> Graphics.");
     }
     ImGui::Dummy(ImVec2(0, 12 * d));
     if (wizard_step_ == 0) {

@@ -1,4 +1,4 @@
-// Generated from yProp_PSMLM.fx.json by tools\renderer\compile_shaders.py. Our own shaders. Declarations only: the words are in fx_yProp_PSMLM_data.inc (compiled in fx_spv_data.cpp).
+// Generated from yProp_PSMLM.fx.json by tools\renderer\compile_shaders.py. Our own shaders. Declarations only: the words are fx_yProp_PSMLM\<symbol>.spv (embedded by fx_spv_data.cpp).
 #pragma once
 #include <cstdint>
 

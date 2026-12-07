@@ -150,7 +150,9 @@ def scan(root):
         probs += check_releases(rd(u), u)
     probs += check_host_start(rd(HOST[0]), HOST[0])
     probs += check_scene_host_stop(rd(HOST[1]), HOST[1])
-    probs += check_app(rd(APP))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import module_text   # S115 S3: the App's text = the header + its units
+    probs += check_app(module_text(root, APP))
     return probs
 
 

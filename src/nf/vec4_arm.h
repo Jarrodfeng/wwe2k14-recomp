@@ -44,5 +44,4 @@ struct Row {
 
 }  // namespace wwe2k14::nf_vec4_arm
 
-WWE2K14_NATIVE_FN(sub_82C32A88, wwe2k14::nf_vec4_arm::Inplace)
-WWE2K14_NATIVE_FN(sub_82C32BC0, wwe2k14::nf_vec4_arm::Row)
+// hooks: vec4_arm.hooks.cpp

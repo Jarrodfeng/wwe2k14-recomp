@@ -240,9 +240,11 @@ int main(int argc, char** argv) {
             "pose.space: a chunk drawn from the rows lands where its palette pose lands (the game's world vertices go in as they are; y-negated rows drew the robe below the floor, run 7452)");
     }
     {
-      std::string root = __FILE__;   // <repo>\tools\scene\cloth_rows_unit.cpp (the build passes the absolute path)
+      // __FILE__ = tools\scene\cloth_rows_unit.cpp, RELATIVE to the tree root: unit_cc compiles from the root with relative paths (S115 TREEOBJS,
+      // tools\compile\obj_store.py), so the root is "" and the files are read from the current folder (check_units and prove.py run units from the root).
+      std::string root = __FILE__;
       for (int up = 0; up < 3; ++up) root = root.substr(0, root.find_last_of("/\\") == std::string::npos ? 0 : root.find_last_of("/\\"));
-      const auto text = [&root](const char* rel) { std::ifstream f(root + "/" + rel); std::stringstream s; s << f.rdbuf(); return s.str(); };
+      const auto text = [&root](const char* rel) { std::ifstream f(root.empty() ? std::string(rel) : root + "/" + rel); std::stringstream s; s << f.rdbuf(); return s.str(); };
       const std::string rf = text("src/renderer_scene/record_frame.cpp"), fe = text("src/renderer_scene/front_end.cpp") + "\n" + text("src/renderer_scene/front_end_cloth.h");   // S112 CLOTHPUSH: the Rows pose's pick is the owner's (front_end_cloth.h, #included by front_end.cpp)
       int both = 0, keyed = 0;
       std::istringstream lines(fe);

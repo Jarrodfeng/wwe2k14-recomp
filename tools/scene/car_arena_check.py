@@ -46,7 +46,8 @@ def main():
                 break
     src = os.path.join(root, 'tools', 'scene', 'car_arena_unit.cpp')
     flags = ['-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-Wno-unused-function', '-Wno-deprecated-declarations', '-Wno-unused-but-set-variable', '-g', '-O1', '-D_CRT_SECURE_NO_WARNINGS', '-fuse-ld=lld', '-I' + stb]
-    extra = [os.path.join(root, 'src', 'scene_live', 'arena_contrib.cpp'), os.path.join(root, 'src', 'renderer_scene', 'record_io.cpp'), os.path.join(root, 'src', 'renderer_scene', 'live_scene.cpp')]
+    extra = [os.path.join(root, 'src', 'scene_live', 'arena_contrib.cpp'), os.path.join(root, 'src', 'renderer_scene', 'record_io.cpp'), os.path.join(root, 'src', 'renderer_scene', 'live_scene.cpp'),
+             os.path.join(root, 'src', 'assets', 'asset_load.cpp')]   # S115 ASSETONE: the asset loader's bodies (asset_load.h is declarations only)
     b = subprocess.run([CLANG] + flags + [src] + extra + ['-o', exe], capture_output=True, text=True, cwd=out)
     if b.returncode:
         print('FAIL: did not compile\n' + b.stdout + b.stderr)
@@ -73,10 +74,10 @@ def main():
     from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
 
     def text(rel):
-        return read_path(os.path.join(root, rel))
+        return read_path(os.path.join(root, rel))   # a converted header with its hooks part (S115 READPATH)
     need = [
         ('src/assets/asset_load.h', 'LoadCustomArena(', 'the created-arena loader exists (a new function; LoadArena is not restructured)'),
-        ('src/assets/asset_load.h', 'car::CustomIdOfRel(rel, car_id)', 'OpenCached serves the merged part pac for ids 200-249 (every arena reader sees the venue)'),
+        ('src/assets/asset_load_impl.h', 'car::CustomIdOfRel(rel, car_id)', 'OpenCached serves the merged part pac for ids 200-249 (every arena reader sees the venue)'),   # S115 ASSETLOAD: the loader's bodies
         ('src/renderer_scene/live_assets.cpp', 'assets::LoadCustomArena(', 'the live arena load branches for ids 200-249'),
         ('src/renderer_scene/rf_c_core.cpp', 'CarFromRows(ctx.t.stage_fx', 'the applier reads the part indices row'),
         ('src/renderer_scene/rf_c_core.cpp', 'car_sel.Key()', 'the part selection is part of the set identity / the pristine key'),
@@ -84,7 +85,7 @@ def main():
         ('src/scene_live/stage_fx_contrib.h', 'CarToRows(', 'the writer emits the kFxCar row'),
         ('src/scene_live/arena_hooks.h', 'REX_HOOK_RAW(sub_8342A8D8)', 'the light index pre-hook'),
         ('src/renderer_adapter/rdr_switches.h', 'wwe2k14_rdr_custom_arena', 'the switch exists'),
-        ('src/renderer_adapter/reader.h', 'wwe2k14_rdr_custom_arena', 'the cvar exists'),
+        ('src/start_settings.cpp', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_custom_arena,', 'the cvar exists (the game build defines it; S115: was the stream reader\'s copy)'),
         ('src/renderer_scene/stage_slot_vis.h', 'CustomTailSkipped(', 'the 200..249 slot-hide tail is ported'),
         ('src/assets/arena_lm.h', 'RemapId(int id, int bg', 'the light-map record uses the real bg id'),
     ]

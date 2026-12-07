@@ -103,27 +103,4 @@ inline void BeforeUpdate(PPCContext& ctx, uint8_t* base, uint32_t cam) { Apply(c
 
 }  // namespace wwe2k14::ramp_camera
 
-REX_HOOK_RAW(sub_8257A1F8) {
-  using namespace wwe2k14::ramp_camera;
-  const uint32_t cam = ctx.r3.u32;
-  Lend(base, cam);
-  __imp__sub_8257A1F8(ctx, base);
-  Apply(ctx, base, cam);
-}
-
-REX_HOOK_RAW(sub_8257BD88) {
-  using namespace wwe2k14::ramp_camera;
-  const uint32_t cam = ctx.r3.u32;
-  Lend(base, cam);
-  __imp__sub_8257BD88(ctx, base);
-  Apply(ctx, base, cam);
-}
-
-// A camera object's life starts here: a hold left on an earlier object at this address is over (ramp_camera_core.h Forget).
-REX_HOOK_RAW(sub_8257A3F8) {
-  using namespace wwe2k14::ramp_camera;
-  const uint32_t cam = ctx.r3.u32;
-  __imp__sub_8257A3F8(ctx, base);
-  std::lock_guard lock(g_mutex);
-  Forget(g_hold, cam);
-}
+// hooks: ramp_camera.hooks.cpp

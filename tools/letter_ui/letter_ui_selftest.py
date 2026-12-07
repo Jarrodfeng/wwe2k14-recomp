@@ -164,6 +164,9 @@ STRIP_CONTRACTS = [
 def check_contracts(problems):
     for path, rows in ((GAME, CONTRACTS), (STRIP, STRIP_CONTRACTS)):
         text = open(path, encoding='utf-8', newline='').read()
+        part = path[:-2] + '.hooks.cpp'   # S115 SPLIT-2: the header's hooks are written in <stem>.hooks.cpp (tools\compile\hook_units.py)
+        if path.endswith('.h') and os.path.isfile(part):
+            text += '\n' + open(part, encoding='utf-8', newline='').read()
         for name, pat in rows:
             ok = re.search(pat, text) is not None
             print('contract %-44s %s' % (name, 'held' if ok else 'MISSING'))

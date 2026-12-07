@@ -23,7 +23,8 @@
 #include <rex/hook.h>
 #include <rex/ppc/context.h>
 
-#include "../frame_stats.h"  // wwe2k14::g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../guest_read.h"   // GuestWordReadableFast
 #include "../renderer_adapter/d3_guest_core.h"
 #include "d3_arena_hook.h"   // Ld32, g_state_probe (the read-only pre-read of the call's light state)

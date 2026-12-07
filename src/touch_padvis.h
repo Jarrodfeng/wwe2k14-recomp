@@ -96,11 +96,5 @@ inline uint32_t Poll(bool tap) {
 }  // namespace wwe2k14::touch_padvis
 
 #if defined(__ANDROID__)
-extern "C" JNIEXPORT jint JNICALL Java_io_github_jarrodfeng_wwe2k14_PadToggle_nativePadVis(JNIEnv*, jclass, jboolean tap) {
-  return jint(wwe2k14::touch_padvis::Poll(tap == JNI_TRUE));
-}
-
-extern "C" JNIEXPORT void JNICALL Java_io_github_jarrodfeng_wwe2k14_PadToggle_nativePadOnScreen(JNIEnv*, jclass, jboolean on) {
-  wwe2k14::touch_state::SetPadShown(on == JNI_TRUE);
-}
+// hooks: touch_padvis.hooks.cpp
 #endif

@@ -6,7 +6,7 @@
   HANDLE game_proc_ = nullptr;
   Command last_cmd_;
   DWORD crash_code_ = 0;
-  bool want_crash_popup_ = false, want_wizard_ = false, advanced_open_ = false, force_rtx_ = false;
+  bool want_crash_popup_ = false, want_wizard_ = false, advanced_open_ = false;
   bool want_report_popup_ = false;  // automation: --show-report
   bool open_folders_ = true;  // automation: --no-open
   int wizard_step_ = 0, want_mods_tab_ = -1;
@@ -228,6 +228,8 @@
   // "Build previews": one run of the game decodes every original tron with its own Bink (src\tron_export.h).
   void BuildPreviews() {
     if (phone_export_ && !phone_export_->done) return Status("Wait for Export for phone to finish, then build the previews");
+    if (!slots_error_.empty()) return Status("Build previews waits: your save could not be moved into a save slot (SAVES)");  // S115 SLOTPC
+    if (saves_.Busy()) return Status("Build previews waits: a save export / import / duplicate is running (SAVES)");  // (one worker per root)
     std::error_code ec;
     fs::create_directories(TronCacheDir(), ec);
     // Session 53 item 2.2 (a playtester: "--game_data_root was not provided" from Build previews): the game files and

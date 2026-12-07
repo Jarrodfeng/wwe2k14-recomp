@@ -306,69 +306,80 @@ def hook_bodies(text):
     return code, out
 
 
-def judge_text(path, text):
-    """([findings], [(path, sub, state)]) for one file's text."""
-    bad, table = [], []
-    code, hooks = hook_bodies(text)
-    raw = text.split('\n')
-    starts = [0]
-    for ln in text.split('\n'):
-        starts.append(starts[-1] + len(ln) + 1)
+class Src:
+    """One file's text as the judge reads it: masked code, raw lines, line_of(offset) and the marker tests on 1-based lines."""
 
-    def line_of(off):
-        lo, hi = 0, len(starts) - 1
+    def __init__(self, path, text, code=None):
+        self.path, self.code, self.raw = path, (mask(text) if code is None else code), text.split('\n')
+        self.starts = [0]
+        for ln in self.raw:
+            self.starts.append(self.starts[-1] + len(ln) + 1)
+
+    def line_of(self, off):
+        lo, hi = 0, len(self.starts) - 1
         while lo < hi - 1:
             mid = (lo + hi) // 2
-            if starts[mid] <= off:
+            if self.starts[mid] <= off:
                 lo = mid
             else:
                 hi = mid
         return lo + 1
 
-    def marked(ln):   # a SKIP-ORIGINAL line with a reason on 1-based line ln or the one above
+    def _mark(self, ln, rx, thin):
         for x in (ln, ln - 1):
-            if 1 <= x <= len(raw):
-                m = MARK.search(raw[x - 1])
-                if m and len(m.group('why').strip()) >= 12:
+            if 1 <= x <= len(self.raw):
+                m = rx.search(self.raw[x - 1])
+                if m and (len(m.group('why').strip()) < 12) == thin:
                     return True
         return False
 
-    def thin(ln):
-        for x in (ln, ln - 1):
-            if 1 <= x <= len(raw):
-                m = MARK.search(raw[x - 1])
-                if m and len(m.group('why').strip()) < 12:
-                    return True
-        return False
+    def marked(self, ln):   # a SKIP-ORIGINAL line with a reason on 1-based line ln or the one above
+        return self._mark(ln, MARK, False)
 
+    def thin(self, ln):
+        return self._mark(ln, MARK, True)
+
+    def twice_ok(self, ln):
+        return self._mark(ln, MARK2, False)
+
+
+def judge_text(path, text, header=None):
+    """([findings], [(path, sub, state)]) for one file's text. header = (path, text) of the header whose hooks part `path` is (S115
+    TIPGREEN4: SPLIT-4 moved hook bodies into <stem>.hooks.cpp; an `// ORIGINAL-IN: Helper` whose Helper stayed in the header is
+    found there, judged there, and its findings cite the header's own lines)."""
+    bad, table = [], []
+    code, hooks = hook_bodies(text)
+    own = Src(path, text, code)
+    hdr = None
     for sub, h0, b0, b1 in hooks:
         call = re.compile(r'\b__imp__%s\b' % sub)   # a call, or the original handed on as a value (Run<__imp__sub_X>, Wrap(__imp__sub_X, ...)): the wrapper is not read
+        s = own
         body = code[b0:b1]
-        hl = line_of(h0)
+        hl = s.line_of(h0)
         found = set()
-        oi = None   # `// ORIGINAL-IN: Helper` on the hook line or above it: the original is called inside Helper (same file), which is judged by the same rule instead of the hook body
+        oi = None   # `// ORIGINAL-IN: Helper` on the hook line or above it: the original is called inside Helper (same module), which is judged by the same rule instead of the hook body
         for x in (hl, hl - 1):
-            if 1 <= x <= len(raw):
-                mo = ORIG_IN.search(raw[x - 1])
+            if 1 <= x <= len(own.raw):
+                mo = ORIG_IN.search(own.raw[x - 1])
                 if mo:
                     oi = mo.group('name')
         if oi is not None:
             helper = find_helper(code, oi) if oi else None
+            if oi and not helper and header is not None:
+                hdr = hdr or Src(*header)
+                helper = find_helper(hdr.code, oi)
+                if helper:
+                    s = hdr
             if not oi or not re.search(r'(?<![\w.>])%s\s*\(' % re.escape(oi), body):   # (a qualified call, ns::Helper(, counts)
-                found.add((hl, '%s (line %d): `// ORIGINAL-IN: %s` but the hook body does not call that helper' % (sub, hl, oi or '<name>')))
+                found.add((path, hl, '%s (line %d): `// ORIGINAL-IN: %s` but the hook body does not call that helper' % (sub, hl, oi or '<name>')))
             elif not helper:
-                found.add((hl, '%s (line %d): `// ORIGINAL-IN: %s` but no definition of %s is in this file' % (sub, hl, oi, oi)))
+                found.add((path, hl, '%s (line %d): `// ORIGINAL-IN: %s` but no definition of %s is in this file%s' % (sub, hl, oi, oi, ' or its header' if header else '')))
             else:
                 h0, b0, b1 = helper
-                body = code[b0:b1]
-                hl = line_of(h0)
-        whole = marked(hl) or marked(line_of(b1 - 1) )
-        twice_ok = False
-        for x in (hl, hl - 1):
-            if 1 <= x <= len(raw):
-                m2 = MARK2.search(raw[x - 1])
-                if m2 and len(m2.group('why').strip()) >= 12:
-                    twice_ok = True
+                body = s.code[b0:b1]
+                hl = s.line_of(h0)
+        whole = s.marked(hl) or s.marked(s.line_of(b1 - 1))
+        twice_ok = s.twice_ok(hl)
         calls_total = 0
         for var in cond_variants(body):
             nodes = P(var, b0).seq(0, len(var))
@@ -376,27 +387,32 @@ def judge_text(path, text):
             exits = []
             end = walk(nodes, {0}, call, exits, [])
             for c, off, hdrs in exits:
-                ln = line_of(off)
+                ln = s.line_of(off)
                 if c >= 2:
                     if not twice_ok:
-                        found.add((ln, '%s (line %d): a path reaches this return with %s called more than once (a deliberate re-run: `// TWICE-ORIGINAL: <reason>` on the hook line or above it)' % (sub, ln, '__imp__' + sub)))
-                elif c == 0 and not whole and not marked(ln) and not any(marked(line_of(hh)) for hh in hdrs):
-                    why = ' (the SKIP-ORIGINAL reason is under 12 characters)' if thin(ln) else ''
-                    found.add((ln, '%s (line %d): returns before __imp__%s with no `// SKIP-ORIGINAL: <reason>` on the return line, the line above or its if-header%s' % (sub, ln, sub, why)))
+                        found.add((s.path, ln, '%s (line %d): a path reaches this return with %s called more than once (a deliberate re-run: `// TWICE-ORIGINAL: <reason>` on the hook line or above it)' % (sub, ln, '__imp__' + sub)))
+                elif c == 0 and not whole and not s.marked(ln) and not any(s.marked(s.line_of(hh)) for hh in hdrs):
+                    why = ' (the SKIP-ORIGINAL reason is under 12 characters)' if s.thin(ln) else ''
+                    found.add((s.path, ln, '%s (line %d): returns before __imp__%s with no `// SKIP-ORIGINAL: <reason>` on the return line, the line above or its if-header%s' % (sub, ln, sub, why)))
             if 2 in end and not twice_ok:
-                found.add((line_of(b1), '%s (line %d): a path reaches the end of the body with __imp__%s called more than once (a deliberate re-run: `// TWICE-ORIGINAL: <reason>` on the hook line or above it)' % (sub, line_of(b1), sub)))
+                found.add((s.path, s.line_of(b1), '%s (line %d): a path reaches the end of the body with __imp__%s called more than once (a deliberate re-run: `// TWICE-ORIGINAL: <reason>` on the hook line or above it)' % (sub, s.line_of(b1), sub)))
             if 0 in end and not whole:
-                found.add((line_of(b1), '%s (line %d): a path reaches the end of the body without calling __imp__%s (add the call, or `// SKIP-ORIGINAL: <reason>` on the hook line / above it for a full replacement)' % (sub, line_of(b1), sub)))
-        for _ln, msg in sorted(found):
-            bad.append('%s: %s' % (path, msg))
+                found.add((s.path, s.line_of(b1), '%s (line %d): a path reaches the end of the body without calling __imp__%s (add the call, or `// SKIP-ORIGINAL: <reason>` on the hook line / above it for a full replacement)' % (sub, s.line_of(b1), sub)))
+        for fp, _ln, msg in sorted(found):
+            bad.append('%s: %s' % (fp, msg))
         table.append((path, sub, 'MISSING' if found else ('replaces' if whole and not calls_total else 'once')))
     return bad, table
 
 
+PART = '.hooks.cpp'
+
+
 def judge(files):
+    """files: {path: text}; a hooks part (<stem>.hooks.cpp) is judged with its header (<stem>.h) when that is a key (read_src adds it)."""
     bad, table = [], []
     for p in sorted(files):
-        b, t = judge_text(p, files[p])
+        h = p[:-len(PART)] + '.h' if p.endswith(PART) else None
+        b, t = judge_text(p, files[p], (h, files[h]) if h in files else None)
         bad += b
         table += t
     return bad, table
@@ -427,12 +443,19 @@ GOOD = {
     'o_original_in_above_hook_line.h': HELP_ONCE + hk('  Help(ctx, base);').replace('REX_HOOK_RAW', '// ORIGINAL-IN: Help\nREX_HOOK_RAW', 1),
     'p_original_in_helper_skip.h': ('inline void Help(PPCContext& ctx, uint8_t* base) {\n  if (Native()) {\n    return;   // SKIP-ORIGINAL: native code replaces the game function by switch\n  }\n'
                                     '  __imp__sub_82000010(ctx, base);\n}\n') + '// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);'),
+    # S115 TIPGREEN4: a hooks part whose ORIGINAL-IN helper stayed in its header (SPLIT-4: decode_probe.hooks.cpp / decode_probe.h BpeDispatch)
+    'q_module.h': '#pragma once\n' + HELP_ONCE,
+    'q_module.hooks.cpp': '#include "q_module.h"\n// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);'),
 }
 TWINS = [
     ('ORIGINAL-IN: the helper never calls the original', {'a.h': 'inline void Help(PPCContext& ctx, uint8_t* base) {\n  Ours();\n}\n// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);')}),
     ('ORIGINAL-IN: the helper has a path with no call', {'a.h': 'inline void Help(PPCContext& ctx, uint8_t* base) {\n  if (X()) return;\n  __imp__sub_82000010(ctx, base);\n}\n// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);')}),
     ('ORIGINAL-IN: the helper calls the original twice', {'a.h': 'inline void Help(PPCContext& ctx, uint8_t* base) {\n' + CALL + CALL + '}\n// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);')}),
     ('ORIGINAL-IN: the helper is not in the file', {'a.h': '// ORIGINAL-IN: Missing\n' + hk('  Missing(ctx, base);')}),
+    ('ORIGINAL-IN: a hooks part whose helper is in neither the part nor its header',
+     {'a.h': '#pragma once\ninline void Other() {}\n', 'a.hooks.cpp': '#include "a.h"\n// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);')}),
+    ('ORIGINAL-IN: a hooks part whose helper in the header never calls the original',
+     {'a.h': '#pragma once\ninline void Help(PPCContext& ctx, uint8_t* base) {\n  Ours();\n}\n', 'a.hooks.cpp': '#include "a.h"\n// ORIGINAL-IN: Help\n' + hk('  Help(ctx, base);')}),
     ('ORIGINAL-IN: the hook body never calls the helper', {'a.h': HELP_ONCE + '// ORIGINAL-IN: Help\n' + hk('  Ours(ctx);')}),
     ('ORIGINAL-IN: a thin marker does not count as the helper name', {'a.h': HELP_ONCE + '// ORIGINAL-IN:\n' + hk('  Help(ctx, base);')}),
     ('an early return with no marker', {'a.h': hk('  if (Skip()) return;\n' + CALL)}),
@@ -496,6 +519,12 @@ def read_src(root):
                     t = f.read()
                 if 'REX_HOOK_RAW' in t:
                     files[os.path.relpath(p, root).replace('\\', '/')] = t
+    for k in [k for k in files if k.endswith(PART)]:   # a hooks part is judged with its header (an ORIGINAL-IN helper may live there)
+        h = k[:-len(PART)] + '.h'
+        hp = os.path.join(root, *h.split('/'))
+        if h not in files and os.path.isfile(hp):
+            with open(hp, encoding='utf-8', errors='replace') as f:
+                files[h] = f.read()
     return files
 
 

@@ -521,6 +521,4 @@ inline uint32_t CloseOverride(mapped_string root_name, mapped_void overlapped_pt
 
 }  // namespace wwe2k14::dlc
 
-REX_HOOK(__imp__XamContentCreateEnumerator, wwe2k14::dlc::CreateEnumeratorOverride)
-REX_HOOK(__imp__XamContentCreateEx, wwe2k14::dlc::CreateExOverride)
-REX_HOOK(__imp__XamContentClose, wwe2k14::dlc::CloseOverride)
+// hooks: dlc.hooks.cpp

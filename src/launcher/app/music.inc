@@ -262,7 +262,9 @@
     std::deque<MusicResult> done;
     {
       std::lock_guard lock(music_->m);
-      done.swap(music_->results);
+      // S115 save slots (main session): a SAVES export / import owns <mods>\music\new while it runs (it reads / appends slots.txt, which
+      // AddNewSong + ReadNewSongs below rewrite whole): finished conversions wait in the queue until it ends.
+      if (!saves_.Busy()) done.swap(music_->results);
       music_->retired.clear();
       if (!done.empty()) {  // the cache changed: what the rows know is stale
         for (auto& kv : music_->meta) music_->retired.push_back(kv.second);
@@ -459,7 +461,7 @@
   void MusicTab() {
     const float dpi = Dpi(), right_w = 430 * dpi;
     // (S112 FRAMEIOCLEAR) NEW SONGS read once; again after ReadAgain and our own writes (it was every 2 s)
-    if (!songs_read_) songs_ = ReadNewSongs(paths_), songs_read_ = true;
+    if (!songs_read_ && !saves_.Busy()) songs_ = ReadNewSongs(paths_), songs_read_ = true;  // (S115: not while a SAVES job owns the songs)
     const float list_h = -ImGui::GetFrameHeightWithSpacing() * 1.4f;
     ImGui::BeginChild("music_lists", ImVec2(-right_w - 8, list_h), ImGuiChildFlags_Borders);
     Heading("NEW SONGS", 1.15f);
@@ -587,6 +589,7 @@
       ImGui::TextUnformatted("Name in the game's MUSIC list:");
       ImGui::SetNextItemWidth(-1);
       ImGui::InputText("##song_name", &song_name_edit_);
+      ImGui::BeginDisabled(saves_.Busy());  // (S115: RENAME / REMOVE rewrite slots.txt: not while a SAVES export / import owns it)
       if (ImGui::Button("Rename", ImVec2(-1, 0))) {
         const std::string err = RenameNewSong(paths_, sg.id, song_name_edit_);
         songs_ = ReadNewSongs(paths_), songs_read_ = true;
@@ -596,6 +599,7 @@
       }
       ImGui::Spacing();
       if (ImGui::Button("Remove this song...", ImVec2(-1, 0))) ImGui::OpenPopup("remove_song");
+      ImGui::EndDisabled();
       if (ImGui::BeginPopupModal("remove_song", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("Remove %s from the songs folder?", sg.file.c_str());
         ImGui::TextDisabled("A wrestler who has it will have no entrance music until you pick another.");

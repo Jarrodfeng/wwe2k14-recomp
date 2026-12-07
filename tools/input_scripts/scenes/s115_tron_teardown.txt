@@ -1,0 +1,63 @@
+# harness: flags --wwe2k14_launch=lesnar_bryan --wwe2k14_launch_arena=1 --wwe2k14_launch_participants=324,343 --wwe2k14_fixed_seed=1 --vulkan_stored_pipelines_at_boot=false --wwe2k14_events=true --wwe2k14_rdr_owner=true --audio_mute=true --wwe2k14_timing_log=true
+# intent: owner on
+# Run 7502 (presses from finish + 600, replay mode on): seq stayed 9 after 40 presses as well. K4 ran WITHOUT replay mode (det_frames + det_serial), so it is off here:
+# guest frames are still the unit, but guest time follows the wall clock (fast-forwarded), not the frame count.
+# S115 TRON_TIMING round 3, item (9) (docs\research\s115\TRON_TIMING_R3_TEARDOWN.md): the tron system's match-end teardown. Round 1's route (s115_tron_timing.txt) reached the
+# victory freeze but one A and one START press did not leave it (seq stayed 9, the titan manager [0x8392477C] lived to frame 19172). This route keeps round 1's flags
+# (arena 1, Bryan 324 then Brock 343, both entrances, replay mode: frames are game frames) and leaves the freeze the way S101 K4 (run 7102, s101_checkK_finish_logo.txt)
+# reached the menu after a match: A pressed until the sequence changes, every 300 frames, held 5.
+# Question: when the game leaves the victory freeze for the next screen, does unit 8624 (sub_827ABCC8 close request on all six records; sub_827ABDD8 deletes the manager
+# via sub_827F9F68 when all six are free, then frame_rate_restore_full at 0x827ABECC = our pacing restore hook) run, at which guest frame against the freeze, the rate lines
+# (`halve call` / `present interval`) and the theme / movie lines; what goes (the manager [0x8392477C], its records, the shared movie controller [0x83924704])?
+# Peeks (logged on change with the guest frame): tm = manager, T+16 / T+20 / T+24 (the members the manager's dtor sub_827F9FB8 deletes), records 0..5 state +72 (s0, s5),
+# free +28 (r0..r5), close request +64 (x0..x5); ctl = controller [0x83924704]; gw = the restore gate [[0x83924734]+1584]; seq (0x839400F8>0>48, states.toml).
+# Watches (after the finish, write + writer stack): [0x8392477C] and [0x83924704].
+#   & .\tools\bench\run_list.ps1 -Scripts @('tools\input_scripts\scenes\s115_tron_teardown.txt') -WaitSeconds 1500
+on_fail quit
+log trontear: start
+include boot_to_menu
+cvar wwe2k14_peek tm=8392477C,t16=8392477C>16,t20=8392477C>20,t24=8392477C>24,s0=8392477C>72,s5=8392477C>492,r0=8392477C>28,r1=8392477C>112,r2=8392477C>196,r3=8392477C>280,r4=8392477C>364,r5=8392477C>448,x0=8392477C>64,x1=8392477C>148,x2=8392477C>232,x3=8392477C>316,x4=8392477C>400,x5=8392477C>484,ctl=83924704,gw=83924734>1584,seq=839400F8>0>48
+log trontear: peeks on
+wait_file INGAMELUA.PAC 3600
+mark 1 match_load
+wait_state match_clock >0 60000
+mark 2 match_clock
+wait_event render roster_ready 2400 optional
+wait_frames 60
+momentum 0 100
+stock 0 1
+passive 1 on
+wait_frames 120
+wait_state 0x8376ACCC !=0 72000 2
+mark 3 finish
+log_state 0x8392477C
+log_state 0x83924704
+log_state seq
+watch 0x8392477C 4 any
+watch 0x83924704 4 any
+# Run 7501 (this route's first form): 40 A presses every 300 frames from finish + 3000 (inside the freeze, frames 14333-26333) left seq at 9 and the manager alive.
+# K4 (run 7102) pressed from finish + 600, inside the victory scene, and reached seq 75: so the presses start there now.
+wait_frames 600
+mark 4 victory_600
+log_state 0x8392477C
+log_state seq
+screenshot victory_600
+# Leave the victory: A until the sequence leaves 9 (CGameMainSequence), as K4 did.
+mark 5 leave_victory
+press_until_state A seq !=9 40 300 5
+mark 6 seq_left_9
+log_state seq
+log_state 0x8392477C
+log_state 0x83924704
+screenshot seq_left_9
+wait_state seq 75 3600 2 optional
+mark 7 seq_75
+log_state seq
+log_state menu
+log_state 0x8392477C
+log_state 0x83924704
+wait_frames 300
+screenshot after_300
+log trontear: done
+wait_frames 10
+quit

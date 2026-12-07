@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>   // S115 V3LIGHTPOST review: RenderToPixels' before_finish
 #include <map>
 #include <set>
 #include <string>
@@ -16,20 +17,19 @@
 #include <vector>
 
 #include "../assets/asset_model.h"
-#include "../keep_stream.h"   // S103 PVR: WWE2K14_STREAM()
 #include "../renderer/frame_builder.h"
 #include "../renderer/renderer.h"
 #include "scene_record.h"
 #include "wrk_join.h"   // S103 WRK
 #include "sphere_join.h"   // S111 SPHEREOCC: SceneFrame::body_spheres
 #include "cloth_rows.h"   // S112 TASSELS: SceneFrame::cloth_rows (the game's cloth output)
-#include "char_effects.h"  // S101 lane 13: the character path
+
 #include "post_pass.h"     // S101 lane 34: the post pass
 #include "stage_hook.h"    // S103 lane S: stage hooks, live targets, maps by role
 #include "live_screen_rule.h"   // S103 SCX: LiveScreenWhy (the grab invalidation reasons)
 #include "draw_lists.h"    // S103 lane G: the kept draw lists
 #include "see_through_order.h"  // S103 lane F: the see-through order
-#include "draw_place_rows.h"    // S111 PROPORDER: SceneFrame::draw_places (the game's category-33 places)
+
 #include "particle_tables.h"    // S103 lane F: the particle tables (record ids 50-51)
 
 namespace rdr_scene {
@@ -339,7 +339,7 @@ inline std::atomic<bool> g_screen_share{true};   // BOTH-BUILDS: invisible and O
 // S103 RGP (docs/research/s103/RGS.md option 1; 360 HABIT row 12 in docs/renderer/360_HABITS.md): the posed ring pieces are drawn GPU-skinned (the game's own yProp skinned variants through the skinned-prop chunk path:
 // one static model per ring key, each instance an object with its node rows in the frame's bones) instead of CPU-posed per instance (PoseMesh + UpdateModelVertices + a posed copy / upload per piece). ON by default in the stream-free build (OFF in the stream build, which has no switch); the
 // start-time switch wwe2k14_rdr_ring_gpu_skin (start_settings.cpp) stores it; false = the CPU path (the A/B arm). The rigs store it themselves (WWE_RDR_RING_GPU_SKIN=0).
-inline std::atomic<bool> g_ring_gpu_skin{!WWE2K14_STREAM()};
+inline std::atomic<bool> g_ring_gpu_skin{true};
 // S105 A1 review F3: RIG-ONLY planted twin (host_rig --a1-plant unscaled): the stream-free host leaves the scene targets unscaled at a render scale != 1 (the bug: the resolution choice did nothing). Never set by the game.
 inline std::atomic<int> g_a1_plant_host_unscaled{0};
 // S105 A1 review F2: RIG-ONLY planted failure (post_rig --a1-plant alloc): the scaled scene depth "could not be made" (the 4K memory failure): the targets must fall back to unscaled ones, logged once. Never set by the game.
@@ -348,7 +348,7 @@ inline std::atomic<int> g_a1_plant_scaled_alloc_fail{0};
 // pieces: Record's cloth block; never the crowd, which already uses the ring) go into the frame's geometry ring (FrameBuilder::PushGeometry, drawn as {kFrameGeometry, offset}) instead of a staging buffer +
 // vkCmdCopyBuffer + barrier pair per mesh. A model that stays at rest for more than the frames in flight is written into its own buffer once and drawn from it. STREAM-FREE BUILD ONLY: the default is
 // off in the stream build (the start-time switch wwe2k14_rdr_posed_ring is defined and stored only by the stream-free build); the offline rigs store it themselves (the rig's WWE_RDR_POSED_RING=0 is the "before" arm).
-inline std::atomic<bool> g_posed_ring{!WWE2K14_STREAM()};
+inline std::atomic<bool> g_posed_ring{true};
 // S103 PVR: the most posed bytes one frame's ring may take (FrontEnd::PosedPush also checks the renderer's real room, minus what the other producers pushed in recent frames: a frame over the ring is DROPPED): beyond it a mesh falls back to the old buffer path (counted).
 constexpr uint32_t kPosedRingCap = 12u << 20;
 // S103 PVR planted twins (RIG ONLY: frame_rig.cpp sets it from WWE_RDR_PLANT_POSED_RING; the game never does): 1 = every ring offset is one vertex off; 3 = a cloth piece reuses the previous Record's offset and pushes nothing; 4 = the renderer's-room check is left out (a heavy frame is dropped); 2 = a model reuses the previous frame's ring
@@ -484,7 +484,10 @@ class FrontEnd : public ClothPoses {   // S112 CLOTHPUSH: the owner of the frame
   bool RenderNoWait(const SceneFrame& frame, uint32_t renders, std::string& error);   // S103 PF2, RIG ONLY: Record + Finish + `renders` x RenderFrame, no WaitIdle, no read-back (the host's tween shape: 2 Renders per Record)
   bool RecordAndDiscard(const SceneFrame& frame, bool note_dropped, std::string& error);   // S103 CB1, RIG ONLY (front_end.cpp)
   // S105 A1: out_w / out_h given = the read-back's real size (frame size x the render scale when the targets are scaled); null = the frame's size is required (the old contract).
-  bool RenderToPixels(const SceneFrame& frame, std::vector<uint8_t>& rgba, std::string& error, uint32_t* out_w = nullptr, uint32_t* out_h = nullptr);
+  // S115 V3LIGHTPOST review: `before_finish` (optional) records into the same builder after the frame (never for the seed frame), given the picture that is read back (the post output
+  // with frame.post, else the scene colour): the Arena Viewer record's frame end (src\assets\view\final_own.h FinalSteps::DrawRows, tools\scene\rsc_draw.cpp). Empty = as before.
+  bool RenderToPixels(const SceneFrame& frame, std::vector<uint8_t>& rgba, std::string& error, uint32_t* out_w = nullptr, uint32_t* out_h = nullptr,
+                      const std::function<void(rdr::FrameBuilder&, rdr::ImageId)>& before_finish = {});
   // S105 A1: the scene targets (colour, depth, the grab, the post output) carry kUsageScaled: drawn at the player's resolution (the renderer's render_scale), not at the logical 1280x720.
   // Default off (the stream build's binder owns its own scaling; the offline rigs opt in per job); the stream-free host turns it on when render_scale != 1 (live_scene_draw.cpp EnsureFrontEnd).
   // Changing it remakes the targets at the next frame.

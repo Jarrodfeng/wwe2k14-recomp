@@ -7,7 +7,7 @@ Default: builds tools\\swap_tail2\\swap_tail2_test.cpp against the SHIPPED src\\
 moment it sees the fence; the jobs must have read the frame's data; outputs byte-equal off vs on; the lever took; a later blocked job does not hold an item up). Then
 3 planted faults (the timing thread skips the wait; the ticket is taken before the frame's job is queued; the ticket is one short) must each exit 1 with a FAIL line.
 Then source lints (the hooks take the ticket, the timing thread waits before Process, the switch is per-frame and default off) each with a planted twin.
---syntax: clang -fsyntax-only of main.cpp and live.cpp with the main build flags."""
+--syntax: clang -fsyntax-only of main.cpp with the main build flags (S115 STREAMSRC: the reader / live.cpp needles went with the stream sink)."""
 import argparse
 import os
 import re
@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
-TUS = ['src/main.cpp', 'src/renderer_adapter/live.cpp']
+TUS = ['src/main.cpp']
 GAME_FLAGS = ['-DNOMINMAX', '-DRDR_HAS_STREAMLINE=1', '-DREXGLUE_BUILD_CONFIG="Release"', '-DREX_HAS_D3D12=1', '-DREX_HAS_VULKAN=1', '-DSPDLOG_COMPILED_LIB',
               '-DSPDLOG_FMT_EXTERNAL', '-DWIN32_LEAN_AND_MEAN', '-DWWE2K14_HAS_ICON=1', '-msse4.1', '-D_DLL', '-D_MT', '-O1', '-std=gnu++23', '-fsyntax-only', '-Wno-everything']
 PLANTS = [1, 2, 3, 4, 5, 6]
@@ -23,12 +23,10 @@ PLANTS = [1, 2, 3, 4, 5, 6]
 LINTS = [
     ('owner_timing.h: the three hooks take the ticket, the timing thread waits before it answers', 'src/owner_timing.h',
      ['const uint64_t join = JoinReaderTicket();\n  Item it;\n  it.join = join;\n  it.fence = true;', 'const uint64_t join = JoinReaderTicket();\n  Item it;\n  it.join = join;\n  it.flip = ctx.r6.u32 == dn::kFlipScheduler;',
-      'const uint64_t join = JoinReaderTicket();\n  Item it;\n  it.join = join;\n  it.flip = true;', 'JoinForItem(it, env);', 'rdr_reader::g_workers.WaitBelowUntil(it.join, [&] {', 'g_core.Turn(env);',
-      'rdr_reader::g_workers.WaitAll();\n#endif\n  NeedsProcessor(',  # S103 P9 (A18) wrapped the wait in WWE2K14_STREAM(); same call, same order
+      # S110 OWNERDET: ServeTurn takes `const Item*`, so the call is JoinForItem(*it, env). S115 STREAMDEL removed the reader's workers:
+      # the waits inside JoinForItem / JoinReader (g_workers.WaitBelowUntil / WaitAll) are gone, and so are their pins.
+      'const uint64_t join = JoinReaderTicket();\n  Item it;\n  it.join = join;\n  it.flip = true;', 'JoinForItem(*it, env);', 'g_core.Turn(env);',
       'if (!st::On(st::kJoinLater)) {\n    JoinReader();']),
-    ('reader.h: the switch is read every frame; only texture jobs take tickets; the pool is the shipped template', 'src/renderer_adapter/reader.h',
-     ['rdr_sw::IntSeen(rdr_sw::kSwapTail2, 0, guest_frame)', 'struct ReaderWorkers : wwe2k14::join_ticket::Pool<ReaderJob>', 'Queue(raw, true);', 'g_workers.Queue(j, false);', 'Push(job, guest_reads);',
-      'REXCVAR_DEFINE_INT32(wwe2k14_rdr_swap_tail2, 0,']),
     ('rdr_switches.h: PerFrame, default off', 'src/renderer_adapter/rdr_switches.h', ['X(SwapTail2, "wwe2k14_rdr_swap_tail2", PerFrame, 0)']),
     ('owner_timing_core.h: the item carries the ticket', 'src/owner_timing_core.h', ['uint64_t join = 0;']),
     ('join_ticket.h: a ticket covers the jobs queued so far only', 'src/renderer_adapter/join_ticket.h',
@@ -74,7 +72,7 @@ def run_lints(root):
                 return fail('lint "%s" is blind to the removal of: %s' % (name, n))
         print('PASS lint: %s (%d snippets, %d planted twins caught)' % (name, len(needles), len(needles)))
     t = read(root, 'src/owner_timing.h')
-    a, b = t.find('JoinForItem(it, env);  // S102 R25-A'), t.find('core.Process(env, it);')
+    a, b = t.find('JoinForItem(*it, env);  // S102 R25-A'), t.find('core.Process(env, *it);')
     if a < 0 or b < 0 or a > b:
         return fail('lint: the timing thread must wait for the ticket BEFORE core.Process')
     print('PASS lint: JoinForItem comes before core.Process (the guest cannot see the answer first)')

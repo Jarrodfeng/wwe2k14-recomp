@@ -18,7 +18,7 @@
 #include "stage_slot_vis.h"   // VisFromRows (the marker's stage generation)
 #include "stage_look.h"  // S103 L
 #include "stage_lmpage.h"  // S103 L8
-#include "page_log.h"      // S112 FRONTROW: the [L2] lines' sink
+#include "../diag_log.h"   // S115 DIAGLOG: the [L2] lines' sink (was page_log.h)
 
 namespace rdr_scene::rf::c {
 
@@ -30,11 +30,9 @@ inline bool Want(const BuildCtx& ctx, Family f) { return (ctx.families & (1u << 
 // game's page is the entrance's: fade_lightmap00 + the 8 floor pools + the follow spot, which the record's kSlPool / kSlSpot rows describe (stage_look.h Pools); the page is composed HERE from the arena's own
 // cache (ArenaSet::pcache, copied at registration: never the loader's global cache) and uploaded when its key changes (0 match, 1 base page = no rows, else the rows' hash).
 // WWE_RDR_L2_PAGE=<raw RGBA8 file> (dev diagnosis only) uploads a page read by the rig from the game's own frame instead.
-// S112 FRONTROW (docs\research\s112\FRONTROW.md): an [L2] dev line (WWE_RDR_L2_LOG) goes to the game's run log when the scene writer set one (page_log.h), else to stderr (the offline rigs).
-static void L2Line(const char* line) {
-  if (const PageLogFn fn = PageLogRef().load(std::memory_order_acquire)) fn(line);
-  else std::fprintf(stderr, "%s\n", line);
-}
+// S112 FRONTROW (docs\research\s112\FRONTROW.md): an [L2] dev line (WWE_RDR_L2_LOG) goes to the game's run log; S115 DIAGLOG: through the one diagnostic sink
+// (src\diag_log.h: the run log in the game, stderr in the offline rigs, which set no sink).
+static void L2Line(const char* line) { wwe2k14::diag::Line(line); }
 
 static void UpdatePages(BuildCtx& ctx, ArenaSet& as, bool entrance, const std::vector<assets::stage_pools::Pool>& pools) {
   if (as.page_base.empty() || as.page_w == 0 || as.page_h == 0) return;
@@ -99,7 +97,7 @@ static void UpdatePages(BuildCtx& ctx, ArenaSet& as, bool entrance, const std::v
   const char* const dump_path = std::getenv("WWE_RDR_L2_DUMP");   // S103 PS1: read per call (this runs only when a page is composed), so one rig process can give each job its own dump file; "" = none
   if (const char* dump = dump_path; dump && *dump && !page_px.empty()) {  // S103 L2 (dev): the composed page as raw RGBA8, to compare with the game's own
     if (FILE* f = std::fopen(dump, "wb")) { std::fwrite(page_px.data(), 1, page_px.size(), f); std::fclose(f); }
-    for (const assets::stage_pools::Pool& p : pools) std::fprintf(stderr, "[L2] pool x %.0f z %.0f half %.1f rgb %.3f %.3f %.3f disk %d\n", p.x, p.z, p.half, p.rgb[0], p.rgb[1], p.rgb[2], int(p.disk));
+    for (const assets::stage_pools::Pool& p : pools) wwe2k14::diag::Print("[L2] pool x %.0f z %.0f half %.1f rgb %.3f %.3f %.3f disk %d", p.x, p.z, p.half, p.rgb[0], p.rgb[1], p.rgb[2], int(p.disk));
   }
   const auto one = [&](FamilyModel& fm) {
     if (fm.model < 0 || fm.page_tex < 0 || fm.page_key == key) return;

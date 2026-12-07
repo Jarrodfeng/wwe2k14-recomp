@@ -38,12 +38,22 @@
     return img;
   }
 
-  // The home: the tiles, the ARENA VIEWER under them (Session 98, stage C: the viewer in its own activity over this launcher).
+  // The home: the tiles, the ARENA VIEWER under them (Session 98, stage C: the viewer in its own activity over this launcher) and the
+  // TRON EDITOR under it. S115 TEPHONE (Jarrod 2026-12-06: "Add the phone button"; the PC home's kModsWide, S115 TELAUNCH): the wide
+  // buttons, top to bottom; each starts the viewer (StartViewer) with the same arguments plus its `more` ("" = none).
+  struct ModsWideButton {
+    const char* id;
+    const char* name;
+    const char* more;
+  };
+  static constexpr ModsWideButton kModsWide[] = {{"##arenaviewer", "ARENA VIEWER", ""}, {"##troneditor", "TRON EDITOR", "--tron-editor"}};
+  static constexpr int kModsWideCount = int(sizeof(kModsWide) / sizeof(kModsWide[0]));
+
   void ModsHome() {
     ImGui::Dummy(ImVec2(1, D(6)));
     const ImVec2 o = ImGui::GetCursorScreenPos();
     mods_home::Params p;
-    p.width = ImGui::GetContentRegionAvail().x, p.unit = D(1);  // (no height: the page scrolls)
+    p.width = ImGui::GetContentRegionAvail().x, p.unit = D(1), p.wides = kModsWideCount;  // (no height: the page scrolls)
     const mods_home::Grid g = mods_home::Layout(p);
     const mods_home::TileImage img = ModsTileImage();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -62,22 +72,33 @@
       mods_home::DrawTile(dl, a, b, img, mods_home::kCategories[i].name, px, look, D(1), size, text);
       if (tap) OpenModsCategory(mods_home::kCategories[i].id);
     }
-    {
+    {  // the ARENA VIEWER, the TRON EDITOR under it (S115 TEPHONE)
       const bool ok = game_ok_ && !TronZipRunning();
-      const ImVec2 a(o.x + g.wide.x, o.y + g.wide.y), b(a.x + g.wide.w, a.y + g.wide.h);
-      ImGui::SetCursorScreenPos(a);
-      ImGui::BeginDisabled(!ok);
-      const bool tap = ImGui::InvisibleButton("##arenaviewer", ImVec2(g.wide.w, g.wide.h)) && !drag_cancelled_;
-      ImGui::EndDisabled();
-      mods_home::TileLook look;
-      look.enabled = ok, look.held = ok && ImGui::IsItemActive() && !drag_cancelled_, look.focused = ImGui::IsItemFocused();
-      mods_home::DrawTile(dl, a, b, img, "ARENA VIEWER", mods_home::WideTextPx(g.wide.w, g.wide.h, "ARENA VIEWER", size), look, D(1),
-                          size, text);
-      if (tap && ok) StartViewer();
+      float wpx = 0;  // one text size for the wide buttons (they read as a set): the smallest one's
+      for (int i = 0; i < kModsWideCount; ++i) {
+        const float t = mods_home::WideTextPx(g.wide.w, g.wide.h, kModsWide[i].name, size);
+        wpx = i == 0 ? t : std::min(wpx, t);
+      }
+      for (int i = 0; i < kModsWideCount; ++i) {
+        const mods_home::Rect r = g.Wide(i);
+        const ImVec2 a(o.x + r.x, o.y + r.y), b(a.x + r.w, a.y + r.h);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::BeginDisabled(!ok);
+        const bool tap = ImGui::InvisibleButton(kModsWide[i].id, ImVec2(r.w, r.h)) && !drag_cancelled_;
+        ImGui::EndDisabled();
+        mods_home::TileLook look;
+        look.enabled = ok, look.held = ok && ImGui::IsItemActive() && !drag_cancelled_, look.focused = ImGui::IsItemFocused();
+        mods_home::DrawTile(dl, a, b, img, kModsWide[i].name, wpx, look, D(1), size, text);
+        if (tap && ok) {
+          if (*kModsWide[i].more) StartViewer({kModsWide[i].more});
+          else StartViewer();
+        }
+      }
     }
     ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + g.height + D(8)));
     Note("Walk around the arenas and wrestlers of your own game files. One finger looks, two fingers move, pinch goes forward "
-         "or back, a tap picks a part. Landscape only; Back leaves it.");
+         "or back, a tap picks a part. Landscape only; Back leaves it. TRON EDITOR opens it on the trons and the arenas' screens, "
+         "your created arenas listed too.");
     if (!game_ok_) Note("Choose your game files first.");
   }
 

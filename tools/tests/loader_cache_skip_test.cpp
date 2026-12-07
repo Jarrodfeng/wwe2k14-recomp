@@ -35,6 +35,7 @@ static void __imp__sub_82C54A00(Ctx& ctx, uint8_t*) { ++g_hitOrigCalls; ctx.r3.u
 static int g_moveCalls = 0;
 static void sub_82C54580(Ctx& ctx, uint8_t*) { ++g_moveCalls; ctx.r3.u64 = 0x50001000; }  // S113 LOADBIG: the game's move into a record
 #include "loader_cache_skip.h"
+#include "loader_cache_skip.hooks.cpp"   // S115 SPLIT-4: the hooks live in the part (tools\compile\hook_units.py); the same text the game compiles
 using namespace wwe2k14::loader_cache;
 
 static int fails = 0;
@@ -169,9 +170,8 @@ int main(int argc, char** argv) {
   for (uint64_t i = 0; i < kLogEvery; ++i) RunLookup();
   CHECK(g_logs == 2);  // the first drop and the kLogEvery-th
 
-  // Source checks: default false, test-only help text, no Win32 in the hook, included in the app after load_probe.h and outside the #if.
-  // Source checks: default false, test-only help text, no Win32 in the hook, included in the app after load_probe.h and outside the #if.
-  const std::string h = Slurp(root + "/src/loader_cache_skip.h");
+  // Source checks: default false, test-only help text, no Win32 in the hook, included in the app after load_probe.h and outside any #if block.
+  const std::string h = Slurp(root + "/src/loader_cache_skip.h") + Slurp(root + "/src/loader_cache_skip.hooks.cpp");   // the module: header + hooks part
   CHECK(!h.empty());
   std::string shards;   // S110 CVARSHARD: the definitions (default, help text) live in the generated shards
   for (int i = 0; i < 6; ++i) shards += Slurp(root + "/src/cvars/cvars_" + std::to_string(i) + ".cpp");
@@ -181,9 +181,23 @@ int main(int argc, char** argv) {
   CHECK(shards.find("TEST ONLY") != std::string::npos);
   CHECK(shards.find("REXCVAR_DEFINE_BOOL(wwe2k14_loader_cache_hits, false") != std::string::npos);
   CHECK(h.find("_WIN32") == std::string::npos && h.find("windows.h") == std::string::npos);
-  const std::string app = Slurp(root + "/src/wwe2k14_app.h");
-  const size_t inc = app.find("#include \"loader_cache_skip.h\"");
-  CHECK(inc != std::string::npos && inc > app.find("#include \"load_probe.h\"") && inc < app.find("#if !WWE2K14_STREAM()"));
+  // S115 S3: the hooks are compiled by their part (src/loader_cache_skip.hooks.cpp), a unit of the game (no #if around it: CMakeLists.txt)
+  const std::string app = Slurp(root + "/CMakeLists.txt");
+  const size_t inc = app.find("src/loader_cache_skip.hooks.cpp");
+  // S115 STREAMDEL: the anchor was the first `#if !WWE2K14_STREAM()` (gone with the stream build, so `inc < npos` held for any position): the include must sit at file
+  // level, i.e. every #if / #ifdef / #ifndef opened above it is closed above it (a counted depth of 0).
+  int depth = 0;
+  if (inc != std::string::npos) {
+    std::istringstream above(app.substr(0, inc));
+    for (std::string ln; std::getline(above, ln);) {
+      const size_t k = ln.find_first_not_of(" \t");
+      if (k == std::string::npos || ln[k] != '#') continue;
+      const std::string d = ln.substr(k + 1, 6);
+      if (d.rfind("if", 0) == 0) ++depth;
+      else if (d.rfind("endif", 0) == 0) --depth;
+    }
+  }
+  CHECK(inc != std::string::npos && depth == 0);
   std::printf(fails ? "loader_cache_skip_test: %d FAILED\n" : "loader_cache_skip_test: all passed\n", fails);
   return fails ? 1 : 0;
 }

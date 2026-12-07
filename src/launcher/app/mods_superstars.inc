@@ -65,8 +65,9 @@
 
   // Session 96 (Jarrod: "just a button in advanced for now") -> Session 98: the Arena Viewer (src\assets\view\,
   // wwe2k14_assets.exe beside the launcher) loads arenas, wrestlers and the player's mods straight from the game files,
-  // without starting the game. Its button sits at the right of the MODS tab row.
-  void LaunchArenaViewer() {
+  // without starting the game. Its button is the wide one under the MODS home's tiles (S112 MODSHOME). S115 TELAUNCH: `more` = extra
+  // arguments after the shared ones (the TRON EDITOR button: --tron-editor), so both buttons always pass the same game / mods / DLC.
+  void LaunchArenaViewer(const std::string& more = "") {
     const fs::path exe = paths_.launcher_dir / "wwe2k14_assets.exe";
     const std::string game = s.game_data_dir.empty() ? PathStr(paths_.game_data) : s.game_data_dir;
     std::error_code ec;
@@ -87,6 +88,10 @@
       for (int id : wwe2k14::dlc::ParseIdList(s.dlc_off)) off += (off.empty() ? "" : ",") + std::to_string(id);
       if (!off.empty()) a += " --dlc-off " + off;
     }
+    // S115 TECAA (Jarrod: "we should allow for reading the save data and doing the same preview on custom arenas as well"): the player's save
+    // folder, so the viewer lists his created arenas (ids 200-249, read-only: src\assets\created_arenas.h) beside the stock ones
+    a += " --user-data " + Quote(PathStr(paths_.user_data));
+    if (!more.empty()) a += " " + more;
     const std::wstring args = Widen(a);
     ShellExecuteW(hwnd_, L"open", exe.wstring().c_str(), args.c_str(), paths_.launcher_dir.wstring().c_str(), SW_SHOWNORMAL);
     asset_viewer_note_.clear();

@@ -104,7 +104,8 @@ int main(int argc, char** argv) {
   // (d) static
   if (argc > 1) {
     const fs::path root = argv[1];
-    const std::string h = ReadAll(root / "src" / "logo_slots_paint.h");
+    // S115 SPLIT: the hooks live in src/logo_slots_paint.hooks.cpp (tools/compile/hook_units.py); the module's text is the header + its part
+    const std::string h = ReadAll(root / "src" / "logo_slots_paint.h") + ReadAll(root / "src" / "logo_slots_paint.hooks.cpp");
     const std::string toml = ReadAll(root / "config" / "logo_slots_hooks.toml");
     CHECK(!h.empty() && !toml.empty());
     std::vector<std::string> hooks;
@@ -123,7 +124,7 @@ int main(int argc, char** argv) {
       CHECK(Count(h, "REX_HOOK_RAW(" + name + ")") == 1);
       CHECK(Count(h, "__imp__" + name + "(ctx, base)") >= 1);  // the original runs on the 20-slot path
       for (const auto& e : fs::recursive_directory_iterator(root / "src")) {
-        if (!e.is_regular_file() || e.path().filename() == "logo_slots_paint.h") continue;
+        if (!e.is_regular_file() || e.path().filename() == "logo_slots_paint.h" || e.path().filename() == "logo_slots_paint.hooks.cpp") continue;
         const std::string ext = e.path().extension().string();
         if (ext != ".h" && ext != ".cpp" && ext != ".inc") continue;
         if (Count(ReadAll(e.path()), "REX_HOOK_RAW(" + name + ")") != 0) {
@@ -142,8 +143,15 @@ int main(int argc, char** argv) {
       if (std::regex_search(line, m, std::regex(R"(^registers = \[(.*)\])"))) want[name].first = int(Count(m[1].str(), "\""))/ 2;
       if (line.rfind("jump_address_on_true", 0) == 0) want[name].second = true;
     }
-    CHECK(want.size() == 4);
-    for (const auto& [n, w] : want) {
+    // this module's four mid-asm hooks; the toml holds other modules' blocks too (S112 LOGOPREVIEW2's wwe2k14_logo_preview_side, defined in
+    // src/logo_store_side_preview.hooks.cpp), so the test names its own rather than counting the file (S115 SPLIT-2 review: `want.size() == 4`
+    // had been red since that block landed)
+    for (const std::string n : {"wwe2k14_logo_marks_a", "wwe2k14_logo_marks_b", "wwe2k14_logo_dirty_rest", "wwe2k14_logo_thumbs_busy"}) {
+      const auto it = want.find(n);
+      if (it == want.end()) std::printf("FAIL: %s is not a hook of config/logo_slots_hooks.toml\n", n.c_str());
+      CHECK(it != want.end());
+      if (it == want.end()) continue;
+      const auto& w = it->second;
       std::smatch m;
       const std::regex def_re(R"((bool|void) )" + n + R"(\(([^)]*)\))");
       const bool found = std::regex_search(h, m, def_re);
@@ -154,7 +162,7 @@ int main(int argc, char** argv) {
       CHECK(Count(h, " " + n + "(") == 1);
     }
     CHECK(Count(ReadAll(root / "wwe2k14_manifest.toml"), "\"config/logo_slots_hooks.toml\"") == 1);
-    CHECK(Count(ReadAll(root / "src" / "wwe2k14_app.h"), "#include \"logo_slots_paint.h\"") == 1);
+    CHECK(Count(ReadAll(root / "CMakeLists.txt"), "src/logo_slots_paint.hooks.cpp") == 1);  // S115 S3: its part is a unit of the game
   } else {
     std::printf("(static checks skipped: no repo root given)\n");
   }

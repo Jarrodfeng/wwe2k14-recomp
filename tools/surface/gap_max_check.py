@@ -70,26 +70,27 @@ def part1():
     print('ok   CSV_ORDER: present_gap_max_ms after device_lost, before the fs_ columns; check_header accepts it')
 
 
-def wiring_problems(stats, live, overlay):
+def wiring_problems(stats, host, overlay):
     pr = []
     if 'g_present_gap_max_us' not in overlay:
         pr.append('overlay.h: no rdr::g_present_gap_max_us')
-    if not re.search(r'compare_exchange_weak\(seen, gap_us', live) or 'g_present_gap_max_us' not in live:
-        pr.append('live.cpp NotePresent: the max is not raised with a compare-exchange loop (a plain store would keep the LAST gap)')
+    if not re.search(r'compare_exchange_weak\(seen, gap_us', host) or 'g_present_gap_max_us' not in host:
+        pr.append('host_start.cpp NotePresent: the max is not raised with a compare-exchange loop (a plain store would keep the LAST gap)')
     if 'g_present_gap_max_us.exchange(0' not in stats:
-        pr.append('frame_stats.h: the row writer does not take-and-clear the max with exchange(0)')
+        pr.append('frame_stats.cpp: the row writer does not take-and-clear the max with exchange(0)')
     if not re.search(r'"device_lost,present_gap_max_ms"', stats):
-        pr.append('frame_stats.h: the header literal lacks device_lost,present_gap_max_ms in that order')
+        pr.append('frame_stats.cpp: the header literal lacks device_lost,present_gap_max_ms in that order')
     m = re.search(r'std::fprintf\(csv_, "(%llu[^"]*)"', stats)
     if not m or len(re.findall(r'%[-+ #0-9.]*(?:ll)?[a-zA-Z]', m.group(1))) != len(bench_line.CSV_ORDER) - 7 + 1 or not m.group(1).endswith('%s%s\\n'):
-        pr.append('frame_stats.h: the row format is not the base conversions (incl. the new column) + the gap-max cell + the split cells')
+        pr.append('frame_stats.cpp: the row format is not the base conversions (incl. the new column) + the gap-max cell + the split cells')
     if not re.search(r'lost_now \? 1 : 0, gapmax_text, split_text\)', stats):
-        pr.append('frame_stats.h: gapmax_text is not written between device_lost and split_text')
+        pr.append('frame_stats.cpp: gapmax_text is not written between device_lost and split_text')
     return pr
 
 
 def part2():
-    stats, live, overlay = read('src/frame_stats.h'), read('src/renderer_adapter/live.cpp'), read('src/renderer/overlay.h')
+    # S115 STREAMSRC: the gap max is raised in the game build's NotePresent (src\renderer_host\host_start.cpp); the stream sink's copy is deleted
+    stats, live, overlay = read('src/frame_stats.cpp'), read('src/renderer_host/host_start.cpp'), read('src/renderer/overlay.h')   # S115 HUBSPLIT: the row writer is in frame_stats.cpp
     pr = wiring_problems(stats, live, overlay)
     if pr:
         raise Fail('wiring: ' + '; '.join(pr))

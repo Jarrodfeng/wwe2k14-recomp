@@ -47,7 +47,8 @@ def main():
                 break
     src = os.path.join(root, 'tools', 'scene', 'crr_unit.cpp')
     flags = ['-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-Wno-unused-function', '-Wno-deprecated-declarations', '-Wno-unused-but-set-variable', '-g', '-O1', '-D_CRT_SECURE_NO_WARNINGS', '-fuse-ld=lld', '-I' + stb]
-    b = subprocess.run([CLANG] + flags + [src, '-o', exe], capture_output=True, text=True, cwd=out)
+    al = os.path.join(root, 'src', 'assets', 'asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (asset_load.h is declarations only)
+    b = subprocess.run([CLANG] + flags + [src, al, '-o', exe], capture_output=True, text=True, cwd=out)
     if b.returncode:
         print('FAIL: did not compile\n' + b.stdout + b.stderr)
         return 1
@@ -73,8 +74,8 @@ def main():
         with open(os.path.join(root, rel), encoding='utf-8') as f:
             return f.read()
     need = [
-        ('src/assets/asset_load.h', 'kAltRingHighKeys', 'the created arena loads the alt ring keys'),
-        ('src/assets/asset_load.h', 'ring.count(1050)', 'PlaceRing has the alt branch'),
+        ('src/assets/asset_load_impl.h', 'kAltRingHighKeys', 'the created arena loads the alt ring keys'),   # S115 ASSETLOAD: the loader's bodies
+        ('src/assets/asset_load_impl.h', 'ring.count(1050)', 'PlaceRing has the alt branch'),
         ('src/renderer_scene/rf_c_core.cpp', 'assets::IsAltRingKey(k)', 'the alt pieces are Part::Ring, not stage slots'),
         ('src/renderer_scene/rf_c_core.cpp', '1017, 1021, 1041, 1050', 'the alt keys get per-key ring pieces'),
         ('src/renderer_scene/rf_ring.cpp', 'ringkeys::IsAltArena(as->arena)', 'the ring path picks the alt keys by the arena id'),

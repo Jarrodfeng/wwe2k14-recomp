@@ -70,7 +70,9 @@ static std::string HookBody(const std::string& s, const std::string& fn) {
 static std::string FnBody(const std::string& s, const std::string& head) {
   const size_t at = s.find(head);
   if (at == std::string::npos) return "";
-  const size_t end = s.find("\n}\n", at);
+  // the function's closing line, LF or CRLF (S115 SPLIT: the header is no longer the whole text; a CRLF header made the body run on into its part)
+  const size_t lf = s.find("\n}\n", at), crlf = s.find("\n}\r\n", at);
+  const size_t end = lf < crlf ? lf : crlf;
   return s.substr(at, end == std::string::npos ? std::string::npos : end - at);
 }
 
@@ -211,7 +213,8 @@ int main(int argc, char** argv) {
         "the label text: a leading 0 for the page while it is 9 or less, none for the page count");
 
   // 3. Static checks of the hooks and their include.
-  const std::string hooks = Read(root + "\\src\\logo_slots_pages.h");
+  // S115 SPLIT: the hooks live in <stem>.hooks.cpp (tools/compile/hook_units.py); a module's text is the header + its part
+  const std::string hooks = Read(root + "\\src\\logo_slots_pages.h") + Read(root + "\\src\\logo_slots_pages.hooks.cpp");
   bool all = !hooks.empty();
   for (const char* fn : {"sub_828DF2D0", "sub_828DF430", "sub_828DE0C8", "sub_828D8930", "sub_828DBE08", "sub_828D51A8", "sub_828D58D0",
                          "sub_828D5518", "sub_828EFA70", "sub_828EEB68", "sub_828EF2A0", "sub_828EEEE0", "sub_833D8CA8", "sub_833D7078",
@@ -240,12 +243,11 @@ int main(int argc, char** argv) {
             cache.find("ctx.r3.u64 = 0") < cache.find("__imp__sub_834165E0(ctx, base)"),
         "the select-screen cache's builder answers 0 for a slot at or past Count() and runs the game's function for the rest");
   Check(Count(HookBody(hooks, "sub_833D7170"), "SignLeftTurns(") == 1, "the Threads post-move hook asks SignLeftTurns before it shows a LEFT as L2");
-  const std::string cas = Read(root + "\\src\\logo_slots_cas.h");
+  const std::string cas = Read(root + "\\src\\logo_slots_cas.h") + Read(root + "\\src\\logo_slots_cas.hooks.cpp");
   Check(!cas.empty() && Count(cas, "REX_HOOK_RAW(sub_833D8CA8)") == 0 && Count(cas, "__imp__sub_833D8CA8") == 0,
         "the crowd-sign constructor's hook moved out of logo_slots_cas.h (one hook per function)");
-  const std::string app = Read(root + "\\src\\wwe2k14_app.h");
-  const size_t at_cas = app.find("#include \"logo_slots_cas.h\""), at_pages = app.find("#include \"logo_slots_pages.h\"");
-  Check(at_cas != std::string::npos && at_pages != std::string::npos && at_pages > at_cas, "wwe2k14_app.h includes logo_slots_pages.h after logo_slots_cas.h");
+  const std::string app = Read(root + "\\CMakeLists.txt");
+  Check(app.find("src/logo_slots_pages.hooks.cpp") != std::string::npos, "its part (src/logo_slots_pages.hooks.cpp) is a unit of the game (S115 S3)");
 
   std::printf("%s (%d failed)\n", g_fail ? "FAILED" : "PASSED", g_fail);
   return g_fail ? 1 : 0;

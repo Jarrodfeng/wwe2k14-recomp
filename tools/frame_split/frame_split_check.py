@@ -103,7 +103,7 @@ def literal_header(text):
     """The frames csv header the code writes: the string literals of the std::fputs( call that opens it, joined."""
     i = text.find('std::fputs("frame,')
     if i < 0:
-        raise Fail('src/frame_stats.h: no std::fputs("frame,... header')
+        raise Fail('src/frame_stats.cpp: no std::fputs("frame,... header')
     j = text.find('csv_);', i)
     return ''.join(re.findall(r'"([^"]*)"', text[i:j]))
 
@@ -137,7 +137,7 @@ def part3(root):
     sys.path.insert(0, sdir)
     import bench_line
     order = bench_line.CSV_ORDER
-    stats = open(os.path.join(root, 'src', 'frame_stats.h'), encoding='utf-8', newline='').read()
+    stats = open(os.path.join(root, 'src', 'frame_stats.cpp'), encoding='utf-8', newline='').read()   # S115 HUBSPLIT: the csv writer's bodies moved out of frame_stats.h
     math_ = open(os.path.join(root, 'src', 'frame_split_math.h'), encoding='utf-8', newline='').read()
     probs = layout_problems(stats, math_, order)
     if probs:
@@ -232,64 +232,42 @@ def synth_extra_checks(root, bench_line, order, tmp, rows):
             if a != b:
                 raise Fail('F7: the new bench_line reads the old-header csv %s differently from the base branch\'s: %s vs %s' % (name, a, b))
         print('ok   F7 the new bench_line gives the same numbers as the base branch\'s script (commit %s^) on old-header csvs' % base_commit[:8])
-    # F5: every historic header literal of src/frame_stats.h is accepted
-    commits = (vcs_out(root, 'log', '--format=%H', '-G', 'fputs\\("frame,t_seconds', '--', 'src/frame_stats.h') or '').split()
+    # F5: every historic header literal of src/frame_stats.h (src/frame_stats.cpp since S115 HUBSPLIT: the writer moved there) is accepted
+    commits = (vcs_out(root, 'log', '--format=%H', '-G', 'fputs\\("frame,t_seconds', '--', 'src/frame_stats.h', 'src/frame_stats.cpp') or '').split()
     seen, checked = set(), 0
     for c in commits:
-        t = vcs_out(root, 'show', '%s:src/frame_stats.h' % c)
-        if not t:
-            continue
-        try:
-            h = literal_header(t)
-        except Fail:
-            continue
-        if h in seen:
-            continue
-        seen.add(h)
-        bench_line.check_header(h.split(','), 'frame_stats.h@' + c[:8])
-        checked += 1
+        for rel in ('src/frame_stats.cpp', 'src/frame_stats.h'):
+            t = vcs_out(root, 'show', '%s:%s' % (c, rel))
+            if not t:
+                continue
+            try:
+                h = literal_header(t)
+            except Fail:
+                continue
+            if h in seen:
+                continue
+            seen.add(h)
+            bench_line.check_header(h.split(','), '%s@%s' % (os.path.basename(rel), c[:8]))
+            checked += 1
     if checked < 2:
         raise Fail('F5: only %d historic header literal(s) found in the history (need the log of src/frame_stats.h)' % checked)
     print('ok   F5 every historic header literal of src/frame_stats.h (%d distinct, from %d commits) is accepted' % (checked, len(commits)))
 
 
 def lint_sources(root):
-    """F2 / F3 / F6 as text lints on the shipped sources, each with a plant."""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
-    from read_unit import read_path, locate  # a split file is read with its parts expanded; a hit names its part file and line
-    reader = read_path(os.path.join(root, 'src', 'renderer_adapter', 'reader.h'), crlf=True)
-    stats = open(os.path.join(root, 'src', 'frame_stats.h'), encoding='utf-8', newline='').read()
-
-    def reset_problems(text):
-        lines = text.replace('\r\n', '\n').split('\n')
-        probs, n = [], 0
-        for i, ln in enumerate(lines):
-            if re.match(r'\s*g_times = \{\};', ln):
-                n += 1
-                prev = next((lines[j] for j in range(i - 1, -1, -1) if lines[j].strip()), '')
-                if 'g_split_ticks.Bank(g_times.draw, g_times.present)' not in prev:
-                    probs.append('%s: `g_times = {};` is not preceded by g_split_ticks.Bank(...)' % locate(root, 'src/renderer_adapter/reader.h', i + 1))
-        if n == 0:
-            probs.append('reader.h: no `g_times = {};` found (the lint cannot read its input)')
-        return probs
-    p = reset_problems(reader)
-    if p:
-        raise Fail('F2 lint: ' + '; '.join(p))
-    planted = re.sub(r'[^\n]*g_split_ticks\.Bank\([^\n]*\n', '', reader, count=1)
-    if planted == reader or not reset_problems(planted):
-        raise Fail('F2 plant: a reset without the bank was NOT flagged')
-    print('ok   F2 lint: every `g_times = {};` in reader.h is preceded by the running-total bank; plant (bank removed) flagged')
+    """F3 / F6 as text lints on the shipped sources, each with a plant. (S115 STREAMSRC: F2, every reset of the stream reader's g_times banked first, went with the reader.)"""
+    stats = open(os.path.join(root, 'src', 'frame_stats.cpp'), encoding='utf-8', newline='').read()   # S115 HUBSPLIT: OpenCsv / OnSwap live there
 
     def on_problems(text):
         t = text.replace('\r\n', '\n')
         stores = [m.start() for m in re.finditer(r'frame_split::g_on\.store\(', t)]
         probs = []
         if len(stores) != 1:
-            probs.append('frame_split::g_on.store( appears %d times in frame_stats.h (must be exactly once: in OpenCsv)' % len(stores))
+            probs.append('frame_split::g_on.store( appears %d times in frame_stats.cpp (must be exactly once: in OpenCsv)' % len(stores))
         elif 'split_csv_ = REXCVAR_GET(wwe2k14_frame_split);' not in t[max(0, stores[0] - 400):stores[0]]:
             probs.append('the g_on.store is not right after split_csv_ = REXCVAR_GET(...) in OpenCsv')
         if len(re.findall(r'REXCVAR_GET\(wwe2k14_frame_split\)', t)) != 1:
-            probs.append('the cvar is read more than once in frame_stats.h (must be once, in OpenCsv)')
+            probs.append('the cvar is read more than once in frame_stats.cpp (must be once, in OpenCsv)')
         return probs
     p = on_problems(stats)
     if p:

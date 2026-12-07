@@ -7,7 +7,6 @@ r"""S102 lane T19 lints (review fixes F1, F3, F4, F7): the class faults behind t
                 run markers) read by a version-blind reader answers wrongly and silently (F1). The writers expand, so files on disk are version 1; this is the second line.
   estimate      src\case\case_scene.cpp's size estimate names every SceneTables vector (F3: crowd_runs / crowd_members were left out).
   expand_names  record_io.cpp's CopyOtherTables names every SceneTables member except the four the expansion rebuilds (objects, engine_objects, crowd_runs, crowd_members).
-  live_order    in renderer_adapter\live.cpp's render loop, every read of message.record / message.d3_record comes after its expansion (F4).
   no_root_tmp   no *.tmp file at the repo root, tracked or not (F7)."""
 import os
 import re
@@ -92,28 +91,6 @@ def expand_names(root, cpp_text=None, header_text=None):
     return missing, len(vecs) + len(other)
 
 
-def live_order(root, text=None):
-    """Problems in the render loop's use of message.record / message.d3_record."""
-    text = text or open(os.path.join(root, 'src/renderer_adapter/live.cpp'), encoding='utf-8').read()
-    lines = [l.split('//')[0] for l in text.split('\n')]   # (comments do not read anything)
-    # S103 G2: the loop now receives through run_q (TakeRun pops a run of mail into it): the first receive line is the anchor
-    recv = next((i for i, l in enumerate(lines) if 'message = std::move(run_q.front())' in l or 'message = std::move(mail.front())' in l), None)
-    if recv is None:
-        return ['the receive line (message = std::move(run_q.front()) / mail.front()) was not found: the lint input changed']
-    end = min(len(lines), recv + 420)
-    bad = []
-    for name in ('record', 'd3_record'):
-        pat = re.compile(r'\bmessage\.%s\b' % name)
-        exp = [i for i in range(recv, end) if pat.search(lines[i]) and 'ExpandedForReading(' in lines[i]]
-        if len(exp) != 1:
-            bad.append('message.%s: expected exactly one expansion line in the render loop, found %d' % (name, len(exp)))
-            continue
-        for i in range(recv, end):
-            if pat.search(lines[i]) and i < exp[0]:
-                bad.append('message.%s is read at line %d, before its expansion (line %d)' % (name, i + 1, exp[0] + 1))
-    return bad
-
-
 def root_tmp(root):
     bad = [f for f in os.listdir(root) if f.endswith('.tmp') and os.path.isfile(os.path.join(root, f))]
     r = subprocess.run(['git', '-C', root, 'ls-files', '*.tmp'], capture_output=True, text=True)
@@ -136,8 +113,6 @@ def main_checks(root):
     report(not m and nv > 20, 'estimate: the case ring estimate names %d SceneTables vectors, missing %s' % (nv, m))
     m2, nm = expand_names(root)
     report(not m2 and nm > 20, 'expand_names: CopyOtherTables names %d SceneTables members (4 rebuilt), missing %s' % (nm, m2))
-    lo = live_order(root)
-    report(not lo, 'live_order: message.record / message.d3_record are read only after their expansion%s' % ((': ' + '; '.join(lo)) if lo else ''))
     t = root_tmp(root)
     report(not t, 'no_root_tmp: no *.tmp file at the repo root%s' % ((': ' + ', '.join(t)) if t else ''))
     return fails
@@ -154,7 +129,6 @@ def selftest_real(root):
     hdr = open(os.path.join(root, 'src/renderer_scene/record_io.h'), encoding='utf-8').read()
     case = open(os.path.join(root, 'src/case/case_scene.cpp'), encoding='utf-8').read()
     cpp = open(os.path.join(root, 'src/renderer_scene/record_io.cpp'), encoding='utf-8').read().replace('\r\n', '\n')
-    live = open(os.path.join(root, 'src/renderer_adapter/live.cpp'), encoding='utf-8').read()
     with tempfile.TemporaryDirectory() as d:
         blind = os.path.join(d, 'blind_reader.py')
         open(blind, 'w').write("import struct\nmagic, ver, n = struct.unpack_from('<III', raw, 0)\nif magic != 0x4E435352: raise ValueError('x')\n")
@@ -166,9 +140,6 @@ def selftest_real(root):
         twin('a reader that searches .rsc bytes for crowd strings with no version test is flagged', rsc_readers(d, [rscb]) != [])
     twin('a case ring estimate without crowd_members is flagged', estimate(root, case_text=case.replace('r.crowd_members.size() * sizeof(rdr_scene::CrowdMember)', '0'), header_text=hdr)[0] == ['crowd_members'])
     twin('a CopyOtherTables without caster_mats is flagged', expand_names(root, cpp_text=cpp.replace('o.caster_mats.assign(', 'o.caster_mats_x.assign('), header_text=hdr)[0] == ['caster_mats'])
-    a = 'if (message.d3_record && !message.d3_record->crowd_runs.empty()) message.d3_record = rdr_scene::ExpandedForReading(message.d3_record);'
-    twin('the d3 expansion moved below D3AddRecord is flagged', a in live and live_order(root, text=live.replace(a, '').replace('binder.D3AddRecord(message.d3_record);', 'binder.D3AddRecord(message.d3_record);\n      ' + a)) != [])
-    twin('the unmodified live.cpp passes', live_order(root, text=live) == [])
     with tempfile.TemporaryDirectory() as d2:
         open(os.path.join(d2, 'out_cc-18e31a9b.o.tmp'), 'w').close()
         twin('a *.tmp file at the repo root is flagged', root_tmp(d2) == ['out_cc-18e31a9b.o.tmp'])

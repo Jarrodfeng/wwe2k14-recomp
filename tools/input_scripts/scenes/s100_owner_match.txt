@@ -21,10 +21,8 @@ wait_state match_clock >0 30000
 log scene=match
 mark 1 match_clock
 wait_frames 300
-cvar wwe2k14_rdr_live_picture sc_match_300
 screenshot sc_match_300
 wait_frames 240
-cvar wwe2k14_rdr_live_picture sc_match_540
 screenshot sc_match_540
 wait_frames 60
 log scene=end (match clock +600)

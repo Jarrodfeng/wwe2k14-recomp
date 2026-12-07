@@ -253,4 +253,4 @@ struct Spec {
 
 }  // namespace wwe2k14::nf_vec4_mat4_row
 
-WWE2K14_NATIVE_FN(sub_82C32BC0, wwe2k14::nf_vec4_mat4_row::Spec)
+// hooks: vec4_mat4_row.hooks.cpp

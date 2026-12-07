@@ -9,10 +9,17 @@
 // different one-colour block so a block read from the wrong place shows; then an empty frame (the slot's pairs trimmed). Prints PASS / FAIL lines; exit 0 only when every line passes.
 // Planted twin `--bcastc-plant 1`: the shader writes the weights in reversed texel order (bc_astc.h's own plant 1); the class lines must FAIL (the one-colour class has no
 // weights and passes), and the run exits 0 only when at least one comparison failed and every other line passed.
+// S115 FASTTESTS-B: the default is the quick form (kRandom 2000 random blocks a class; every class, the exhaustive endpoint pairs and the level case kept: ~1 s on the PC).
+// Its review measured what the 2000 reach (the CPU encoder on the same generator): every output block kind of the 20000 and all 243 trit / 125 quint table entries, but
+// not every 2-partition seed word (775 of the 865 a block can take), so the partition class first takes every transparent set once (all 865 in both forms).
+// `--bcastc-full` is the named heavy arm (20000 random blocks a class, and the second frame past one dispatch's 64 MB: 2 x 2.25 M blocks, ~72 MB of ASTC): only it checks
+// RecordBcAstc's rounds (kBcaRoundBytes, a constant of bc_astc_gpu.inc: a frame under it never splits) and the slot's pairs trimmed after them. Run it when
+// bc_astc_gpu.inc's round split / pair keeping or rdr_bc_astc.comp's addressing changes.
 #include "../bc_astc.h"
 
 bool g_bcastc_selftest = false;
 int g_bcastc_plant = 0;
+bool g_bcastc_full = false;   // S115 FASTTESTS-B: --bcastc-full, the heavy arm
 
 static int BcAstcSelfTest(Renderer& renderer) {
   using rdr::Format;
@@ -62,7 +69,7 @@ static int BcAstcSelfTest(Renderer& renderer) {
     l.src = std::move(blocks), l.bytes = l.src.size();
     levels.push_back(std::move(l));
   };
-  const int kRandom = 20000;
+  const int kRandom = g_bcastc_full ? 20000 : 2000;
   {
     std::vector<uint8_t> four, three;
     uint8_t b[8];
@@ -121,6 +128,18 @@ static int BcAstcSelfTest(Renderer& renderer) {
     std::vector<uint8_t> sp, so;
     uint8_t b[8];
     const int v3[3] = {0, 1, 2};
+    // S115 FASTTESTS-B review: every 2-partition transparent set once first (each seed / partition word of the shader's table; 2000 random draws
+    // alone left ~90 of the 865 a two-partition block can take unread), its visible texels 0, 1, 2 in turn so two of them differ (EmitTwoPartition,
+    // never the one-colour form); then the random draws.
+    for (const uint32_t m : masks) {
+      uint32_t c0 = rand32() & 0xFFFF, c1 = rand32() & 0xFFFF;
+      if (c0 == c1) c1 ^= 1;
+      if (c0 > c1) std::swap(c0, c1);
+      put565(b, c0, c1);
+      int idx[16], next = 0;
+      for (int p = 0; p < 16; ++p) idx[p] = (m >> p) & 1 ? 3 : next++ % 3;
+      put_indices(b, idx), sp.insert(sp.end(), b, b + 8);
+    }
     for (int k = 0; k < kRandom; ++k) punch_block(b, masks[rand32() % masks.size()], v3, 3), sp.insert(sp.end(), b, b + 8);
     for (int k = 0; k < kRandom; ++k) {
       uint32_t mask = 0;
@@ -229,7 +248,8 @@ static int BcAstcSelfTest(Renderer& renderer) {
   };
   for (const Level& l : levels)
     if (l.mapped) compare(l);
-  {   // S112 BCASTCGPU review: a frame past one dispatch's 64 MB (RecordBcAstc's rounds): two BC1 levels of 36 MB of ASTC blocks each, every block one colour (cheap for the CPU reference)
+  if (!g_bcastc_full) std::printf("SKIP  the frame past one dispatch's 64 MB (RecordBcAstc's rounds): the heavy arm, --bcastc-full\n");
+  else {   // S112 BCASTCGPU review: a frame past one dispatch's 64 MB (RecordBcAstc's rounds): two BC1 levels of 36 MB of ASTC blocks each, every block one colour (cheap for the CPU reference)
     levels.clear();
     const int all0[16] = {};
     for (int k = 0; k < 2; ++k) {

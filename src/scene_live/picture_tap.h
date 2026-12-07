@@ -14,9 +14,9 @@
 #include <atomic>
 #include <cstdint>
 
-#include "../keep_stream.h"   // WWE2K14_STREAM()
 #include "../dev_build.h"     // wwe2k14::IsDevBuild
-#include "../frame_stats.h"   // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "wrestler_hook.h"    // wwe2k14::wrestlers::ReadWord / GuestMem / SafeCopy (the bounds- and fault-checked guest reader)
 #include "picture_global.h"
 #include "../renderer_scene/stream_hash_tap.h"
@@ -33,11 +33,7 @@ inline bool Active() {
   const int s = g_state.load(std::memory_order_relaxed);
   if (s >= 0) return s != 0;
   const bool dev_on = wwe2k14::IsDevBuild() && REXCVAR_GET(wwe2k14_rdr_picture_source);   // DEV ONLY: a release STREAM build never feeds the source
-#if !WWE2K14_STREAM()
   const int v = 1;   // S103 PN4: in a build without the stream the source is the ONLY picture path (the host's resolver reads it): armed always, no switch. The ON build and the player default are unchanged (this branch does not exist there).
-#else
-  const int v = dev_on ? 1 : 0;
-#endif
   if (dev_on) rdr_scene::g_stream_hash_tap.store(&StreamHash, std::memory_order_relaxed);   // (the stream's hash parity exists only where the stream does)
   g_state.store(v, std::memory_order_relaxed);
   return v != 0;

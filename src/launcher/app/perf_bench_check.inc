@@ -182,6 +182,11 @@
     if (!fs::exists(root / "save", ec)) {  // once: a copy of the player's save, so the benchmark never touches the real one
       fs::create_directories(root / "save", ec);
       if (fs::exists(paths_.user_data, ec)) fs::copy(paths_.user_data, root / "save", fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+      // S115 SLOTPC review: the active slot holds no cache\ (the SDK's shader / pipeline stores live in the shared root, src\shared_root.h);
+      // the benchmark's game gets no shared root, so its copy takes that cache beside the save, as the copy of the whole folder did before slots
+      const fs::path shared_cache = saveslots::SharedRoot(paths_.save_root) / "cache";
+      if (!ec && paths_.slot && fs::exists(shared_cache, ec))
+        fs::copy(shared_cache, root / "save" / "cache", fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
       if (ec) {
         fs::remove_all(root / "save", ec);
         return Status("Could not copy the save folder for the benchmark: " + ec.message());

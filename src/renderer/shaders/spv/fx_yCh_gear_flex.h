@@ -1,4 +1,4 @@
-// Generated from yCh_gear_flex.fx.json by tools\renderer\compile_shaders.py. Our own shaders. Declarations only: the words are in fx_yCh_gear_flex_data.inc (compiled in fx_spv_data.cpp).
+// Generated from yCh_gear_flex.fx.json by tools\renderer\compile_shaders.py. Our own shaders. Declarations only: the words are fx_yCh_gear_flex\<symbol>.spv (embedded by fx_spv_data.cpp).
 #pragma once
 #include <cstdint>
 

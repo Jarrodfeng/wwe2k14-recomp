@@ -112,6 +112,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tidy_disk      # S102 K1: strip_py, free log, duplicate captures
 import tidy_out       # S102 TIDY2: the allowlist, the keep list, containers, the sweep
+import runlock as _runlock      # S115 CLOCK: exclusive_waiters(), the queue a pass under its own hold yields to
 
 # TIDY_REPO: run this copy of the script against another checkout (lane 154: planning the real tree from a worktree).
 REPO = (os.environ.get('TIDY_TEST_ROOT') or os.environ.get('TIDY_REPO')
@@ -686,6 +687,20 @@ def lock_busy(shared_ok=False):
         if s.startswith('game processes:') and s != 'game processes: none':
             return s
     return ''
+
+
+def exclusive_waiter():
+    """S115 CLOCK: the live EXCLUSIVE tickets queued on the run lock, by name ('' = none): a build of the main checkout, an SDK build, a timed run.
+    A pass under its own shared hold (--locked) checks this after its sweep and again before its size budget, and leaves the rest (sizes, reports,
+    the scratch pass the 10-minute watch also runs) to the next pass rather than keep that taker waiting: on 2026-12-06 the hourly pass held its
+    slot 738 s, its sweep done after ~194 s, and build_sdk.ps1 waited 711 s behind it. TIDY_TEST_WAITER stands in under the selftest; a read
+    failure counts as no waiter (the pass goes on as before)."""
+    if TEST:
+        return os.environ.get('TIDY_TEST_WAITER', '')
+    try:
+        return ', '.join(_runlock.exclusive_waiters()[:3])
+    except Exception:
+        return ''
 
 
 # ---------------------------------------------------------------- KEEP files (lane 294: they expire)
@@ -2195,15 +2210,23 @@ def cmd_auto(trigger, dry, session_id):
         print('KEEP file ignored (move it to tools\\harness\\keep_list.txt with a reason): ' + os.path.relpath(k, REPO))
     for x in problems:
         print('problem: ' + x)
-    for b, rel, why, _p in held_sizes(sw)[:12] if do_out else []:
-        print('  held %8s  %s  [%s]%s' % (human(b), rel, why[:80], '  BIG: confirm with Jarrod' if b > BIG_HELD_GB * GB else ''))
-    sc_total, sc_lines = safe_scratch(now)
-    for line in sc_lines:
-        print(line)
-    bl = budget_lines()
-    for line in bl + missing_lines():
-        print(line)
-    history(bl[0])
+    waiter = exclusive_waiter() if LOCKED else ''
+    if waiter:      # S115 CLOCK: the delete is done; what is left sizes, reports and runs the scratch pass (the watch runs it too): not worth a queued build's wait
+        history('%s: held sizes, scratch pass and size budget left to the next pass: an exclusive waiter is queued (%s)' % (trigger, waiter))
+    else:
+        for b, rel, why, _p in held_sizes(sw)[:12] if do_out else []:
+            print('  held %8s  %s  [%s]%s' % (human(b), rel, why[:80], '  BIG: confirm with Jarrod' if b > BIG_HELD_GB * GB else ''))
+        sc_total, sc_lines = safe_scratch(now)
+        for line in sc_lines:
+            print(line)
+        waiter = exclusive_waiter() if LOCKED else ''
+        if waiter:      # S115 CLOCK: the size budget walks the whole project (2026-12-06: part of a ~9 min tail under the hold)
+            history('%s: size budget left to the next pass: an exclusive waiter is queued (%s)' % (trigger, waiter))
+        else:
+            bl = budget_lines()
+            for line in bl + missing_lines():
+                print(line)
+            history(bl[0])
     state = load_json('state.json', {})
     free = free_gb()
     if free < LOW_GB:

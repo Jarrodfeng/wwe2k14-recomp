@@ -21,7 +21,8 @@ CLANG = 'C:/Program Files/LLVM/bin/clang++.exe'
 
 def flags():
     lines = open(NINJA, encoding='utf-8', errors='replace').read().splitlines()
-    i = next(k for k, l in enumerate(lines) if l.startswith('build CMakeFiles/wwe2k14.dir/src/main.cpp.obj'))
+    # S115 SPLIT: main.cpp is a unit of the object library wwe2k14_main (a build from before the split: of wwe2k14)
+    i = next(k for k, l in enumerate(lines) if l.startswith(('build CMakeFiles/wwe2k14_main.dir/src/main.cpp.obj', 'build CMakeFiles/wwe2k14.dir/src/main.cpp.obj')))
     vals = {}
     for l in lines[i + 1:i + 12]:
         m = re.match(r'\s+(DEFINES|FLAGS|INCLUDES) = (.*)', l)

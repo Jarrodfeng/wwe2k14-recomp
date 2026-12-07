@@ -211,8 +211,28 @@ void Share(const std::vector<fs::path>& files) {
   Message(text);
 }
 
-void ExportSaves(const fs::path&) { Message("PC test build: save export works on the phone only"); }
-void ImportSaves(const fs::path&) { Message("PC test build: save import works on the phone only"); }
+// S115 SLOTPHONE, the PC test build: the export stays where the launcher wrote it; IMPORT copies a picked zip to `dest` as the phone does.
+void ExportSaves(const fs::path& zip) { Message("PC test build: the save export is " + U8(zip)); }
+void ImportSaves(const fs::path& dest) {
+  static fs::path d;
+  d = dest;
+  static const SDL_DialogFileFilter filters[] = {{"Save export", "zip"}};
+  SDL_ShowOpenFileDialog(
+      [](void*, const char* const* list, int) {
+        if (!list || !list[0]) return;
+        const fs::path f = fs::u8path(list[0]);
+        std::thread([f] { wwe2k14::NameThread(L"mob_plat_s");
+          std::error_code ec;
+          fs::create_directories(d.parent_path(), ec);
+          const bool ok = fs::copy_file(f, d, fs::copy_options::overwrite_existing, ec);
+          Event e;
+          e.kind = Event::kSavesImported, e.ok = ok, e.b = U8(f.filename());
+          e.a = ok ? U8(d) : "The zip could not be copied: " + ec.message();
+          Post(std::move(e));
+        }).detach();
+      },
+      nullptr, nullptr, filters, 1, nullptr, false);
+}
 
 void CheckForUpdate(const std::string& version) {
   std::thread([version] { wwe2k14::NameThread(L"mob_plat_c");

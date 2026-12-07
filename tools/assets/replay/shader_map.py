@@ -1,14 +1,15 @@
 """Frame replay (Session 98): which of OUR scene shaders a captured draw ran, and the guest register each packed float constant is.
   ps md5 (rdc_draw meta) -> the dumped translation file (out\\...\\shaders\\shader_<guest>_<mods>.vk_fbo.bin.frag, md5 of the SPIR-V)
-  -> guest hash -> src\\scene_swap.h row -> src\\scene\\<name>.frag -> its `#define CNNN fc.c[i]` table (register NNN = slot i).
+  -> guest hash -> our swap shader of that era -> its float register packing (register NNN = slot i), from swap_shaders.json
+  (S115 DEADSWAP: the frozen table of the deleted src\\scene_swap.h and src\\scene\\*.frag).
 Reads local dumps only; writes nothing."""
 import glob
 import hashlib
+import json
 import os
-import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+TABLE = os.path.join(HERE, 'swap_shaders.json')   # S115 DEADSWAP: the frozen swap table
 
 
 def md5_table(shader_dir):
@@ -19,26 +20,14 @@ def md5_table(shader_dir):
 
 
 def swap_table():
-    """guest hash -> scene frag file name (src\\scene_swap.h)."""
-    t = {}
-    txt = open(os.path.join(REPO, 'src', 'scene_swap.h'), encoding='utf-8', errors='replace').read()
-    for m in re.finditer(r'\{0x([0-9A-Fa-f]{16})ull,\s*([a-z0-9_]+)_spv', txt):
-        t[m.group(1).upper()] = m.group(2)
-    for m in re.finditer(r'kWrestler([A-Za-z0-9]+?)(Entrance)?\s*=\s*0x([0-9A-Fa-f]{16})ull', txt):  # (the shared-binary rows)
-        snake = re.sub(r'(?<!^)([A-Z])', r'_\1', re.sub(r'Match$', '', m.group(1))).lower()  # (kWrestlerSkinMatch = wrestler_skin)
-        t.setdefault(m.group(3).upper(), 'wrestler_%s%s' % (snake, '_entrance' if m.group(2) else ''))
-    return t
+    """guest hash -> scene frag file name (swap_shaders.json `swap`)."""
+    return dict(json.load(open(TABLE, encoding='utf-8'))['swap'])
 
 
 def frag_regs(name):
-    """register -> slot from the frag's `#define CNNN fc.c[i]` lines; plus its float array size."""
-    p = os.path.join(REPO, 'src', 'scene', name.replace('_frag', '') + '.frag')
-    if not os.path.exists(p):
-        return None
-    regs = {}
-    for m in re.finditer(r'#define\s+C(\d+)\s+fc\.c\[(\d+)\]', open(p, encoding='utf-8', errors='replace').read()):
-        regs[int(m.group(1))] = int(m.group(2))
-    return regs
+    """register -> slot of that frag's packed float constants (swap_shaders.json `regs`); None for a name it does not hold."""
+    regs = json.load(open(TABLE, encoding='utf-8'))['regs'].get(name.replace('_frag', ''))
+    return None if regs is None else {int(k): v for k, v in regs.items()}
 
 
 def resolve(ps_md5, shader_dir):

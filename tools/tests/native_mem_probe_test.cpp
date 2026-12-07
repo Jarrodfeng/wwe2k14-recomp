@@ -176,7 +176,8 @@ int main(int argc, char** argv) {
   // (d) the hook: the ranged probe answers from the table first, the allocating search stays the fallback, the unranged one keeps Run
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string hook = Slurp(root + "/src/native_mem_probe.h");
+    // S115 SPLIT-3: the hooks are in native_mem_probe.hooks.cpp (tools\compile\hook_units.py); the module = header + part
+    const std::string hook = Slurp(root + "/src/native_mem_probe.h") + Slurp(root + "/src/native_mem_probe.hooks.cpp");
     CHECK(hook.find("#include \"native_mem_probe_room.h\"") != std::string::npos);
     const size_t ranged = hook.find("REX_HOOK_RAW(sub_8225ED80)");
     const size_t unranged = hook.find("REX_HOOK_RAW(sub_8225EB58)");

@@ -39,7 +39,7 @@ from read_unit import read_text  # a split file is read with its parts expanded 
 
 
 def read(*parts):
-    return read_text(os.path.join(REPO, *parts), errors='strict')
+    return read_text(os.path.join(REPO, *parts), errors='strict')   # a converted header with its hooks part (S115 READPATH)
 
 
 def build_and_run(header_text, tmp, tag):

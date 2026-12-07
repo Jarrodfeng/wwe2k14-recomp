@@ -224,11 +224,9 @@ int main() {
     CHECK(fc::RenderKey("", false) == "unnamed");
   }
 
-  // 9. the op-19 hook's classification and the global one-liners (mode Ours: Enabled)
+  // 9. the op-19 hook's classification and the global one-liners (mode Ours: Enabled). S115 STREAMDEL: the mode is the constant Ours
+  // (scene_frame::CurrentMode); the stream build's mode-off step (nothing noted) has no build left to run in.
   {
-    scene_frame::g_mode_snapshot.store(0);
-    fc::OnOp19Site(49, 0x82BC4404u, false);   // mode off: nothing is noted
-    scene_frame::g_mode_snapshot.store(2);
     CHECK(fc::Enabled());
     fc::OnOp19Site(48, 0x82BC3EE8u, true);    // a recorded site (T_Rect) inside its scope: a row, not unknown (review F5: exempt only then)
     fc::OnOp19Site(49, 0x82A0DA58u, false);   // a particle site: lane F

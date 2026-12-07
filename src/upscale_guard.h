@@ -29,7 +29,7 @@
 #include "dlaa.h"              // wwe2k14_fsr
 #include "gfx_menu.h"          // SettingsFile, IsDevBuild
 #include "gfx_settings.h"      // the settings file's text helpers
-#include "kernel_overrides.h"  // g_vdswap_hook
+#include "vdswap_hook.h"  // g_vdswap_hook (S115 S3h: not kernel_overrides.h)
 
 namespace wwe2k14::upscale_guard {
 

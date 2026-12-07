@@ -13,7 +13,7 @@ if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) {
   $main = (Resolve-Path (Join-Path $repo '..\..\..')).Path
   $stb = Join-Path $main 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 }
-& clang++ -O1 -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" (Join-Path $repo 'tools\assets\modbelt_unit.cpp') -o $exe
+& py -I (Join-Path $repo 'tools\compile\unit_cc.py') cc -O1 -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" (Join-Path $repo 'tools\assets\modbelt_unit.cpp') (Join-Path $repo 'src\assets\asset_load.cpp') -o $exe
 if ($LASTEXITCODE -ne 0) { throw "clang++ failed ($LASTEXITCODE)" }
 Push-Location $repo
 try {

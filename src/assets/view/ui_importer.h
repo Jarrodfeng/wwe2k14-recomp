@@ -55,6 +55,7 @@ struct ImporterCtx {
   std::function<ImVec2(float, const char*)> size;
   std::function<ImTextureID(const uint8_t* rgba, int w, int h)> make_tex;
   std::function<void(ImTextureID)> free_tex;
+  std::function<bool(ImTextureID, const uint8_t* rgba, int w, int h)> update_tex;  // S115 TEFIX: ui::Backend::UpdateTexture (same size, in place)
   std::function<void()> touch_scroll;
   std::function<std::string(const std::string&)> exec;
   std::vector<std::function<void()>>* queued = nullptr;

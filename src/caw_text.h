@@ -24,10 +24,6 @@
 #include <string>
 #include <vector>
 
-#include "keep_stream.h"  // S103 P9: WWE2K14_KEEP_STREAM
-#if WWE2K14_STREAM()  // S103 P9 (B5): ReadCawState / OnFrame read a stream frame (rdr_adapter::LoadedFrame); the editor-state reader over our own record is not built
-#include "renderer_adapter/capture_reader.h"
-#endif
 
 namespace wwe2k14::caw {
 
@@ -69,101 +65,6 @@ inline bool Flash(const State& prev, const State& cur) {
   return cur.hot >= 0 && prev.hot >= 0 && (cur.hot != prev.hot || cur.hot_r - prev.hot_r > 0.1f);
 }
 
-#if WWE2K14_STREAM()
-inline State ReadCawState(const rdr_adapter::LoadedFrame& frame, const ReadGeometry& read_geometry, const Options& opt = Options{}) {
-  using namespace rdr_adapter;
-  State out;
-  out.guest = frame.header.guest_frame;
-  if (opt.strip_runs || frame.text_runs.count == 0 || frame.strings.count == 0) return out;
-  out.has_text = true;
-  auto colour = [&](const Draw& d, float* c) {
-    if (opt.white) { c[0] = c[1] = c[2] = c[3] = 1.0f; return; }
-    const uint32_t bank = opt.ps_bank ? d.ps_bank : d.vs_bank;
-    if (bank >= frame.constant_banks.count) { c[0] = c[1] = c[2] = c[3] = 0.0f; return; }
-    std::memcpy(c, &frame.constant_banks[bank].dwords[4], 16);   // vec4 register 1
-  };
-  auto position = [&](const Draw& d, float& x, float& y) {
-    std::vector<uint8_t> v;
-    if (d.layout == 0xFFFFFFFFu || !d.vertex_count || !read_geometry || !read_geometry(d.vertex_offset, 8, v) || v.size() < 8) return false;
-    std::memcpy(&x, v.data(), 4);
-    std::memcpy(&y, v.data() + 4, 4);
-    return true;
-  };
-  struct Row { std::string text; float c[4]; };
-  std::vector<Row> rows;      // by k
-  std::vector<bool> have;
-  bool title_set = false;
-  bool offgrid = false;   // a run at x 144 in the list's y range that is not on a row slot (a row sliding in)
-  std::vector<int> seqs;
-  for (const TextRun& r : frame.text_runs) {
-    if (r.draw >= frame.draws.count) continue;
-    const Draw& d = frame.draws[r.draw];
-    float x, y;
-    if (!position(d, x, y)) continue;
-    x = std::round(x * 10.0f) / 10.0f, y = std::round(y * 10.0f) / 10.0f;   // the reference rounds to 0.1 as well
-    const std::string text = frame.String(r.string);
-    if (const DrawOrigin* o = frame.OriginOf(r.draw); o && o->widget) {
-      const char* w = frame.String(o->widget);
-      if (std::strncmp(w, "screen seq=", 11) == 0 && w[11] >= '0' && w[11] <= '9') seqs.push_back(std::atoi(w + 11));
-    }
-    if (Near(x, 140.0f) && Near(y, 58.0f) && !title_set) { out.title = text, title_set = true; }
-    if (Near(x, 144.0f) && y >= 118.0f - 0.5f && y <= 580.0f) {
-      const int k = int(std::lround((y - 118.0f) / 24.0f));
-      if (!(k >= 0 && std::fabs(y - (118.0f + 24.0f * k)) <= 0.6f)) offgrid = true;
-      if (k >= 0 && std::fabs(y - (118.0f + 24.0f * k)) <= 0.6f) {
-        if (size_t(k) >= rows.size()) rows.resize(size_t(k) + 1), have.resize(size_t(k) + 1, false);
-        if (!have[size_t(k)]) {
-          have[size_t(k)] = true;
-          rows[size_t(k)].text = text;
-          colour(d, rows[size_t(k)].c);
-        }
-      }
-    }
-  }
-  if (!seqs.empty()) {
-    out.seq = seqs[0];
-    out.seq76 = std::all_of(seqs.begin(), seqs.end(), [](int v) { return v == 76; });
-  }
-  out.rows.resize(rows.size());
-  out.row_r.assign(rows.size(), 0.0f), out.row_g.assign(rows.size(), 0.0f), out.row_b.assign(rows.size(), 0.0f);
-  out.complete = !rows.empty() && !offgrid;
-  std::vector<int> hots;
-  for (size_t k = 0; k < rows.size(); ++k) {
-    if (!have[k]) { out.complete = false; continue; }
-    out.rows[k] = rows[k].text;
-    out.row_r[k] = Fin(rows[k].c[0]), out.row_g[k] = Fin(rows[k].c[1]), out.row_b[k] = Fin(rows[k].c[2]);
-    if (IsHot(rows[k].c, opt)) hots.push_back(int(k));
-  }
-  out.hot_n = int(hots.size());
-  out.hot = hots.size() == 1 ? hots[0] : (hots.empty() ? -1 : -2);
-  out.hot_r = hots.size() == 1 ? rows[size_t(hots[0])].c[0] : 0.0f;
-  // the tab dots: sprite-class draws, first quad at y 64-68, x 362 + 16 k
-  bool dot_seen[4] = {false, false, false, false};
-  float dot_c[4][4] = {};
-  for (uint32_t i = 0; i < frame.draws.count && i < frame.origins.count; ++i) {
-    if (frame.origins[i].klass != DrawClass::Sprite) continue;
-    const Draw& d = frame.draws[i];
-    if (d.layout == 0xFFFFFFFFu || !d.vertex_count || !d.texture_count) continue;
-    float x, y;
-    if (!position(d, x, y)) continue;
-    const int k = int(std::lround((x - 362.0f) / 16.0f));
-    if (k < 0 || k > 3 || !Near(x, 362.0f + 16.0f * k) || y < 64.0f || y > 68.0f) continue;
-    if (dot_seen[k]) continue;
-    dot_seen[k] = true;
-    colour(d, dot_c[k]);
-  }
-  int red = 0, red_k = -1;
-  for (int k = 0; k < 4; ++k) {
-    if (!dot_seen[k]) continue;
-    ++out.dots;
-    if (IsRedDot(dot_c[k])) ++red, red_k = k;
-  }
-  out.tab = red == 1 ? red_k : (red ? -2 : -1);
-  return out;
-}
-
-// ---- the text form: one line a state, tab separated, UTF-8. Both readers print it; the gate compares the lines. ---------------------------------
-#endif  // WWE2K14_KEEP_STREAM
 inline std::string Line(const State& s) {
   char head[160];
   std::snprintf(head, sizeof(head), "%llu\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%d\t%d\t", (unsigned long long)s.guest, s.has_text ? 1 : 0, s.seq, s.seq76 ? 1 : 0,
@@ -231,23 +132,6 @@ inline uint64_t g_frames = 0;          // frames read since the verb went on
 constexpr size_t kRing = 512;
 
 // The live frame path calls this for each frame it parses while g_on is set (src/renderer_adapter/live.cpp, S101 lane 118).
-#if WWE2K14_STREAM()
-inline void OnFrame(const rdr_adapter::LoadedFrame& frame, const ReadGeometry& read_geometry) {
-  if (g_on.load(std::memory_order_relaxed) && NowMs() - g_last_read_ms.load(std::memory_order_relaxed) > kIdleMs) {
-    if (g_auto_off) g_auto_off();   // S101 lane 118 review: 30 s without a read
-    return;
-  }
-  State s = ReadCawState(frame, read_geometry);
-  std::lock_guard<std::mutex> lock(g_mu);
-  if (!g_on.load(std::memory_order_relaxed)) return;   // switched off while this frame was read: nothing enters a cleared ring
-  if (!g_ring.empty()) s.flash = Flash(g_ring.back(), s);
-  if (g_ring.size() >= kRing) g_ring.pop_front(), ++g_dropped;
-  g_ring.push_back(std::move(s));
-  ++g_frames;
-}
-
-// `!caw since GF [MAX]`: the states after guest frame GF, oldest first, as one JSON array on one line (the live channel's answer is "key: value" lines).
-#endif  // WWE2K14_KEEP_STREAM
 inline std::string Since(uint64_t gf, size_t max_states) {
   std::lock_guard<std::mutex> lock(g_mu);
   std::string out = "[";

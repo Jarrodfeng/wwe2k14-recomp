@@ -84,8 +84,9 @@ def rd(p):
 def wiring(root, planted=False):
     """-> list of problems (text lint of the two hook files)."""
     bad = []
-    sc = open(os.path.join(root, 'src', 'scene_crowd.h'), encoding='utf-8', errors='replace').read()
-    th = open(os.path.join(root, 'src', 'scene_live', 'card_thin_hook.h'), encoding='utf-8', errors='replace').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    sc = module_text(root, 'src/scene_crowd.h')
     if planted:   # the skip asked before the observer: a copy of the skip statement placed in front of the file
         sc = 'wwe2k14::card_thin::SkipCardOp21(\n' + sc
     a, b = sc.find('wwe2k14::crowd_live::OnOp21(ctx, base);'), sc.find('wwe2k14::card_thin::SkipCardOp21(')
@@ -102,9 +103,9 @@ def wiring(root, planted=False):
         bad.append('scene_crowd.h: the member op-21 skip (UQ2) is missing or comes before the observer')
     if sc.find('TakeMemberTail(wwe2k14::member_thin::kStands') < 0 or sc.find('TakeMemberTail(wwe2k14::member_thin::kFloor') < 0:
         bad.append('scene_crowd.h: a member loop exit does not record the tail op-21 (UQ2 F1)')
-    mh = open(os.path.join(root, 'src', 'scene_live', 'member_thin_hook.h'), encoding='utf-8', errors='replace').read()
-    if 'MemberOp15Pair(' not in mh or 'MemberOp21Step(' not in mh:
-        bad.append('member_thin_hook.h: DropMember / SkipMemberOp21 must call the shipped MemberOp15Pair / MemberOp21Step')
+    # S115 SPLIT-4 review: the rows "DropMember / SkipMemberOp21 call MemberOp15Pair / MemberOp21Step" and "DropCard / SkipCardOp21 call
+    # Op15Step / Op21Step" are gone: S115 STREAMDEL folded those hook bodies to the stream-free side (S112 DEADGATES: `return false`, the
+    # run is always Off), so the shipped decision they pinned is in no build (the cores' own tests, record_skip_test.cpp, still run it).
     ko = sc.find('KnockOut(uint32_t(ctx.lr), true)')
     if ko < 0 or (a >= 0 and not a < ko):
         bad.append('scene_crowd.h: the test-only knock-out of the op-21 must come after the observer')
@@ -115,8 +116,6 @@ def wiring(root, planted=False):
     k, j = core.find('d.op21_skipped', i), core.find('if (tiled) {', i)
     if i < 0 or j < 0 or k < 0 or not k < j:
         bad.append('card_thin_core.h: Op15Step must test d.op21_skipped (the pairing) before the tiled early return')
-    if '= Op15Step(' not in th or 'return Op21Step(' not in th:
-        bad.append('card_thin_hook.h: DropCard / SkipCardOp21 must call the shipped Op15Step / Op21Step (no private copy of the decision)')
     c1, c2 = sc.find('__imp__sub_82512F70(ctx, base);'), sc.find('TakeTail(')
     if c1 < 0 or c2 < 0 or not c1 < c2:
         bad.append('scene_crowd.h: the card loop hook must record the loop-exit op-21 (TakeTail) after the original returns (review F1)')
@@ -140,7 +139,9 @@ def listing(main_co, fn):
 def frames_lint(root, main_co, planted=False):
     """The frame size / scratch / matrix constants scene_crowd.h uses to record a loop-exit or replayed op-21 must be what the listing shows: `stwu r1,-N(r1)`, and the last `addi r3,r1,A` / `addi r5,r1,B` before the op-21 call."""
     bad = []
-    sc = rd(os.path.join(root, 'src', 'scene_crowd.h'))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    sc = module_text(root, 'src/scene_crowd.h')
     if planted:
         sc = re.sub(r'(kFloorScratch\s*=\s*)272', r'\g<1>273', sc)
     for fn, call, names in FRAMES:

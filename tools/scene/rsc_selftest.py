@@ -30,14 +30,13 @@ def load_lane6():
     return mod
 
 
-def run_viewer(exe, backend, game, out, name, cmds, env_extra=None):
+def run_viewer(exe, backend, game, out, name, cmds, args_extra=()):
     script = os.path.join(out, name + '.jsonl')
     with open(script, 'w') as f:
         for c in cmds:
             f.write(json.dumps(c) + '\n')
-    env = dict(os.environ, **(env_extra or {}))
     with open(os.path.join(out, name + '.out.txt'), 'w') as o, open(os.path.join(out, name + '.err.txt'), 'w') as e:
-        p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'], stdout=o, stderr=e, env=env, timeout=600)
+        p = subprocess.run([exe, '--backend', backend, '--game', game, '--script', script, '--exit', '--hidden'] + list(args_extra), stdout=o, stderr=e, timeout=600)
     with open(os.path.join(out, name + '.out.txt'), errors='replace') as o:
         return p.returncode, o.read()
 
@@ -90,9 +89,9 @@ def main():
     if rc != 0:
         print('FAIL  rsc_dump cannot read the viewer record: ' + dump_text.strip()[-300:])
         return 1
-    ok_content = f'"arena:{args.arena}"' in dump_text and '"actor:a1"' in dump_text and 'camera: eye' in dump_text
+    ok_content = '"arena:slot:' in dump_text and '"actor:slot:0"' in dump_text and 'camera: eye' in dump_text   # S115 V2ROWS: the game's rows (the arena's slot set, the actor's slot)
     n_obj = dump_text.count('\n  object ')
-    print(('PASS' if ok_content else 'FAIL') + f'  record content: {n_obj} objects, arena + actor "a1" + camera present={ok_content}')
+    print(('PASS' if ok_content else 'FAIL') + f'  record content: {n_obj} objects, arena slots + actor slot 0 + camera present={ok_content}')
     if not ok_content:
         fails.append('content')
     first, again = read_bytes(a_rsc), read_bytes(os.path.join(out, 'arena_actor.again.rsc'))
@@ -101,7 +100,7 @@ def main():
     if not same:
         fails.append('round trip')
     skinned = 'flags 0x5' in dump_text and ' bones 0+158' in dump_text.replace('bones 0+0', '') or any(
-        l.startswith('  object') and 'actor:a1' in l and 'flags 0x5' in l and 'bones 0+0' not in l for l in dump_text.splitlines())
+        l.startswith('  object') and 'actor:slot:0' in l and 'flags 0x5' in l and 'bones 0+0' not in l for l in dump_text.splitlines())
     print(('PASS' if skinned else 'FAIL') + '  the placed actor carries its skin palette (kObjSkinned + a bone range)')
     if not skinned:
         fails.append('actor palette')
@@ -149,7 +148,7 @@ def main():
     code, text = run_viewer(viewer, 'rdr', game, out, 'record_arena', [
         look, {'cmd': 'load', 'kind': 'arena', 'id': args.arena},
         {'cmd': 'record', 'path': b_rsc, 'preset': 'ring', 'w': w, 'h': h},
-        {'cmd': 'shot', 'path': shot, 'preset': 'ring', 'w': w, 'h': h}, {'cmd': 'quit'}], {'WWE_RDR_VALIDATION': '1'})
+        {'cmd': 'shot', 'path': shot, 'preset': 'ring', 'w': w, 'h': h}, {'cmd': 'quit'}], ['--rdr-validation', '1'])
     if not (os.path.exists(b_rsc) and os.path.exists(shot)):
         print(f'FAIL  the rdr session wrote no record / shot (exit {code}); see {out}\\record_arena.out.txt')
         return 1

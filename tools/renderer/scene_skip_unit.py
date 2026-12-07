@@ -49,7 +49,7 @@ def main():
     if r.returncode:
         print('FAIL: the unit test failed')
         return 1
-    for plant in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
+    for plant in (1, 2, 4, 5, 6, 7, 8, 11):   # S115 STREAMRIGS: 3 (mode 0), 9 / 10 (the stream census) went with the stream
         p = subprocess.run([exe, str(plant)], capture_output=True, text=True)
         if p.returncode == 0:
             print('FAIL: planted twin %d was not caught' % plant)
@@ -57,8 +57,10 @@ def main():
         print('twin %d: caught' % plant)
 
     def text(rel):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+        from module_text import part_text   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
         with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as f:
-            return f.read()
+            return f.read() + part_text(root, rel)
 
     bad = 0
 
@@ -74,6 +76,9 @@ def main():
             if f.endswith(('.h', '.cpp')):
                 p = os.path.join(dp, f)
                 srcs[os.path.relpath(p, root).replace('\\', '/')] = open(p, encoding='utf-8', errors='replace').read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import fold_parts   # S115 SPLIT-3: a header's hooks live in <stem>.hooks.cpp; the module = header + part
+    fold_parts(srcs)
     for fn, (path, hook) in HOOKS.items():
         hits = sorted(p for p, s in srcs.items() if re.search(r'^\s*REX_HOOK(_RAW)?\(%s\)' % fn, s, re.M))
         need(hits == [path], 'exactly one hook on %s (%s)' % (fn, ', '.join(hits)))
@@ -92,16 +97,10 @@ def main():
         need('DecideNow' not in text(p) and 'scene_frame::Decide(' not in text(p), '%s never calls Decide / DecideNow (only scene_frame::Ours through scene_skip_core.h)' % p)
     # the cvar is defined once, and the clock is the hook clock
     cv = [p for p, s in srcs.items() if re.search(r'REXCVAR_DEFINE_\w+\(\s*wwe2k14_rdr_scene\s*,', s)]   # ALL of src (game_syntax compiles main.cpp only: review B1)
-    # S103 P9: with WWE2K14_KEEP_STREAM OFF live.cpp is not built, so renderer_game/owner_cvars_off.cpp (built only then, under #if !WWE2K14_STREAM()) defines it instead: one definition per configuration
-    need(sorted(cv) == ['src/renderer_adapter/live.cpp', 'src/renderer_game/owner_cvars_off.cpp'], 'the cvar wwe2k14_rdr_scene is defined once per configuration: live.cpp (stream kept) and owner_cvars_off.cpp (stream left out) (%s)' % ', '.join(cv))
-    # L6: the two definitions are exclusive: the OFF unit's definition sits inside `#if !WWE2K14_STREAM()`, the unit is built only when OFF, and live.cpp is dropped when OFF
-    off_txt = text('src/renderer_game/owner_cvars_off.cpp')
-    m_if = off_txt.find('#if !WWE2K14_STREAM()')
-    m_def = off_txt.find('REXCVAR_DEFINE_INT32(wwe2k14_rdr_scene')
-    m_end = off_txt.find('#endif', m_if) if m_if >= 0 else -1
-    need(0 <= m_if < m_def < m_end, 'owner_cvars_off.cpp defines wwe2k14_rdr_scene inside #if !WWE2K14_STREAM() (never in a configuration where live.cpp defines it)')
-    need('src/renderer_game/owner_cvars_off.cpp' in text('tools/scene/keep_stream_off_sources.txt'), 'owner_cvars_off.cpp is listed in keep_stream_off_sources.txt (built only when the stream is left out)')
-    need('src/renderer_adapter/live.cpp' in text('tools/scene/keep_stream_sources.txt'), 'live.cpp is listed in keep_stream_sources.txt (dropped when the stream is left out)')
+    # S115 STREAMRIGS: one game build. renderer_game/owner_cvars_off.cpp (a game unit in CMakeLists.txt) defines it; live.cpp (the stream's sink) is no game unit
+    cml = text('CMakeLists.txt')
+    game_cv = [p for p in cv if p in cml]
+    need(game_cv == ['src/renderer_game/owner_cvars_off.cpp'], 'the cvar wwe2k14_rdr_scene is defined once in the game units: owner_cvars_off.cpp (%s)' % ', '.join(cv))
     need('REXCVAR_DECLARE(int32_t, wwe2k14_rdr_scene)' in text('src/scene_live/scene_skip.h'), 'scene_skip.h only DECLARES it')
     need('g_guest_frame' in text('src/scene_live/scene_skip.h') and 'g_clock.store' in text('src/scene_live/scene_skip.h'), 'the frame clock is wwe2k14::g_guest_frame, installed at start')
     # the hook / stream offset the render side relies on
@@ -110,7 +109,7 @@ def main():
     sf = re.search(r'kHookToStream\s*=\s*(\d+)', text('src/renderer_game/scene_frame.h'))
     need(m is not None and sf is not None and int(m.group(1)) == int(sf.group(1)) == 1, 'd3_arena.h kHookToStreamOffset == scene_frame.h kHookToStream == 1')
     need('kHookToStreamOffset =' not in text('src/renderer_game/scene_skip_core.h'), 'scene_skip_core.h keeps no offset constant of its own (review B2)')
-    need('SnapshotMode' in text('src/frame_stats.h'), 'FrameStats::OnSwap takes the mode snapshot (review F3)')
+    need('SnapshotMode' in text('src/frame_stats.cpp'), 'FrameStats::OnSwap takes the mode snapshot (review F3)')   # S115 HUBSPLIT: the body is in frame_stats.cpp
     # every Hook enum entry is asked by some hook
     core = text('src/renderer_game/scene_skip_core.h')
     enum = re.search(r'enum class Hook : uint8_t \{(.*?)Count', core, re.S).group(1)

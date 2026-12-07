@@ -1397,6 +1397,7 @@ int main(int argc, char** argv) {
     else if (arg == "--yuv-plant" && i + 1 < argc) g_yuv_plant = std::atoi(argv[++i]);   // S112 MOVIEYUV review twin: 1 = the green factors exchanged (the A line must fail)
     else if (arg == "--bcastc-selftest") g_bcastc_selftest = true;   // S112 BCASTCGPU: rdr_bc_astc.comp against bc_astc.h Convert, byte for byte (bcastc_selftest.inc)
     else if (arg == "--bcastc-plant" && i + 1 < argc) g_bcastc_plant = std::atoi(argv[++i]);   // S112 BCASTCGPU twin: 1 = the shader's weights in reversed texel order (a comparison must fail)
+    else if (arg == "--bcastc-full") g_bcastc_full = true;   // S115 FASTTESTS-B: the heavy arm (20000 blocks a class, the frame past 64 MB: RecordBcAstc's rounds)
     else if (arg == "--no-compute") rdr::g_force_no_compute.store(true);   // S102 L1b: the renderer says it cannot dispatch
     else if (arg == "--light-cube-plant" && i + 1 < argc) rdr::g_light_cube_plant.store(std::atoi(argv[++i]));   // S102 L1b plants: 1 the dispatch -> reader barrier left out, 2 the face-swapped shader
     else if (arg == "--prelight-compute-fault" && i + 1 < argc) {   // S102 L1b: planted twins (comma list)

@@ -237,7 +237,11 @@ def run_sections(sections, serial=False):
     """-> {name: (rc, text)}"""
     out = {}
 
+    import qblind
+
     def work(sec, futs):
+        if qblind.on() and qblind.allowed(sec.argv) is not None:      # S115 QBLIND: under the blind switch only the allowed verbs' parts run (tools\q\qblind.py ALLOW)
+            return (-1, '%s: skipped (blind: %s is not a game-code verb)' % (sec.name, sec.argv[0]))
         if sec.after and sec.after in futs:
             rc0, t0 = futs[sec.after].result()
             n = re.search(r':\s*(\d+) (?:direct )?call sites', t0)

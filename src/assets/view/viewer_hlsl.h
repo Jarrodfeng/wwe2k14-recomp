@@ -44,7 +44,7 @@ VKB(0, 1) cbuffer Draw : register(b1) {
   float4 limit;    // g_fvLightLimit
   float4 xform;    // Session 98 (scenes): x = sin, y = cos of the model's turn about Y (x' = x cos + z sin, z' = -x sin + z cos)
   // Session 98 (skin fix): the wrestler constants of the game's skin draw (probe run 6816; out\s98\skin_fix\_model.py). lCol[k].w = c0..c3.w (lobe weights).
-  float4 hlDir;    // c12: the highlight light's direction (file space, the way the light travels)
+  float4 hlDir;    // c12: the highlight light's direction (file space, the way the light travels); w = the game's piece cut reference (S115 VKGAMERULES; 0 = none)
   float4 hlCol;    // c4: its colour
   float4 sss1;     // c155 = g_f3SSSSinCol (glow colour at full strength; w = scale)
   float4 sss2;     // c158 = g_f3SSSSinCol2 (ambient tint / glow colour at zero)
@@ -203,8 +203,11 @@ float4 ps(VSOut i) : SV_Target {
     // src\scene\wrestler_trans*.frag / wrestler_hair.frag (proven equal to the game's translations) write normal.w x in_vertex.w; the
     // draws' alpha test is "pass if >= 1/255" [C: system constants of capture rp_ringin events 11731-11750]. With the colour's alpha
     // (BC1: 1 everywhere) Bryan's beard cards drew as solid plates.
+    // S115 VKGAMERULES: a SUBM piece's translucent mesh takes the game's piece cut instead (GEQUAL 128/255 with depth write; renderer_scene\piece_draw_rule.h,
+    // the reference in hlDir.w from Renderer::MakeDrawCB): the 1/255 cut stays for the body's own cards and the ref-1 ids.
     const float alphaSrc = wmisc.w > 0.5 ? tNrm.Sample(samp, i.uv0).w : tex.a;
-    if (wmisc.w > 0.5) clip(alphaSrc * i.c.a - 1.0 / 255.0);
+    if (hlDir.w > 0.0) clip(alphaSrc * i.c.a - hlDir.w);
+    else if (wmisc.w > 0.5) clip(alphaSrc * i.c.a - 1.0 / 255.0);
     else if (flags.z > 0.5) clip(tex.a * i.c.a - 0.5);
     if (dot(n, V) < 0) n = -n;
     if (outCurve.z < 0.5) {

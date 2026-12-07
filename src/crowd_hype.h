@@ -22,7 +22,8 @@
 
 #include <cstdint>
 
-#include "frame_stats.h"
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 
 REXCVAR_DECLARE(int32_t, wwe2k14_crowd_hype);
 

@@ -317,7 +317,9 @@ int main(int argc, char** argv) {
   // marks its one skip; kernel_overrides.h includes it once, after cpu_heap_overflow.h; the equivalence tester lists it.
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string hk = Slurp(root + "/src/cpu_heap_topedge.h"), ko = Slurp(root + "/src/kernel_overrides.h");
+    // S115 SPLIT-4: each module = its header + its hooks part (tools\compile\hook_units.py moved the hooks there)
+    const std::string hk = Slurp(root + "/src/cpu_heap_topedge.h") + Slurp(root + "/src/cpu_heap_topedge.hooks.cpp");
+    const std::string ko = Slurp(root + "/src/kernel_overrides.h") + Slurp(root + "/src/kernel_overrides.hooks.cpp");
     const std::string pt = Slurp(root + "/tools/equiv/hook_passthrough.py");
     CHECK(!hk.empty() && !ko.empty() && !pt.empty());
     CHECK(Count(hk, "REX_HOOK_RAW(sub_82C2F3E0)") == 1);

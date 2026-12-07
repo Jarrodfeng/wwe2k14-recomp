@@ -3,8 +3,14 @@ sides a NaN at every differing word: sign / payload, harmless for the game) or r
 the counts per test and the real differences."""
 import collections
 import os
+import sys
 
-OUT = r'C:\Users\Jarrod\wwe2k14-recomp\out\android\cpu_semantics\fuzz'
+# S115 OUTREADER: the folder run_fuzz.ps1 wrote comes from the argument (out\ is cleared at session end: read it in the session that made it)
+if len(sys.argv) != 2:
+    raise SystemExit('usage: py tools\\android\\cpu_semantics\\classify_fuzz.py <the folder run_fuzz.ps1 wrote (its $out)>')
+OUT = sys.argv[1]
+if not os.path.isdir(OUT):
+    raise SystemExit('classify_fuzz: no folder %s (tools\\android\\cpu_semantics\\run_fuzz.ps1 writes it)' % OUT)
 
 
 def nan(w):

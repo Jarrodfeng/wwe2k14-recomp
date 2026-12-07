@@ -84,7 +84,7 @@ def unit(root):
 
 
 # ---- wiring ---------------------------------------------------------------------------------------------------------------------------------------------------------
-FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer_adapter/binder.h', 'src/renderer_adapter/copy_alias.h',
+FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/binder.h', 'src/renderer_adapter/copy_alias.h',
          'src/fview/main.cpp', 'src/renderer/player/rplay.cpp')
 
 
@@ -94,10 +94,6 @@ def lint(fs):
     m = re.search(r'X\(CopyDirect, "wwe2k14_rdr_copy_direct", (\w+), (\d+)\)', t)
     if not m or m.group(1) != 'PerFrame' or m.group(2) != '0':
         bad.append('table line CopyDirect (PerFrame, default 0)')
-    if 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_copy_direct, false,' not in fs['src/renderer_adapter/reader.h']:
-        bad.append('cvar copy_direct default false')
-    if 'copy_alias::g_direct = copy_alias::ClampDirect(rdr_sw::BoolSeen(rdr_sw::kCopyDirect' not in fs['src/renderer_adapter/live.cpp']:
-        bad.append('live.cpp reads copy_direct every frame')
     if '"--copy-direct"' not in fs['src/fview/main.cpp'] or '"--copy-direct"' not in fs['src/renderer/player/rplay.cpp']:
         bad.append('fview / rplay flag --copy-direct')
     b = fs['src/renderer_adapter/binder.h']
@@ -149,8 +145,6 @@ def wiring(root):
     line(not bad, 'wiring: every link of copy_direct is in the source%s' % ((' (missing: ' + '; '.join(bad) + ')') if bad else ''))
     plants = [
         ('src/renderer_adapter/rdr_switches.h', 'X(CopyDirect, "wwe2k14_rdr_copy_direct", PerFrame, 0)', 'X(CopyDirect, "wwe2k14_rdr_copy_direct", Startup, 1)'),
-        ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_copy_direct, false,', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_copy_direct, true,'),
-        ('src/renderer_adapter/live.cpp', 'rdr_sw::BoolSeen(rdr_sw::kCopyDirect', 'rdr_sw::BoolOr(rdr_sw::kCopyDirect'),
         ('src/renderer_adapter/binder.h', '&& !synthetic && op_index < dr_copy_.size()', '&& op_index < dr_copy_.size()'),
         ('src/renderer_adapter/binder.h', 'f.dest_target_capable = dr_target_ids_.count(D) != 0;', 'f.dest_target_capable = true;'),
         ('src/renderer_adapter/binder.h', 'f.dest_read_back = copy_alias::WasReadBack(D);', 'f.dest_read_back = false;'),

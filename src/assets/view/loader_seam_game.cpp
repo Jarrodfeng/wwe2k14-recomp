@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "../asset_load.h"
+#include "../created_arenas.h"   // S115 TECAA: the save's created arenas
+#include "../created_arena_paint.h"   // S115 TECAAPAINT: the created arena's paint and logos
 #include "../char_mods.h"
 #include "../entrance.h"
 #include "../evt_props.h"
@@ -29,6 +32,58 @@ std::map<int, assets::evt_props::Table> g_evt_tables;
 std::string g_evt_err;
 bool g_evt_loaded = false;
 void ForgetEvtTables() { g_evt_tables.clear(), g_evt_err.clear(), g_evt_loaded = false; }
+
+// S115 TECAA (src\assets\created_arenas.h): the player's created arenas, from the save ViewerSetUserData names ("" = none: no created arena
+// is listed and ids 200-249 load as before). Re-read by ViewerList("arena"); ViewerLoad("arena", 200..249) loads one as the game composes it.
+std::mutex g_car_mu;
+std::filesystem::path g_user_data;
+std::vector<assets::car::CreatedArena> g_created;
+std::string RereadCreatedLocked() {
+  g_created.clear();
+  if (g_user_data.empty()) return "created arenas: no save folder given";
+  const assets::car::CreatedArenas r = assets::car::ReadCreatedArenas(g_user_data);
+  g_created = r.arenas;
+  std::string s = "created arenas: " + std::to_string(r.arenas.size()) + (r.profile.empty() ? " (no save under " + assets::car::PathU8(g_user_data) + ")" : " in " + assets::car::PathU8(r.profile));
+  if (!r.error.empty()) s += "; " + r.error;
+  for (const std::string& w : r.warnings) s += "; " + w;
+  return s;
+}
+bool FindCreated(int id, assets::car::CreatedArena& out) {
+  std::lock_guard<std::mutex> lk(g_car_mu);
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const assets::car::CreatedArena& a : g_created)
+      if (a.arena_id == id) return out = a, true;
+    if (pass > 0 || g_user_data.empty()) break;
+    RereadCreatedLocked();
+  }
+  return false;
+}
+// Created arena `a` as the game composes it: its CAEN / CASD / CARL parts (the card's, what the match loader opens) + CARG 0 merged
+// (car_arena.h), and the real bg id its CASD borrows (/CART/PRTS entry 1 = car.pac PACH 2, byte 4 * CASD + 3; 99 when unread, the game's fallback).
+bool LoadCreated(const assets::car::CreatedArena& a, assets::Model& out, std::string& err) {
+  assets::pac::Pac car_pac;
+  std::string perr;
+  int bg = assets::car::kPrtsBgFallback;
+  const bool prts = assets::pac::Open(g_files, "pac\\car\\car.pac", car_pac, perr) && car_pac.pachs.size() > 2;
+  if (prts) {
+    const assets::Bytes e1 = assets::pac::Get(car_pac.bytes, car_pac.pachs[2], 1);
+    bg = assets::car::RealBgOfCasd(e1.data(), e1.size(), a.casd);
+  }
+  car_pac = assets::pac::Pac();
+  const assets::car::Sel sel = a.ToSel(bg);
+  assets::car::Publish(sel);   // the readers that open the venue off this thread (OpenCached) take the same selection
+  if (!assets::LoadCustomArena(g_files, a.arena_id, sel, out, err)) return false;
+  out.label = "'" + a.name + "' (" + out.label + ")";
+  // S115 TECAAPAINT (created_arena_paint.h): the player's paint and logos, composed from the .car work blob and the catalogue files as the
+  // game's live paint does in a match load, into this model's textures by name (where nothing is painted the part file's picture stays).
+  const assets::car::paint::Report paint = assets::car::paint::ApplyFromSave(
+      a.car_file, a.caen, [](const std::string& rel, assets::pac::Pac& p, std::string& e) { return assets::pac::Open(g_files, rel, p, e); }, out);
+  out.label += " " + paint.Summary();
+  for (const std::string& h : paint.holes) out.warnings.push_back("created arena paint: " + h);
+  if (!prts) out.warnings.push_back("created arena: /CART/PRTS not read (" + (perr.empty() ? std::string("car.pac has no PACH 2") : perr) + "): the light-map row of bg 99 is used");
+  if (!a.note.empty()) out.warnings.push_back("created arena: " + a.note);
+  return true;
+}
 }  // namespace
 
 // S111 NODENAMES review: the node-name alias pairs (src\assets\node_alias.h) are read from the game's image. The viewer has no guest memory and a
@@ -161,7 +216,8 @@ bool ViewerLoad(const std::string& kind, int id, int attire, assets::Model& out,
     }
     ok = assets::LoadWrestler(g_files, id, attire, out, err);
   } else if (kind == "arena") {
-    ok = assets::LoadArena(g_files, id, out, err);
+    assets::car::CreatedArena ca;   // S115 TECAA: a created arena of the save (ViewerSetUserData) loads as the game composes it
+    ok = assets::car::IsCustomId(id) && FindCreated(id, ca) ? LoadCreated(ca, out, err) : assets::LoadArena(g_files, id, out, err);
   } else if (kind == "prop") {  // Session 98 (gen check 4): an evtobj.pac PACH (title belts 349-366+)
     ok = assets::LoadProp(g_files, id, out, err);
   } else {
@@ -176,8 +232,31 @@ bool ViewerLoad(const std::string& kind, int id, int attire, assets::Model& out,
 std::vector<int> ViewerList(const std::string& kind) {
   if (!g_ready) return {};
   if (kind == "wrestler") return assets::ListWrestlerIds(g_files);
-  if (kind == "arena") return assets::ListArenaIds(g_files);
+  if (kind == "arena") {
+    std::vector<int> ids = assets::ListArenaIds(g_files);
+    std::lock_guard<std::mutex> lk(g_car_mu);   // S115 TECAA: + the save's created arenas (none unless ViewerSetUserData named a folder)
+    if (!g_user_data.empty()) {
+      RereadCreatedLocked();
+      for (const assets::car::CreatedArena& a : g_created) ids.push_back(a.arena_id);
+      std::sort(ids.begin(), ids.end());
+      ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    }
+    return ids;
+  }
   return {};
+}
+
+std::string ViewerSetUserData(const std::string& user_data_u8) {
+  std::lock_guard<std::mutex> lk(g_car_mu);
+  g_user_data = user_data_u8.empty() ? std::filesystem::path() : std::filesystem::path(std::u8string(user_data_u8.begin(), user_data_u8.end()));
+  return RereadCreatedLocked();
+}
+
+std::string ViewerArenaName(int id) {
+  std::lock_guard<std::mutex> lk(g_car_mu);
+  for (const assets::car::CreatedArena& a : g_created)
+    if (a.arena_id == id) return a.name;
+  return std::string();
 }
 
 bool ViewerReadFile(const std::string& rel, std::vector<uint8_t>& out, std::string& err) {

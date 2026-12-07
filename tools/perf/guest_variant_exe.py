@@ -112,6 +112,17 @@ def run(cmd, rsp):
     return r.returncode, time.time() - t, (r.stderr or '')[-700:]
 
 
+def main_group(tree):
+    """S115 SPLIT: the sorted main group of a tree = src/main.cpp + `set(WWE2K14_MAIN_SOURCES ...)` of its CMakeLists.txt (tools/compile/game_syntax.py main_group's reading)."""
+    try:
+        text = open(os.path.join(tree, 'CMakeLists.txt'), encoding='utf-8', errors='replace').read()
+    except OSError:
+        return ['src/main.cpp']
+    code = '\n'.join(ln_.split('#', 1)[0] for ln_ in text.replace('\\', '/').splitlines())
+    m = re.search(r'\bset\s*\(\s*WWE2K14_MAIN_SOURCES\b([^)]*)\)', code)
+    return sorted({'src/main.cpp'} | (set(re.findall(r'(?<![\w/.-])src/[\w/.-]+\.(?:cpp|cc)(?![\w.])', m.group(1))) if m else set()))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--name', required=True)
@@ -227,11 +238,23 @@ def main():
     main_obj = ''
     shard_objs = {}
     if a.wt:
-        # src\main.cpp from the worktree, with a PCH of its own: the plain macro and --overlay reach our hooks too (Session 95)
+        # src\main.cpp from the worktree, with a PCH of its own: the plain macro and --overlay reach our hooks too (Session 95).
+        # S115 SPLIT: every unit of the MAIN GROUP (main.cpp and the hook parts src\**\<stem>.hooks.cpp: CMakeLists.txt set(WWE2K14_MAIN_SOURCES ...), the
+        # object library wwe2k14_main) is compiled from the worktree with that PCH; the worktree's group must be the build's. A build from before the split
+        # compiles main.cpp under wwe2k14.dir: a group of one.
         wt = fwd(os.path.abspath(a.wt))
-        mp = statement(ninja, 'build CMakeFiles/wwe2k14.dir/cmake_pch.hxx.pch:')
-        mc = statement(ninja, 'build CMakeFiles/wwe2k14.dir/src/main.cpp.obj:')
-        mdir = os.path.join(B, 'CMakeFiles', 'wwe2k14.dir')
+        link_in = ln['_line'].split(':', 1)[1].strip().split(' | ')[0].split()
+        gdir = 'wwe2k14_main.dir' if any(x.startswith('CMakeFiles/wwe2k14_main.dir/') for x in link_in) else 'wwe2k14.dir'
+        b_group = sorted(x[len(f'CMakeFiles/{gdir}/'):-len('.obj')] for x in link_in if x.startswith(f'CMakeFiles/{gdir}/') and x.endswith('.obj')
+                         and (gdir == 'wwe2k14_main.dir' or x == 'CMakeFiles/wwe2k14.dir/src/main.cpp.obj'))
+        wt_group = main_group(a.wt)
+        if wt_group != b_group:
+            print(f'REFUSED: the worktree\'s main group {wt_group} is not the one the build links {b_group} (a hook part was added or removed): '
+                  'rebuild the build folder, or merge main into the worktree')
+            return 2
+        mp = statement(ninja, f'build CMakeFiles/{gdir}/cmake_pch.hxx.pch:')
+        mc = statement(ninja, f'build CMakeFiles/{gdir}/src/main.cpp.obj:')
+        mdir = os.path.join(B, 'CMakeFiles', gdir)
         mhxx_old = fwd(os.path.join(mdir, 'cmake_pch.hxx'))
         mhxx = os.path.join(out, 'main_pch.hxx')
         text = open(os.path.join(mdir, 'cmake_pch.hxx')).read().replace(fwd(root) + '/src/pch_main.h', wt + '/src/pch_main.h')
@@ -247,18 +270,23 @@ def main():
         if rc:
             print(err)
             return 3
-        mflags = mc['FLAGS'].replace(fwd(os.path.join(mdir, 'cmake_pch.hxx.pch')), mpch).replace(mhxx_old, fwd(mhxx))
-        main_obj = fwd(os.path.join(obj, 'main.cpp.obj'))
-        rc, dt, err = run(' '.join([mc['DEFINES'], minc, mflags, '-o', f'"{main_obj}"', '-c', f'"{wt}/src/main.cpp"']),
-                          os.path.join(obj, 'main.rsp'))
-        print(f'main.cpp: rc {rc} {dt:.1f} s')
-        if rc:
-            print(err)
-            return 3
+        group_objs = {}
+        for u in b_group:
+            gc = statement(ninja, f'build CMakeFiles/{gdir}/{u}.obj:')
+            gflags = gc['FLAGS'].replace(fwd(os.path.join(mdir, 'cmake_pch.hxx.pch')), mpch).replace(mhxx_old, fwd(mhxx))
+            flat = u.replace('/', '_')
+            go = fwd(os.path.join(obj, flat + '.obj'))
+            rc, dt, err = run(' '.join([gc['DEFINES'], f'{over}-I{wt} -I{wt}/src ' + gc['INCLUDES'], gflags, '-o', f'"{go}"', '-c', f'"{wt}/{u}"']),
+                              os.path.join(obj, flat + '.rsp'))
+            print(f'{u}: rc {rc} {dt:.1f} s')
+            if rc:
+                print(err)
+                return 3
+            group_objs[f'CMakeFiles/{gdir}/{u}.obj'] = go
+        main_obj = group_objs[f'CMakeFiles/{gdir}/src/main.cpp.obj']
         # S110 CVARSHARD: the cvar DEFINITIONS are in src\cvars\*.cpp (tools\compile\cvar_shard.py), not in main.cpp's headers: they come from the worktree
         # too (compiled like main.cpp) and take the build's objects' places. A build or a worktree from before CVARSHARD does not fit: refused.
         wt_shards = sorted(f'src/cvars/{os.path.basename(p)}' for p in glob.glob(os.path.join(a.wt, 'src', 'cvars', '*.cpp')))
-        link_in = ln['_line'].split(':', 1)[1].strip().split(' | ')[0].split()
         b_shards = sorted(x[len('CMakeFiles/wwe2k14.dir/'):-len('.obj')] for x in link_in if x.startswith('CMakeFiles/wwe2k14.dir/src/cvars/'))
         if wt_shards != b_shards:
             print(f'REFUSED: the worktree\'s src\\cvars units {wt_shards} are not the ones the build links {b_shards} (one side is older than S110 CVARSHARD): '
@@ -302,7 +330,7 @@ def main():
     items = [x for x in inputs.split() if x and x != 'CXX_EXECUTABLE_LINKER__wwe2k14_Release']
     mine = {f'CMakeFiles/wwe2k14_recomp.dir/generated/default/wwe2k14_recomp.{n}.cpp.obj': os.path.join(obj, f'recomp.{n}.obj') for n in nums}
     if main_obj:
-        mine['CMakeFiles/wwe2k14.dir/src/main.cpp.obj'] = main_obj
+        mine.update(group_objs)
         mine.update(shard_objs)
         if rex_app_obj:
             mine[rex_app_key] = rex_app_obj

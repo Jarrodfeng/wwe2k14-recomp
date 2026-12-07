@@ -18,6 +18,9 @@
 //      42 bytes), slot NN from the first two digits
 // Exit 0 when all hold; 1 when one differs (each failure prints a "FAIL" line); 2 on a usage / setup error.
 // Nothing from the game is copied: the content root is read from where it is (out\bench\...), never into the repo.
+// The units row (tools\handback\check_units.py) runs it on the main checkout's mirror; absent, the unit is listed "not run: needs ...":
+// check-args: {main}\out\bench\userdata_tester_roh
+// check-needs: {main}\out\bench\userdata_tester_roh
 #include <algorithm>
 #include <cctype>
 #include <cstddef>

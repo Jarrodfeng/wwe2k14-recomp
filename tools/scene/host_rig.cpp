@@ -44,6 +44,7 @@
 #include "../../src/renderer/overlay.h"   // S103 GT: rdr::g_gpu_stamps / g_gpu_pass_stamps
 #include "../../src/renderer/group_stamps.h"   // S103 GSTP: rdr::g_gpu_group_stamps / g_gpu_group_plant
 #include "../../src/renderer/renderer.h"
+#include "host_rig_who.h"   // S115 RIGTOOLS: --who / --step-dump
 #include "../../src/renderer_game/scene_frame.h"
 #include "../../src/renderer_host/scene_host.h"
 #include "../../src/renderer_host/wide_frame.h"   // S105 A2
@@ -285,6 +286,7 @@ int main(int argc, char** argv) {
   static bool no_scissor = false;
   long long caps_mask = -1, dyn_state = -1, bc_decode = -1;   // S114 MALIDIAG (MALIBLACK's Mali arm): RendererOptions format_caps_mask / dynamic_state / bc_decode; -1 = the rig's default
   bool present_noclear = false;                              // --noclear: the present without the full-panel clear (RendererOptions::present_noclear, LOW's lever)
+  std::string who_arg, step_dump;   // S115 RIGTOOLS (host_rig_who.h): --who X0,Y0,X1,Y1 / --step-dump FILE
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -333,10 +335,13 @@ int main(int argc, char** argv) {
     else if (a == "--dyn-state") dyn_state = std::strtoll(next().c_str(), nullptr, 0);   // S114 MALIDIAG: dyn_state.h group bits asked for (the device grants what it has)
     else if (a == "--bc-decode") bc_decode = std::strtoll(next().c_str(), nullptr, 0);   // S114 MALIDIAG: 0 off, 1 auto, 2 force
     else if (a == "--noclear") present_noclear = true;                                   // S114 MALIDIAG
+    else if (a == "--who") who_arg = next();                                             // S115 RIGTOOLS: which draws wrote the box (tools\scene\who.py)
+    else if (a == "--step-dump") step_dump = next();                                     // S115 RIGTOOLS: one JSON line per Render (tools\scene\rig_lifetime.py)
   }
   if (tween_plant == "rawid") rdr_scene::g_own_blend_plant = 1;        // planted: the own key takes the raw Object::id (a blob offset)
   else if (tween_plant == "bakepair") rdr_scene::g_own_blend_plant = 2;  // planted: the card bake is tagged like a member
   else if (tween_plant == "lookup") rdr_scene::g_own_blend_plant = 3;    // planted: the shadow / plane lookup matrices stay in the blend set
+  else if (tween_plant == "halfway_off") rdr::rigdump::g_plant_halfway_off.store(true);   // S115 RIGTOOLS twin: the halfway frame's flag left false = the renderer's steps before S112 CROWDBAND's fix
   if (f4_check) {   // review F4: for every vertex variant, the own blend ranges (block of 8192 bytes) must not cover a map-lookup field of the variant's table
     using namespace rdr_scene;
     uint32_t variants = 0, lookup_fields = 0, lookup_blendable = 0, lookup_in_set = 0, ranges_total = 0;
@@ -484,6 +489,7 @@ int main(int argc, char** argv) {
   }
   uint32_t w = 1280, h = 720;
   if (!size_arg.empty()) std::sscanf(size_arg.c_str(), "%ux%u", &w, &h);
+  if (!host_rig_who::Arm(who_arg, w, h) || !host_rig_who::OpenDump(step_dump)) return 1;   // S115 RIGTOOLS: before the first Render (ref and host)
   std::filesystem::create_directories(out);
   // RIG-ONLY: the fixture needs the dev integration switch (the game sets it only in a +dev build from --wwe2k14_rdr_scene_force_inputs, in ApplyStartSettings)
   scene_frame::g_force_inputs.store(true, std::memory_order_relaxed);   // fixture: holes / missing post rows do not block READY (the dev integration switch); the freshness check is skipped by the host's seam
@@ -507,7 +513,9 @@ int main(int argc, char** argv) {
       std::printf("ref frame %llu: %s %s\n", (unsigned long long)n, ok ? "ok" : "FAILED", report.c_str());
       if (!ok) ++bad;
     }
+    if (!who_arg.empty()) host_rig_who::Report(*renderer);   // S115 RIGTOOLS: the last render's who rows (waits for the GPU)
     renderer->WaitIdle();
+    host_rig_who::CloseDump();
     return bad ? 3 : 0;
   }
 
@@ -943,8 +951,10 @@ int main(int argc, char** argv) {
     }   // S103 GSTP: (gpu_stamps)
   }
   if (!wait_tick("the final drain")) return 3;
+  if (!who_arg.empty()) host_rig_who::Report(*host.renderer());   // S115 RIGTOOLS: the last render's who rows (the drain tick was handled; the host renders nothing unposted)
   if (rdr::g_stencil_dead.load()) for (const std::string& l : rdr::DepthCensusLines()) std::printf("%s\n", l.c_str());   // S103 CHS C5: the lever's census
   real_src.resolver.reset();   // PN4: its images go while the renderer still exists (the game's resolver is never destroyed: the app leaves with a hard exit)
   host.Stop();
+  host_rig_who::CloseDump();   // S115 RIGTOOLS (after the render thread is gone)
   return bad ? 3 : 0;
 }

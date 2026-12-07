@@ -1,7 +1,7 @@
 # S105 A1b: the setting -> switch map the lint (settings_reader_lint.py) judges. One row per control (SETTING (surface)).
 #   SETTING | surface pc|phone|menu | switch,switch (a * covers every produced name matching it) | status | ui: KEY:LABEL;KEY:LABEL | why
-# status: live | partly:<switches acknowledged dead> | hidden (hidden in the stream-free build: each ui label must sit behind kStreamFreeTarget /
-#         WWE2K14_STREAM()) | pending:<row> (dead, another row fixes it) | known:<why> (dead, left, in KNOWN_ISSUES) | invisible (always passed, no control)
+# status: live | partly:<switches acknowledged dead> | hidden (the game build cannot do it: S115 STREAMDEL, one build, so each ui entry KEY:LABEL names a control / code that
+#         must be GONE, and KEY:=TEXT the code that must be there to keep it off) | pending:<row> (dead, another row fixes it) | known:<why> (dead, left, in KNOWN_ISSUES) | invisible (always passed, no control)
 # ui keys: pc = src\launcher\launcher_main.cpp, phone = src\launcher_mobile\mobile_main.cpp, menu = src\gfx_menu.h, core = src\launcher\launcher_core.h (a code line, not a control)
 # REFUSAL | label | file | switches: a RefuseSetting("label") call that says the stream-free build cannot do the switches (rule R3).
 # Source of every verdict: docs\research\s105\A1b.md (table), re-derived by the lint from `q ours cvar` on every run.
@@ -45,7 +45,7 @@ GAME FOLDERS (PC) | pc | game_data_root,user_data_root,wwe2k14_scenario_dir,wwe2
 PLAY A MATCH (PC) | pc | wwe2k14_launch,wwe2k14_launch_arena,wwe2k14_launch_participants,wwe2k14_launch_skip_entrances,wwe2k14_quick_type,wwe2k14_wm30,wwe2k14_wm30_direct | live | | scenario.h, wm30_boot.h
 PRESETS (PC) | pc | wwe2k14_replay_dlc_box,wwe2k14_replay_mode,wwe2k14_replay_play,wwe2k14_replay_record,wwe2k14_fixed_seed,wwe2k14_director | live | | replay.h, director.h
 ALWAYS PASSED RENDERER FLAGS (PC) | pc | gpu_native,gpu_native_*,gpu_fast_clear,gpu_scene_crowd_cull,gpu_scene_crowd_thin,readback_resolve_batch,vulkan_device_local_*,vulkan_merge_adjacent_barriers,vulkan_texture_*,vulkan_uniform_pool_device_local,wwe2k14_scene_crowd,audio_mute,vulkan_spirv_optimize_collect | invisible | | NativeRendererFlags: ~55 SDK flags the stream-free build ignores; not settings
-UPSCALING (menu) | menu | gpu_dlaa,gpu_dlaa_jitter | hidden | menucode:WWE2K14_STREAM() && DlssPossible() | the in-game GRAPHICS row offers OFF only (BuildUpscaleOrder gets false, false); a file that holds an upscaler starts without it
+UPSCALING (menu) | menu | gpu_dlaa,gpu_dlaa_jitter | hidden | menucode:=const bool dlss = false, fsr = false | the in-game GRAPHICS row offers OFF only (BuildUpscaleOrder gets false, false); a file that holds an upscaler starts without it
 TEXTURE FILTERING (menu) | menu | anisotropic_override | live | | sampler_table.h AnisoWanted
 #
 GAME FOLDER (phone) | phone | game_data_root,wwe2k14_use_launcher_settings | live | | SDK kernel
@@ -68,5 +68,5 @@ DLC (phone) | phone | wwe2k14_dlc,wwe2k14_dlc_dir,wwe2k14_dlc_off | live | | dlc
 MODS AND MUSIC (phone) | phone | wwe2k14_mods,wwe2k14_mods_dir,wwe2k14_mods_superstars,wwe2k14_music_mix_into_game,wwe2k14_entrance_music | live | | mods.h, music_player_app.h
 PLAY THIS MATCH (phone) | phone | wwe2k14_wm30,wwe2k14_wm30_direct | live | | wm30_boot.h
 GRAPHICS DRIVER (phone) | phone | wwe2k14_android_driver,wwe2k14_android_driver_dir,wwe2k14_android_driver_trial,wwe2k14_boot_trial | live | | android_driver.h, ladder boot trial
-PHONE DEFAULTS (phone) | phone | vulkan_texture_transcode,wwe2k14_android_thermal,wwe2k14_phys_alloc_fast_fail,wwe2k14_gpu_keep_warm,wwe2k14_readback_char_window_by_load | partly:vulkan_texture_transcode | | always passed, not settings; vulkan_texture_transcode has SDK-only readers (invisible)
+PHONE DEFAULTS (phone) | phone | vulkan_texture_transcode,wwe2k14_android_thermal,wwe2k14_phys_alloc_fast_fail,wwe2k14_readback_char_window_by_load | partly:vulkan_texture_transcode | | always passed, not settings; vulkan_texture_transcode has SDK-only readers (invisible)
 SAFE MODE step 1 (phone) | phone | gpu_plain_mode,gpu_native_pipeline_workers | known:SAFE MODE step 1 sets two SDK-only switches; step 2 (shadows off, crowd 30, 30 fps) is live | | the rung changes nothing in the stream-free build (one stream-free phone log at rung 1 settles it)

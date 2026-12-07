@@ -122,6 +122,32 @@ with open(qxdk.__file__, 'rb') as fh:
     sha = hashlib.sha1(fh.read()).hexdigest()[:12]
 check('stamp: carries the code hash of qxdk.py', qxdk.code_stamp() == sha and ('code ' + sha) in qxdk.stamp())
 
+# --- review (S115 TRIAGE): xdk.s1.db is shared by every checkout (qnames.IDX = the main checkout's index). Its stamp keyed db\*.json by mtime and
+# read the RUNNING tree's db\: a worktree (other mtimes) or a tools copy with no db\ rebuilt MAIN's xdk.s1.db from its own (or no) db names.
+import tempfile  # noqa: E402
+import qnames  # noqa: E402
+with tempfile.TemporaryDirectory() as td:
+    dd = os.path.join(td, 'db')
+    os.makedirs(dd)
+    with open(os.path.join(dd, 'a.json'), 'wb') as fh:
+        fh.write(b'[{"address": "0x82CA0000", "name": "x", "confidence": "high"}]\r\n')
+    s1 = qxdk.stamp(dd)
+    os.utime(os.path.join(dd, 'a.json'), (1, 1))
+    with open(os.path.join(dd, 'a.json'), 'rb') as fh:
+        crlf = fh.read()
+    s2 = qxdk.stamp(dd)
+    with open(os.path.join(dd, 'a.json'), 'wb') as fh:
+        fh.write(crlf.replace(b'\r\n', b'\n'))
+    s3 = qxdk.stamp(dd)
+    check('stamp (review): the db part is the CONTENT of db\\*.json, not mtimes or line endings (a worktree checks the same files out)', s1 == s2 == s3)
+    saved = qxdk.SRC
+    qxdk.SRC = td + '_none'          # a tree with no db\ folder
+    try:
+        check('stamp (review): a tree with no db\\ keys the main checkout\'s db\\ (it never rebuilds the shared xdk.s1.db from no names)',
+              qxdk.db_dir() == os.path.join(qnames.MAIN, 'db') and qxdk.stamp() == qxdk.stamp(os.path.join(qnames.MAIN, 'db')))
+    finally:
+        qxdk.SRC = saved
+
 # --- the real index
 try:
     con = qxdk.open_xdk()

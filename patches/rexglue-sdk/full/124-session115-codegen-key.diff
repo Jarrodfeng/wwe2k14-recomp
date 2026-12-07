@@ -1,0 +1,174 @@
+# ReXGlue SDK changes for WWE 2K14 (session115-codegen-key): 99c92f26d9f5..573d77446059 on wwe2k14-local
+# Apply in order on upstream rexglue/rexglue-sdk f5337cd (git apply). Commits (first parent):
+#  573d7744 S115 CODEGEN: codegen keys on what it reads (BinaryView + imports, rexglue.exe /Brepro); the manifest is stamped only when it changes, before the recompile
+
+diff --git a/src/codegen/manifest.cpp b/src/codegen/manifest.cpp
+index 4065fdb1c05e298161729f0a30414899b1167def..2712dabd63278a2e954fd0fa94a30e650fc24c64 100644
+--- a/src/codegen/manifest.cpp
++++ b/src/codegen/manifest.cpp
+@@ -223,6 +223,13 @@ bool ManifestConfig::WriteSdkVersionStamp(const std::filesystem::path& path,
+   }
+ 
+   if (stamp_idx) {
++    // wwe2k14 patch (S115 CODEGEN, MANIFESTLOOP): already stamped with this version: do not rewrite. The manifest is an input in codegen.d;
++    // a rewrite after codegen.build.stamp left the codegen build step dirty on every build.
++    std::string_view current = lines[*stamp_idx];
++    if (!current.empty() && current.back() == '\r')
++      current.remove_suffix(1);
++    if (current == stamp_line)
++      return true;
+     lines[*stamp_idx] = stamp_line;
+   } else if (project_header_idx) {
+     lines.insert(lines.begin() + *project_header_idx + 1, stamp_line);
+diff --git a/src/codegen/project_recompiler.cpp b/src/codegen/project_recompiler.cpp
+index ffd93793987cdc03e035dec196091d1e33d51f1e..7b0cb83ca851d1d738d7ddc6f167ed0c924751a1 100644
+--- a/src/codegen/project_recompiler.cpp
++++ b/src/codegen/project_recompiler.cpp
+@@ -12,6 +12,7 @@
+ #include <rex/codegen/project_recompiler.h>
+ 
+ #include <algorithm>
++#include <charconv>
+ #include <filesystem>
+ #include <span>
+ #include <unordered_map>
+@@ -36,6 +37,7 @@
+ #include <rex/logging.h>
+ #include <rex/runtime.h>
+ #include <rex/system/user_module.h>
++#include <rex/system/export_resolver.h>
+ #include <rex/system/xex_module.h>
+ 
+ #include <chrono>
+@@ -84,7 +86,8 @@ std::vector<std::filesystem::path> CollectModuleInputs(const RecompilerConfig& c
+ // reported "1 module(s) up to date" and left all 876 old statements in place). Files are still written only when
+ // their content changes, so a rebuilt tool with the same output costs one codegen pass and no recompiles.
+ // The codegen tool's own binaries: the executable and the runtime library next to it (the xex loader and the export
+-// tables codegen reads). They are also written to the depfile (below), so the build re-runs codegen when either
++// tables codegen reads). The fingerprint hashes the executable and what codegen reads from the runtime (S115 CODEGEN,
++// CODEGENKEY: RuntimeViewHash); both binaries stay in the depfile (below), so the build re-runs codegen when either
+ // changes (Session 77 review: without them ninja never started the new rexglue, and the fingerprint above never ran).
+ std::vector<std::filesystem::path> ToolBinaries() {
+   std::vector<std::filesystem::path> out;
+@@ -103,28 +106,60 @@ std::vector<std::filesystem::path> ToolBinaries() {
+   return out;
+ }
+ 
++// wwe2k14 patch (S115 CODEGEN, CODEGENKEY): the executable only. rexruntime.dll stays in the depfile (ToolBinaries), so a new runtime re-runs
++// this check (~1 s), but its bytes are not the key: what codegen reads from it is (RuntimeViewHash). rexglue.exe links /Brepro
++// (src/rexglue/CMakeLists.txt), so a relink with unchanged code keeps these bytes.
+ const std::string& ToolBinaryHash() {
+   static const std::string hash = [] {
+-    std::string all;
+-    for (const auto& path : ToolBinaries()) {
+-      const std::string digest = rex::hash_file(path);
+-      all += (all.empty() ? "" : "+") + (digest.empty() ? std::string("<unreadable>") : digest);
+-    }
+-    if (all.empty()) {
++    const auto binaries = ToolBinaries();
++    const std::string digest = binaries.empty() ? std::string() : rex::hash_file(binaries.front());
++    if (digest.empty()) {
+       REXCODEGEN_WARN("codegen: cannot find or read its own binary; a changed tool may not regenerate");
+       return std::string("<unknown>");
+     }
+-    return all;
++    return digest;
+   }();
+   return hash;
+ }
+ 
++// wwe2k14 patch (S115 CODEGEN, CODEGENKEY): everything analysis and emission read from the runtime: the module as BinaryView::fromModule
++// copied it, and each import's resolved export (the same lookups as phase_register / builders/context.cpp).
++std::string RuntimeViewHash(const BinaryView& binary, runtime::ExportResolver* resolver) {
++  std::string acc = fmt::format(
++      "base={:08X} size={:08X} entry={:08X} eh={:08X}+{:X} exports={:08X} thunks={:08X}\n",
++      binary.baseAddress(), binary.imageSize(), binary.entryPoint(), binary.exceptionDirectoryAddr(),
++      binary.exceptionDirectorySize(), binary.exportTableAddr(), binary.importThunkTableStart());
++  for (const auto& s : binary.sections()) {
++    const std::string_view bytes(reinterpret_cast<const char*>(s.data), s.data ? s.size : 0);
++    acc += fmt::format("section={} {:08X} {:X} x={} {}\n", s.name, s.baseAddress, s.size, s.executable,
++                       rex::hash_bytes(bytes));
++  }
++  for (const auto& sym : binary.importSymbols()) {
++    acc += fmt::format("import={:08X} {}", sym.address, sym.name);
++    const auto at = sym.name.find('@');
++    uint16_t ordinal = 0;
++    if (resolver && at != std::string::npos &&
++        std::from_chars(sym.name.data() + at + 1, sym.name.data() + sym.name.size(), ordinal).ec == std::errc()) {
++      const std::string lib = sym.name.substr(0, at);
++      auto* exp = resolver->GetExportByOrdinal(lib + ".xex", ordinal);
++      if (!exp)
++        exp = resolver->GetExportByOrdinal(lib, ordinal);
++      if (exp)
++        acc += fmt::format(" -> {} {}", static_cast<int>(exp->type), std::string_view(exp->name));
++    }
++    acc += '\n';
++  }
++  return rex::hash_bytes(acc);
++}
++
+ std::string FingerprintModule(const RecompilerConfig& cfg,
+                               std::span<const std::filesystem::path> inputs,
+-                              std::string_view sdkVersion) {
++                              std::string_view sdkVersion, const BinaryView& binary,
++                              runtime::ExportResolver* resolver) {
+   std::vector<std::string> flags{
+       fmt::format("templates={}", EmbeddedTemplatesHash()),
+       fmt::format("tool={}", ToolBinaryHash()),
++      fmt::format("runtime_view={}", RuntimeViewHash(binary, resolver)),
+       fmt::format("generate_exception_handlers={}", cfg.generateExceptionHandlers),
+       fmt::format("max_jump_extension={}", cfg.maxJumpExtension),
+       fmt::format("data_region_threshold={}", cfg.dataRegionThreshold),
+@@ -404,7 +439,8 @@ Result<void> ProjectRecompiler::Run(const ProjectRecompilerOptions& opts) {
+     auto outDir = entry.ctx.configDir() / entry.ctx.Config().outDirectoryPath;
+     auto inputs =
+         CollectModuleInputs(entry.ctx.Config(), entry.ctx.configDir(), manifest_.manifestPath);
+-    fingerprints[i] = FingerprintModule(entry.ctx.Config(), inputs, opts.sdkVersion);
++    fingerprints[i] = FingerprintModule(entry.ctx.Config(), inputs, opts.sdkVersion, entry.ctx.binary(),
++                                        entry.ctx.resolver());
+     allInputs.insert(allInputs.end(), inputs.begin(), inputs.end());
+ 
+     if (opts.ignoreStamp || opts.force)
+diff --git a/src/rexglue/CMakeLists.txt b/src/rexglue/CMakeLists.txt
+index 5de4b70e2003d239de8228d71cf8763222936852..35f4221cf326c9c635b4dc4bae38389b630d9319 100644
+--- a/src/rexglue/CMakeLists.txt
++++ b/src/rexglue/CMakeLists.txt
+@@ -26,6 +26,12 @@ target_link_libraries(rexglue
+ 
+ rex_target_pch(rexglue <CLI/CLI.hpp>)
+ 
++# wwe2k14 patch (S115 CODEGEN, CODEGENKEY): a reproducible link (timestamp and PDB id from the content), so relinking rexglue against a changed
++# rexruntime with unchanged codegen code gives the same bytes: the codegen fingerprint hashes this file.
++if(WIN32)
++    target_link_options(rexglue PRIVATE "LINKER:/Brepro")
++endif()
++
+ # Delay-load FidelityFX DLLs so rexglue can run in tool mode without them.
+ if(WIN32)
+     if(TARGET amd_fidelityfx_vk)
+diff --git a/src/rexglue/commands/codegen_command.cpp b/src/rexglue/commands/codegen_command.cpp
+index df7a2e8e99538c2ae5160df5ad499dde4d8a4086..fd8a895e224bccfdefcdc8220e894d44c1daa7f5 100644
+--- a/src/rexglue/commands/codegen_command.cpp
++++ b/src/rexglue/commands/codegen_command.cpp
+@@ -207,14 +207,16 @@ Result<void> CodegenFromConfig(const std::string& config_path, const CliContext&
+     REXLOG_INFO("Regenerated generated/rexglue.cmake for SDK v{}", current_version);
+   }
+ 
+-  if (auto run_result = RecompileProject(manifest_path, ctx, targets, ignore_stamp); !run_result) {
+-    return run_result;
+-  }
+-
++  // wwe2k14 patch (S115 CODEGEN, MANIFESTLOOP): stamp BEFORE the recompile. The manifest is a fingerprint input and a depfile input: stamped after,
++  // a version change made the next build's fingerprint differ (a full re-analysis) and the manifest newer than codegen.build.stamp.
+   if (!rex::codegen::ManifestConfig::WriteSdkVersionStamp(manifest_path, current_version)) {
+     REXLOG_WARN("Failed to stamp manifest sdkVersion");
+   }
+-  return rex::Ok();
++
++  if (auto run_result = RecompileProject(manifest_path, ctx, targets, ignore_stamp); !run_result) {
++    return run_result;
++    }
++    return rex::Ok();
+ }
+ 
+ void RegisterCodegen(CLI::App& parent, const CliContext& ctx, DeferredAction& pending) {

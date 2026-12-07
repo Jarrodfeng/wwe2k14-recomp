@@ -10,7 +10,7 @@
 // The threads: every few seconds the busiest threads of the process by CPU time since the last look (/proc/self/task:
 // the GPU command thread, the game's own threads, the submit thread ...), at least kMinBusyPercent of a core. The
 // session is made with them and updated when the set changes (APerformanceHint_setThreads, API 34; on API 33 the session
-// is made again). The frame time reported: VdSwap to VdSwap (frame_stats.h). The functions come from libandroid.so by
+// is made again). The frame time reported: VdSwap to VdSwap (frame_stats.cpp). The functions come from libandroid.so by
 // dlsym, so the game still starts on phones older than API 33 (no session then).
 //
 // --wwe2k14_android_perf_hint=false turns it off; --wwe2k14_android_perf_hint_target_us sets the target (16667 = 60 fps).
@@ -23,12 +23,21 @@
 // - The phone's cores are logged once (each cluster's top clock, from cpufreq), and each thread-set change logs the
 //   core every busy thread ran on last ("/proc/self/task/TID/stat" field 39), so a log shows whether the hint session's
 //   threads sit on the big cores.
-// - --wwe2k14_android_big_cores=true (off by default; the launcher's "Big cores" switch): the busy threads are kept
-//   off the slowest cluster (sched_setaffinity to every faster core; never one core per thread: pinning was harmful on
-//   the PC, Session 5's thread placement). For A/B on phones; not measured on a phone yet.
+// - --wwe2k14_android_big_cores=true (off by default; an args line since Session 94 removed the launcher's switch): the
+//   busy threads are kept off the slowest cluster (sched_setaffinity to every faster core; never one core per thread:
+//   pinning was harmful on the PC, Session 5's thread placement), with a hint session too. Measured once (Session 77,
+//   phone run 139, a fast-forwarded det match on the two 4.32 GHz cores of a 3.53 / 4.32 GHz phone): slower, 58.8 s
+//   against 47.8 s.
 // - b77: where Android has it (API 35, APerformanceHint_reportActualWorkDuration2 + AWorkDuration), each frame's GPU
-//   time (frame_stats.h, the submissions' timestamps) goes with the frame's length, so the system can raise the GPU
+//   time (frame_stats.cpp, the submissions' timestamps) goes with the frame's length, so the system can raise the GPU
 //   clock too (Jarrod's b76 log: each entrance's first ~2 s at 35-40 ms of GPU a frame, 6-13 after, CPU idle).
+// - S115 HINTFALLBACK (phone report 025, a Xiaomi SM8250 on Android 14: createSession failed four times with errno 0, the hint went off,
+//   and the busy threads stayed on the slowest cluster at its top clock while the faster cores idled at their floor): when the phone
+//   REFUSES every create try the busy threads get the big-core placement instead (place_only_: the same cluster mask as
+//   --wwe2k14_android_big_cores, re-picked at each scan). Narrowed to that case by Jarrod (2026-12-06, "Let's go for 2"): a phone with
+//   no hint API or no manager (Android before 13, ...) keeps the behaviour before S115. It is part of the hint's own job, so
+//   --wwe2k14_android_perf_hint=false turns it off too: on exactly the phones that get the placement that is the behaviour before S115.
+//   Where a session works nothing changes.
 
 #if defined(__ANDROID__)
 
@@ -67,10 +76,12 @@ struct APerformanceHintSession;
 
 class PerfHint {
  public:
-  // Once per guest frame (frame_stats.h OnSwap), with the frame's length.
+  // Once per guest frame (frame_stats.cpp OnSwap), with the frame's length.
   void OnFrame(double frame_ms, double gpu_ms = -1.0) {
     if (state_ == State::kOff) return;
     if (state_ == State::kUnset) {
+      // (Jarrod 2026-12-06, option 2: the placement only where the phone REFUSES every session, below; a phone with no hint API or
+      // no manager (Android before 13, ...) keeps the pre-S115 behaviour: the only phone measurement of the placement, S77 run 139, was slower)
       if (!REXCVAR_GET(wwe2k14_android_perf_hint) || !Load()) {
         state_ = State::kOff;
         return;
@@ -82,6 +93,7 @@ class PerfHint {
       next_scan_ = now + std::chrono::seconds(kScanSeconds);
       UpdateThreads();
     }
+    if (!session_) return;  // (no session, place_only_ included: nothing to report; no target read, no cvar lookup each frame)
     // The frame rate changes mid-run (30 fps entrances): the session's target follows it at once.
     const int64_t target_ns = TargetNs();
     if (session_ && update_target_ && target_ns != session_target_ns_ && update_target_(session_, target_ns) == 0) {
@@ -92,6 +104,10 @@ class PerfHint {
       if (!ReportWithGpu(frame_ms, gpu_ms)) report_(session_, int64_t(frame_ms * 1e6));
     }
   }
+
+  // S115 HEATCLOCK review: a session exists, so a frame's report is sent (FrameStats::OnSwap measures the frame's work, the render host's
+  // CPU read included, only then: no per-frame /proc read on a phone without a session, place-only included).
+  bool Reporting() const { return session_ != nullptr; }
 
  private:
   enum class State { kUnset, kOn, kOff };
@@ -175,7 +191,7 @@ class PerfHint {
 
   // The busy threads kept on the faster cores (--wwe2k14_android_big_cores), or let go again when it is off.
   void PlaceThreads(const std::vector<int32_t>& tids) {
-    const bool on = REXCVAR_GET(wwe2k14_android_big_cores) && big_mask_ != 0;
+    const bool on = (REXCVAR_GET(wwe2k14_android_big_cores) || place_only_) && big_mask_ != 0;
     cpu_set_t set;
     CPU_ZERO(&set);
     const long cpus = sysconf(_SC_NPROCESSORS_CONF);
@@ -197,12 +213,31 @@ class PerfHint {
         }
       }
     }
-    if (placed) REXLOG_INFO("[wwe2k14][perf_hint] big cores {}: {} threads", on ? "on" : "off", placed);
+    if (placed) {
+      REXLOG_INFO("[wwe2k14][perf_hint] big cores {}{}: {} threads", on ? "on" : "off", place_only_ ? " (no hint session)" : "",
+                  placed);
+    }
+  }
+
+  // S115 HINTFALLBACK: the phone refused every createSession try: the busy threads go on the faster cores instead, re-picked at each
+  // scan (UpdateThreads). False = nothing to do (every core alike: no faster cluster).
+  bool StartPlaceOnly(const char* why) {
+    if (big_mask_ == 0) {
+      REXLOG_INFO("[wwe2k14][perf_hint] no hint session ({}): off (no faster cluster to move the busy threads to)", why);
+      return false;
+    }
+    place_only_ = true;
+    REXLOG_INFO("[wwe2k14][perf_hint] no hint session ({}): the busy threads go on the {} faster cores instead (mask 0x{:x})", why,
+                __builtin_popcountll(big_mask_), big_mask_);
+    return true;
   }
 
   bool Load() {
     void* lib = dlopen("libandroid.so", RTLD_NOW);
-    if (!lib) return false;
+    if (!lib) {
+      ReadClusters();  // (HINTFALLBACK: the placement needs the clusters even without the hint)
+      return false;
+    }
     auto get_manager = reinterpret_cast<GetManagerFn>(dlsym(lib, "APerformanceHint_getManager"));
     create_ = reinterpret_cast<CreateSessionFn>(dlsym(lib, "APerformanceHint_createSession"));
     report_ = reinterpret_cast<ReportFn>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
@@ -219,13 +254,18 @@ class PerfHint {
     REXLOG_INFO("[wwe2k14][perf_hint] GPU time reports: {}", report2_ ? "available (API 35)" : "not on this Android");
     ReadClusters();
     if (!get_manager || !create_ || !report_ || !close_) {
-      REXLOG_INFO("[wwe2k14][perf_hint] APerformanceHint not available (Android before 13): off");
+      REXLOG_INFO("[wwe2k14][perf_hint] APerformanceHint not available (Android before 13): no session");
       return false;
     }
     manager_ = get_manager();
     if (!manager_) {
-      REXLOG_INFO("[wwe2k14][perf_hint] no performance hint manager on this phone: off");
+      REXLOG_INFO("[wwe2k14][perf_hint] no performance hint manager on this phone: no session");
       return false;
+    }
+    // S115 HINTFALLBACK: the manager's own figure (report 025: every create failed with errno 0; this says what the system offers)
+    using PreferredRateFn = int64_t (*)(APerformanceHintManager*);
+    if (auto preferred = reinterpret_cast<PreferredRateFn>(dlsym(lib, "APerformanceHint_getPreferredUpdateRateNanos"))) {
+      REXLOG_INFO("[wwe2k14][perf_hint] preferred update rate {} ns", preferred(manager_));
     }
     return true;
   }
@@ -298,6 +338,12 @@ class PerfHint {
     std::sort(tids.begin(), tids.end());
     // Session 95: after two failed creates, the GPU thread alone (found by name among the busy ones, else the busiest).
     const std::vector<int32_t> live = tids;
+    if (place_only_) {  // S115 HINTFALLBACK: no session: the placement alone
+      // A placed thread that ended leaves placed_, so a later thread of ours that is given its tid is placed when it is busy.
+      for (auto it = placed_.begin(); it != placed_.end();) it = last_times_.count(*it) ? std::next(it) : placed_.erase(it);
+      PlaceThreads(live);
+      return;
+    }
     int32_t gpu_tid = 0;
     for (const auto& b : busy) {
       if (names[b.second].rfind("GPU Commands", 0) == 0) {
@@ -337,9 +383,13 @@ class PerfHint {
         const int err = errno;
         retry_.Failed(err);
         if (retry_.Stopped()) {
-          REXLOG_WARN("[wwe2k14][perf_hint] createSession failed {} times ({} threads, errno {}): off", retry_.Failures(),
+          REXLOG_WARN("[wwe2k14][perf_hint] createSession failed {} times ({} threads, errno {}): no session", retry_.Failures(),
                       tids.size(), err);
-          state_ = State::kOff;
+          if (StartPlaceOnly("createSession failed")) {
+            PlaceThreads(live);
+          } else {
+            state_ = State::kOff;
+          }
         } else {
           REXLOG_WARN("[wwe2k14][perf_hint] createSession failed ({} threads, errno {}): try {} of {} at the next scan, {}",
                       tids.size(), err, retry_.Failures() + 1, CreateRetry::kMaxTries,
@@ -358,6 +408,7 @@ class PerfHint {
   State state_ = State::kUnset;
   CreateRetry retry_;
   bool gpu_alone_mode_ = false;  // Session 95: a session on the GPU thread alone is the one that worked
+  bool place_only_ = false;      // S115 HINTFALLBACK: no session could be made: the busy threads on the faster cores, each scan
   APerformanceHintManager* manager_ = nullptr;
   APerformanceHintSession* session_ = nullptr;
   CreateSessionFn create_ = nullptr;

@@ -43,10 +43,6 @@ static bool IsOurs(const rdr_own::OwnedPassStamp& st) { return st.decision == ui
 
 int main(int argc, char** argv) {
   if (argc > 1) g_plant = std::atoi(argv[1]);
-#if WWE2K14_STREAM()
-  std::printf("FAIL  this unit must be built with -DWWE2K14_KEEP_STREAM=0\n");
-  return 2;
-#else
   rdr_own::PassState& s = rdr_own::S(rdr_own::Pass::Scene3D);
   constexpr int kPalette = 3, kLight = 4, kCrowd = 10;
   // 1: bit 10 withheld (the crowd presence hold), READY, no hold: OURS, bit 10 counted.
@@ -87,5 +83,4 @@ int main(int argc, char** argv) {
   Check(scene_frame::OursMissingLine().find("record: bit 0:1 bit 10:1") != std::string::npos, "stale_counted", scene_frame::OursMissingLine().c_str());
   std::printf(g_fail ? "FAILED %d\n" : "all ok\n", g_fail);
   return g_fail ? 1 : 0;
-#endif
 }

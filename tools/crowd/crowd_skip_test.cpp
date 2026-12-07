@@ -4,6 +4,9 @@
 //   crowd_skip_test.exe --plant N  -> the same checks against a deliberately wrong policy N (a positive control): must exit 1
 // Plants: ignore_kept, ignore_stale, drop_trigger, ignore_reads, card_without_ours, no_clean_wait, wrong_ring, unknown_group_skips, scene_crowd_open, stale_map, ignore_census,
 // stream_free_waits (S112 CROWDSKIP: the stream-free decision still waits on the gate).
+// S115 STREAMDEL: this test compiled the STREAM side of crowd_skip_core.h before (src\keep_stream.h defaulted WWE2K14_KEEP_STREAM to 1 with no -D); it now compiles the
+// one game build, where DrawDecider::Drop never drops (S112 DEADGATES) and SkipSkin asks neither the gate nor the floor getter's reads. The stream-only checks
+// are rewritten to the one build's answer; the plants scene_crowd_open, ignore_reads and stream_free_waits had no path left to break (crowd_skip_selftest.py).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -96,8 +99,6 @@ int main(int argc, char** argv) {
     d.BeginRun();
     CHECK(!Drop(d, true, false, false, t0), "no report: a block draw must be recorded");
     CHECK(!Drop(d, false, true, false, t0), "no report: a card draw must be recorded");
-    const Mem m = BuildManager(0);
-    CHECK(!Skip(m, BufferOf(5, 0), t0), "no report: the skin loop must run");
   }
 
   // 1b. S112 CROWDSKIP: the stream-free build has no binder, so no report ever comes: it skips a known group's loop without the gate and whatever the
@@ -125,19 +126,14 @@ int main(int argc, char** argv) {
   Report(true, 0, true, t0 + 33);
   CHECK(Proven(t0 + 40), "three clean frames prove it");
 
-  // 3. P2b: the first block draw of a run stays (the injection trigger), the rest go; every run has its own first; cards go when ours draws them.
+  // 3. P2b in the one build (S115 STREAMDEL; S112 DEADGATES): no binder proves ours drew the crowd, so no draw is ever dropped, proven gate or not.
   {
     cs::DrawDecider d;
     d.BeginRun();
-    CHECK(!Drop(d, true, false, false, t0 + 40), "the first block draw of a run is the trigger and stays");
-    CHECK(Drop(d, true, false, false, t0 + 40), "the second block draw is dropped");
-    CHECK(Drop(d, true, false, false, t0 + 40), "the third block draw is dropped");
-    CHECK(Drop(d, false, true, false, t0 + 40), "a card draw is dropped when ours draws cards");
+    CHECK(!Drop(d, true, false, false, t0 + 40), "the first block draw of a run stays");
+    CHECK(!Drop(d, true, false, false, t0 + 40), "the second block draw stays too (the one build never drops)");
+    CHECK(!Drop(d, false, true, false, t0 + 40), "a card draw stays (the one build never drops)");
     CHECK(!Drop(d, false, false, false, t0 + 40), "a draw that is neither block nor card is never dropped");
-    d.BeginRun();
-    CHECK(!Drop(d, true, false, false, t0 + 40), "a new run (a tile) keeps its own first block draw");
-    CHECK(Drop(d, true, false, false, t0 + 40), "...and drops the rest");
-    CHECK(!Drop(d, true, false, true, t0 + 40), "inside an open scene_crowd run nothing is dropped here (that mode owns the records)");
   }
 
   // 4. A cards-less hook (cards not ours): card draws stay.
@@ -147,7 +143,7 @@ int main(int argc, char** argv) {
     d.BeginRun();
     CHECK(!Drop(d, false, true, false, t0 + 55), "ours does not draw cards: card draws stay");
     CHECK(!Drop(d, true, false, false, t0 + 55), "(trigger)");
-    CHECK(Drop(d, true, false, false, t0 + 55), "blocks still go");
+    CHECK(!Drop(d, true, false, false, t0 + 55), "blocks stay too (the one build never drops)");
   }
   Report(true, 0, true, t0 + 60);
 
@@ -196,7 +192,7 @@ int main(int argc, char** argv) {
     CHECK(Skip(m, BufferOf(7, 0), now), "an unread group's skin loop is skipped");
     CHECK(!Skip(m, 0x7FFFFFF0u, now), "an unknown buffer's skin loop runs");
     cs::g_reads.NoteRead(8, now - 10);
-    CHECK(!Skip(m, BufferOf(8, 0), now), "a group another draw read lately is still skinned");
+    CHECK(Skip(m, BufferOf(8, 0), now), "the one build skips a group whatever another draw read (S112 CROWDSKIP: no reader is waited for)");
     CHECK(Skip(m, BufferOf(9, 0), now), "its neighbour is not");
     Report(true, 0, true, now + 2500);  // (keep the proof alive; the read is now older than kGroupReadMs)
     Report(true, 0, true, now + 2501);
@@ -241,9 +237,9 @@ int main(int argc, char** argv) {
       Report(true, 0, true, t + 10 + cs::kStaleMs + 5);
       CHECK(cs::g_gate.void_stale.load() == s0 + 1, "silence voiding a proof is counted");
     }
-    // an unproven gate (kept draw) stops the skipping
+    // the one build does not ask the gate (S115 STREAMDEL: the stream build's "an unproven gate stops the skipping" has no build left)
     Report(true, 3, true, now + 2504);
-    CHECK(!Skip(m, BufferOf(9, 0), now + 2505), "a kept draw: the skin loops run again");
+    CHECK(Skip(m, BufferOf(9, 0), now + 2505), "an unproven gate: the one build still skips (no binder reports into it)");
     cs::g_reads.NoteRead(cs::kGroups, now);  // out of range: ignored, no crash
     CHECK(cs::g_reads.RecentlyRead(cs::kGroups + 1, now), "an out-of-range group counts as read");
   }

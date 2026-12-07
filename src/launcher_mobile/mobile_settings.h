@@ -21,12 +21,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include "../stream_free_target.h"  // S105 A1b: kStreamFreeTarget
 #include "../launcher/logo_slots_setting.h"  // S113 LOGOSLOTS-F: the Create-a-Logo slot setting and its flag (std only)
 
 namespace mlauncher {
 
-using wwe2k14::kStreamFreeTarget;  // S105 A1b
 namespace fs = std::filesystem;
 
 // The phone's resolutions (gfx_settings.h kResolutions, the ones a phone can carry): the copies' size (`resolution`:
@@ -374,8 +372,6 @@ inline std::vector<std::string> GameArgs(const Settings& saved, const LaunchCont
   // for in a 3.5 MB range - each a search of the physical heap's 131,072 pages on a phone CPU): Session 15's fast-fail
   // for requests bigger than their whole range (the same result, no search; its checks passed then).
   f.push_back("--wwe2k14_phys_alloc_fast_fail=true");
-  // Session 73, b77: GPU busy work through loads, so each entrance does not start at the lowest GPU clock.
-  f.push_back("--wwe2k14_gpu_keep_warm=true");
   // Session 95 (Lane E): the character read-back window follows the load, with the 300 frames as a floor (it can only get longer; src/create_readback.h). Also widens load_pipeline_wait.h InCharacterWindow. Savage on a phone.
   f.push_back("--wwe2k14_readback_char_window_by_load=true");
   if (s.frame_rate == 0 || s.frame_rate == 3) f.push_back("--wwe2k14_entrance_60fps=false");

@@ -1,14 +1,19 @@
 r"""S110 PROVE: selftest of tools\handback\prove.py on fixtures built in temp folders (tiny python scripts as the "commands"), and of PLANTED
 TWINS of the tool (the pattern of tools\edit\medit_selftest.py): each rule is first seen to FAIL against a copy of prove.py with one planted fault.
 
-    py -I tools\handback\prove_selftest.py              the shipped tool's checks, every group (~30 s)
-    py -I tools\handback\prove_selftest.py --plants     and the planted twins (~1-2 min)
+    py -I tools\handback\prove_selftest.py              the shipped tool's checks, every group (~5 s)
+    py -I tools\handback\prove_selftest.py --plants     and the planted twins (~30 s; run when prove.py's verdict logic changes)
 
 Exit 0 = every check passes on the shipped tool and (--plants) at least one check fails on every planted twin (a twin seen only through a
 crash of the tool is NOT caught). The checks are in named groups (GROUPS); each twin runs only the group(s) its PLANTS row names, the ones
 seen to catch it (S112 PLANTCASES: the whole suite per twin took ~6 min); a row naming no group is an error, a twin its groups no longer
 catch is NOT CAUGHT. The twins run in child processes (`--suite PATH GROUPS`), 3 at a time. The shorthands are resolved with `--print`: the real
 compile and lints never run here. Real short waits only (a 4.5 s sleeper, 1 s stamps); no busy loop. 0 game runs, writes only a temp folder.
+S115 FASTTESTS-B (27 s -> ~5 s): the time was the groups' waits run one after another (1 s stamps, the 1.1 s rerun gaps, the mix waiting out its
+sleeper to 6.2 s). The groups now run side by side (GROUP_JOBS threads, each its own temp root, the slow ones first); the tree-kill check reads the
+sleeper's pid and waits on that process (ended at once by a whole-tree kill) instead of waiting for its marker; the barrier's stamps are 0.2 s
+(its check is order only, never overlap); the rerun groups no longer sleep 1.1 s between runs (a run in the same second gets prove.py's own
+`<stamp>-2` folder, which sorts after `<stamp>`, so newest_verdicts still reads the runs in order).
 """
 import concurrent.futures
 import json
@@ -47,7 +52,7 @@ PLANTS = [
     ('stderr_not_captured', [(r"stderr=subprocess\.STDOUT", "stderr=subprocess.DEVNULL")], ('mix',)),
     ('comment_lines_run', [(r"if not s or s\.startswith\('#'\):", "if not s:")], ('mix',)),
     ('no_log_path_under_a_fail', [(r"print\('    log: ' \+ c\.log\)", "pass")], ('mix',)),
-    ('empty_proof_file_accepted', [(r"holds no command'\)\r?\n        return 2", "holds no command')\n        return 0")], ('proof_file',)),
+    ('empty_proof_file_accepted', [(r"holds no command: nothing ran'\)\)\r?\n        return 2", "holds no command: nothing ran'))\n        return 0")], ('proof_file',)),
     # S110 PROVE review
     ('serial_not_a_barrier', [(r"    for c in cmds:              # file order", "    for c in sorted(cmds, key=lambda c: c.serial):              # file order")], ('barrier',)),
     ('nothing_checked_reads_pass', [(r"        c\.verdict = 'NONE'", "        pass")], ('none',)),
@@ -63,18 +68,26 @@ PLANTS = [
     ('expect_fail_prefix_ignored', [(r"expect, rest = True, re\.sub", "expect, rest = False, re.sub")], ('expect_fail',)),
     ('expect_fail_crash_is_caught', [(r"crashed = any\(x\.startswith\('Traceback'\) for x in lines\)", "crashed = False")], ('expect_fail',)),
     ('expect_fail_any_output_is_caught', [(r"caught = not crashed and any\(r\.search\(x\) for x in nonempty for r in FAIL_COUNTS \+ \(CHECK_FAIL,\)\)", "caught = not crashed")], ('expect_fail',)),
+    # S115 PROOFPARSE: the env prefix; a proof that never ran ends with a failing verdict line
+    ('env_prefix_ignored', [(r"            m = ENV_PREFIX\.match\(rest\)", "            m = None")], ('env',)),
+    ('env_not_passed_to_the_command', [(r"    env\.update\(c\.env\)", "    pass")], ('env',)),
+    ('refusal_without_verdict', [(r"        print\(refused_verdict\('the proof file was refused: nothing ran'\)\)", "        pass")], ('two_commands',)),
+    ('refusal_names_no_env_form', [(r"    out\.append\('prove: one command per line[^\r\n]*\r?\n[^\r\n]*\r?\n", "")], ('two_commands',)),
+    ('crash_without_verdict', [(r"    sys\.exit\(run_main\(sys\.argv\[1:\]\)\)", "    sys.exit(main(sys.argv[1:]))")], ('proof_file',)),
 ]
 
 FIXTURES = {
     'ok.py': "print('step one')\nprint('selftest: OK (3 checks)')\nprint('done')\n",
     'say.py': "import sys\nfor a in sys.argv[2:]:\n    print(a)\nsys.exit(int(sys.argv[1]))\n",
     'boom.py': "print('starting')\nraise RuntimeError('boom')\n",
-    'sleeper.py': "import time\ntime.sleep(4.5)\nopen('slept.marker', 'w').write('x')\n",
-    'stamp.py': "import sys, time\nt0 = time.time()\ntime.sleep(1.0)\nopen(sys.argv[1] + '.stamp', 'w').write('%r %r' % (t0, time.time()))\n",
+    'sleeper.py': "import os, time\nopen('sleeper.pid', 'w').write(str(os.getpid()))\ntime.sleep(4.5)\nopen('slept.marker', 'w').write('x')\n",
+    'stamp.py': ("import sys, time\nt0 = time.time()\ntime.sleep(float(sys.argv[2]) if len(sys.argv) > 2 else 1.0)\n"
+                 "open(sys.argv[1] + '.stamp', 'w').write('%r %r' % (t0, time.time()))\n"),
     'count.py': "import sys\nopen(sys.argv[1] + '.count', 'a').write('x')\nprint('selftest: OK')\n",
     'flaky.py': ("import os, sys\nn = sys.argv[1] + '.flag'\nif not os.path.exists(n):\n    open(n, 'w').write('x')\n    print('FAIL flaky: first time')\n"
                  "    sys.exit(1)\nprint('selftest: OK (flaky, second time)')\n"),
     'mark.py': "import sys\nopen(sys.argv[1] + '.marker', 'w').write('x')\nprint('selftest: OK')\n",
+    'envis.py': "import os, sys\nv = os.environ.get(sys.argv[1])\nprint('%s=%r' % (sys.argv[1], v))\nsys.exit(0 if v == sys.argv[2] else 1)\n",
 }
 
 
@@ -120,13 +133,28 @@ def overlap(x, y):
     return x[0] < y[1] and y[0] < x[1]
 
 
-def suite(prove, groups=None):
+GROUP_JOBS = 5                                                 # groups side by side (each runs prove.py, itself up to 3-4 commands at once)
+SLOW_FIRST = ('barrier', 'serial', 'rerun_partial', 'rerun', 'mix', 'jobs')   # started first: their waits overlap the quick groups
+
+
+def one_group(prove, fn):
     t = T(prove)
     try:
-        cases(t, groups)
+        fn(t)
+        for f in t.later:
+            f()
     finally:
         shutil.rmtree(t.tmp, ignore_errors=True)
     return t.res
+
+
+def suite(prove, groups=None):
+    """the chosen groups (all when None) side by side, each with its own T and temp root; the results in GROUPS order"""
+    picked = [(n, fn) for n, fn in GROUPS if groups is None or n in groups]
+    order = sorted(picked, key=lambda g: SLOW_FIRST.index(g[0]) if g[0] in SLOW_FIRST else len(SLOW_FIRST))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=GROUP_JOBS) as ex:
+        futs = {n: ex.submit(one_group, prove, fn) for n, fn in order}
+        return [r for n, _ in picked for r in futs[n].result()]
 
 
 def g_ps_line(t):
@@ -164,7 +192,7 @@ def g_mix(t):
     logs = sorted(os.listdir(os.path.join(r, 'out', 'prove', os.listdir(os.path.join(r, 'out', 'prove'))[0])))
     t.check('logs on disk: one NN_slug.txt per command, in file order, and the result file', len(logs) == 5 and logs[0].startswith('01_') and logs[3].startswith('04_') and 'result.json' in logs, str(logs))
     t.check('verdict lines come in the proof file order', [out.find(w) for w in ('sleeper.py', 'ok.py', 'say.py', 'boom.py')] == sorted(out.find(w) for w in ('sleeper.py', 'ok.py', 'say.py', 'boom.py')), out)
-    t.later.append(lambda: tree_killed(t, t0, r))
+    t.later.append(lambda: tree_killed(t, r))
 
 
 def g_summary(t):
@@ -212,7 +240,7 @@ def g_serial(t):
 def g_barrier(t):
     # --- S110 PROVE review: serial: is a BARRIER in file order (a build step, then the test that runs what it built, below it)
     r = t.root()
-    rc, out = t.run(r, "py -I fx\\stamp.py p1\nserial: py -I fx\\stamp.py b1\npy -I fx\\stamp.py t1\nserial: py -I fx\\stamp.py b2\npy -I fx\\stamp.py t2\n", '--jobs', '4')
+    rc, out = t.run(r, "py -I fx\\stamp.py p1 0.2\nserial: py -I fx\\stamp.py b1 0.2\npy -I fx\\stamp.py t1 0.2\nserial: py -I fx\\stamp.py b2 0.2\npy -I fx\\stamp.py t2 0.2\n", '--jobs', '4')
     st = {k: stamp(r, k) for k in ('p1', 'b1', 't1', 'b2', 't2')}
     t.check('serial: is a barrier in file order: what is above it has ended before it starts, what is below starts after it ends (a build, then the test of its exe)',
             rc == 0 and st['p1'][1] < st['b1'][0] and st['b1'][1] < st['t1'][0] and st['t1'][1] < st['b2'][0] and st['b2'][1] < st['t2'][0], out + str(st))
@@ -240,6 +268,30 @@ def g_two_commands(t):
             rc == 2 and 'line 2' in out and not os.path.exists(os.path.join(r, 'first.marker')), out)
     rc, out = t.run(r, "py -I fx\\say.py 0 \"a; b\" 'c;d' \"selftest: OK\"\n")
     t.check('a ; inside quotes is part of an argument, not a second command', rc == 0, out)
+    # S115 PROOFPARSE (V3WLIGHT: its proof never ran): the PowerShell env form is refused naming the supported prefix; the output's last line
+    # is a failing verdict in the `prove: N passed, M failed` shape (a detached log's reader must not take it for a pass)
+    rc, out = t.run(r, "$env:PROOF_T_MAIN = 'C:\\main'; py -I fx\\envis.py PROOF_T_MAIN C:\\main\n")
+    last = out.strip().splitlines()[-1] if out.strip() else ''
+    t.check('`$env:X = ...; py ...` is refused (exit 2), naming the line and the supported form `env NAME=VALUE: command`',
+            rc == 2 and 'line 1' in out and '$env:PROOF_T_MAIN' in out and 'env NAME=VALUE: command' in out, out)
+    t.check('a refused proof file ends with a failing verdict line `prove: 0 passed, 1 failed (...) -> exit 2`',
+            re.match(r'prove: 0 passed, 1 failed \(.*\) -> exit 2$', last) is not None, out)
+
+
+def g_env(t):
+    # --- S115 PROOFPARSE: `env NAME=VALUE: command` sets NAME for that one command (a drive path needs no quotes; a value with `: ` is quoted)
+    r = t.root()
+    rc, out = t.run(r, "env PROOF_T_MAIN=C:\\Users\\x\\repo: py -I fx\\envis.py PROOF_T_MAIN C:\\Users\\x\\repo\n"
+                       "py -I fx\\envis.py PROOF_T_MAIN C:\\Users\\x\\repo\n"
+                       "serial: env PROOF_T_A=\"a: b\": timeout 60: env PROOF_T_B=2: py -I fx\\envis.py PROOF_T_A \"a: b\"\n")
+    t.check('env prefix: the command sees NAME=VALUE (a drive path ends at the `: ` before the command)',
+            line_of(out, 'envis.py PROOF_T_MAIN C:\\Users\\x\\repo').startswith('PASS  '), out)
+    t.check('env prefix: only THAT command sees it (the line without the prefix does not), counted on the total line',
+            re.search(r'^prove: 2 passed, 1 failed', out, re.M) is not None and rc == 1, out)
+    t.check('env prefix: a quoted value holding `: `, several env prefixes, combined with serial: / timeout N:',
+            line_of(out, 'PROOF_T_A').startswith('PASS  '), out)
+    rc, out = t.run(r, "env PROOF_T_MAIN=C:\\m: timeout 60: py -I x.py\n", '--print')
+    t.check('--print: the env prefix is shown', out.splitlines() == ['timeout 60: env PROOF_T_MAIN=C:\\m: py -I x.py'], out)
 
 
 def g_rerun_partial(t):
@@ -247,14 +299,12 @@ def g_rerun_partial(t):
     r = t.root()
     proof = "py -I fx\\count.py c\npy -I fx\\flaky.py f\n"
     t.run(r, proof)
-    time.sleep(1.1)
     rc, out = t.run(r, proof + "py -I fx\\mark.py added\n", '--rerun-failed')
     t.check('--rerun-failed: a command added to the file since the last run has no verdict yet: it runs too',
             os.path.exists(os.path.join(r, 'added.marker')) and 'prove: 2 command(s)' in out, out)
     t.check('--rerun-failed: the total line says RERUN of 2 of 3, that the other PASS is from an earlier run (its stamp), and that the final proof is a full run',
             rc == 0 and re.search(r'^prove: 2 passed, 0 failed, RERUN of 2 of 3 commands: the other 1 PASS from run\(s\) \d{8}-\d{6}\S*, not this one; '
                                   r'the final proof before a hand-back is a full run, total .*-> exit 0$', out, re.M) is not None, out)
-    time.sleep(1.1)
     rc, out = t.run(r, proof + "py -I fx\\mark.py added\n", '--rerun-failed')
     t.check('--rerun-failed after a partial rerun: a command whose PASS is from an earlier run is not run again; nothing to run',
             rc == 0 and 'nothing to run' in out and open(os.path.join(r, 'c.count')).read() == 'x', out)
@@ -294,9 +344,17 @@ def g_proof_file(t):
     # --- the proof file must hold a command
     rc, out = t.run(t.root(), "# nothing\n\n")
     t.check('a proof file without a command: exit 2', rc == 2, out)
+    t.check('a proof file without a command ends with a failing verdict line (S115 PROOFPARSE)', out.strip().splitlines()[-1:] ==
+            ['prove: 0 passed, 1 failed (the proof file holds no command: nothing ran) -> exit 2'], out)
     rc, out = t.run(t.root(), "py -I fx\\ok.py\n", '--print', name='x.txt')
-    rc2 = subprocess.run([sys.executable, '-I', t.prove, os.path.join(t.tmp, 'no_such_file.txt')], capture_output=True, text=True).returncode
-    t.check('a missing proof file: exit 2', rc2 == 2)
+    r2 = subprocess.run([sys.executable, '-I', t.prove, os.path.join(t.tmp, 'no_such_file.txt')], capture_output=True, text=True)
+    t.check('a missing proof file: exit 2', r2.returncode == 2)
+    t.check('a missing proof file ends with a failing verdict line (S115 PROOFPARSE)',
+            r2.stdout.strip().splitlines()[-1:] == ['prove: 0 passed, 1 failed (the proof file cannot be read: nothing ran) -> exit 2'], r2.stdout)
+    # S115 PROOFPARSE: a crash of prove.py before any verdict (here a malformed --test-secs) still ends with a failing verdict line
+    rc, out = t.run(t.root(), "py -I fx\\ok.py\n", '--test-secs', 'malformed')
+    t.check('a crash of prove.py ends with a failing verdict line, never a bare Traceback',
+            rc == 2 and 'Traceback' in out and re.match(r'prove: 0 passed, 1 failed \(prove\.py crashed', out.strip().splitlines()[-1]) is not None, out)
 
 
 def g_stop_on_fail(t):
@@ -314,38 +372,59 @@ def g_rerun(t):
     r = t.root()
     rc, out = t.run(r, "py -I fx\\count.py c\npy -I fx\\flaky.py f\n", '--rerun-failed')
     t.check('--rerun-failed with no earlier run: says so, runs everything', 'no earlier run' in out and 'running everything' in out and 'prove: 2 command(s)' in out and rc == 1, out)
-    time.sleep(1.1)
     rc, out = t.run(r, "py -I fx\\count.py c\npy -I fx\\flaky.py f\n", '--rerun-failed')
     t.check('--rerun-failed: only the command that failed in the newest run runs again, and now passes',
             rc == 0 and 'prove: 1 command(s)' in out and 'flaky' in line_of(out, 'flaky.py') and open(os.path.join(r, 'c.count')).read() == 'x' and 'rerun' in out, out)
-    time.sleep(1.1)
     rc, out = t.run(r, "py -I fx\\count.py c\npy -I fx\\flaky.py f\n", '--rerun-failed')
     t.check('--rerun-failed after an all-pass run: nothing to run, exit 0', rc == 0 and 'nothing to run' in out and open(os.path.join(r, 'c.count')).read() == 'x', out)
 
 
 
-def tree_killed(t, sleeper_start, root):
-    # --- (the mix, deferred to the end of the run) the timed-out command's whole process tree is killed (pwsh -> py -> python): the sleeper never writes its marker
-    left = sleeper_start + 6.2 - time.time()
-    if left > 0:
-        time.sleep(left)
-    t.check('a timeout kills the whole tree (the sleeper never reached its marker)', not os.path.exists(os.path.join(root, 'slept.marker')))
+def ended_within(pid, secs):
+    """True when process `pid` has ended (or ends within `secs`): a wait on the process, not a sleep"""
+    if os.name != 'nt':
+        end = time.time() + secs
+        while time.time() < end:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                return True
+            time.sleep(0.05)
+        return False
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+    k.CloseHandle.argtypes = (ctypes.c_void_p,)
+    h = k.OpenProcess(0x00100000 | 0x1000, False, pid)   # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return True                                     # no such process: it has ended
+    try:
+        return k.WaitForSingleObject(h, int(secs * 1000)) == 0
+    finally:
+        k.CloseHandle(h)
+
+
+def tree_killed(t, root):
+    # --- (the mix, after its run) the timed-out command's whole process tree is killed (pwsh -> py -> python): the sleeper's own python (its pid,
+    # written as it starts) has ended. S115 FASTTESTS-B: a wait on that process (2 s at most), no longer a sleep past the sleeper's 4.5 s for its marker.
+    try:
+        pid = int(open(os.path.join(root, 'sleeper.pid')).read())
+    except (OSError, ValueError):
+        t.check('a timeout kills the whole tree (the sleeper started and wrote its pid)', False, 'no sleeper.pid: the sleeper never started inside its 2 s limit')
+        return
+    ended = ended_within(pid, 2.0)
+    if not ended and os.name == 'nt':
+        subprocess.run(['taskkill', '/F', '/PID', str(pid)], capture_output=True)   # a twin left it running: end it here
+    t.check('a timeout kills the whole tree (the sleeper\'s python has ended)', ended and not os.path.exists(os.path.join(root, 'slept.marker')), 'pid %d still running' % pid)
 
 
 # S112 PLANTCASES: the suite in named groups (one per `# ---` block above), in run order. The clean default runs every group; `--plants` runs,
 # for each twin, only the group(s) its PLANTS row names (the ones seen to catch it), so the sweep is ~1-2 min, not ~25.
 GROUPS = (('ps_line', g_ps_line), ('mix', g_mix), ('summary', g_summary), ('cut', g_cut), ('jobs', g_jobs), ('serial', g_serial),
-          ('barrier', g_barrier), ('none', g_none), ('two_commands', g_two_commands), ('rerun_partial', g_rerun_partial),
+          ('barrier', g_barrier), ('none', g_none), ('two_commands', g_two_commands), ('env', g_env), ('rerun_partial', g_rerun_partial),
           ('shorthand', g_shorthand), ('expect_fail', g_expect_fail), ('proof_file', g_proof_file), ('stop_on_fail', g_stop_on_fail),
           ('rerun', g_rerun))
-
-
-def cases(t, groups=None):
-    for name, fn in GROUPS:
-        if groups is None or name in groups:
-            fn(t)
-    for f in t.later:
-        f()
 
 
 def twin(src, plants):
@@ -390,6 +469,7 @@ def main():
         print('prove_selftest: %s (%d checks; the twin sweep: --plants)' % ('OK' if not problems else '%d problem(s)' % len(problems), len(res)))
         return 1 if problems else 0
     tmp = tempfile.mkdtemp(prefix='prove_twin_')
+    shutil.copy(os.path.join(HERE, 'prove_times.py'), tmp)   # S115 PROVETOOLS: each twin copy of prove.py imports it from its own folder
     caught = 0
     try:
         jobs = []

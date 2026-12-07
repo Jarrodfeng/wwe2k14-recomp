@@ -405,6 +405,7 @@ class Eval:
     def __init__(self, fx, G=None, passthru=None):
         self.fx, self.G, self.passthru = fx, G, passthru or (lambda t: None)
         self.busy = set()
+        self.memo = {}      # resolve(): (name, the busy names it can reach) -> alternatives
         self.calls = {e['off']: e for e in fx.events if e['k'] in ('C', 'TAIL')}
 
     def alts(self, text):
@@ -420,8 +421,59 @@ class Eval:
             return [((), {'?' + text: 1})]
 
     def resolve(self, name):
+        """S115 QTAIL2: memoised. Without it every use of a variable re-expanded its whole definition chain (`q slots g:0x835E4CD8`: 948k
+        alts calls for 1,184 asked, past q's 120 s watchdog; `look g:` runs it as a part). The expansion of `name` tests busy-ness only of the
+        names it can reach (_reach), so its result is a function of (name, the busy names among them): that is the key. A name on no cycle
+        meets no busy name (one would close a cycle through it), so its key is (name, {}) for every caller. QTAIL2 review: a result kept by name
+        alone after "no cut met" was wrong when an Opaque (MAX_ALTS) stopped the expansion before its cut: the cut is not met, yet it depends."""
         if name in self.busy:
             return None
+        ctx = (name, frozenset(self.busy & self._reach(name)) if self.busy else frozenset())
+        got = self.memo.get(ctx)
+        if got is not None:
+            return got
+        out = self._resolve(name)
+        if out is not None:
+            self.memo[ctx] = out
+        return out
+
+    def _texts(self, name):
+        """the expression texts resolve(name) reads: its definition, its phi arms, a call result's arguments"""
+        fx = self.fx
+        if name in fx.defs:
+            return [fx.defs[name]]
+        if name in fx.phis:
+            return [e for _l, e in fx.phis[name]]
+        if name.startswith('ret#') and '.' not in name:
+            try:
+                ev = self.calls.get(int(name[4:], 16))
+            except ValueError:
+                ev = None
+            return list(ev['args'].values()) + ['in_r%d' % i for i in range(3, 11)] if ev and ev.get('args') else (['in_r%d' % i for i in range(3, 11)] if ev else [])
+        return []
+
+    def _reach(self, name):
+        """every name resolve(name) can come to (identifiers of its texts, transitively), itself included when it is on a cycle"""
+        if not hasattr(self, '_reach_memo'):
+            self._reach_memo = {}
+        got = self._reach_memo.get(name)
+        if got is None:
+            seen, todo = set(), [name]
+            while todo:
+                n = todo.pop()
+                for t in self._texts(n):
+                    try:        # the parser's own tokens (a findall from inside a number such as 0x1Fr3 would read `x1Fr3`); a text that does not tokenise resolves nothing
+                        ws = [m.group(2) for m in _iter_tokens(t.strip()) if m.group(2)]
+                    except Opaque:
+                        ws = []
+                    for w in ws:
+                        if w not in seen:
+                            seen.add(w)
+                            todo.append(w)
+            got = self._reach_memo[name] = frozenset(seen)
+        return got
+
+    def _resolve(self, name):
         fx = self.fx
         self.busy.add(name)
         try:

@@ -11,7 +11,6 @@
 //   counts_swapped  the counts of sides 0 and 1 are exchanged                                   -> "ring.counts"
 //   layer_swapped   the layer pointers of ropes 0 and 1 are exchanged                           -> "ring.rope_height"
 //   table_stride    the table elements are 16 bytes apart (the game: 12)                        -> "ring.table"
-//   mode_ignored    the latch ignores --wwe2k14_rdr_scene = 0                                   -> "mode.off_reads_nothing"
 //   lose_flag       the round trip drops kRrRecomputed                                          -> "record.roundtrip"
 // S103 C4 (covers, posts, skirts, bit 6); the oracle numbers are worked by hand from the listing of sub_825CE668 and the numbers of run 16 (inv.t = (284.997, -0.0001, 285)):
 //   cv_desc_stride  the cover descriptors sit 16 bytes apart (the game: 12)                     -> "ring.cv_values"
@@ -51,7 +50,6 @@ static void Check(bool ok, const char* name, const std::string& why = "") {
   if (!ok) ++g_fail;
 }
 static bool Near(float a, float b, float tol = 1e-4f) { return std::fabs(a - b) <= tol; }
-static int g_mode = 2;
 static uint64_t g_stamp_calls = 0, g_stamp_frame = 0;
 static void StampSink(uint64_t record_frame) { ++g_stamp_calls, g_stamp_frame = record_frame; }
 
@@ -288,7 +286,6 @@ static bool T3(const std::vector<RingNodeRows>& pool, const RingRows* e, uint32_
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
-  scene_frame::g_mode_cvar.store(&g_mode);
 
   // ------------------------------------------------------------ 1. grid mode, hand-worked values (rope 1: y_r = -196, grid y = 20)
   BuildGuest(false);
@@ -947,21 +944,6 @@ int main(int argc, char** argv) {
       }
       BuildGuest(false);
     }
-    g_mode = Plant("mode_ignored") ? 2 : 0;
-    rr::RingRecomputeContributor off;
-    off.SetReader(ReadThunk);
-    off.NoteRing(kX, 600);
-    FrameInfo f2;
-    f2.guest_frame = 600;
-    const bool l2 = off.Latch(f2);
-    SceneTables t2;
-    Counters c2;
-    off.Emit(f2, t2, c2);
-    FrameInfo f3;
-    f3.guest_frame = 601;
-    off.Emit(f3, t2, c2);
-    Check(l2 && t2.ring_rows.empty() && off.Stats().frames == 0, "mode.off_reads_nothing", "entries " + std::to_string(t2.ring_rows.size()) + " frames " + std::to_string(off.Stats().frames));
-    g_mode = 2;
   }
 
   // ------------------------------------------------------------ 4b. the rope LOD rule (S103 RLB; RLD.md / RLV.md). THE ORACLE is worked by hand from the geometry, no shipped code: the rope ends (+-288, y, -288) with y = -154 - 42 r,

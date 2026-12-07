@@ -95,7 +95,7 @@ class Wl {
     // slot read and resolved, every one of them has a USABLE entry (EntryUsable), and there is at least one (no key light is needed: S111 SHADOWKEY). Held by --wwe2k14_rdr_scene_hold=7 (Capture) or =4 (g_on off).
     // NOT covered (unchecked gap, F3): casters that are not character slots (props, chairs, the referee if he is no slot) cast shadows the game may draw; their light is not read here.
     const uint32_t occupied = uint32_t(ents.size()) + uint32_t(unreadable + unresolved);
-    const bool stamp = scene_frame::CurrentMode() != scene_frame::Mode::Off && unreadable == 0 && unresolved == 0 && LatchStamps(ents, occupied);
+    const bool stamp = unreadable == 0 && unresolved == 0 && LatchStamps(ents, occupied);
     uint64_t kept_unread = 0;   // S111 DARKDIP: after the stamp (bit 7 is the table's); a kept body whose block is not read gets no entry and joins by slot (counted as unreadable)
     if (kept)
       for (uint32_t s = 0; s < rdr_scene::wlight::kSlots; ++s) {

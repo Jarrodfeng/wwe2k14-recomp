@@ -97,6 +97,68 @@ def main():
             ok(False, '5 no coverage-off configure must be BLOCKED')
         except gs.Blocked as e:
             ok('BLOCKED' in str(e) and 'tools\\coverage\\configure.ps1' in str(e), '5 missing coverage-off configure: BLOCKED naming tools\\coverage\\configure.ps1')
+        # 6 S115 SPLIT: a hook part listed in set(WWE2K14_MAIN_SOURCES ...) is a main-group unit: pch_main.h first, no plain-unit force-include, reached by pch_main.h
+        put(M, 'CMakeLists.txt', 'set(WWE2K14_SOURCES\n    src/a.cpp\n)\nset(WWE2K14_MAIN_SOURCES\n    src/main.cpp\n    # src/commented.hooks.cpp\n    src/x.hooks.cpp\n)\n')
+        put(M, 'src/x.hooks.cpp', '#include "a.h"\n')
+        ok(gs.main_group(str(M)) == {'src/main.cpp', 'src/x.hooks.cpp'}, '6 main_group: main.cpp + the listed part, not a commented one (%s)' % sorted(gs.main_group(str(M))))
+        ok(gs.with_pch(str(M), 'src/x.hooks.cpp', [])[-1].endswith('src/pch_main.h') and gs.with_pch(str(M), 'src/a.cpp', []) == [], '6 with_pch: the part gets pch_main.h, a plain unit does not')
+        fu = gs.force_units(str(M), ['src/a.cpp', 'src/x.hooks.cpp', 'src/main.cpp'])
+        ok(sorted(os.path.basename(x) for x in fu) == ['a.cpp'], '6 force_units: the part takes no pch_units.h force-include (%s)' % sorted(fu))
+        uc = gs.units_for_changed(str(M), ['src/pch_main.h'])
+        ok('src/x.hooks.cpp' in uc and 'src/a.cpp' not in uc, '6 src/pch_main.h reaches the part, not a plain unit (%s)' % uc)
+        # 7 S115 SPLIT-4: a hook part that calls an inline function its closure only declares FAILS (the link would miss the symbol); the same text as a plain
+        # unit passes (-w); the part with the defining header included passes
+        os.environ['GAME_SYNTAX_NO_CACHE'] = '1'
+        try:
+            decl = 'namespace n { inline int F(int); }\nint G(int x) { return n::F(x); }\n'
+            put(M, 'src/y.hooks.cpp', decl)
+            put(M, 'src/y.cpp', decl)
+            put(M, 'src/z.hooks.cpp', decl + 'namespace n { inline int F(int x) { return x + 1; } }\n')
+            r1 = gs.syntax_run(['-std=c++20'], str(M / 'src/y.hooks.cpp'), (), None)
+            r2 = gs.syntax_run(['-std=c++20'], str(M / 'src/y.cpp'), (), None)
+            r3 = gs.syntax_run(['-std=c++20'], str(M / 'src/z.hooks.cpp'), (), None)
+            ok(r1[0] != 0 and 'undefined-inline' in r1[1], '7 a part calling a declared-only inline FAILS (rc %s)' % r1[0])
+            ok(r2[0] == 0, '7 the same text as a plain unit passes (-w) (rc %s: %s)' % (r2[0], r2[1][:200]))
+            ok(r3[0] == 0, '7 the part with the inline defined passes (rc %s: %s)' % (r3[0], r3[1][:200]))
+            # S115 LONGPOLE review: ANY unit of the main group but main.cpp includes only what its body names (src/kernel_vdswap.cpp, src/frame_stats.cpp:
+            # neither a hook part nor an App unit): the same text listed in set(WWE2K14_MAIN_SOURCES ...) FAILS; main.cpp and an unlisted unit stay -w
+            cm6 = (M / 'CMakeLists.txt').read_text()
+            put(M, 'CMakeLists.txt', cm6.replace('    src/x.hooks.cpp\n', '    src/x.hooks.cpp\n    src/k.cpp  # a main-group unit\n'))
+            put(M, 'src/k.cpp', decl)
+            r4 = gs.syntax_run(['-std=c++20'], str(M / 'src/k.cpp'), (), None)
+            ok(r4[0] != 0 and 'undefined-inline' in r4[1], '7 a main-group unit (not a part, not an App unit) calling a declared-only inline FAILS (rc %s)' % r4[0])
+            ok(not gs.is_part(str(M / 'src/main.cpp')) and not gs.is_part(str(M / 'src/y.cpp')) and gs.is_part(str(M / 'src/k.cpp')),
+               '7 is_part: a listed main-group unit yes; main.cpp and an unlisted unit no')
+            put(M, 'CMakeLists.txt', cm6)
+        finally:
+            os.environ.pop('GAME_SYNTAX_NO_CACHE', None)
+        # (S115 SPLIT-4 review) the store key: a -w verdict of the same text never answers for a part. S115 CHECKBUILD: the unit key carries PART_DIAG for a part only
+        k1 = gs.unit_key(['-std=c++20'], str(M / 'src/y.hooks.cpp'), ())
+        k2 = gs.unit_key(['-std=c++20'], str(M / 'src/y.cpp'), ())
+        saved_diag = list(gs.PART_DIAG)
+        gs.PART_DIAG[:] = ['-Werror=planted-other']
+        try:
+            k1b = gs.unit_key(['-std=c++20'], str(M / 'src/y.hooks.cpp'), ())
+            k2b = gs.unit_key(['-std=c++20'], str(M / 'src/y.cpp'), ())
+        finally:
+            gs.PART_DIAG[:] = saved_diag
+        ok(k1 and k2 and k1 != k2 and k1 != k1b and k2 == k2b, '7 a part\'s store key carries its diagnostics (PART_DIAG), a plain unit\'s does not (%s / %s)' % (k1, k2))
+        # 8 S115 SPLIT-4 review: main's coverage build, configured before a hook part existed, has no line for it: the part takes main.cpp's coverage
+        # flags (as the off build's borrow does) instead of being skipped; a plain unit it does not compile, and any unit of the off build, still raise
+        cov = ['clang++ -DWWE2K14_COVERAGE=1 -DWWE2K14_VERSION=x -O2 -c C:/m/src/main.cpp']
+        try:
+            fl, borrowed = gs.unit_build_flags(cov, 'C:/m', 'src/x.hooks.cpp', 'cov', str(M))
+            ok(borrowed and '-DWWE2K14_COVERAGE=1' in fl, '8 a part the coverage build lacks borrows main.cpp\'s coverage flags (%s)' % fl)
+        except (AttributeError, RuntimeError) as e:
+            ok(False, '8 a part the coverage build lacks borrows main.cpp\'s coverage flags (%s)' % e)
+        for u, b in (('src/a.cpp', 'cov'), ('src/x.hooks.cpp', 'off')):
+            try:
+                gs.unit_build_flags(cov, 'C:/m', u, b, str(M))
+                ok(False, '8 %s [%s]: no borrow (it must raise)' % (u, b))
+            except RuntimeError:
+                ok(True, '8 %s [%s]: no borrow' % (u, b))
+            except AttributeError as e:
+                ok(False, '8 %s [%s]: %s' % (u, b, e))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print('FAIL: %d' % len(FAILS) if FAILS else 'PASS: game_syntax selftest')

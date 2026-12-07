@@ -22,7 +22,7 @@ The default output fits a screen (lists are wrapped, runtime / default flags are
 Exit: 0 clean; 1 a PROBLEM, a route that did not reach `bench: done`, an unmet --expect / --zero, or (--strict-errors) an error-level group not
 allowed; 2 the log could not be read or the arguments are wrong.
   PROBLEMS        `[rdr][PROBLEM] name:` lines (src\\renderer\\problem.cpp), `ROWS REFUSED` (src\\scene_live\\weapon_rows_glue.h), and the crash /
-                  device-lost / fatal-exit markers: `[wwe2k14][crash]` (crash_handler.h, critical), `DEVICE LOST at guest frame` (frame_stats.h),
+                  device-lost / fatal-exit markers: `[wwe2k14][crash]` (crash_handler.h, critical), `DEVICE LOST at guest frame` (frame_stats.cpp),
                   `script FAILED` (input_script.h: the route quit), `[FATAL]` (the SDK's unregistered-function stop). At any level. Nothing else.
   ERROR-LEVEL     every other `[error]` / `[critical]` line, grouped by message with addresses, numbers and paths normalised; a burst (consecutive
                   error lines of one thread with different messages: a heap dump) is one group. Every real run has some (BaseHeap::Alloc,
@@ -51,6 +51,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_read_route as RT   # noqa: E402  S111 TOOLBATCH1: the ROUTE VALUES section (log_state values, the memory watch's lines)
+OUT_MEASUREMENTS = {"out/harness/run_save": "save_row"}   # tools\lint\out_reader_lint.py: the record of the run given; its absence is said in the report
 
 # --------------------------------------------------------------------------------------------------------------------
 # THE COUNTER TABLE: name -> meaning. A counter is a SHORTFALL when one of its counted phrases (counted_phrases: the normalized name - lower case,
@@ -433,7 +434,7 @@ def shots(folder, num):
 
 
 def black_times(parts, num, spans):
-    """S111 BLACKFRAME: each black run's first / last guest frame -> t_seconds from frames_NNN.csv beside the log (src\\frame_stats.h: its frame column is
+    """S111 BLACKFRAME: each black run's first / last guest frame -> t_seconds from frames_NNN.csv beside the log (src\\frame_stats.cpp: its frame column is
     g_guest_frame, the number the [host] lines carry). Sets span["t0"] / span["t1"] where the row exists. -> the CSV path read, why none, or None (no run)."""
     if not spans:
         return None

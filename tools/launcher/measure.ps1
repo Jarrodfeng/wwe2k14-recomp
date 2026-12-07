@@ -4,9 +4,11 @@
 param([int]$Seconds = 8, [int]$Tron = 343, [string]$Label = '')
 $R = 'C:\Users\Jarrod\wwe2k14-recomp'
 $exe = "$R\out\build\win-amd64-release\wwe2k14_launcher.exe"
+$UD = "$R\out\launcher_measure\userdata"  # S115 SLOTPC review: a test save folder (the launcher moves a save it finds into a save slot)
+New-Item -ItemType Directory -Force $UD | Out-Null
 
 function Measure-Instance([string]$argsLine, [string]$what) {
-    $p = Start-Process $exe -ArgumentList $argsLine -PassThru
+    $p = Start-Process $exe -ArgumentList "--user-data $UD $argsLine" -PassThru
     Start-Sleep -Seconds 4  # settle: thumbnails loaded, preview started
     $p.Refresh()
     $cpu0 = $p.TotalProcessorTime.TotalMilliseconds

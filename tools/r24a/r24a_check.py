@@ -121,7 +121,7 @@ def setup(root, which):
 
 
 # ---- wiring ---------------------------------------------------------------------------------------------------------------------------------------------------------
-FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer/frame_builder.h', 'src/renderer/api.h', 'src/renderer/renderer.cpp',
+FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer/frame_builder.h', 'src/renderer/api.h', 'src/renderer/renderer.cpp',
          'src/renderer/shaders/rdr_present_fetch.frag', 'src/fview/main.cpp', 'src/renderer/player/rplay.cpp', 'src/gfx_applied.h')
 
 
@@ -129,10 +129,6 @@ def lint(fs):
     bad = []
     if not re.search(r'X\(PresentFetch, "wwe2k14_rdr_present_fetch", PerFrame, 0\)', fs['src/renderer_adapter/rdr_switches.h']):
         bad.append('table line PresentFetch (PerFrame, default 0)')
-    if 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_present_fetch, false,' not in fs['src/renderer_adapter/reader.h']:
-        bad.append('cvar default false')
-    if 'fb.SetPresentFetch(rdr_sw::BoolSeen(rdr_sw::kPresentFetch, false, message.guest_frame))' not in fs['src/renderer_adapter/live.cpp']:
-        bad.append('live.cpp reads the switch every frame (BoolSeen with the guest frame) and hands it to the frame')
     fb = fs['src/renderer/frame_builder.h']
     if 'frame.present_fetch = present_fetch_;' not in fb or 'void SetPresentFetch(bool on)' not in fb:
         bad.append('the frame builder carries it into the Frame')
@@ -177,8 +173,6 @@ def wiring(root):
     line(not bad, 'wiring: table (PerFrame, default 0), cvar (default false), per-frame read, the frame carries it, decisions, the shader, census line, flags ' + ('' if not bad else 'MISSING: ' + '; '.join(bad)))
     R, SH = 'src/renderer/renderer.cpp', 'src/renderer/shaders/rdr_present_fetch.frag'
     twins = [('src/renderer_adapter/rdr_switches.h', 'X(PresentFetch, "wwe2k14_rdr_present_fetch", PerFrame, 0)', 'X(PresentFetch, "wwe2k14_rdr_present_fetch", StartOnly, 0)'),
-             ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_present_fetch, false,', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_present_fetch, true,'),
-             ('src/renderer_adapter/live.cpp', 'rdr_sw::BoolSeen(rdr_sw::kPresentFetch, false, message.guest_frame)', 'rdr_sw::BoolSeen(rdr_sw::kPresentFetch, false, frame_number_)'),
              ('src/renderer/frame_builder.h', 'frame.present_fetch = present_fetch_;', ''),
              (R, 'present_fetch_ = frame.present_fetch;', 'present_fetch_ = g_present_fetch.load();'),
              (R, 'if (dlss || sgsr) {\n      count(kPcDeclSgsrDlss);', 'if (false) {\n      count(kPcDeclSgsrDlss);'),

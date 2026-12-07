@@ -7,10 +7,10 @@ Rows (`ok` / `FAIL`; exit 0 = all as expected, 1 = a row wrong, 3 = BLOCKED, mai
   N7a  a CMakeLists.txt that adds / removes a define (the tree vs its base): game_syntax --changed adds the units whose flags moved (never NOTHING CHECKED), capped
   N7b  an include dir only in the base's CMakeLists: the units it moves are picked, and a probe that needs the dir FAILS with the tree's flags (passes with the base's)
   N7c  a comment-only CMakeLists.txt change: no unit is added (NOTHING CHECKED rc 0 stays the truth)
-  N14  keep_stream_off_link.py --syntax reads THIS tree's flags (a define only this tree's CMakeLists gives reaches the compile of its --extra probe)
+  (N14, keep_stream_off_link.py's row, left with that script: S115 STREAMDEL)
   note1 P1's reference -D list = every non-INTERNAL / STATIC entry of main's cache (a planted cache variable reaches it)
   note2 P1 with an empty reference = NOT JUDGED, with an empty syntax_cfg side = FAIL
-  note3 cmake_state: build.ninja older than ANY real input (VERSION, a keep_stream list, rexglue.cmake) gives the reason
+  note3 cmake_state: build.ninja older than ANY real input (VERSION, the presets, rexglue.cmake) gives the reason
   note4 prune sweeps `<key>.del.<pid>` / `<key>.lock.dead.<pid>` older than 1 h (nothing else, nothing younger)
   note5 an OSError on os.replace(<key>.lines) is Unavailable (a loud fallback), never a traceback
   N5 latent  scan allowlists: kinds per OUTSIDE_VARS entry, ${CMAKE_CURRENT_LIST_DIR} per file, execute_process / file(SIZE|SHA*|COPY|REAL_PATH|...) / IS_DIRECTORY / IS_NEWER_THAN fail closed
@@ -23,7 +23,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 
@@ -32,7 +31,7 @@ sys.path.insert(0, HERE)
 os.environ.setdefault('GAME_SYNTAX_NO_CACHE', '1')   # twins are scratch units: no store writes
 import game_syntax as gs   # noqa: E402
 import syntax_cfg as cfg   # noqa: E402
-import proc as _proc   # noqa: E402
+   # noqa: E402
 
 CRT_BLOCK = '    target_compile_definitions(wwe2k14 PRIVATE _CRT_SECURE_NO_WARNINGS)\n'
 MUTANT = False
@@ -42,16 +41,16 @@ def _cm(root):
     return (cfg.WorkTree(root).read('CMakeLists.txt') or b'').decode('utf-8', 'replace').replace('\r\n', '\n')
 
 
-def _run_changed(root, main, cm_bytes, scratch, name, build='off'):
+def _run_changed(root, main, cm_bytes, scratch, name, build='off', changed=('CMakeLists.txt',)):
     """game_syntax.run_changed in-process, base HEAD, changed set = [CMakeLists.txt], the tree's CMakeLists.txt replaced by `cm_bytes` (the override env): (rc, output)."""
     bp = os.path.join(scratch, name + '.cmake.txt')
     open(bp, 'wb').write(cm_bytes)
     js = os.path.join(scratch, name + '.json')
     json.dump({'CMakeLists.txt': bp}, open(js, 'w'))
-    ns = argparse.Namespace(changed='HEAD', build=build, files='', no_twin=False)
+    ns = argparse.Namespace(changed='HEAD', build=build, files='', no_twin=False, no_auto_cov=False)   # every attribute run_changed reads (S111 GSCOV added no_auto_cov)
     old_env, old_ch = os.environ.get(cfg.OVERRIDE_ENV), gs.changed_files
     os.environ[cfg.OVERRIDE_ENV] = js
-    gs.changed_files = lambda _r, _b: ['CMakeLists.txt']
+    gs.changed_files = lambda _r, _b: list(changed)
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
@@ -128,33 +127,23 @@ def n7c(root, main, scratch):
     return p
 
 
-def n14(root, main, scratch):
-    """The script from this tree gets the tree's define (--extra probe #errors without it); the OLD script (HEAD's) does not."""
-    base = _cm(root)
-    if CRT_BLOCK not in base:
-        return ['N14 cannot be built']
-    cm = os.path.join(scratch, 'n14_cm.txt')
-    open(cm, 'w', newline='').write(base.replace(CRT_BLOCK, CRT_BLOCK + '    target_compile_definitions(wwe2k14 PRIVATE GSN_PLANTED_N14=1)\n'))
-    js = os.path.join(scratch, 'n14.json')
-    json.dump({'CMakeLists.txt': cm}, open(js, 'w'))
-    probe = os.path.join(scratch, 'n14_probe.cpp')
-    open(probe, 'w').write('#ifndef GSN_PLANTED_N14\n#error planted: this tree\'s own define did not reach the compile\n#endif\nint gsn_n14;\n')
-    env = dict(os.environ, **{cfg.OVERRIDE_ENV: js})
-    script = os.path.join(root, 'tools', 'scene', 'keep_stream_off_link.py')
-    if MUTANT:   # the old script: main's out\build flags
-        old = subprocess.run(['git', '-C', root, 'show', 'ada7fe72c^:tools/scene/keep_stream_off_link.py'], capture_output=True).stdout   # the script before N14 (ada7fe72c, an ancestor of s106; the branch name s106 carries N14 once merged)
-        script = os.path.join(root, 'tools', 'scene', '_gsn_old_link.py')
-        open(script, 'wb').write(old)
+def n7d(root, main, scratch):
+    """S115 CHECKBUILD review (HUBSPLIT's landing exit 4): a lane whose CMakeLists.txt differs from main's AND whose change reaches main.cpp (so the cov
+    build is added) gets exit 0 when its units pass: the cov build's flags come from the tree's own configure, never main's configured coverage build."""
+    planted = (_cm(root) + '\n# gsn planted N7d: the tree differs from main\n').encode()
+    mine = os.path.normcase(os.path.abspath(os.path.join(root, 'CMakeLists.txt')))
+    real_content = gs._content
+    # the tree's CMakeLists.txt as game_syntax reads it from disk differs from main's too (the override env reaches syntax_cfg only)
+    gs._content = lambda p_: planted if os.path.normcase(os.path.abspath(p_)) == mine else real_content(p_)
     try:
-        r = _proc.run([sys.executable, '-I', script, '--root', root, '--syntax', '--keep', '0', '--only', 'src/start_settings.cpp', '--extra', probe,
-                       '--out', os.path.join(scratch, 'n14_out'), '-j', '2'], timeout=600, env=env)
+        rc, out = _run_changed(root, main, planted, scratch, 'n7d', changed=('CMakeLists.txt', 'src/main.cpp'))
     finally:
-        if MUTANT:
-            os.remove(script)
-    out = (r.stdout or '') + (r.stderr or '')
+        gs._content = real_content
     p = []
-    if r.returncode != 0 or 'planted: this tree' in out:
-        p.append('N14 the probe needing the tree\'s own define did not compile (rc %s): %s' % (r.returncode, [l for l in out.splitlines() if 'error' in l.lower() or 'FAIL' in l][:2]))
+    if 'NEEDS-MAIN' in out or rc != 0:
+        p.append('N7d expected exit 0, got rc %s: %s' % (rc, out.strip().splitlines()[-1:]))
+    if not re.search(r'^ok   src/main\.cpp \[cov\]', out, re.M):
+        p.append('N7d main.cpp was not parsed in the cov build: %s' % [l for l in out.splitlines() if 'main.cpp' in l][:2])
     return p
 
 
@@ -196,7 +185,7 @@ def note3(root, main, scratch):
     """cmake_state tests EVERY real input's mtime, not CMakeLists.txt's alone."""
     d = os.path.join(scratch, 'n3main')
     shutil.rmtree(d, ignore_errors=True)
-    bd = os.path.join(d, gs.BUILD_DIRS['on'])
+    bd = os.path.join(d, gs.BUILD_DIRS['off'])
     os.makedirs(bd)
     for f in cfg.REAL_INPUTS:
         os.makedirs(os.path.dirname(os.path.join(d, f)) or d, exist_ok=True)
@@ -209,11 +198,11 @@ def note3(root, main, scratch):
     os.utime(ninja, (t - 50, t - 50))
     gs.cmake_content_unchanged_since = lambda *a, **k: False   # the scratch folder sits inside a git repo: its reflog would call every file unchanged
     p = []
-    if gs.cmake_state(d, d, ['on']):
-        p.append('note3 control: nothing newer than build.ninja but a reason was given: %s' % gs.cmake_state(d, d, ['on']))
-    for f in ('VERSION', 'tools/scene/keep_stream_off_sources.txt', 'generated/rexglue.cmake'):
+    if gs.cmake_state(d, d, ['off']):
+        p.append('note3 control: nothing newer than build.ninja but a reason was given: %s' % gs.cmake_state(d, d, ['off']))
+    for f in ('VERSION', 'CMakePresets.json', 'generated/rexglue.cmake'):
         os.utime(os.path.join(d, f), (t, t))
-        why = gs.cmake_state(d, d, ['on'])
+        why = gs.cmake_state(d, d, ['off'])
         if not any(('older than ' + f) in w for w in why):
             p.append('note3 a %s newer than build.ninja gave no "older than" reason: %s' % (f, why))
         os.utime(os.path.join(d, f), (t - 100, t - 100))
@@ -305,7 +294,8 @@ def _sst():
 
 def rows(root, main, scratch):
     res = {}
-    for name, fn in (('N7a define moves units', n7a), ('N7b include dir moves units + probe fails', n7b), ('N7c comment adds none', n7c), ('N14 off_link reads the tree', n14),
+    for name, fn in (('N7a define moves units', n7a), ('N7b include dir moves units + probe fails', n7b), ('N7c comment adds none', n7c),
+                     ('N7d a CMake change + the cov build is exit 0', n7d),
                      ('note1 reference -D list from the whole cache', note1), ('note2 P1 empty side', note2), ('note3 cmake_state every input mtime', note3),
                      ('note4 prune sweeps .del / .lock.dead', note4), ('note5 OSError is Unavailable', note5), ('N5 latent allowlists', note_n5)):
         try:
@@ -319,11 +309,11 @@ def main():
     global MUTANT
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.')
-    ap.add_argument('--mutant', action='store_true', help='run the rows against the OLD behaviour: every N7a / N7b / N14 row must fail')
+    ap.add_argument('--mutant', action='store_true', help='run the rows against the OLD behaviour: every N7a / N7b row must fail')
     a = ap.parse_args()
     root = os.path.abspath(a.root)
     main_dir = gs.main_checkout(root)
-    if not main_dir or not os.path.isfile(os.path.join(main_dir, gs.BUILD_DIRS['on'], 'CMakeCache.txt')):
+    if not main_dir or not os.path.isfile(os.path.join(main_dir, gs.BUILD_DIRS['off'], 'CMakeCache.txt')):
         print('BLOCKED: the main checkout / its configured out\\build was not found (%s): nothing judged' % main_dir)
         return 3
     scratch = os.path.join(root, 'out', 'gsn_selftest')
@@ -335,7 +325,7 @@ def main():
     res = rows(root, main_dir, scratch)
     bad = 0
     for name, ps in res.items():
-        must_fail = a.mutant and name.split()[0] in ('N7a', 'N7b', 'N14')
+        must_fail = a.mutant and name.split()[0] in ('N7a', 'N7b')
         okrow = bool(ps) if must_fail else not ps
         print('%s %s%s' % ('ok  ' if okrow else 'FAIL', name, ' (mutant caught)' if must_fail and ps else ''))
         for q in ps[:4]:

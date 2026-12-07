@@ -6,7 +6,6 @@
 #include "rows_pictures.h"
 #include "rows_stage_look.h"
 #include "../assets/car_sel.h"   // S103 CAR fix 5
-#include "../keep_stream.h"  // S103 GT: WWE2K14_STREAM()
 #include "../thread_name.h"  // S103 H1
 
 #include <algorithm>
@@ -384,10 +383,8 @@ struct LiveCrowd::Impl {
     dd.format = rdr::Format::Depth;
     dd.usage = uint8_t(rdr::kUsageTarget | rdr::kUsageTransient);
     atlas_depth = renderer.CreateImage(dd);
-#if !WWE2K14_STREAM()
     if (atlas_image != rdr::kNoImage) renderer.SetImageClass(atlas_image, rdr::kGpuCards);   // S103 GT
     if (atlas_depth != rdr::kNoImage) renderer.SetImageClass(atlas_depth, rdr::kGpuCards);
-#endif
     tiles.fill(Tile{});
     return atlas_image != rdr::kNoImage && atlas_depth != rdr::kNoImage;
   }
@@ -1064,9 +1061,7 @@ struct LiveCrowd::Impl {
       d.format = rdr::Format::RGBA8;
       d.usage = uint8_t(rdr::kUsageTarget | rdr::kUsageSampled);
       card_image[type] = renderer.CreateImage(d);
-#if !WWE2K14_STREAM()
       if (card_image[type] != rdr::kNoImage) renderer.SetImageClass(card_image[type], rdr::kGpuCards);   // S103 GT (stream-free build only: see front_end.cpp)
-#endif
     }
     return card_image[type];
   }
@@ -1421,9 +1416,7 @@ void LiveCrowd::Record(Stage stage, const StageCtx& ctx, rdr::FrameBuilder& fb) 
         d.format = rdr::Format::Depth;
         d.usage = uint8_t(rdr::kUsageTarget | rdr::kUsageTransient);
         s.card_depth = s.renderer.CreateImage(d);
-#if !WWE2K14_STREAM()
         if (s.card_depth != rdr::kNoImage) s.renderer.SetImageClass(s.card_depth, rdr::kGpuCards);   // S103 GT
-#endif
       }
       rdr::TargetsOp targets;
       targets.color[0].image = image;

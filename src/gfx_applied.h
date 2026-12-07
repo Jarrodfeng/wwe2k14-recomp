@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "gfx_settings.h"
-#include "keep_stream.h"  // S105 A1b: WWE2K14_STREAM() (which readers this build compiles)
 
 namespace wwe2k14::gfxs {
 
@@ -128,7 +127,7 @@ inline std::string AppliedLine(const Choice& c, const std::vector<std::pair<std:
     for (const auto& [name, value] : flags) {
       if (name != l.flag) continue;
       std::string item = std::string(l.flag) + (name == "present_effect" ? "=" + value : std::string());
-      std::string& list = (WWE2K14_STREAM() ? l.read_by_new_renderer : l.read_stream_free) ? on : ignored;  // S105 A1b: per build
+      std::string& list = l.read_stream_free ? on : ignored;  // S105 A1b (S115: the one build's column)
       list += (list.empty() ? "" : ", ") + item;
     }
   }

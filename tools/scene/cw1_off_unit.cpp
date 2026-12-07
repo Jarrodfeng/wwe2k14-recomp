@@ -1,6 +1,5 @@
-// OFF-BUILD UNIT (S103 CW1 review fix 1): the stream-free build's view of the CAW kind. Built with -DWWE2K14_KEEP_STREAM=0 (tools\scene\l2d_check.py builds it so; the static_assert below
-// refuses any other build, and tools\scene\off_unit_lint.py fails a unit that carries the OFF-BUILD UNIT marker without it).
-// Why a separate unit: l2d_unit.cpp is a stream-build unit (its DecideNow gates on inputs). In the OFF build DecideNow ignores inputs; the ONLY thing the Caw mask changes there is the never_fed hold:
+// S103 CW1 review fix 1: the game build's view of the CAW kind's never-fed hold (tools\scene\l2d_check.py builds and runs it; S115 STREAMRIGS: one game build, no -D needed).
+// l2d_unit.cpp checks the kind's masks over the real DecideNow (OURS with inputs missing) and the host's stale set (StaleBits); the Caw mask's other effect is the never_fed hold:
 // scene_host.cpp calls SceneFeed::Note(RequiredFor(kind, registered), fed_now, stamped_ever) (host_core.h kFeedStructural). Of the bits kCawDrop drops, only ring_rows (6) is structural.
 //   off.caw_feed       Caw: a scene fed everything but ring_rows (and never crowd / plane) is NOT held; Match with the same feed IS held on bit 6
 //   off.caw_kept       Caw still holds a missing screens (14) / pools (15) / arena (5) / camera (12) / palette (3) / arena_models (16)
@@ -11,8 +10,6 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "../../src/keep_stream.h"
-static_assert(!WWE2K14_STREAM(), "cw1_off_unit.cpp is an OFF-build unit: build it with -DWWE2K14_KEEP_STREAM=0 (its claims are about the stream-free build)");
 #include "../../src/scene_live/inputs_core.h"
 #include "../../src/renderer_host/host_core.h"
 

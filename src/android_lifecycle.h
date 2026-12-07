@@ -149,8 +149,5 @@ inline void WriteExitRequest(const char* why) {
 }  // namespace wwe2k14::android_lifecycle
 
 #if defined(__ANDROID__)
-extern "C" JNIEXPORT void JNICALL Java_io_github_jarrodfeng_wwe2k14_GameActivity_nativeAppInFront(JNIEnv*, jclass,
-                                                                                                 jboolean front) {
-  wwe2k14::android_lifecycle::SetInFront(front != JNI_FALSE);
-}
+// hooks: android_lifecycle.hooks.cpp
 #endif

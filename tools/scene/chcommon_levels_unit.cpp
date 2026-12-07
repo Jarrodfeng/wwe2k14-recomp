@@ -5,7 +5,7 @@
 //   chcommon_levels_unit [--plant file_chain|no_cube]   a plant must make a check FAIL (exit 1)
 //     file_chain   the old load: every chCommon directory added with TexSet::AddDir (no count: the files' whole chains are uploaded)
 //     no_cube      entry 21 (the cube list) added without its count, entry 20 at 4
-// Check source.wrestler reads LoadWrestlerPac's body in src\assets\asset_load.h (it needs a whole character pac, so the unit cannot call it): it must add chCommon's
+// Check source.wrestler reads LoadWrestlerPac's body in src\assets\asset_load_impl.h (it needs a whole character pac, so the unit cannot call it): it must add chCommon's
 // directories through AddCommonTexDirs and read CommonTexDirs nowhere else.
 // Build: pwsh -NoProfile -File tools\scene\build_chcommon_levels_unit.ps1
 #define STB_IMAGE_IMPLEMENTATION
@@ -158,9 +158,10 @@ static bool FacesCut(const Texture& file, const Texture& up, uint32_t file_level
   return true;
 }
 
-// LoadWrestlerPac's body in src\assets\asset_load.h (from its definition's second line to the first lone closing brace); empty when not found.
+// LoadWrestlerPac's body in src\assets\asset_load_impl.h (S115 ASSETLOAD moved the bodies out of asset_load.h; from its definition's second line to the first lone closing
+// brace); empty when not found.
 static std::string WrestlerPacBody() {
-  const fs::path p = fs::path(__FILE__).parent_path() / ".." / ".." / "src" / "assets" / "asset_load.h";
+  const fs::path p = fs::path(__FILE__).parent_path() / ".." / ".." / "src" / "assets" / "asset_load_impl.h";
   std::ifstream in(p, std::ios::binary);
   std::stringstream ss;
   ss << in.rdbuf();

@@ -20,6 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 WATCH = ROOT / 'out' / 'harness' / 'watch'
+OUT_MEASUREMENTS = {'out/harness/watch': 'find_dir'}   # tools\lint\out_reader_lint.py: the RUN given; find_dir exits naming the missing folder
 Q = ROOT / 'tools' / 'q' / 'q.py'
 
 

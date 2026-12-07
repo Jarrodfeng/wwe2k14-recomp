@@ -18,18 +18,18 @@ Report* method (particle_lite's Gate, caw_portrait's TickGate, replay_fx_skip's 
 written and read through the same calls in one file, so they cannot split across the variants this way.
 
 What it does (reads the tree, compiles nothing, runs nothing):
-  1. the variants: STREAM = CMakeLists.txt's `set(WWE2K14_SOURCES ...)` units (+ `target_sources(wwe2k14 PRIVATE src/...)`); PLAYER = STREAM minus
-     tools\scene\keep_stream_sources.txt plus tools\scene\keep_stream_off_sources.txt (what CMakeLists.txt does with WWE2K14_KEEP_STREAM OFF).
-  2. each variant's files: the quoted-#include closure of its units (and src\pch_units.h, force-included), resolved against the including file's
-     folder, then src\. A `#if WWE2K14_STREAM()` branch is followed only in STREAM, a `#if !WWE2K14_STREAM()` branch only in PLAYER (#else flips).
+  1. the build: PLAYER = CMakeLists.txt's `set(WWE2K14_SOURCES ...)` units (+ `target_sources(wwe2k14 PRIVATE src/...)`). S115 STREAMDEL: the one game
+     build (the STREAM variant and the keep_stream lists are gone; a src unit CMakeLists.txt does not list, e.g. one kept only for fview, is not in it).
+  2. the build's files: the quoted-#include closure of its units (and src\pch_units.h, force-included), resolved against the including file's
+     folder, then src\.
   3. each covered gate's sites in each variant (comments and string literals blanked; branches of the other variant left out): a REPORT site is
      `NAME.Report*(` / `NAME->Report*(` (the type's reporter methods) or `&NAME`; any other use of the name is a READ. A name resolves by C++ lookup: qualified
      (`a::b::g_gate`, namespace aliases followed) = the gate whose namespace ends with the qualifier; unqualified = the gate of the innermost
      enclosing namespace that holds one (so d3_arena's / particle_lite's own g_gate never count for crowd_skip's).
   4. FAIL: a variant holds a READ of a gate and no REPORT of it. A gate on tools\scene\gate_reach_known_open.txt (`<gate> <variant> <reason>`) is
      printed as KNOWN OPEN instead; a listed pair that no longer fails FAILS (remove the line).
---selftest: planted trees in a temp folder: the reporter only in a dropped unit's .inc must FAIL; the same with a reporter in a kept unit must PASS;
-that kept reporter inside `#if WWE2K14_STREAM()` must FAIL; a same-named gate of another namespace reported in a kept unit must not hide the FAIL.
+--selftest: planted trees in a temp folder: the reporter only in the .inc of a unit CMakeLists.txt does not list must FAIL; the same with a reporter in a
+listed unit must PASS; a same-named gate of another namespace reported in a listed unit must not hide the FAIL.
 Exit 0 = clean, 1 = a finding, 2 = could not run. 0 game runs."""
 import argparse
 import os
@@ -40,11 +40,9 @@ import sys
 import tempfile
 
 CODE_EXT = ('.h', '.hpp', '.inc', '.cpp', '.cc')
-STREAM_LIST = 'tools/scene/keep_stream_sources.txt'
-OFF_LIST = 'tools/scene/keep_stream_off_sources.txt'
 KNOWN = 'tools/scene/gate_reach_known_open.txt'
 FORCED = ('src/pch_units.h',)
-VARIANTS = ('STREAM', 'PLAYER')
+VARIANTS = ('PLAYER',)   # S115 STREAMDEL: the one game build
 REPORTER = re.compile(r'^Report\w*$')
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"')
 DIRECTIVE = re.compile(r'^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b(.*)$')
@@ -193,18 +191,15 @@ def variant_units(root):
     cm = read(root, 'CMakeLists.txt')
     if cm is None:
         raise ValueError('CMakeLists.txt not found under %s' % root)
-    m = re.search(r'set\(\s*WWE2K14_SOURCES\b(.*?)\)', re.sub(r'#[^\n]*', '', cm), re.S)
-    if not m:
+    code = re.sub(r'#[^\n]*', '', cm)
+    if not re.search(r'set\(\s*WWE2K14_SOURCES\b', code):
         raise ValueError('CMakeLists.txt has no set(WWE2K14_SOURCES ...) block')
-    base = set(re.findall(r'(src/[\w/.\-]+\.(?:cpp|cc|c))\b', m.group(1)))
+    base = set()
+    for m in re.finditer(r'set\(\s*WWE2K14_(?:MAIN_)?SOURCES\b(.*?)\)', code, re.S):  # S115 SPLIT: + the main group (main.cpp, the hook parts)
+        base |= set(re.findall(r'(src/[\w/.\-]+\.(?:cpp|cc|c))\b', m.group(1)))
     for t in re.findall(r'target_sources\(\s*wwe2k14\s+PRIVATE\s+([^)]*)\)', cm):
         base |= set(re.findall(r'(src/[\w/.\-]+\.(?:cpp|cc|c))\b', t))
-    stream_only = read(root, STREAM_LIST)
-    if stream_only is None:
-        raise ValueError('%s not found' % STREAM_LIST)
-    drop = {x for x in list_lines(stream_only) if x.startswith('src/')}
-    add = {x for x in list_lines(read(root, OFF_LIST)) if x.startswith('src/')}
-    return {'STREAM': base, 'PLAYER': (base - drop) | add}, drop
+    return {'PLAYER': base}, set()
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- the gates
@@ -296,9 +291,9 @@ def find_gates(tree):
         for m in GLOBAL.finditer(b):
             typename = m.group(1).split('::')[-1]
             body = struct_body(b, typename)
-            if body is None and re.search(r'\b(?:struct|class)\s+%s\b' % re.escape(typename), ''.join(tree.raw(q) for q in tree.closure([p], 'STREAM'))):
+            if body is None and re.search(r'\b(?:struct|class)\s+%s\b' % re.escape(typename), ''.join(tree.raw(q) for q in tree.closure([p], 'PLAYER'))):
                 # the type comes from an included header (member_thin_core.h's Gate is card_thin_core.h's): the first included file that defines it
-                body = next((x for x in (struct_body(tree.blanked(q), typename) for q in sorted(tree.closure([p], 'STREAM')) if q != p) if x is not None), None)
+                body = next((x for x in (struct_body(tree.blanked(q), typename) for q in sorted(tree.closure([p], 'PLAYER')) if q != p) if x is not None), None)
             if body is None:
                 continue
             methods = reporter_methods(body)
@@ -410,8 +405,7 @@ def judge(root, verbose=False):
     for (kg, kv) in known:
         if kg not in {g.full for g in gates}:
             fails.append('FAIL %s %s is on %s but no such gate is found: remove the line' % (kg, kv, KNOWN))
-    head = 'gate_reach: %d gate(s) covered; STREAM %d units / %d files, PLAYER %d units / %d files (%d dropped by %s)' % (
-        len(gates), len(units['STREAM']), len(per['STREAM'][0]), len(units['PLAYER']), len(per['PLAYER'][0]), len(dropped), STREAM_LIST)
+    head = 'gate_reach: %d gate(s) covered; PLAYER %d units / %d files (the one game build)' % (len(gates), len(units['PLAYER']), len(per['PLAYER'][0]))
     out = fails + opened + [head] + (lines if (verbose or fails) else [])
     if verbose:
         out.append('not covered (a Report* type that no code reports into from outside): %s' % (', '.join(internal) or '-'))
@@ -451,23 +445,30 @@ inline bool Skip() { return g_gate.Proven(); }  // asked in both builds
 '''
 CMAKE = '''set(WWE2K14_SOURCES
     src/a.cpp
-    src/live.cpp
     src/b.cpp
 )
 '''
 
 
-def _plant(root, b_cpp):
+CMAKE_MAIN = '''set(WWE2K14_MAIN_SOURCES
+    src/b.cpp
+)
+set(WWE2K14_SOURCES
+    src/a.cpp
+)
+'''
+
+
+def _plant(root, b_cpp, cmake=CMAKE):
     os.makedirs(os.path.join(root, 'src', 'binder'))
     os.makedirs(os.path.join(root, 'tools', 'scene'))
     files = {
-        'CMakeLists.txt': CMAKE,
-        STREAM_LIST: '# planted\nsrc/live.cpp\n',
+        'CMakeLists.txt': cmake,
         'src/core.h': CORE,
         'src/hook.h': HOOK,
         'src/a.cpp': '#include "hook.h"\nint A() { return t::gate::Skip(); }\n',
         'src/live.cpp': '#include "binder/bind.inc"\n',
-        'src/binder/bind.inc': '#include "../core.h"\nvoid Bind() { t::gate::g_gate.Report(1); }  // the only reporter, in a dropped unit\n',
+        'src/binder/bind.inc': '#include "../core.h"\nvoid Bind() { t::gate::g_gate.Report(1); }  // the only reporter, in a unit CMakeLists does not list\n',
         'src/b.cpp': b_cpp,
     }
     for rel, text in files.items():
@@ -477,17 +478,19 @@ def _plant(root, b_cpp):
 
 def selftest():
     cases = [
-        ('reporter only in a dropped unit', '#include "core.h"\nint B() { return 0; }\n', 1, 'PLAYER'),
-        ('a reporter in a kept unit', '#include "core.h"\nvoid B() { t::gate::g_gate.Report(1); }\n', 0, None),
-        ('the kept reporter inside #if WWE2K14_STREAM()', '#include "core.h"\n#if WWE2K14_STREAM()\nvoid B() { t::gate::g_gate.Report(1); }\n#endif\n', 1, 'PLAYER'),
+        ('reporter only in a unit the build does not list', '#include "core.h"\nint B() { return 0; }\n', 1, 'PLAYER'),
+        ('a reporter in a listed unit', '#include "core.h"\nvoid B() { t::gate::g_gate.Report(1); }\n', 0, None),
         ('another namespace\'s same-named gate reported in a kept unit', '#include "core.h"\nvoid B() { t::other::g_gate.Report(1); }\n', 1, 'PLAYER'),
         ('a commented-out reporter in a kept unit', '#include "core.h"\n// void B() { t::gate::g_gate.Report(1); }\n', 1, 'PLAYER'),
+        # S115 SPLIT: the main group (set(WWE2K14_MAIN_SOURCES ...)) is part of the player build
+        ('a reporter in a unit of the main group', '#include "core.h"\nvoid B() { t::gate::g_gate.Report(1); }\n', 0, None, CMAKE_MAIN),
     ]
     bad = 0
-    for what, b_cpp, want, variant in cases:
+    for case in cases:
+        what, b_cpp, want, variant = case[:4]
         d = tempfile.mkdtemp(prefix='gate_reach_')
         try:
-            _plant(d, b_cpp)
+            _plant(d, b_cpp, case[4] if len(case) > 4 else CMAKE)
             rc, out = judge(d)
         finally:
             shutil.rmtree(d, ignore_errors=True)

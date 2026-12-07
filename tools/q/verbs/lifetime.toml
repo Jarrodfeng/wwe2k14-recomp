@@ -1,0 +1,15 @@
+name = "lifetime"
+module = "qlifetime"
+errors = ["qlifetime.LifetimeError"]
+
+[[usage]]
+order = 103
+text = '''  lifetime [NAME|ID ..] [--dump FILE] [--lint] [--renders A-B] [--all-steps]   OUR renderer's resource lifetimes from its own compiled step lists (the rig's
+                                      --step-dump): per render (frame slot, tick, Full / DisplayOnly, HALFWAY) every step that writes / reads / loads the image, ran or
+                                      skipped, persistent or not, with the reading draws' labels; --lint = HALFWAY-FEEDS-HISTORY (an image read as history whose last
+                                      writer ran in a halfway render: the S112 CROWDBAND class); newest dump under out\rig by default (tools/q/qlifetime.py ->
+                                      tools/scene/rig_lifetime.py). Which draw wrote a box of pixels: py -I tools\scene\who.py CAPTURE FRAME X0,Y0,X1,Y1'''
+
+[[route]]
+order = 103
+text = '''- which of OUR render steps writes / reads an image per render, a history read in the 120 tween, which draw wrote these pixels: lifetime NAME [--lint] | py -I tools\scene\who.py CAPTURE FRAME X0,Y0,X1,Y1'''

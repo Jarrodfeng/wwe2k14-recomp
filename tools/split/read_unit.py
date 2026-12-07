@@ -9,6 +9,14 @@ numbers.  Only include lines that carry the `// split: NAME` marker are expanded
   from tools.split.read_unit import read_unit      (or put tools/split on sys.path)
   text = read_unit(root, "src/launcher/launcher_main.cpp")
   py -I tools\\split\\read_unit.py FILE      prints the expanded text to stdout
+  py -I tools\\split\\read_unit.py --selftest
+
+A converted header is read as its MODULE (S115 READPATH): SPLIT-4 (tools\\compile\\hook_units.py) moves a header's hook bodies,
+mid-asm functions and JNI exports into <stem>.hooks.cpp beside it, so read_text / read_unit / read_path / line_map of a .h whose
+hooks part exists give the header (parts expanded) and then the part, on the lines after the header's (no blank line between): the
+header's own line numbers are unchanged and a tool that pins a hook body by reading the header finds it. part_files also returns those
+hooks parts, so a tree walker that skips part files does not read a hook twice. A tool that needs the header ALONE (the split tools,
+a restore check) passes header_only=True or uses expand_bytes.
 """
 import os
 import re
@@ -36,36 +44,65 @@ def expand_bytes(path, _depth=0):
     return b"".join(out)
 
 
-def read_text(path, errors="replace"):
-    """`path` with its parts expanded, as text the way a text-mode open() / Path.read_text() gives it: UTF-8, every line ending
-    (CRLF, a lone CR) turned into '\\n'. expand_bytes keeps the checkout's CRLF (core.autocrlf), so a tool that read the parent in
-    text mode before the split and switched to expand_bytes().decode() sees '\\r\\n': its '\\n' anchors and `$` regexes stop
-    matching without an error (the SPLIT-LAUNCHER review: 4 of ramp_menu_selftest's planted twins lost their anchors)."""
-    return expand_bytes(path).decode("utf-8", errors=errors).replace("\r\n", "\n").replace("\r", "\n")
+HOOKS_PART = ".hooks.cpp"
 
 
-def read_unit(root, rel):
-    """The parent `rel` (under `root`) as text (read_text), parts expanded, line numbers equal to the pre-split file's."""
-    return read_text(Path(root) / rel)
+def hooks_part(path):
+    """The hooks part of a converted header: <stem>.hooks.cpp beside `path` when `path` is a .h and that file exists, else None."""
+    p = Path(path)
+    if p.suffix != ".h":
+        return None
+    part = p.with_name(p.name[:-2] + HOOKS_PART)
+    return part if part.is_file() else None
 
 
-def read_path(path, crlf=False):
-    """Like open(path, encoding='utf-8', errors='replace').read() but parts expanded; line endings as the default
-    text mode gives them (CRLF -> LF) unless crlf=True (as open(..., newline='') gives)."""
+def module_bytes(path, header_only=False):
+    """expand_bytes(path); for a converted header (hooks_part) the part's expanded bytes follow on the next line (a line ending is
+    added only when the header does not end with one). header_only=True: expand_bytes(path) alone."""
+    data = expand_bytes(path)
+    part = None if header_only else hooks_part(path)
+    if part is None:
+        return data
+    if data and not data.endswith((b"\n", b"\r")):
+        data += b"\r\n" if b"\r\n" in data else b"\n"
+    return data + expand_bytes(part)
+
+
+def read_text(path, errors="replace", header_only=False):
+    """`path` with its parts expanded (a converted header with its hooks part after it: module_bytes), as text the way a text-mode
+    open() / Path.read_text() gives it: UTF-8, every line ending (CRLF, a lone CR) turned into '\\n'. expand_bytes keeps the checkout's
+    CRLF (core.autocrlf), so a tool that read the parent in text mode before the split and switched to expand_bytes().decode() sees
+    '\\r\\n': its '\\n' anchors and `$` regexes stop matching without an error (the SPLIT-LAUNCHER review: 4 of ramp_menu_selftest's
+    planted twins lost their anchors)."""
+    return module_bytes(path, header_only).decode("utf-8", errors=errors).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def read_unit(root, rel, header_only=False):
+    """The parent `rel` (under `root`) as text (read_text), parts expanded, line numbers equal to the pre-split file's (a converted
+    header's hooks part follows its last line)."""
+    return read_text(Path(root) / rel, header_only=header_only)
+
+
+def read_path(path, crlf=False, header_only=False):
+    """Like open(path, encoding='utf-8', errors='replace').read() but parts expanded (a converted header with its hooks part after it);
+    line endings as the default text mode gives them (CRLF -> LF) unless crlf=True (as open(..., newline='') gives)."""
     if not crlf:
-        return read_text(path)   # text mode: CRLF and lone CR become '\n'
-    return expand_bytes(path).decode("utf-8", errors="replace")   # newline='': the checkout's line endings kept
+        return read_text(path, header_only=header_only)   # text mode: CRLF and lone CR become '\n'
+    return module_bytes(path, header_only).decode("utf-8", errors="replace")   # newline='': the checkout's line endings kept
 
 
-def part_files(src_dir):
-    """Resolved Paths of every part file (marked include target) under `src_dir`: a scanner that walks a tree reads each
-    parent with read_unit / read_path and must then skip these, or it sees their text twice."""
+def part_files(src_dir, header_only=False):
+    """Resolved Paths of every part file (marked include target) under `src_dir`, and every converted header's hooks part (unless
+    header_only): a scanner that walks a tree reads each parent with read_unit / read_path and must then skip these, or it sees their
+    text twice."""
     out = set()
     for dp, _, names in os.walk(str(src_dir)):
         for n in names:
             if not n.endswith((".h", ".cpp", ".inc", ".hpp", ".c")):
                 continue
             p = Path(dp) / n
+            if not header_only and n.endswith(".h") and hooks_part(p) is not None:
+                out.add(hooks_part(p).resolve())
             try:
                 data = p.read_bytes()
             except OSError:
@@ -138,8 +175,9 @@ def unit_of(path):
     return p
 
 
-def line_map(path, _depth=0):
-    """[(file, line_no)] for every line of the expanded `path`, in order (file is a Path, line_no 1-based)."""
+def line_map(path, _depth=0, header_only=False):
+    """[(file, line_no)] for every line of the expanded `path` (read_text's lines: a converted header's hooks part lines follow, each
+    mapped to the part file; header_only=True: the header's alone), in order (file is a Path, line_no 1-based)."""
     path = Path(path)
     if _depth > 8:
         raise RuntimeError("split include nesting too deep at " + str(path))
@@ -149,8 +187,45 @@ def line_map(path, _depth=0):
         if not m:
             out.append((path, n))
             continue
-        out.extend(line_map(path.parent / m.group(1).decode("utf-8"), _depth + 1))
+        out.extend(line_map(path.parent / m.group(1).decode("utf-8"), _depth + 1, True))
+    part = None if header_only or _depth else hooks_part(path)
+    if part is not None:
+        out.extend(line_map(part, 1, True))
     return out
+
+
+def _selftest():
+    """The module twin: a planted converted header whose hook body lives only in its part; the module form holds it (read_path,
+    read_text, read_unit, crlf, line_map naming the part's own line, part_files skipping the part), header_only does not."""
+    import tempfile
+    bad = []
+    d = Path(tempfile.mkdtemp(prefix="read_unit_"))
+    (d / "src").mkdir()
+    (d / "src" / "a.h").write_bytes(b"#pragma once\r\nREX_EXTERN(sub_1);\r\n")
+    (d / "src" / "a.hooks.cpp").write_bytes(b"#include \"a.h\"\r\nREX_HOOK_RAW(sub_1) { body(); }\r\n")
+    (d / "src" / "b.h").write_bytes(b"plain")   # no part, no trailing newline: unchanged
+    body = "REX_HOOK_RAW(sub_1) { body(); }"
+    h = d / "src" / "a.h"
+    want = "#pragma once\nREX_EXTERN(sub_1);\n#include \"a.h\"\n" + body + "\n"
+    if read_path(h) != want:
+        bad.append("read_path(module) = %r" % read_path(h))
+    if body in read_path(h, header_only=True):
+        bad.append("read_path(header_only) holds the part's hook body")
+    if read_text(h) != want or read_unit(d, "src/a.h") != want:
+        bad.append("read_text / read_unit miss the part")
+    if body + "\r\n" not in read_path(h, crlf=True) or "\r\n\r\n" in read_path(h, crlf=True):
+        bad.append("read_path(crlf) = %r" % read_path(h, crlf=True))
+    lm = line_map(h)
+    if len(lm) != 4 or lm[3] != (d / "src" / "a.hooks.cpp", 2) or len(line_map(h, header_only=True)) != 2:
+        bad.append("line_map = %r" % lm)
+    if (d / "src" / "a.hooks.cpp").resolve() not in part_files(d / "src") or part_files(d / "src", header_only=True):
+        bad.append("part_files does not name the hooks part")
+    if read_path(d / "src" / "b.h") != "plain" or line_map(d / "src" / "b.h") != [(d / "src" / "b.h", 1)]:
+        bad.append("a header with no part changed")
+    for b in bad:
+        print("FAIL " + b)
+    print("read_unit selftest: %s" % ("PASS" if not bad else "FAIL (%d)" % len(bad)))
+    return 1 if bad else 0
 
 
 def locate(root, rel, line):
@@ -168,6 +243,8 @@ def locate(root, rel, line):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        sys.exit(_selftest())
     if len(sys.argv) == 4 and sys.argv[1] == "--locate":
         sys.exit(print(locate(".", sys.argv[2], int(sys.argv[3]))))
     if len(sys.argv) != 2:

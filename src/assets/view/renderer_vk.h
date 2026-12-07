@@ -54,6 +54,9 @@ class RendererVk : public Renderer {
   // A texture of the UI itself (font sheet, PNG frames): RGBA8, or BC3 blocks when bc3. Returns its view (0 on failure).
   VkImageView MakeUiImage(const uint8_t* px, int w, int h, bool bc3);
   void FreeUiImage(VkImageView view);
+  // S115 TEFIX: rewrite a UI image MakeUiImage made (RGBA8, the same w x h) through the staging buffer on the upload command buffer, fenced
+  // on its own (no vkDeviceWaitIdle). Between frames only (DrawFrame waits for its own submit). False = not such an image / another size.
+  bool UpdateUiImage(VkImageView view, const uint8_t* rgba, int w, int h);
 
  protected:
   std::unique_ptr<GpuModelData> NewModelData() override;

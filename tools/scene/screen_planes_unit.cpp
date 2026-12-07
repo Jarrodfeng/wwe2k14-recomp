@@ -20,7 +20,6 @@
 //   stamp_always       the decision input "screens" is stamped though a shown screen has no row                                                            -> "screens.complete_gate"
 //   gate_800           the gate waits for screen 800 too (the front end owns it)                                                                          -> "screens.complete_gate"
 //   stage_ignored      the flush copies with no stage object live                                                                                          -> "copy.needs_stage"
-//   mode_ignored       the flush entry runs with --wwe2k14_rdr_scene = 0                                                                                  -> "mode.off_no_work"
 //   show_unread        S103 SCF: the stage's show bits cannot be read (the fixed sets by look: the gate waits for screens the game switched off)                -> "show.read_bits" + "show.gate_follows_bits"
 //   art_erased         S103 SCF: the live loader erases the art slots 301 / 302 / 304 (the pre-SCF rule: black quads over the art the game shows)               -> "show.loader_keeps_art"
 //   idle_black         S103 SCF: a shown screen with no movie is painted black in the match look (the pre-SCF rule)                                           -> "show.idle_draw"
@@ -182,14 +181,12 @@ static bool MatchesFrame(const scr::Frame& f, uint32_t slot, uint32_t buf, uint3
   return true;
 }
 
-static int g_mode = 1;
 static uint64_t g_now = 1000;
 static int g_hook_calls = 0;
 
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (!std::strcmp(argv[i], "--plant") && i + 1 < argc) g_plant = argv[++i];
-  scene_frame::g_mode_cvar.store(&g_mode);
   scr::g_now = +[]() -> uint64_t { return g_now; };
 
   // The world: channel 1 -> controller slot 2 (movie A, no alpha), channel 2 -> slot 4 (movie B, with alpha), channel 3 -> slot 5 opened but NOT ready (state 0).
@@ -412,18 +409,7 @@ int main(int argc, char** argv) {
     Check(!r1 && !r2 && !r3 && st.Census().bad_layout >= before + 3, "layout.refused", "bad_layout " + std::to_string((unsigned long long)(st.Census().bad_layout - before)));
   }
 
-  // ---------------------------------------------------------------- 9. the mode gate: --wwe2k14_rdr_scene = 0 does no work at the flush
-  {
-    wwe2k14::scene_screens::g_on_flush.store(+[](uint8_t*, uint32_t) { ++g_hook_calls; }, std::memory_order_relaxed);
-    g_mode = Plant("mode_ignored") ? 2 : 0;
-    g_hook_calls = 0;
-    wwe2k14::scene_screens::OnDisplayFlush(nullptr, SetOfSlot(2));
-    const int at_off = g_hook_calls;
-    g_mode = 1;
-    wwe2k14::scene_screens::OnDisplayFlush(nullptr, SetOfSlot(2));
-    wwe2k14::scene_screens::g_on_flush.store(nullptr, std::memory_order_relaxed);
-    Check(at_off == 0 && g_hook_calls == 1, "mode.off_no_work", "calls at mode 0: " + std::to_string(at_off) + ", at mode 1: " + std::to_string(g_hook_calls - at_off));
-  }
+  // ---------------------------------------------------------------- 9. (S115 STREAMRIGS: the mode-0 gate check went with the stream's mode switch)
 
   // ---------------------------------------------------------------- 10. the stage-fx contributor turns the bound keys into kFxScreen rows
   {

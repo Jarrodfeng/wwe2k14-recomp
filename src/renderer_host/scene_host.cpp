@@ -36,6 +36,7 @@
 #include "../renderer_scene/post_pass.h"   // S103 SLV: g_post_dconv_passes
 #include "../scene_live/guest_model_store.h"   // S108 SHOT-A: ByteStore (the created-superstar bytes the saver adds)
 #include "../scene_live/inputs_core.h"   // S103 HN B2: scene_inputs::g_counters (which bits any stamp ever hit)
+#include "../renderer_scene/tween_planes_log.h"   // S115 TWEENPLANES: the [wwe2k14][tween] planes line (log only, --wwe2k14_timing_log)
 
 namespace wwe2k14::scene_host {
 
@@ -46,7 +47,7 @@ SceneHost::~SceneHost() { Stop(); }
 
 void SceneHost::Log(const std::string& line) const {
   if (opts_.log) opts_.log(line.c_str());
-  else std::fprintf(stderr, "%s\n", line.c_str());
+  else rdr::Log("%s", line.c_str());
 }
 
 std::string SceneHost::LastWhy() const {
@@ -401,7 +402,7 @@ void SceneHost::FinishRecordSave() {
   std::atomic<int>* writers = &rec_writers_;
   std::thread([job, log, writers] {
     struct Done { std::atomic<int>* w; ~Done() { w->fetch_sub(1); } } done{writers};
-    const auto say = [&](const std::string& line) { if (log) log(line.c_str()); else std::fprintf(stderr, "%s\n", line.c_str()); };
+    const auto say = [&](const std::string& line) { if (log) log(line.c_str()); else rdr::Log("%s", line.c_str()); };
     rdr_scene::SceneTables t = *job->record;   // the copy is made here, off the host thread
     if (rdr_scene::HasCrowdMarkers(t)) t = rdr_scene::ExpandCrowdRuns(t);   // (files are written plain: version 1; S112 CROWDCULL-REC: the crowd words too)
     t.body_scales = job->scales;
@@ -678,6 +679,7 @@ rdr::TextureSlot SceneHost::PlaneOf(const rdr_scene::Quad2D& row, int slot, uint
   if (!planes_ || !planes_->Slot(row.seq, row.plane_set, row.flush_seq, (row.have & rdr_scene::kQhFlush) != 0, j, slot, gs, PlaneKeyOf(row))) return t;   // image kNoImage: the row is refused `planes`
   if (!rdr_scene::live::movieplanes::SetMatchesKind(row.kind != rdr_scene::kQkYuv, gs.stand_in)) return t;   // S103 SVY (+ review): an Alpha draw over a no-alpha set, or a no-alpha draw over an alpha set, is a mismatch: refused `planes` (the row's plane_set is only the last flush of ANY movie)
   t.image = rdr::ImageId(gs.image);
+  if (slot == 0) rdr_scene::tween_planes::NoteRow(row.seq, row.plane_set, row.flush_seq, (row.have & rdr_scene::kQhFlush) != 0, gs.image);   // S115 TWEENPLANES (log only): the Y plane this row binds
   t.view_format = rdr::Format::Undefined;   // the image's own (R8)
   std::memcpy(t.swizzle, gs.swizzle, sizeof t.swizzle);
   return t;
@@ -1006,6 +1008,7 @@ void SceneHost::Handle(Msg& m) {
   // The per-frame output switches the stream path sets here (live.cpp (rdr_adapter::LiveSink::Impl::Run): SetOutput / SetPresentFetch / SetColourCuts) are not read yet: the builder keeps what its Begin took from the
   // process-wide atomics (the defaults). Logged once at start (host_start.cpp), listed in BuildOptions.
   fb.Begin(j);
+  rdr_scene::tween_planes::Begin();   // S115 TWEENPLANES (log only): this tick's movie-plane notes start empty
   first_pic_set_ = false;   // S105 A4 F8: the first row the picture resolver refuses in this handled frame (in-scene rows included)
   scene_serve_ = false;   // S105 A4: DrawLive below runs the in-scene 2D rows (same resolver) while `out` is the target being drawn: no scene-copy row may be served `last_out_` there (dropped `picture`, as before)
   fb.SetBlendTags(opts_.tween_wanted);   // the tween: the own draws carry blend keys (rdr_scene::TagOwnBlend)
@@ -1029,13 +1032,11 @@ void SceneHost::Handle(Msg& m) {
     scene_kind_now = kind;
     bool ours = scene_frame::DrawOurs(stamps.data(), stamps.size(), j);
     bool demoted = false;   // S105 A4: OURS by READY alone, but no walk for kRecords records: taken as not ours, flat (below)
-#if !WWE2K14_STREAM()
     // S105 A4 (docs\research\s105\A4.md 5): READY alone makes a frame OURS here, and a sticky stage (arena 23 after Create a Finisher) keeps it READY in the menus after it; the game's 3D walk simply stops
     // (no model / crowd / ring ask, walk bit 0). Such a frame is not ours: it goes to the flat branch below (Warm, FlatFacts3D -> ApplyWalk -> flat -> black + rows), never to hold3d / black_no_3d.
     // F2: only after WalkGate::kRecords consecutive records with no walk bit (one record missing its bit mid-match stays OURS). F1: the demoted frame's stamp is dropped as 3D evidence below (DropStampWhenDemoted).
     const bool no_walk_run = walk_gate_.Demote(walked_now, seam_.force_ours);
     if (ours && no_walk_run) ours = false, demoted = true, ++core_.counters().ours_no_walk;
-#endif
     const uint64_t hook_now = scene_frame::HookFrameOf(j);
     uint32_t never_fed = 0;       // S103 HN (OFF): required inputs never stamped since the scene began
     bool built_this = false;      // a Warm / DrawLive build ran for this record (its stage verdict is this frame's)
@@ -1047,7 +1048,6 @@ void SceneHost::Handle(Msg& m) {
       for (const rdr_scene::InputStampRow& r : rec.input_stamps)
         if (r.bit < 32 && r.frame >= hook) ok |= 1u << r.bit;
       const uint32_t stale = scene_kind::StaleBits(kind, rdr_own::S(rdr_own::Pass::Scene3D).required_inputs.load(std::memory_order_relaxed), ok) | seam_.inject_stale;
-#if !WWE2K14_STREAM()
       // S103 ONF: a stale record input is COUNTED per bit (scene_frame::OursMissingLine) and the frame is still drawn (FRAME_CONTRACT.md 11): the drawer refuses what would be garbage on its own and the host then holds our last picture.
       if (stale && (ours || seam_.force_ours)) scene_frame::NoteOursStale(scene_frame::CensusMissing(stale, rdr_scene::g_plane_game_no_module.load(std::memory_order_relaxed)));   // review A2: the record-side stale counter drops bit 9 on no-module frames too
       {   // S103 HN: stale is counted (a frame or two late); NEVER stamped since this scene began is a half-built scene: not drawn. A bit the rig injects as stale was fed (it is only late).
@@ -1072,9 +1072,6 @@ void SceneHost::Handle(Msg& m) {
         }
       }
       if (seam_.stale_walks && stale)   // planted twin (the rig): the first stream-free run's rule, a stale input stops the frame
-#else
-      if (stale)
-#endif
       {
         fresh = false;
         int b = 0;
@@ -1129,12 +1126,10 @@ void SceneHost::Handle(Msg& m) {
       why = f.flat ? "flat frame" : "the game walked";
       if (!f.flat) fallback_census::NoteScene(j, fallback_census::SceneKey(stamps.data(), stamps.size(), j, scene_req));   // the hook side reason (a flat frame is the host's own: nothing to note)
     }
-#if !WWE2K14_STREAM()
     // S103 HN: a scene boundary (a flat frame, or a record with no stage: loading / a scene change): the next scene's inputs start unfed. (The arena id is not in the record: an arena change that skips both is not seen. Unconfirmed.)
     // (30 fps blind spot, documented: a scene boundary that falls on a tick the pacing skips is seen at the next DRAWN tick, at most one tick late, and missed only if that tick is already past it; the boundary test needs
     // the built record, so it is not run on skipped ticks.)
     if (f.flat || (built_this && !draw_->LastBuildHadStage())) feed_.NewScene(hook_now), feed_gave_counted_ = false;
-#endif
     if (f.ours && f.draw != DrawResult::Ok) fallback_census::NoteRenderWhy(j, why, f.loading);
     scene_frame::SetReady(draw_->Ready());
   } else if (f.have_record) fallback_census::NoteRender(j, f.no_picture ? "no_picture" : "no_size");
@@ -1252,9 +1247,16 @@ void SceneHost::Handle(Msg& m) {
     // S105 B3: no pipeline-store slice while a 3D scene is the frame's source (a cold build is 25-117 ms on Intel: the freeze at the first match frames); the precompile boot builds them all.
     renderer_->SetPipelinePrebuildAllowed(store_progress::PrebuildAllowed(opts_.precompile_mode, m.record != nullptr, plan.source == Source::Black));
     boot_probe_.Before(*renderer_, out_w_, out_h_, game_w_, game_h_, rows_f || shown == ShownKind::Picture, curve_set_ ? curve_.data() : nullptr);   // S114 MALIDIAG(2): arms a look when one is due on a frame that puts a picture on F (the next RenderFrame's present copies the pixels); the curve is the one this frame's present applies
+    // S115 TWEENPLANES (log only, --wwe2k14_timing_log): after each render of this tick, the movie planes it bound (tween_planes_log.h) and that render's own uploads
+    const auto plane_line = [&](const char* render, const rdr::Frame& fr) {
+      if (!rdr_scene::tween_planes::On()) return;
+      const rdr::Renderer::UploadStats us = renderer_->LastUploadStats();
+      if (const std::string pl = rdr_scene::tween_planes::Line(j, render, fr, us.images, us.bytes); !pl.empty()) Log(pl);
+    };
     if (!opts_.tween_wanted) {
       shot_before();
       renderer_->RenderFrame(built);
+      plane_line("plain", built);
     } else {
       // The decoupled 120 (live.cpp (rdr_adapter::LiveSink::Impl::Run), the same order): the halfway picture between the last drawn tick and this one first (a full frame: it does this tick's lasting work), then this tick's own
       // (DisplayOnly: the in-between redraw, no state work); FIFO shows them a vblank apart at the display's 120 Hz. The 2D rows are not mixed: both pictures carry this tick's (TickBlender mixes vertex
@@ -1278,15 +1280,18 @@ void SceneHost::Handle(Msg& m) {
           renderer_->RenderFrame(half, rdr::RenderMode::DisplayOnly);
         } else {
           renderer_->RenderFrame(half);
+          plane_line("halfway", half);
           if (seam_.on_tick) seam_.on_tick(built, &half, matched);
           shot_before();
           renderer_->RenderFrame(built, rdr::RenderMode::DisplayOnly);
+          plane_line("display", built);
         }
         ++c.tweens;
         c.tween_draws += matched;
       } else {
         shot_before();
         renderer_->RenderFrame(built);
+        plane_line("single", built);
         if (seam_.on_tick && drawn3d) seam_.on_tick(built, nullptr, 0);
         if (verdict == TweenVerdict::Cold) ++c.tween_cold;
         else if (verdict == TweenVerdict::Cut) ++c.tween_cut;

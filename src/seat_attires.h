@@ -111,20 +111,4 @@ inline void Redirect(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::seat_attires
 
-// (pre hooks: each runs the original after; nothing changes for an id the redirect does not take)
-REX_HOOK_RAW(sub_822CE570) {
-  wwe2k14::seat_attires::Redirect(ctx, base);
-  __imp__sub_822CE570(ctx, base);
-}
-REX_HOOK_RAW(sub_822CE610) {
-  wwe2k14::seat_attires::Redirect(ctx, base);
-  __imp__sub_822CE610(ctx, base);
-}
-REX_HOOK_RAW(sub_822CE670) {
-  wwe2k14::seat_attires::Redirect(ctx, base);
-  __imp__sub_822CE670(ctx, base);
-}
-REX_HOOK_RAW(sub_822CE7B0) {
-  wwe2k14::seat_attires::Redirect(ctx, base);
-  __imp__sub_822CE7B0(ctx, base);
-}
+// hooks: seat_attires.hooks.cpp

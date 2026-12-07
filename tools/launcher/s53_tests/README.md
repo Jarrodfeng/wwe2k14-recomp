@@ -15,4 +15,6 @@ exe finds `game_data\extracted` by searching upwards and the bug does not show).
 - `kb_run.ps1 -Script kb_set.txt|kb_check.txt [-More FLAGS]`: dev build, test save folder `out\s53\userdata_kb`:
   binds changed with `cvar` (what the F4 overlay's Rebind does), then read back at the next start.
 - Never Jarrod's own settings or save: every run passes a test settings file (`--settings` for the launcher,
-  `--wwe2k14_settings_file` for the game) and a test save folder.
+  `--wwe2k14_settings_file` for the game) and a test save folder. S115 SLOTPC: the launcher moves a save it finds in
+  its save folder into a save slot, so `direct_test.ps1` and `close_test.ps1` refuse an args line with no test save
+  (`test_save.ps1` Assert-TestSave; the repo lint is `tools\lint\launcher_start_lint.py`).

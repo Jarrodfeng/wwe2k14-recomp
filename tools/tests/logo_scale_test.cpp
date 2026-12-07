@@ -141,7 +141,8 @@ int main(int argc, char** argv) {
   // (c) static checks of the hooks
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string hk = Slurp(root + "/src/logo_scale.h"), app = Slurp(root + "/src/wwe2k14_app.h");
+    // S115 SPLIT: the hooks live in src/logo_scale.hooks.cpp (tools/compile/hook_units.py); the module's text is the header + its part
+    const std::string hk = Slurp(root + "/src/logo_scale.h") + Slurp(root + "/src/logo_scale.hooks.cpp"), app = Slurp(root + "/CMakeLists.txt");  // S115 S3: the part is a unit of the game
     CHECK(!hk.empty() && !app.empty());
     // sub_822D8A30: the placement copy with its own inline row-8 clamp (a lettering group's siblings, a new layer from the previous one;
     // S113 LOGOSCALE review): without its hook a stretched letter's siblings are cut back to 210.
@@ -178,7 +179,7 @@ int main(int argc, char** argv) {
     }
     CHECK(Count(hk, "REXCVAR_GET(") == 0);
     CHECK(Count(hk, "sub_822D5880") == 0 && Count(hk, "kRangeTable") == 0);
-    CHECK(Count(app, "#include \"logo_scale.h\"") == 1);
+    CHECK(Count(app, "src/logo_scale.hooks.cpp") == 1);
   } else {
     std::printf("hook check SKIPPED: no repo root (tools\\tests\\logo_scale_test.ps1 passes it)\n");
   }

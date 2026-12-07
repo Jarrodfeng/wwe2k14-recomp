@@ -24,10 +24,10 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 SRC_DIRS = ['src/renderer', 'src/renderer_adapter', 'src/renderer_host', 'src/renderer_scene', 'src/renderer_game', 'src/scene_live']
 CODE_EXT = ('.h', '.cpp', '.inc')
 SHADER_EXT = ('.glsl', '.frag', '.vert', '.comp')
-SHADER_DIRS = ['src/post']
+SHADER_DIRS = []   # (S115 DEADSWAP: src/post, the SDK swap's post shaders, was deleted; our shaders are SHADER_PREFIX_DIRS)
 SHADER_PREFIX_DIRS = [('src/renderer/shaders', 'rdr_')]
 # translated game shaders: their g_Time / noise strips are the game's constants, fed from the stream or a record (not scanned)
-EXCLUDED = [('src/renderer/shaders/fx/', 'translated game shaders: g_Time is the game constant'), ('src/renderer/shaders/spv/', 'compiled SPIR-V'), ('src/scene/', 'game-shader twins')]
+EXCLUDED = [('src/renderer/shaders/fx/', 'translated game shaders: g_Time is the game constant'), ('src/renderer/shaders/spv/', 'compiled SPIR-V')]
 # whole files that only declare perf counters (class perf): path -> reason (empty on purpose, justify each line)
 BASELINE_FILES = {}
 
@@ -289,7 +289,8 @@ def scan_files(root):
     out = []
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
     from read_unit import part_files   # S111 SPLIT-WIRE review: a split parent is read with its parts expanded (lint_tree); a part is not read again
-    parts = {os.path.realpath(str(x)) for d in SRC_DIRS if os.path.isdir(os.path.join(root, d)) for x in part_files(os.path.join(root, d))}
+    # S115 READPATH review: header_only: a converted header's hooks part is scanned as its own file (where() cites it by its own name and line)
+    parts = {os.path.realpath(str(x)) for d in SRC_DIRS if os.path.isdir(os.path.join(root, d)) for x in part_files(os.path.join(root, d), header_only=True)}
     for p, sh in sorted(set(files)):
         if any(p.startswith(x) for x, _ in EXCLUDED) or p in BASELINE_FILES or os.path.realpath(os.path.join(root, p)) in parts:
             continue
@@ -302,7 +303,7 @@ def lint_tree(root):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
     from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
     for p, sh in scan_files(root):
-        res[p] = lint_text(p, read_path(os.path.join(root, p)), sh)
+        res[p] = lint_text(p, read_path(os.path.join(root, p), header_only=True), sh)   # a hooks part is its own entry of scan_files
     return res
 
 

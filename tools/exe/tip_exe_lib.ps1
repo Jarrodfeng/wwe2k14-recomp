@@ -2,10 +2,9 @@
 # Functions only (dot-sourcing runs nothing). No lock, no build, no game: files under <main>\out\exe and read-only git.
 
 function Get-TipNames([string]$Preset) {
-    # The check exe (stream-free) and the stream-keeping exe each have their own pointer and folder prefix. Any other preset: $null.
+    # The tip exe (the one game build). Any other preset: $null. (S115 STREAMDEL: the stream-keeping exe, tip-stream.json / tipstream-<c9>, is gone.)
     switch ($Preset) {
         'win-amd64-release-off' { return [pscustomobject]@{ Pointer = 'tip.json'; Prefix = 'tip'; Rig = $true } }
-        'win-amd64-release' { return [pscustomobject]@{ Pointer = 'tip-stream.json'; Prefix = 'tipstream'; Rig = $false } }
     }
     return $null
 }

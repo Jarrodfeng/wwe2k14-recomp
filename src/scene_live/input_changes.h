@@ -2,12 +2,10 @@
 // Pure, header-only: our record tables and the scene switch only (no game, SDK or renderer). live_scene.cpp calls Note on every built record; tools\scene\s2_unit.cpp drives it on made-up tables.
 //
 // What it answers, with no knowledge of any input's writer: for each required input bit, how often the record section(s) that carry its VALUE changed from the previous record, counted
-// apart on OURS records (the walks of that hook frame were skipped) and on walked records (and, inside those, on sentinel walks: scene_frame.h IsSentinel). A healthy update-side input
-// changes at the same rate on both. An input whose writer lives inside a skipped walk changes only on walked frames: on OURS frames it repeats ("fed by the walk"). A sentinel `jump` is
-// the sharpest sign: the value stood still over the OURS frames before a sentinel and changed on the sentinel walk itself.
+// apart on OURS records (the walks of that hook frame were skipped) and on walked records. A healthy update-side input changes at the same rate on both. An input whose writer lives
+// inside a skipped walk changes only on walked frames: on OURS frames it repeats ("fed by the walk"). (S115 STREAMLEFT: the stream build's sentinel walks and their `jump` count are gone.)
 //
-// Classification of record j: its kScOwnedPasses stamp for rdr_own::Pass::Scene3D (hook frame j - 1, scene_frame.h): decision Ours = OURS; GameWalks with why Hold on a sentinel hook frame =
-// sentinel; anything else (no stamp: mode 0 / 1, or another reason) = walked.
+// Classification of record j: its kScOwnedPasses stamp for rdr_own::Pass::Scene3D (hook frame j - 1, scene_frame.h): decision Ours = OURS; anything else (no stamp, or another reason) = walked.
 // The hash covers the VALUES only: every row's `frame` / `guest_frame` member is zeroed before hashing (every row type is a flat POD with explicit padding, scene_record.h static_asserts), so a
 // row that only carries a new frame number is not a change. The section map per bit is below (kSections); an input with no section of its own shares one (stated there).
 // Off by default (--wwe2k14_rdr_scene_changes): Note returns at its first test.
@@ -113,13 +111,11 @@ inline uint64_t HashInput(int bit, const SceneTables& t) {
   return h.h;
 }
 
-enum class Kind : uint32_t { Ours = 0, Walked = 1, Sentinel = 2 };
+enum class Kind : uint32_t { Ours = 0, Walked = 1 };
 inline Kind Classify(const SceneTables& t) {
   for (const OwnedStamp& s : t.owned_passes) {
     if (s.pass != uint8_t(rdr_own::Pass::Scene3D)) continue;
-    if (s.decision == uint8_t(rdr_own::Decision::Ours)) return Kind::Ours;
-    if (s.why_not == uint8_t(rdr_own::WhyNot::Hold) && scene_frame::IsSentinel(s.guest_frame)) return Kind::Sentinel;
-    return Kind::Walked;
+    return s.decision == uint8_t(rdr_own::Decision::Ours) ? Kind::Ours : Kind::Walked;
   }
   return Kind::Walked;
 }
@@ -137,44 +133,41 @@ class Census {
     for (int b = 0; b < kBits; ++b) {
       const bool changed = have_ && now[b] != prev_[b];
       if (changed) ++changes_[b][uint32_t(k)];
-      if (k == Kind::Sentinel && changed && still_[b] > 0) ++jumps_[b];   // stood still over the OURS frames before this sentinel, changed on the walk
-      still_[b] = (k == Kind::Ours && have_ && !changed) ? still_[b] + 1 : 0;
       prev_[b] = now[b];
     }
     have_ = true;
   }
-  // `[scene][changes] records ours O walked W (sentinel S); per input changes ours/walked/sentinel jumps: name o/w/s j, ...; fed by the walk: names|none; sentinel jumps: names|none`
+  // `[scene][changes] records ours O walked W; per input changes ours/walked: name o/w, ...; fed by the walk: names|none` (tools\scene\run_triage.py / fallback_triage.py read `records ours O walked W`)
   std::string Line() {
     std::lock_guard<std::mutex> lock(mu_);
     const auto U = [](uint64_t v) { return std::to_string((unsigned long long)v); };
-    std::string s = "[scene][changes] records ours " + U(frames_[0]) + " walked " + U(frames_[1] + frames_[2]) + " (sentinel " + U(frames_[2]) + "); per input changes ours/walked/sentinel jumps:";
+    std::string s = "[scene][changes] records ours " + U(frames_[0]) + " walked " + U(frames_[1]) + "; per input changes ours/walked:";
     for (int b = 0; b < kBits; ++b)
-      s += std::string(b ? ", " : " ") + scene_inputs::kInputs[b].name + " " + U(changes_[b][0]) + "/" + U(changes_[b][1] + changes_[b][2]) + "/" + U(changes_[b][2]) + " " + U(jumps_[b]);
-    s += "; fed by the walk:" + Names(true) + "; sentinel jumps:" + Names(false);
+      s += std::string(b ? ", " : " ") + scene_inputs::kInputs[b].name + " " + U(changes_[b][0]) + "/" + U(changes_[b][1]);
+    s += "; fed by the walk:" + Names();
     return s;
   }
   // Test access.
   uint64_t Changes(int bit, Kind k) { std::lock_guard<std::mutex> lock(mu_); return changes_[bit][uint32_t(k)]; }
-  uint64_t Jumps(int bit) { std::lock_guard<std::mutex> lock(mu_); return jumps_[bit]; }
   uint64_t Frames(Kind k) { std::lock_guard<std::mutex> lock(mu_); return frames_[uint32_t(k)]; }
   bool FedByWalk(int bit) { std::lock_guard<std::mutex> lock(mu_); return Fed(bit); }
   void Reset() {
     std::lock_guard<std::mutex> lock(mu_);
-    std::memset(prev_, 0, sizeof prev_), std::memset(changes_, 0, sizeof changes_), std::memset(jumps_, 0, sizeof jumps_), std::memset(still_, 0, sizeof still_), std::memset(frames_, 0, sizeof frames_);
+    std::memset(prev_, 0, sizeof prev_), std::memset(changes_, 0, sizeof changes_), std::memset(frames_, 0, sizeof frames_);
     have_ = false;
   }
 
  private:
   // Fed by the walk = OURS records exist, the value never changed on one, and it changed on walked ones.
-  bool Fed(int b) const { return frames_[0] > 0 && changes_[b][0] == 0 && (changes_[b][1] + changes_[b][2]) > 0; }
-  std::string Names(bool fed) const {
+  bool Fed(int b) const { return frames_[0] > 0 && changes_[b][0] == 0 && changes_[b][1] > 0; }
+  std::string Names() const {
     std::string s;
     for (int b = 0; b < kBits; ++b)
-      if (fed ? Fed(b) : jumps_[b] > 0) s += std::string(" ") + scene_inputs::kInputs[b].name;
+      if (Fed(b)) s += std::string(" ") + scene_inputs::kInputs[b].name;
     return s.empty() ? " none" : s;
   }
   std::mutex mu_;
-  uint64_t prev_[kBits] = {}, changes_[kBits][3] = {}, jumps_[kBits] = {}, still_[kBits] = {}, frames_[3] = {};
+  uint64_t prev_[kBits] = {}, changes_[kBits][2] = {}, frames_[2] = {};
   bool have_ = false;
 };
 inline Census& The() {

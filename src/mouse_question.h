@@ -26,7 +26,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include "frame_stats.h"            // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "input_script.h"           // g_mouse_user
 #include "mouse_hit.h"              // Word (checked guest reads)
 #include "mouse_pause_rules.h"      // the widget words, the pad, LineBand, Toward

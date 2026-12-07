@@ -229,18 +229,29 @@ def _row(fs, ln, kind, cls='', msg=''):
 def lint_rows(root):
     L = _lint()
     sys.path.insert(0, os.path.normpath(os.path.join(HERE, '..', 'split')))
-    from read_unit import read_path
+    from read_unit import read_path, line_map
     rows = []
     for rel, sh in L.scan_files(root):
-        text = read_path(os.path.join(root, rel))
+        text = read_path(os.path.join(root, rel), header_only=True)   # as render_clock_lint lint_tree: a hooks part is its own row file
         res = L.lint_text(rel, text, sh)
         keep = [s for s in res['sites'] if s.get('cls') != 'perf']
         if not keep:
             continue
         fs = D.FileScan(rel, rel, text)
+        lm = line_map(os.path.join(root, rel), header_only=True)
         for s in keep:
-            rows.append(_row(fs, s['line'], 'lint', cls=('%s/%s' % (s['state'], s.get('cls') or '-')), msg='[%s] %s' % (s['kind'], s['msg'])))
+            rows.append(cite_own(root, lm, _row(fs, s['line'], 'lint', cls=('%s/%s' % (s['state'], s.get('cls') or '-')), msg='[%s] %s' % (s['kind'], s['msg']))))
     return rows
+
+
+def cite_own(root, lm, row):
+    """S115 TIPGREEN4: a lint row is found on the parent's EXPANDED text (its split parts read back in place: renderer.cpp, binder.h), so
+    its line can lie past the parent's own end; the row cites the file that holds the line and that file's own line (read_unit line_map)."""
+    if 1 <= row['line'] <= len(lm):
+        f, n = lm[row['line'] - 1]
+        row['file'] = os.path.relpath(str(f), root).replace(os.sep, '/')
+        row['line'] = n
+    return row
 
 
 def seam_index(root):
@@ -518,6 +529,32 @@ def selftest():
     # P: a period object reached through a pointer is a pick (crowd_contrib.cpp `period_->Pick(`)
     ptr = period_rows('src/scene_live/z.cpp', 'void Latch(F& f) {\n  take = period_->Pick(f.guest_frame, w);\n}\n')
     check('P1 `period_->Pick(` is a pick row', [r for r in ptr if r['kind'] == 'pick'], ptr)
+    # F (S115 TIPGREEN4): a lint row cites the file that holds its line, at that file's own line (never parent:N past the parent's end)
+    import tempfile as _tf
+    sys.path.insert(0, os.path.normpath(os.path.join(HERE, '..', 'split')))
+    from read_unit import line_map
+    td = _tf.mkdtemp(prefix='qclocks_cite_')
+    os.makedirs(os.path.join(td, 'src'))
+    with open(os.path.join(td, 'src', 'p.cpp'), 'w', newline='\n') as f:
+        f.write('a\n#include "p_part.inc"  // split: part\nz\n')
+    with open(os.path.join(td, 'src', 'p_part.inc'), 'w', newline='\n') as f:
+        f.write('b\nc\n')
+    lm = line_map(os.path.join(td, 'src', 'p.cpp'))
+    r = cite_own(td, lm, {'file': 'src/p.cpp', 'line': 3})
+    check('F1 a row on expanded line 3 (the part\'s 2nd line) cites src/p_part.inc:2', (r['file'], r['line']) == ('src/p_part.inc', 2), r)
+    r = cite_own(td, lm, {'file': 'src/p.cpp', 'line': 4})
+    check('F2 a row after the part cites the parent\'s own line (src/p.cpp:3)', (r['file'], r['line']) == ('src/p.cpp', 3), r)
+    import shutil
+    shutil.rmtree(td, ignore_errors=True)
+    lens = {}
+    past = []
+    for r in lint_rows(ROOT):
+        if r['file'] not in lens:
+            with open(os.path.join(ROOT, *r['file'].split('/')), encoding='utf-8', errors='replace') as f:
+                lens[r['file']] = len(f.read().split('\n'))
+        if r['line'] > lens[r['file']]:
+            past.append('%s:%d' % (r['file'], r['line']))
+    check('F3 the tree: no lint row cites a line past its file\'s end', not past, past[:5])
     # E: q fact never builds this store (S112 rule: the pack hook's 15 s; q clocks --rebuild / qrefresh build it); the store's own state is read, never made
     import tempfile
     import qclocks as Q   # the module q fact imports (this file runs as __main__)

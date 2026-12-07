@@ -1,11 +1,14 @@
 // Wrestlers from the live record (Session 103, lane B). See rf_wrestlers.h.
 // Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause.
 #include "rf_wrestlers.h"
+#include "front_end.h"         // S115 HUBSPLIT2: SceneFrame::BodyProbe, cloth rows, wrk (record_frame.h no longer includes it)
+#include "draw_place_rows.h"   // S115 HUBSPLIT2: draw_place:: (front_end.h no longer includes it)
 #include "rows_lights.h"   // S106 G4-2
 #include "rows_ring.h"
 #include "bone_tag_rows.h"
 #include "../renderer/problem.h"   // rdr::Log: the game run log (stderr never reaches it)
 #include "body_scale.h"   // S103 W2
+#include "rows_snapshot.h"   // S115 V2ROWS: BodyScaleRow (section 68: the scale the record's writer drew a body with)
 #include "crowd_fast.h"   // S103 CPU1: fast::ParseUInt
 #include "shadow_fit_record.h"   // S103 E8: the shared key test and the frame's stamp
 #include "guest_model_draw.h"   // S103 CW-2: the GuestModel rows -> a model (an actor the record cannot name)
@@ -105,7 +108,7 @@ std::map<uint32_t, assets::LightSet> LightSetsById(const SceneTables& t) {
   }
   for (auto& kv : sets)
     for (float& f : kv.second.fall)
-      if (f < 0.f) f = 0.f;  // the character path does not read the falloff; 0 = none
+      if (f < 0.f) f = 0.f;  // no directional row said: 0 (the cube falloff, read by char_effects.cpp BuildAmbientCube; a light state's own replaces it, ApplyWrestlers)
   return sets;
 }
 
@@ -601,7 +604,12 @@ bool ApplyWrestlers(BuildCtx& ctx) {
       std::string obj_id(t.Str(o.id));
       bool scale_conflict = false;   // S103 W3: the record's latch value and the stream's measured one disagree: unknown, a hole
       // S103 CW-2: a guest model's vertices ARE the game's own bytes (the body scale is already in them): its palette is never scaled again, and no scale is looked up (unscaled = right for it).
-      const float s = unnamed ? 1.0f : BodyScaleFor(live_record, addr, g_plants.no_body_scale, false, &obj_id, &scale_conflict);
+      float s = unnamed ? 1.0f : BodyScaleFor(live_record, addr, g_plants.no_body_scale, false, &obj_id, &scale_conflict);
+      // S115 V2ROWS: the scale the record's own writer drew this body with (section 68, rows_snapshot.h: a saved snapshot, the Arena Viewer's record), when this
+      // process knows none. The live game's record carries no row (scene_host.cpp writes section 68 only into a saved copy), so the game's draw is unchanged.
+      if (!(s > 0.f) && !unnamed && !scale_conflict && addr && !g_plants.no_body_scale)
+        for (const BodyScaleRow& r : t.body_scales)
+          if (r.object == addr && r.scale > 0.f) { s = r.scale; break; }
       if (!(s > 0.f)) {
         ++st.body_scale_unknown;
         ++rep.holes;
@@ -693,7 +701,7 @@ bool ApplyWrestlers(BuildCtx& ctx) {
             std::memcpy(n.dir[k], l + kLsDir + 4 * k, 12);
             std::memcpy(n.col[k], l + kLsCol + 4 * k, 12);
             n.wt[k] = l[kLsCol + 4 * k + 3];
-            n.fall[k] = 0.f;   // the arena set's falloff (sets 10 / 15: 0.5 on slot 2) is not this state's: the state has none
+            n.fall[k] = l[kLsFall + k];   // S115 V3WLIGHT: the state's own cube falloff (the block's +320 + 4k, where the yPreLight pass sub_82C1FBE0 reads it), never the arena set's
           }
           std::memcpy(n.hl_dir, l + kLsDir + 16, 12);
           std::memcpy(n.hl_col, l + kLsCol + 16, 12);

@@ -158,6 +158,9 @@ STEPS = [
     ('session105-android-poll-sentinel', 'c00feaf400f857435b078e88e83a062b30dd81d5'),  # S105 A10: Android SDL_HINT_POLL_SENTINEL=0 in the UI context (SDL #16713 busy-wait; pin = the commit once built)
     ('session111-xresult-succeeded', 'e85dc3366032b7ad79faa6540483aa016e727bf1'),  # S111 XSUCCEEDED: XRESULT_SUCCEEDED for Win32 X_ERROR results, six sites (ListContent: headerless save folders listed with stale data, box 50331)
     ('session112-xnotify-filtered-event', '4a38dcd204a5839abe8eb8f9df3054a27e06ce67'),  # S112 XNOTIFYJAM: a filtered XNotifyGetNext leaves the listener's event set only while an entry of the asked id is queued (the sound thread's wait-any jam after an XMP state change)
+    ('session115-timer-queue-cv', '9e981c6ed93ea49cc29e283e81584c144660d307'),  # S115 SDKTIMERQ: the timer queue sleeps on a condition variable off Windows
+    ('session115-posix-blocking-waits', '99c92f26d9f55227adf76d58e122a9cf636761bf'),  # S115 SDKWAITBLOCK: POSIX multi-object / alertable waits sleep on per-thread wait blocks (no 1 ms poll); a killed waiter's block is shared and marked dead
+    ('session115-codegen-key', '573d77446059fef364de42aeaa67c872aae95ae0'),  # S115 CODEGEN: codegen keys on rexglue.exe (/Brepro) + RuntimeViewHash, not rexruntime.dll's bytes; the manifest is stamped only when it changes, before the recompile
 ]
 # Numbers that belong to no step on wwe2k14-local (kept numbering stable): 104 = S99 scaled-readback-rumble, parked
 # (patches\rexglue-sdk\parked\), it was never merged. 109 / 110 (Session 101, lane 46) stay on their own branch until merged.

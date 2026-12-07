@@ -5,11 +5,10 @@
 # exe (the generated guest code), so it is limited by the compile count and gains nothing from the split (the review, S112).
 # Dot-sourcing this file runs nothing and adds no variable: functions only (tools\release\make_release.ps1 dot-sources it).
 #
-# Memory: ONE compile-queue hold covers both builds (make_release asks Request-ShareJobs once, tools\harness\thread_share.ps1), and
-# Get-ParallelBuildSplit divides that grant between them, so the two never each take a share as if alone. The queue prices a cc.game_src
-# unit at 3 GB and src\main.cpp (~6.5 GB) rides on the floor (tools\admit\admit.json floor 4 GB); two builds compile two main.cpp at once,
-# so ONE granted unit per extra build is kept back unused: 6.5 + 6.5 + 3 per other unit = 3 per granted unit + the WHOLE 4 GB floor (one
-# build alone leaves 0.5 GB of it).
+# Memory (S115 GAMELAUNCH): every compile of both builds is admitted at its own launch by the reservation ledger (CMakeLists.txt's compiler launcher,
+# tools\admit\admit_ledger.py), so the grant make_release splits here is the run lock's thread share: Get-ParallelBuildSplit divides threads, not memory.
+# (Before: ONE once-at-start memory grant, Request-ShareJobs, and one unit per extra build kept back for its main.cpp; the kept unit now only
+# costs a thread.)
 # Time: the split runs one compile fewer than the grant, so it only pays when each build still gets -MinEach compiles (default 2: a
 # build at -j1 is a serial build; at a grant of 4, 2 + 1 ends after the -j1 one, later than -j4 twice). Below that it returns $null and
 # the caller runs the builds one after the other, each with the whole grant (the queue's minimum is ONE compile since S112, so small

@@ -444,13 +444,17 @@ SCAN = ('mouse_*.h', os.path.join('mouse_rules', '*_sdk.h'), 'touch_*.h')
 
 
 def load(root):
+    """{rel: text} of every SCAN header; a header's text is its module (header + its <stem>.hooks.cpp, S115 SPLIT-4): the hook bodies there
+    (mouse_menu's tick hook calling mouse_caa NoteTick, the family hooks' fills) are the game thread's roots of the cross rule."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'compile'))
+    from module_text import module_text
     files = {}
     for pat in SCAN:
         for p in sorted(glob.glob(os.path.join(root, 'src', pat))):
             if os.path.basename(p) == 'mouse_ask.h':
                 continue
-            with open(p, encoding='utf-8', errors='replace') as f:
-                files[os.path.relpath(p, root).replace('\\', '/')] = f.read()
+            rel = os.path.relpath(p, root).replace('\\', '/')
+            files[rel] = module_text(root, rel)
     return files
 
 
@@ -643,6 +647,9 @@ def selftest(files):
         out.append('twin: CROSS_CORES names files that were not read: %s' % ', '.join(missing))
     if not any(cross_scope(p) for p in files):
         out.append('twin: the cross rule read no file (its scope: src\\mouse_rules\\*_sdk.h, src\\touch_*.h, CROSS_CORES)')
+    # S115 SPLIT-4: the hook bodies moved to <stem>.hooks.cpp; the threads are only right when each part is read with its header
+    if files and not any('REX_HOOK' in blank_comments(t) for t in files.values()):
+        out.append('twin: no scanned file holds a REX_HOOK body (the hooks parts <stem>.hooks.cpp were not read with their headers)')
     return out
 
 

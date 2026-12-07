@@ -102,8 +102,9 @@ int main(int argc, char** argv) {
   // (c) static
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string h = ReadFile(root + "/src/logo_slots_picker.h");
-    const std::string app = ReadFile(root + "/src/wwe2k14_app.h");
+    // S115 SPLIT: the hooks live in src/logo_slots_picker.hooks.cpp (tools/compile/hook_units.py); the module's text is the header + its part
+    const std::string h = ReadFile(root + "/src/logo_slots_picker.h") + ReadFile(root + "/src/logo_slots_picker.hooks.cpp");
+    const std::string app = ReadFile(root + "/CMakeLists.txt");  // S115 S3: the part is a unit of the game
     CHECK(!h.empty() && !app.empty());
     const char* hooks[] = {"sub_8294E360", "sub_8299C3D0", "sub_8299DCF0", "sub_8299DD28", "sub_8299DEC0", "sub_8299DF08",
                            "sub_8299DF88", "sub_8299DFA8", "sub_8299E8A0", "sub_8299E2F8", "sub_8299E488"};
@@ -118,10 +119,7 @@ int main(int argc, char** argv) {
     CHECK(!std::regex_search(code, std::regex("[^0-9A-Fa-fx]100[^0-9]")));
     CHECK(code.find("0x64582C") == std::string::npos && code.find("6576172") == std::string::npos);
     CHECK(CountOf(code, "lp::BufferBytes(ctx.r4.u32, wwe2k14::logo_slots::Count())") == 1);  // the buffer hook sizes every request through it
-    CHECK(CountOf(app, "#include \"logo_slots_picker.h\"") == 1);
-    // after the switch's header (the other logo-slot families add theirs beside it, in any order)
-    const size_t a = app.find("#include \"logo_slots.h\""), b = app.find("#include \"logo_slots_picker.h\"");
-    CHECK(a != std::string::npos && b != std::string::npos && a < b);
+    CHECK(CountOf(app, "src/logo_slots_picker.hooks.cpp") == 1);
   } else {
     std::printf("(static checks skipped: no repo root given)\n");
   }

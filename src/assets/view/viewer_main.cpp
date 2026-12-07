@@ -1,6 +1,7 @@
 // wwe2k14_assets.exe: the asset viewer. Window (optional), renderer (D3D11 or Vulkan), orbit camera, shots, command pipe.
 // Args: --game PATH, --pipe NAME, --script FILE, --exit | --exit-after-script, --hidden, --size WxH, --parent PID, --guest_image PATH
-// (exit when that process ends), --backend d3d11|vk (Session 98 phone port: vk draws with the Vulkan renderer in an SDL3 window).
+// (exit when that process ends), --backend d3d11|vk (Session 98 phone port: vk draws with the Vulkan renderer in an SDL3 window); S115 V1WINDOW:
+// --backend own|own_sdl (built with build_viewer.ps1 -Backend rdr): our game renderer in a Win32 / SDL3 window.
 // Windowed with no --script: browse the game's arenas / wrestlers with the keyboard.
 // Pipe commands: see Execute(); Session 97 added {"cmd":"crowd","act":14005,"frame":N,"pose":"game"|"stored"} (crowd pose from m2.pac).
 // Session 98 phone port: no window-system code here (platform.h); what is left of Win32 (the command line, the parent watch, the
@@ -49,14 +50,18 @@
 #include "ui.h"
 #include "ui_mods.h"
 #include "ui_importer.h"  // Session 98 (Superstar Importer)
+#include "ui_tron_editor.h"  // S115 TEVIEW (TRON EDITOR; tron_editor.h)
+#include "tron_editor_stage.h"  // S115 TECAM2: the camera's arena model (every screen key, both looks' slots, the ring)
 #include "ui_light.h"     // Session 98: LauncherSettingsFile (the LIGHT tab's USE MY LIGHTING)
 #include "shot.h"
 #include "../mods_lookup.h"
 #include "../char_mods.h"
 #include "tron_video.h"
 #include "platform.h"
+#include "viewer_switches.h"  // S115 GETENVARGS: --rdr-validation, --background-window, --plant-no-textures, --plant-no-palette
 #ifdef WWE_VIEWER_RECORD
 #include "scene_record_out.h"  // S101 lane 14: the `record` command
+#include "scene_writer.h"      // S115 V2ROWS: CameraSpacePlant (--plant-camera-space)
 #endif
 #ifdef WWE_VIEWER_VK
 #include "renderer_vk.h"  // Session 98 phone port (stage C): SurfaceGone / SurfaceBack (Android background / foreground)
@@ -485,7 +490,7 @@ struct Viewer : InputSink {
   }
   // Hover (windowed): the id under the cursor, asked for at most every ~70 ms, and the highlight state.
   void PickTick() {
-    if (!plat || plat->Minimized() || importer) return;  // (Session 98: the importer's preview has no parts to pick)
+    if (!plat || plat->Minimized() || importer || tron_ed_on) return;  // (Session 98: the importer's preview has no parts to pick; S115 TEVIEW: nor the tron editor's stage)
     if (job.Active()) {  // a render job owns the scene: no hover, no clicks
       r.ClearHover();
       r.SetHighlight(PickHit(), sel);
@@ -514,7 +519,7 @@ struct Viewer : InputSink {
     r.SetHighlight(blocked ? PickHit() : r.HoverHit(), sel);
   }
   void ClickSelect(int x, int y) {
-    if (importer || !r.HasModel() || job.Active() || (ui.Ready() && ui.MouseOverUi())) return;
+    if (importer || tron_ed_on || !r.HasModel() || job.Active() || (ui.Ready() && ui.MouseOverUi())) return;
     std::string perr;
     const PickHit hit = r.PickAt(cam, r.Width(), r.Height(), x, y, perr);
     if (!perr.empty()) { fprintf(stderr, "pick: %s\n", perr.c_str()); return; }
@@ -527,10 +532,35 @@ struct Viewer : InputSink {
     if (kind != "wrestler" && kind != "arena" && kind != "prop") return Err("kind must be 'wrestler', 'arena' or 'prop'");
     if (!cmd.has("id")) return Err("missing id");
     int id = IntArg(cmd.num("id", 0)), attire = IntArg(cmd.num("attire", 0));
+    // S115 RECDIFF (tools\scene\recdiff.py): a game record names a wrestler's attire by its model key ("model_key:K", wrestler_contrib.cpp; K = character * 100 +
+    // attire * 10 + kind). {"cmd":"load"|"add","kind":"wrestler","id":N,"model_key":K} loads the attire whose model PACH is named K (loader_seam.h
+    // ViewerOrdinalOfModelKey; the game's own load applies its composite-attire remap first, attire_remap.h PickModel, so a remapped key may draw another model).
+    if (kind == "wrestler" && cmd.has("model_key")) {
+      const int key = IntArg(cmd.num("model_key", -1));
+      attire = ViewerOrdinalOfModelKey(id, key);
+      if (attire < 0) return Err("wrestler " + std::to_string(id) + " has no attire whose model is named " + std::to_string(key) + " (model_key)");
+    }
+    // S115 V2ROWS (docs\research\s115\V2ROWS.md): {"slot":N} = the game's character slot of this wrestler (tools\scene\recdiff.py, from the game record's
+    // "actor:slot:N"): a run-time input like model_key. The model is labelled "actor slot:N ..." so the record names it as the game does (scene_writer.h
+    // AssetOfLabel); without it the writer gives the wrestlers the free slots in load order.
+    int slot = -1;
+    if (kind == "wrestler" && cmd.has("slot")) {
+      slot = IntArg(cmd.num("slot", -1));
+      if (slot < 0) return Err("slot must be 0 or more");
+    }
     float at[3] = {0, 0, 0};
     if (auto* a = cmd.get("at")) {
       if (a->t != jl::Value::Arr || a->a.size() != 3) return Err("'at' must be [x,y,z]");
       for (int i = 0; i < 3; i++) at[i] = (float)a->a[i].n;
+    }
+    // S115 TECAM2: the TRON EDITOR's camera model (tron_editor_stage.h LoadFullStage: the arena as its files hold it, whatever look is shown),
+    // loaded BEFORE the shown look so that load is the last to set the loader's shared state (the stage pools page, the created-arena pick)
+    assets::Model ted_cam;
+    bool ted_cam_ok = false;
+    if (tron_ed_on && !add && kind == "arena") {
+      std::string terr;
+      ted_cam_ok = tron_editor::LoadFullStage(id, ted_full_keys, ted_cam, terr);
+      if (!ted_cam_ok) fprintf(stderr, "tron editor: the camera's arena load failed (%s): the stage is measured from the shown look\n", terr.c_str());
     }
     assets::Model m;
     std::string err;
@@ -558,6 +588,11 @@ struct Viewer : InputSink {
       ground = assets::spots::Ground();
       if (kind == "arena") ground.Collect(m, at);
     }
+    // S115 TEFIX: the TRON EDITOR shows no ring (tron_editor::DropRing: posts, ropes, turnbuckles, covers, canvas, skirts, steps; stock and
+    // created arenas). Dropped after the spots / ground read the full arena, before the upload; Measure below reads the same stage either way.
+    if (tron_ed_on && kind == "arena") tron_editor::DropRing(m);
+    const std::string plain_label = m.label;   // (the reply and the status keep the loader's label)
+    if (slot >= 0) m.label = "actor slot:" + std::to_string(slot) + " " + m.label;
     if (!r.AddModel(m, at, up_warn, err)) return Lost() ? Err("device lost") : Err(err);
     double t2 = NowMs();
     if (!add && kind == "arena") {  // the arena's own light sets as loaded: what an entrance's lights revert to
@@ -579,11 +614,13 @@ struct Viewer : InputSink {
     for (auto& me : m.meshes) { nv += me.vertices.size(); nt += me.indices.size() / 3; }
     meshes += m.meshes.size(); vertices += nv; triangles += nt; textures += m.textures.size();
     for (auto& s : up_warn) warnings.push_back(s);
-    label = add && !label.empty() ? label + " + " + m.label : m.label;
+    label = add && !label.empty() ? label + " + " + plain_label : plain_label;
     if (!add) Preset(kind == "arena" ? "ring" : "three_quarter");
     if (!add) last_arena = kind == "arena" ? id : -1;
+    // S115 TEVIEW: the stage + its UV sheets (read from the loaded asset model); S115 TECAM2: the camera's stage from the full-key model
+    if (tron_ed_on && !add) ted.stage = kind == "arena" ? tron_editor::MeasureStage(ted_cam_ok ? &ted_cam : nullptr, m, at) : tron_editor::Stage(), ++ted_gen;
     lt.OnLoad(r, kind == "arena", id, add, m.light_sets, stage_wrestler);  // Session 98: lighting editor (re-applies its edits)
-    return "{\"ok\":true,\"label\":\"" + jl::Esc(m.label) + "\",\"meshes\":" + std::to_string(m.meshes.size()) +
+    return "{\"ok\":true,\"label\":\"" + jl::Esc(plain_label) + "\",\"meshes\":" + std::to_string(m.meshes.size()) +
            ",\"vertices\":" + std::to_string(nv) + ",\"triangles\":" + std::to_string(nt) +
            ",\"textures\":" + std::to_string(m.textures.size()) + ",\"warnings\":" + WarnJson(up_warn) +
            ",\"load_ms\":" + Fix(m.load_ms > 0 ? m.load_ms : t1 - t0, 2) + ",\"upload_ms\":" + Fix(t2 - t1, 2) + "}";
@@ -624,7 +661,7 @@ struct Viewer : InputSink {
     }
   }
   void UpdateTitle() {
-    if (!plat || importer) return;  // (Session 98: the importer keeps its window title)
+    if (!plat || importer || tron_ed_on) return;  // (Session 98: the importer keeps its window title; S115 TEVIEW: so does the tron editor)
     std::string t = (status.empty() ? (label.empty() ? std::string("(nothing loaded)") : label) : status) +
                     "  -  Tab, arrows: browse (with actors placed: Tab / Shift+Tab = camera to the next spot); 1-8 views; drag/wheel: camera; F: free camera" +
                     (browse_arena ? std::string("; PgUp/PgDn or [ ]: tron preview (") + (stage_wrestler >= 0 ? "wrestler " + std::to_string(stage_wrestler) : std::string("match look")) + ")" : std::string());
@@ -1539,6 +1576,132 @@ struct Viewer : InputSink {
   }
   void ImporterBackground() { r.SetClearColour(0.17f, 0.18f, 0.21f); }  // the preview's backdrop: a neutral dark grey
 
+  // ---- S115 TEVIEW (TRON EDITOR, --tron-editor; ui_tron_editor.h, tron_editor.h) ----------------------------------------------
+  // The picked arena's stage with the picked tron on its screens (the `stage` command's tron preview look: stage_wrestler = the tron
+  // number), seen from a FIXED camera framed on the stage every drawn frame (tron_editor::Frame: mouse and keys do not move it), and
+  // the bottom bar's UV sheets (DoLoad measures every plain arena load: tron_editor::Measure).
+  // VIEWRDR (docs\research\s115\VIEWRDR.md): only view::Renderer's public methods (Width / Height / SetEffect) and the loaded asset model;
+  // the UV bar's picture is RGBA8 the panel uploads with ui::Backend::MakeTexture.
+  bool tron_ed_on = false, ted_staged = false;
+  bool ted_full_keys = true;  // S115 TECAM2: the camera measures the arena's full key set ({"full_keys":false}: the shown look's, the planted twin)
+  uint32_t ted_gen = 0;  // one more per measured load (the picture key changes with the stage)
+  ui::TronEditorHost ted;
+  tron_editor::Shot ted_shot;  // S115 TECAM: the last framing (titantron, eye, the outermost Part), for the test hook's reply
+  void TronEditorFrame() {
+    if (!tron_ed_on) return;
+    ted.files.assign(ted.stage.sheets.size(), std::string());
+    for (size_t i = 0; i < ted.stage.sheets.size(); ++i) ted.files[i] = tron.FileFor(ted.stage.sheets[i].sampler);
+    // the selected sheet's picture: the video's newest on that sampler (TronVideo::PictureOf), else the still the stage was loaded with
+    const std::vector<uint8_t>* px = nullptr;
+    int pw = 0, ph = 0;
+    uint64_t key = 0;
+    if (ted.tab >= 0 && size_t(ted.tab) < ted.stage.sheets.size()) {
+      const tron_editor::Sheet& s = ted.stage.sheets[size_t(ted.tab)];
+      if (const TronVideo::Picture* p = tron.PictureOf(s.sampler)) px = &p->rgba, pw = p->w, ph = p->h, key = p->serial & 0xFFFFFFFFull;
+      else if (!s.still.empty()) px = &s.still, pw = s.still_w, ph = s.still_h;
+      key ^= (uint64_t(ted_gen) << 40) ^ (uint64_t(ted.tab + 1) << 32);
+    }
+    if (key != ted.pic_key) {
+      ted.pic_key = key;
+      if (px) ted.pic = *px, ted.pic_w = pw, ted.pic_h = ph;
+      else ted.pic.clear(), ted.pic_w = ted.pic_h = 0;
+    }
+    ted_shot = tron_editor::Shot();
+    tron_editor::Frame(cam, ted.stage, r.Width(), r.Height(), ted.bar_px, &ted_shot);
+  }
+  void TronEditorLists() {
+    namespace ml = assets::mods_lookup;
+    ted.arenas = ViewerList("arena");
+    ted.arena_names.clear();  // S115 TECAA: the created arenas' names from the save (ViewerArenaName; "" = a shipped arena)
+    for (int a : ted.arenas)
+      if (std::string n = ViewerArenaName(a); !n.empty()) ted.arena_names[a] = n;
+    std::string used;
+    std::vector<int> media;
+    ViewerStageWrestlers("", media, used);  // (only for the folder it reads: its list also holds wall / mini movie numbers)
+    ted.trons = tron_editor::TitantronNumbers(used.empty() ? std::filesystem::path() : std::filesystem::u8path(used));
+    ted.mod_trons.clear();
+    if (ml::Cfg().on)
+      for (const ml::Entry& e : ml::ScanTrons())
+        if (!e.bink) ted.mod_trons.push_back(e.id);  // (a Bink mod shows only its black still in the viewer: tron_video.h Resolve)
+    ted.lists_note = ted.trons.empty() ? "No tron previews found" + (used.empty() ? std::string() : " in " + used) + ": run the launcher's Build previews." : std::string();
+  }
+  // {"cmd":"tron_editor","arena":A,"tron":T,"tab":K,"refresh":true,"bar":PX}: show arena A with tron T (-1 = the arena's own match look), select
+  // UV sheet K; every key optional ("bar": the bottom bar's height for a hidden launch, which has no panel to set it). The reply: what is
+  // shown, the stage bounds, the camera, the frame (S115 TECAM: titantron, floor, eye, the outermost Part) and the sheets.
+  std::string DoTronEditor(const jl::Value& cmd) {
+    if (!tron_ed_on) return Err("not in tron editor mode (--tron-editor)");
+    if (ted.arenas.empty() || cmd.has("refresh")) TronEditorLists();
+    const int want_a = cmd.has("arena") ? IntArg(cmd.num("arena", -1)) : last_arena;
+    const int want_t = cmd.has("tron") ? IntArg(cmd.num("tron", -1)) : stage_wrestler;
+    // S115 TECAM2 (test hook): {"full_keys":false} measures the camera from the shown look's own keys (the planted twin); a change re-loads
+    const jl::Value* fkv = cmd.get("full_keys");
+    const bool keys_change = fkv && (fkv->t == jl::Value::Bool ? fkv->b : fkv->n != 0) != ted_full_keys;
+    if (keys_change) ted_full_keys = !ted_full_keys;
+    const bool arena_change = want_a >= 0 && (want_a != last_arena || keys_change);
+    const int prev_arena = last_arena;
+    std::string res = "{\"ok\":true}";
+    if (arena_change) last_arena = -1;  // (the stage command then only sets the look, no re-load of the old arena; the load below reads it)
+    if (want_t != stage_wrestler || !ted_staged) {
+      res = Safe("{\"cmd\":\"stage\",\"wrestler\":" + std::to_string(want_t) + "}");
+      ted_staged = true;
+    }
+    if (arena_change) {
+      const std::string lr = Safe("{\"cmd\":\"load\",\"kind\":\"arena\",\"id\":" + std::to_string(want_a) + "}");
+      // a load that fails before DoLoad clears the scene leaves the old arena drawn: it stays the shown one (an upload failure
+      // after the clear leaves no model, and no arena)
+      if (lr.find("\"ok\":true") == std::string::npos && last_arena < 0 && r.HasModel()) last_arena = prev_arena;
+      if (res.find("\"ok\":true") != std::string::npos) res = lr;  // (the first failure is the one reported)
+    }
+    if (cmd.has("tab")) ted.tab = IntArg(cmd.num("tab", 0));
+    if (cmd.has("bar")) ted.bar_px = float(cmd.num("bar", 0));  // (a windowed panel writes it again every frame)
+    ted.arena = last_arena, ted.tron = stage_wrestler;
+    ted.note = res.find("\"ok\":true") == std::string::npos ? "the load failed: " + res : std::string();
+    TronEditorFrame();
+    std::string sh;
+    for (size_t i = 0; i < ted.stage.sheets.size(); ++i) {
+      const tron_editor::Sheet& s = ted.stage.sheets[i];
+      std::string keys;
+      for (int k : s.keys) keys += (keys.empty() ? "" : ",") + std::to_string(k);
+      sh += std::string(i ? "," : "") + "{\"sampler\":\"" + jl::Esc(s.sampler) + "\",\"label\":\"" + jl::Esc(tron_editor::SheetLabel(s)) + "\",\"keys\":[" + keys +
+            "],\"meshes\":" + std::to_string(s.meshes) + ",\"regions\":" + std::to_string(s.boxes.size()) + ",\"file\":\"" +
+            jl::Esc(i < ted.files.size() ? ted.files[i] : std::string()) + "\"}";
+    }
+    const tron_editor::Stage& st = ted.stage;
+    const tron_editor::Shot& fs = ted_shot;
+    static const char* const kRule[] = {"none", "big screen", "mini_tron", "largest screen"};
+    std::string fr = "\"frame\":{\"titantron\":{\"key\":" + std::to_string(st.tron_key) + ",\"rule\":\"" + kRule[std::clamp(st.tron_rule, 0, 3)] +
+                     "\",\"min\":" + Vec3(st.tron_mn) + ",\"max\":" + Vec3(st.tron_mx) + ",\"shown_key\":" + std::to_string(st.shown_tron_key) + ",\"hung\":" +
+                     (st.hung ? "true" : "false") + "},\"full_keys\":" + (ted_full_keys ? "true" : "false") + ",\"floor\":" + Fix(st.origin[1], 1) +
+                     ",\"ring_reach\":" + Fix(st.ring_reach, 1) + ",\"eye\":" + Vec3(fs.eye) +
+                     ",\"aim\":" + Vec3(fs.aim) + ",\"height\":\"" + (fs.centre ? "centre" : "bottom") + "\",\"far\":";
+    if (fs.far_part >= 0 && size_t(fs.far_part) < st.parts.size()) {
+      const tron_editor::Part& p = st.parts[size_t(fs.far_part)];
+      fr += "{\"key\":" + std::to_string(p.key) + ",\"screen\":" + (p.screen ? "true" : "false") + ",\"min\":" + Vec3(p.mn) + ",\"max\":" + Vec3(p.mx) + "}";
+    } else {
+      fr += "null";
+    }
+    fr += ",\"panels\":[";
+    for (size_t i = 0; i < st.tron_panels.size(); ++i)
+      fr += std::string(i ? "," : "") + "{\"used\":" + (st.tron_panels[i].screen ? "true" : "false") + ",\"min\":" + Vec3(st.tron_panels[i].mn) + ",\"max\":" + Vec3(st.tron_panels[i].mx) + "}";
+    fr += "]";
+    fr += ",\"parts\":" + std::to_string(st.parts.size()) + ",\"left_out\":" + std::to_string(fs.left_out) + ",\"clamped\":" + (fs.clamped ? "true" : "false") + "}";
+    return "{\"ok\":" + std::string(ted.note.empty() ? "true" : "false") + ",\"arena\":" + std::to_string(ted.arena) + ",\"tron\":" + std::to_string(ted.tron) +
+           ",\"tab\":" + std::to_string(ted.tab) + ",\"stage\":{\"ok\":" + (st.ok ? "true" : "false") + ",\"screens\":" + std::to_string(st.screens) + ",\"core\":" + std::to_string(st.core) +
+           ",\"pieces\":" + std::to_string(st.pieces) + ",\"min\":" + Vec3(st.mn) + ",\"max\":" + Vec3(st.mx) + "}," + CamJson() + "," + fr + ",\"sheets\":[" + sh + "]" +
+           (ted.note.empty() ? std::string() : ",\"error\":\"" + jl::Esc(ted.note) + "\"") + "}";
+  }
+  // The first arena of the list with the first exported tron (the pickers change both).
+  void TronEditorStart() {
+    TronEditorLists();
+    tron.keep_pictures = true;  // (TronVideo::PictureOf: the UV bar's picture of a playing sheet)
+    r.SetEffect("dof", false);  // (a sharp stage: the stage look turns the entrance combine on)
+    const int a = ted.arenas.empty() ? -1 : ted.arenas.front(), t = ted.trons.empty() ? -1 : ted.trons.front();
+    jl::Value c;
+    std::string perr;
+    jl::Parse("{\"cmd\":\"tron_editor\",\"tron\":" + std::to_string(t) + (a >= 0 ? ",\"arena\":" + std::to_string(a) : std::string()) + "}", c, perr);
+    fprintf(stderr, "tron editor: %s\n", DoTronEditor(c).c_str());
+  }
+
   // {"cmd":"spot_cam","spot":"ramp","t":0.5} or {"actor":"a1"}: a camera framing the spot (an actor standing there is seen from the
   // front, "side" degrees to the side). Optional: dist (320), pitch (8), fov (40), side (25), height (92, the look-at height).
   // Session 98 (plan step 14, the mod workbench; src\assets\mods_lookup.h = the game's own lookup rules):
@@ -2076,6 +2239,7 @@ struct Viewer : InputSink {
     auto apply = [&](size_t model, const std::vector<assets::LightSet>& base, bool entrant) {
       auto* ls = r.MutableLights(model);
       if (!ls || ls->size() != base.size()) return;
+      if (!entrant) r.ClearRecordLights(model);   // S115 V3LIGHTPOST review: the rig's sets are the record's as they are (world space: the drawer does not turn a set the rig replaced)
       for (size_t i = 0; i < base.size(); ++i) {
         assets::LightSet k, out = base[i];
         if (entrant && w_one) for (float& w : out.wt) w = 1.f;
@@ -2242,6 +2406,7 @@ struct Viewer : InputSink {
                    cam.fyaw, cam.fpitch, cam.froll, cam.yaw, cam.pitch, cam.target[0], cam.target[1], cam.target[2]};
     if (!force && std::memcmp(s, arena_cam_sig, sizeof s) == 0) return;
     std::memcpy(arena_cam_sig, s, sizeof s);
+    r.SetRecordLights(0, arena_orig);   // S115 V3LIGHTPOST review: the record holds the unturned sets (the drawer turns the camera-attached lights once: renderer.h GpuModel::record_lights)
     for (size_t i = 0; i < arena_orig.size(); ++i) {
       assets::LightSet out = arena_orig[i];
       FollowRotate(out);
@@ -4008,6 +4173,7 @@ struct Viewer : InputSink {
         plat->Pump(*this);
         ui.Pump();
         ImporterFrame();  // (Session 98: the importer's framing follows the UI's preview rectangle)
+        TronEditorFrame();  // (S115 TEVIEW: the stage camera follows the bottom bar's height)
         MatchLightsFollowCamera();
         r.DrawFrame(cam);
       }
@@ -4037,6 +4203,7 @@ struct Viewer : InputSink {
     if (c == "ui_state") return "{\"ok\":true,\"ui\":" + (ui.Ready() ? ui.TestState() : std::string("null")) + "}";
     // Session 98 (Superstar Importer): {"cmd":"importer_preview","path":P,"attire":"ring"|"entrance"} / {"clear":true}; {"cmd":"importer",...}
     // = the window's test hooks (ui_importer.cpp Command); {"cmd":"importer_portrait","kind":0-2,"path":"x.png"} = one render as a PNG.
+    if (c == "tron_editor") return DoTronEditor(cmd);  // S115 TEVIEW
     if (c == "importer_preview") return DoImporterPreview(cmd);
     if (c == "importer") return ui.Ready() ? ui.ImporterCommand(line) : Err("the importer needs the windowed viewer");
     if (c == "importer_portrait") {
@@ -4075,8 +4242,8 @@ struct Viewer : InputSink {
       plat->SetCapture(true);
       return;
     }
-    if (importer) {  // Session 98 (importer): the left drag turns the model, the right drag moves the picture
-      if (imp_have) { imp_panning = true, imp_px = x, imp_py = y; plat->SetCapture(true); }
+    if (importer || tron_ed_on) {  // Session 98 (importer): the left drag turns the model, the right drag moves the picture (S115 TEVIEW: the tron editor's camera is fixed)
+      if (importer && imp_have) { imp_panning = true, imp_px = x, imp_py = y; plat->SetCapture(true); }
       return;
     }
     // Session 98 (Jarrod: freecam while his entrance plays): the entrance camera hands over to the free camera at its
@@ -4119,7 +4286,7 @@ struct Viewer : InputSink {
     cam.dist = std::max(1.0f, cam.dist * std::pow(0.9f, (float)ticks));
   }
   void OnKey(unsigned wp, bool repeat) override {
-    if (importer) return;  // Session 98 (importer): no viewer keys (Esc would close the window and lose an unsaved entry)
+    if (importer || tron_ed_on) return;  // Session 98 (importer): no viewer keys (Esc would close the window and lose an unsaved entry); S115 TEVIEW: none in the tron editor
     const bool shift = plat->KeyHeld(key::kShift), ctrl = plat->KeyHeld(key::kControl);
     if (wp == key::kTab && !actors.empty()) { CycleSpot(shift ? -1 : 1); return; }  // Session 98: with a scene, Tab visits the spots
     // Session 98 (timeline bar): while an entrance is active (and no text field has the keyboard) Space, Left / Right, , . and - = drive it
@@ -4257,11 +4424,20 @@ int main(int argc_in, char** argv_in) {
     std::string a = args[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? args[++i] : std::string(); };
     if (a == "--game") v.game = next();
+    else if (a == "--user-data") fprintf(stderr, "%s\n", ViewerSetUserData(next()).c_str());  // S115 TECAA: the save's created arenas join the arena list (loader_seam.h)
     else if (a == "--pipe") v.pipe_name = next(), pipe_given = true;
     else if (a == "--pipe-token") pipe_token = next();  // Session 98 stage C review: the phone's TCP command port (pipe_server.h)
     else if (a == "--script") script = next();
     else if (a == "--exit" || a == "--exit-after-script") exit_after = true;
     else if (a == "--hidden") v.hidden = true;
+    else if (a == "--rdr-validation") view::Switches().rdr_validation = atoi(next().c_str());   // S115 GETENVARGS: our renderer's validation layer (viewer_switches.h)
+    else if (a == "--background-window") view::Switches().background_window = true;            // S115 GETENVARGS: the Win32 window behind, off-screen (tests)
+#ifdef WWE_VIEWER_RECORD
+    else if (a == "--plant-camera-space") view::CameraSpacePlant() = true;   // S115 V2ROWS: TEST ONLY, own_scene_check.py's planted twin (scene_writer.h)
+    else if (a == "--plant-no-textures") view::Switches().plant_no_textures = true;   // S115 GETENVARGS: TEST ONLY, tools\scene\selftest.py's untextured twin
+    else if (a == "--plant-no-palette") view::Switches().plant_no_palette = true;     // S115 GETENVARGS: TEST ONLY, the wrestler twin (bind pose; selftest.py, filecensus check.py)
+    else if (a == "--plant-old-piece-cut") view::Switches().plant_old_piece_cut = true;   // S115 VKGAMERULES: TEST ONLY, wrestler_selftest.py's twin (the old 1/255 cut)
+#endif
     else if (a == "--guest_image") v.guest_image = next();  // Session 98 (stance): the guest image holding the stance table (StanceAct)
     else if (a == "--media") media_dir = next();  // Session 97: stage movies folder (see the "stage" command)
     else if (a == "--tron") media_tron = atoi(next().c_str());
@@ -4271,6 +4447,7 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--no-dlc") dlc_on = false;                //   USE MY DLC off
     else if (a == "--parent") parent_pid = strtoul(next().c_str(), nullptr, 10);
     else if (a == "--importer") v.importer = true;                  // Session 98: the SUPERSTAR IMPORTER window (ui_importer.h)
+    else if (a == "--tron-editor") v.tron_ed_on = true;             // S115 TEVIEW: the TRON EDITOR (ui_tron_editor.h)
     else if (a == "--settings-file") v.imp.settings_file = ui::LauncherSettingsFile() = next();  //   the launcher's settings file ("superstars" in the importer, "lighting" in the LIGHT tab)
     else if (a == "--importer-edit") {  // S110 SEAT-C review: 8 hex digits = a library key; anything else = a slot (397..499: never 8 digits)
       const std::string e = next();
@@ -4356,15 +4533,18 @@ int main(int argc_in, char** argv_in) {
   (void)parent_pid;
 #endif
 
-  if (!v.hidden) {  // the window: Win32 for d3d11, SDL3 for vk
+  if (!v.hidden) {  // the window: Win32 for d3d11, SDL3 for vk; S115 V1WINDOW: own = Win32 on Windows (SDL3 elsewhere), own_sdl = SDL3
 #ifdef WWE_VIEWER_VK
-    if (backend == "vk") v.plat = MakeSdlPlatform();
+    if (backend == "vk" || backend == "own_sdl") v.plat = MakeSdlPlatform();
+#ifndef _WIN32
+    if (backend == "own") v.plat = MakeSdlPlatform();
+#endif
 #endif
 #ifdef _WIN32
-    if (backend == "d3d11") v.plat = MakeWin32Platform();
+    if (backend == "d3d11" || backend == "own") v.plat = MakeWin32Platform();
 #endif
     if (!v.plat) { fprintf(stderr, "no window platform for --backend %s\n", backend.c_str()); return 1; }
-    if (!v.plat->CreateMainWindow(v.importer ? "WWE 2K14 Superstar Importer" : "WWE 2K14 asset viewer", v.w, v.h, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    if (!v.plat->CreateMainWindow(v.importer ? "WWE 2K14 Superstar Importer" : v.tron_ed_on ? "WWE 2K14 Tron Editor" : "WWE 2K14 asset viewer", v.w, v.h, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
   }
   if (!v.r.Init(v.plat ? v.plat->MakeSurface() : Surface{}, v.w, v.h, err)) { fprintf(stderr, "renderer init failed: %s\n", err.c_str()); return 1; }
   if (v.plat) {  // the swap chain must match the window's real client size
@@ -4385,6 +4565,7 @@ int main(int argc_in, char** argv_in) {
         v.r.SetEffect("dof", false);  // (a sharp preview and sharp portraits)
         v.ImporterBackground();
       }
+      if (v.tron_ed_on) v.ui.SetTronEditor(&v.ted);  // S115 TEVIEW
       v.r.SetOverlay([&v] { v.ui.SetCameraMode(v.cam.use_vp ? "GAME" : v.cam.free ? "FREE" : "ORBIT"); v.ui.SetEntrance(v.EntranceViewPtr()); v.ui.Draw(); });
     }
     else fprintf(stderr, "UI init failed: %s\n", uerr.c_str());
@@ -4409,10 +4590,11 @@ int main(int argc_in, char** argv_in) {
   }
 #endif
 
-  if (v.plat && script.empty() && !exit_after && !v.importer) {  // started from the launcher: show something to look at
+  if (v.plat && script.empty() && !exit_after && !v.importer && !v.tron_ed_on) {  // started from the launcher: show something to look at
     v.browse = true;
     v.BrowseKind(true);
   }
+  if (v.tron_ed_on) v.TronEditorStart();  // S115 TEVIEW: the first arena with the first exported tron
 
   if (!script.empty()) {
     std::ifstream f(std::filesystem::u8path(script));
@@ -4460,6 +4642,7 @@ int main(int argc_in, char** argv_in) {
         }
       }
       v.ImporterFrame();            // Session 98 (Superstar Importer): the model framed into the preview rectangle
+      v.TronEditorFrame();          // S115 TEVIEW: the fixed stage camera above the bottom bar
       v.MatchLightsFollowCamera();  // Session 98 (match light): after the path preview moved the camera
       v.r.DrawFrame(v.cam);
       double dt = NowMs() - t0;

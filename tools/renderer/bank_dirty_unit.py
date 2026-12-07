@@ -30,41 +30,14 @@ def lint(root, reader_text=None):
     sw = read('src/renderer_adapter/rdr_switches.h')
     if not re.search(r'X\(BankDirty,\s*"wwe2k14_rdr_bank_dirty",\s*PerFrame,\s*0\)', sw):
         bad.append('rdr_switches.h: BankDirty is not a PerFrame default-0 entry of the table')
-    rd = reader_text if reader_text is not None else read('src/renderer_adapter/reader.h')
-    if not re.search(r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_bank_dirty,\s*false', rd):
-        bad.append('reader.h: the cvar wwe2k14_rdr_bank_dirty (default false) is missing')
-    if 'rdr_sw::BoolSeen(rdr_sw::kBankDirty' not in rd:
-        bad.append('reader.h: the switch is not read through BoolSeen')
-    for piece in ('bank_dirty::ChangedBlocks', 'bank_dirty::EmitPatches'):
-        if piece not in rd:
-            bad.append('reader.h: the glue does not call ' + piece)
-    if '[rdr][bank_dirty] frames' not in rd or '% 600' not in rd:
-        bad.append('reader.h: the 600-frame census line is missing')
-    if 'c.bd.OnDeviceChange()' not in rd or 'c.bd.AfterEmit()' not in rd or 'c.bd.PlanFor(' not in rd:
-        bad.append('reader.h: the bookkeeping (OnDeviceChange / PlanFor / AfterEmit) is not the header State calls')
-    if re.search(r'\b(dirty_exact|lit_serial_last|lc\.serial)\b', re.sub(r'c\.bd\.dirty_exact|//[^\n]*', '', rd)):
-        bad.append('reader.h: bookkeeping fields written outside bank_dirty.h State')
-    # F1: the serial bump sits in the same block as lc.lits.clear(), and nothing else writes the literal table
-    m = re.search(r'\n([ \t]*)lc\.lits\.clear\(\);[^\n]*\n([ \t]*)c\.bd\.OnLitRebuild\(\);', rd)
-    if not m or m.group(1) != m.group(2):
-        bad.append('reader.h: c.bd.OnLitRebuild() is not right after lc.lits.clear() in the same block')
-    pb = rd[rd.find('inline uint32_t PushBanks('):]
-    pb = pb[:pb.find('\n}\n')]
-    writes = re.findall(r'\blc\.(lits|by_block|mask|start|key|generation)\b[^\n;]*?(?:=[^=]|\.clear\(|\.resize\(|\.push_back\(|\|=|\+\+)', pb)
-    allowed = [i for i in re.finditer(r'\n([ \t]*)lc\.generation = g_frame\.generation;', pb)]
-    blk = pb[pb.find('lc.generation = g_frame.generation;'):pb.find('const uint64_t lit_mask[2]')]
-    outside = pb.replace(blk, '')
-    write_re = (r'^[ \t]*(?:std::memcpy\(|for \([^\n]*\) )?lc\.(lits|by_block|mask|start|key)\b[^\n;]*?'
-                r'((?<![=!<>])=(?!=)|\.clear\(|\.resize\(|\.push_back\(|\|=)|LiteralList\([^\n]*lc\.lits')
-    if re.search(write_re, outside, re.M):
-        bad.append('reader.h: lc.lits / by_block / mask / start / key written outside the rebuild block that bumps the serial')
+    # S115 STREAMSRC: the reader.h glue lints (cvar, BoolSeen read, PushBanks bookkeeping, census line) went with the stream reader
+
+
     hd = read('src/renderer_adapter/bank_dirty.h')
     ep = hd[hd.find('inline uint32_t EmitPatches'):]
     ep = ep[:ep.find('\n}\n')]
     if 'memcmp' in ep:
         bad.append('bank_dirty.h: memcmp in EmitPatches (R13 5246 site must use Equal64)')
-    if 'std::memcmp(block, last.dwords' in rd:
-        bad.append('reader.h: the old per-block memcmp is still in PushBanks (it lives in bank_dirty.h EmitPatches now)')
     return bad
 
 
@@ -94,23 +67,11 @@ def main():
         caught = q.returncode == 1 and 'FAIL:' in q.stdout
         print(('PASS  ' if caught else 'FAIL  ') + 'planted twin %d (%s): %s' % (plant, what, 'caught' if caught else 'NOT caught (exit %d)' % q.returncode))
         fails += not caught
-    bad = lint(root)
-    # F1 plant: a reader.h copy without the serial bump must fail the lint
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
-    from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
-    orig = read_path(os.path.join(root, 'src/renderer_adapter/reader.h'))
-    planted = re.sub(r'[ \t]*c\.bd\.OnLitRebuild\(\);[^\n]*\n', '', orig)
-    if planted == orig:
-        print('FAIL  lint plant DID NOT APPLY (OnLitRebuild line not found)')
-        fails += 1
-    else:
-        pl = lint(root, planted)
-        print(('PASS  ' if pl else 'FAIL  ') + 'planted twin 9 (reader.h without the serial bump): ' + ('caught by the lint' if pl else 'NOT caught'))
-        fails += not pl
+    bad = lint(root)   # S115 STREAMSRC: the glue lints and the F1 plant read the stream reader's PushBanks (deleted)
     for m in bad:
         print('FAIL  lint: ' + m)
     if not bad:
-        print('PASS  lint: switch table entry, cvar, BoolSeen read, glue calls the header, census line, no old memcmp in PushBanks')
+        print('PASS  lint: switch table entry, no memcmp in EmitPatches')
     fails += len(bad)
     print('RESULT ' + ('PASS' if not fails else 'FAIL (%d)' % fails))
     return 1 if fails else 0

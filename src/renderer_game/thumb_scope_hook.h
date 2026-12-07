@@ -9,10 +9,4 @@
 
 REX_EXTERN(__imp__sub_8274FF48);
 
-// 0x8274FF48 the replay-thumbnail object's render method (r3 = the object; [r3+24] == 2 marks a thumbnail object, P2D 2.2). The original always runs; the scope only changes how the 2D tap counts the
-// frame-restore draw inside it.
-REX_HOOK_RAW(sub_8274FF48) {
-  const uint32_t obj = ctx.r3.u32;
-  wwe2k14::thumb_scope::Scope scope(obj && wwe2k14::d3d_layer::Ld32(base, obj + 24) == 2);
-  __imp__sub_8274FF48(ctx, base);
-}
+// hooks: thumb_scope_hook.hooks.cpp

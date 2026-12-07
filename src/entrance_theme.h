@@ -14,6 +14,7 @@
 #include "entrance_music.h"
 #include "entrance_theme_core.h"
 #include "victory_theme.h"
+#include "timing_diag.h"  // S115 TIMINGDIAG: MusicPost, the [wwe2k14][music] post line (--wwe2k14_timing_log)
 
 REX_EXTERN(__imp__sub_82AA6300);
 REX_EXTERN(__imp__sub_82AA63A0);
@@ -64,40 +65,4 @@ inline void Answer(const PostDecision& d, const char* name, uint32_t emitter) {
 
 }  // namespace wwe2k14::entrance_theme
 
-// The sound engine's post wrapper for the emitters: r3 = engine, r4 = out playing id, r5 = game object, r6 = event name,
-// r7 = emitter, r8 = callback; 0 = posted, 2 = the engine did not post. Called by emitter slots 1 to 4 (vtable 0x82060048).
-REX_HOOK_RAW(sub_82AA6300) {
-  using namespace wwe2k14::entrance_theme;
-  char name[48];
-  ReadName(base, ctx.r6.u32, name, sizeof(name));
-  wwe2k14::victory_theme::OnGamePost(name, ctx.r7.u32);  // (before the filter: it also keeps the music reverb posts)
-  if (!Interesting(name)) return __imp__sub_82AA6300(ctx, base);
-  const Song ours = Ours();
-  const PostDecision d = OnEmitterPost(uint32_t(ctx.lr), name, ctx.r7.u32, wwe2k14::entrance_music::t_pending, ours);
-  if (d.stop_ours) StopOurs(name, ours);
-  if (d.act == Act::Answer) {
-    Answer(d, name, ctx.r7.u32);
-    ctx.r3.u64 = 2;
-    return;  // SKIP-ORIGINAL: the music command's post of a theme of ours is answered "not posted" (the emitter stays idle, as with the blanked name); our song plays instead
-  }
-  __imp__sub_82AA6300(ctx, base);
-}
-
-// The global post wrapper: r3 = engine, r4 = out playing id, r5 = event name, r6 = cookie, r7 = the end callback (0 = none);
-// 0 = posted, 2 = not posted.
-REX_HOOK_RAW(sub_82AA63A0) {
-  using namespace wwe2k14::entrance_theme;
-  char name[48];
-  ReadName(base, ctx.r5.u32, name, sizeof(name));
-  wwe2k14::victory_theme::OnGamePost(name, 0);  // (before the filter: it also keeps the music reverb posts)
-  if (!Interesting(name)) return __imp__sub_82AA63A0(ctx, base);
-  const Song ours = Ours();
-  const PostDecision d = OnGlobalPost(uint32_t(ctx.lr), name, ctx.r7.u32, wwe2k14::entrance_music::t_pending, ours);
-  if (d.stop_ours) StopOurs(name, ours);
-  if (d.act == Act::Answer) {
-    Answer(d, name, 0);
-    ctx.r3.u64 = 2;
-    return;  // SKIP-ORIGINAL: the music command's global post of a theme of ours (no G_MUS emitter) is answered "not posted"; our song plays instead
-  }
-  __imp__sub_82AA63A0(ctx, base);
-}
+// hooks: entrance_theme.hooks.cpp

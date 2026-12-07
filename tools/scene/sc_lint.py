@@ -22,7 +22,11 @@ RESET_TABLE = [   # recorder, hook entry in quads2d_tap.h, what it is (executor 
 
 
 def rd(root, rel):
-    return (Path(root) / rel).read_text(encoding='utf-8', errors='replace')
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    return module_text(root, rel)
 
 
 def func_body(text, header_re):
@@ -107,7 +111,9 @@ def lint_tap_active(hooks, tap):
         tb = func_body(tap, r'inline \w+(?:\s*\*)?\s+' + entry + r'\s*\([^)]*PPCContext[^)]*\)\s*\{')
         if tb is None:
             continue   # not a context-taking entry (e.g. RowsThisFrame): not a hook entry
-        first = next((l.strip() for l in tb[1:].splitlines() if l.strip() and not l.strip().startswith('//')), '')   # the first CODE line (a comment after the brace is skipped)
+        # the first CODE line (a comment after the brace is skipped); a leading `t_walk.` call is skipped too: the S111 ZFINAL review put
+        # t_walk.SceneBegin() / SceneEnd() (a thread_local store of the game's op 73 .. op 74 bracket) before the Active() test on purpose
+        first = next((l.strip() for l in tb[1:].splitlines() if l.strip() and not l.strip().startswith('//') and not l.strip().startswith('t_walk.')), '')
         ok = first.startswith('if (!Active()) return') or 'if (!t_scope.open) return' in first
         census = 'q2d-lint: census-first' in tb.splitlines()[0] or any('q2d-lint: census-first' in l for l in tap.splitlines() if entry in l)
         if not ok and not census:
@@ -172,6 +178,10 @@ def selftest(root):
     if tap6 == tap:
         tap6 = tap.replace('if (!Active()) return;\n  q::OnResetRtDs', 'q::OnResetRtDs', 1)
     expect('twin: OnResetRtDs does not start with Active()', lint_tap_active(hooks, tap6), True)
+    # twin 6b (S115 SPLIT-4 review): the skipped t_walk line does not hide other code before the test (OnSceneBegin's EnsureFrame first)
+    tap6b = tap.replace('t_walk.SceneBegin();', 't_walk.SceneBegin();\n  EnsureFrame();', 1)
+    expect('twin planted (OnSceneBegin t_walk anchor found)', [] if tap6b != tap else ['no anchor'], False)
+    expect('twin: OnSceneBegin runs EnsureFrame before Active()', lint_tap_active(hooks, tap6b), True)
     # twin 7: the census-first exemption is required for OnOp19
     tap7 = tap.replace('q2d-lint: census-first', 'q2d-lint: nothing')
     expect('twin: OnOp19 loses its census-first marker', lint_tap_active(hooks, tap7), True)

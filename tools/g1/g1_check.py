@@ -56,22 +56,15 @@ def run_test(exe):
 
 # ---- wiring links: (what, file, regex that must match). The chain: switch read -> options field -> renderer / binder use. ----
 LINKS = [
-    ('lever 1 switch is read', 'src/renderer_adapter/reader.h', r'REXCVAR_GET\(wwe2k14_rdr_low_shadow_small\)'),
-    ('lever 1 goes through ShadowMapSize', 'src/renderer_adapter/reader.h', r'options\.shadow_map_size\s*=\s*(?:rdr_adapter::)?low_levers::ShadowMapSize\('),
-    ('lever 1 size reaches the shadow code', 'src/renderer_adapter/live.cpp', r'g_shadow_map_size\s*=\s*options\.shadow_map_size'),
     ('lever 2 switch is read', 'src/start_settings.cpp', r'REXCVAR_GET\(wwe2k14_rdr_low_present_noclear\)'),   # S103 SPB: ApplyStartSettings reads it for both builds
     ('lever 2 goes through PresentNoClear', 'src/start_settings.cpp', r'a\.present_noclear\s*=\s*(?:rdr_adapter::)?low_levers::PresentNoClear\('),
-    ('lever 2 reaches the start options from Applied', 'src/renderer_adapter/reader.h', r'options\.present_noclear\s*=\s*applied\.present_noclear'),   # S103 SPB review L6: the link the move to start_settings.cpp cut
-    ('lever 2 reaches the renderer options', 'src/renderer_adapter/live.cpp', r'ro\.present_noclear\s*=\s*options\.present_noclear'),
+    ('lever 2 reaches the renderer options from Applied', 'src/renderer_host/host_start.cpp', r'ro\.present_noclear\s*=\s*applied\.present_noclear'),   # S115 STREAMSRC: the one build's link (the stream reader's copy is deleted)
     ('lever 2 is read where the present is recorded', 'src/renderer/renderer.cpp', r'const bool noclear\s*=\s*options\.present_noclear\s*&&'),
     ('lever 2 branches on the local, not a handle', 'src/renderer/renderer.cpp', r'if \(noclear\) \{'),
     ('lever 2 clears the viewport too without a pipeline', 'src/renderer/renderer.cpp', r'pipeline \? PresentBars\('),
     ('lever 2 clears the bars', 'src/renderer/renderer.cpp', r'PresentBars\('),
     ('lever 2 pass has no clear', 'src/renderer/swapchain.cpp', r'render_pass_noclear_\s*=\s*MakePass\(VK_ATTACHMENT_LOAD_OP_DONT_CARE[,)]'),
     ('lever 2 pass is made only when asked (not in Create)', 'src/renderer/swapchain.cpp', r'if \(!render_pass_noclear_\) render_pass_noclear_'),
-    ('lever 3 switch is read', 'src/renderer_adapter/reader.h', r'REXCVAR_GET\(wwe2k14_rdr_low_no_fullsize_copies\)'),
-    ('lever 3 goes through CopyAliasFor', 'src/renderer_adapter/reader.h', r'(?:rdr_adapter::)?low_levers::CopyAliasFor\('),
-    ('lever 3 mode reaches copy_alias', 'src/renderer_adapter/live.cpp', r'copy_alias::g_mode\s*=\s*options\.copy_alias'),
     ('LOW: the direct settings-file start sets the quality note', 'src/gfx_menu.h', r'SetFlagByName\("wwe2k14_quality_note"'),
     ('LOW is read from the resolved tier (the note)', 'src/start_settings.cpp', r'(?:rdr_adapter::)?low_levers::IsLow\(flag\)'),
 ]

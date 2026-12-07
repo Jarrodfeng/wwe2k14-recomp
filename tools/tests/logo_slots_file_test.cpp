@@ -269,8 +269,9 @@ int main(int argc, char** argv) {
   // (h) static
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string h = ReadSource(root + "/src/logo_slots_file.h");
-    const std::string app = ReadSource(root + "/src/wwe2k14_app.h");
+    // S115 SPLIT: the hooks live in src/logo_slots_file.hooks.cpp (tools/compile/hook_units.py); the module's text is the header + its part
+    const std::string h = ReadSource(root + "/src/logo_slots_file.h") + ReadSource(root + "/src/logo_slots_file.hooks.cpp");
+    const std::string app = ReadSource(root + "/CMakeLists.txt") + ReadSource(root + "/src/app/app_post_setup.cpp");  // S115 S3: the unit list + the App's OnPostSetup
     bool once = !h.empty();
     for (const char* f : {"sub_833D0978", "sub_833D0D10", "sub_833D11A0", "sub_8341A528", "sub_8290CF00", "sub_8291C120",
                           "sub_829635E0", "sub_8291D480", "sub_8291D590", "sub_8291D610", "sub_8291A820", "sub_829034F0"})
@@ -300,10 +301,8 @@ int main(int argc, char** argv) {
           "(h) the backup runs once a run, before the save manager's create / write request of a grown logo file");
     const std::string cvars = ReadSource(root + "/src/cvars/cvars_5.cpp");
     Check(Count(cvars, "REXCVAR_DEFINE_INT32(wwe2k14_logo_slots, 100,") == 1, "(h) the switch defaults to 100 (Jarrod, 2026-12-02)");
-    Check(Count(app, "#include \"logo_slots_file.h\"") == 1 &&
-              app.find("#include \"logo_slots_file.h\"") > app.find("#include \"logo_slots.h\""),
-          "(h) included once in src\\wwe2k14_app.h, after logo_slots.h");
-    const size_t post = app.find("void OnPostSetup() override {"), inst = app.find("wwe2k14::logo_slots_file::Install(user_data_root());");
+    Check(Count(app, "src/logo_slots_file.hooks.cpp") == 1, "(h) its part (src/logo_slots_file.hooks.cpp) is a unit of the game (S115 S3)");
+    const size_t post = app.find("void Wwe2k14App::OnPostSetup() {"), inst = app.find("wwe2k14::logo_slots_file::Install(user_data_root());");
     Check(post != std::string::npos && inst != std::string::npos && inst > post && Count(app, "logo_slots_file::Install(") == 1,
           "(h) Install is called once, in OnPostSetup (before the module launches)");
   }

@@ -82,13 +82,13 @@ def plant_line(what, text, old, new, checker):
 
 
 def wiring(root, work):
-    reader = read(root, 'src/renderer_adapter/reader.h')
+    reader = read(root, 'src/renderer_host/host_start.cpp')   # S115 STREAMSRC: the one build's render_scale (the stream reader's copy is deleted)
     launcher = read(root, 'src/launcher/launcher_main.cpp')
     bench = read(root, 'tools/surface/bench.ps1')
     renderer = read(root, 'src/renderer/renderer.cpp')
     checks = [
-        ('reader.h: any height 360..2880 below the whole size is render_scale = h / 720', reader,
-         r'draw_height >= 360 && draw_height <= 2880 && float\(draw_height\) < options\.render_scale \* 720\.0f\) options\.render_scale = float\(draw_height\) / 720\.0f',
+        ('host_start.cpp: any height 360..2880 below the whole size is render_scale = h / 720', reader,
+         r'draw_height >= 360 && draw_height <= 2880 && float\(draw_height\) < ro\.render_scale \* 720\.0f\) ro\.render_scale = float\(draw_height\) / 720\.0f',
          'float(draw_height) / 720.0f', 'float(draw_height) / 700.0f'),
         ('launcher: the RESOLUTION list is built from kResolutions (native_only entries only with NATIVE)', launcher,
          r'if \(native \|\| !wwe2k14::gfxs::kResolutions\[i\]\.native_only\) entries\.push_back\(i\)',

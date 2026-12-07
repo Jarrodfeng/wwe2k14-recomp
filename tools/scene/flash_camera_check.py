@@ -41,8 +41,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(root, rel)
     need = [
         ('src/scene_live/flash_fx_contrib.h', 'flashkeep::Stamp(kc, have, r)', 'every row of a latch is judged with the slot camera of the walk that drew it'),
         ('src/renderer_scene/live_flashes.cpp', 'if (r.flags & kFxfKeepCensus)', 'the applier carries the keep census to the sprite'),
@@ -50,7 +52,7 @@ def main():
         ('src/renderer_scene/front_end.cpp', '" kept_off_picture "', 'the scene census carries the keep totals (FlashLine)'),
         ('src/flash_edge_fix.h', 'REX_HOOK_RAW(sub_823B2470)', 'GBF-5: the hook on the game\'s flash visibility test'),
         ('src/flash_edge_fix.h', 'fk::ApplyEdgeInPhase4(word, store, r13, item)', 'GBF-5: the hook runs the unit-tested rule after the original'),
-        ('src/wwe2k14_app.h', '#include "flash_edge_fix.h"', 'GBF-5: the hook is compiled into the app'),
+        ('CMakeLists.txt', 'src/flash_edge_fix.hooks.cpp', 'GBF-5: the hook is compiled into the app (S115 S3: its part is a unit of the game)'),
         ('src/flash_edge_fix.h', 'GuestWordReadable(a, host) && wwe2k14::GuestLoadBe32Guarded(host, &v)', 'GBF-5: the hook reads guest words page-checked and fault-guarded (at phase 4 it walks the character chain the game skips there)'),
     ]
     for rel, needle, what in need:

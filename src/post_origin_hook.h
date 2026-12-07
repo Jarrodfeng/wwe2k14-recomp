@@ -10,15 +10,4 @@
 
 #include "renderer_adapter/post_origin.h"
 
-REX_HOOK_RAW(sub_82C1F420) {
-  rdr_adapter::origin::PostSiteScope scope(uint32_t(ctx.lr));
-  __imp__sub_82C1F420(ctx, base);
-}
-REX_HOOK_RAW(sub_82C1F4C0) {
-  rdr_adapter::origin::PostSiteScope scope(uint32_t(ctx.lr));
-  __imp__sub_82C1F4C0(ctx, base);
-}
-REX_HOOK_RAW(sub_82C1F610) {
-  rdr_adapter::origin::PostSiteScope scope(uint32_t(ctx.lr));
-  __imp__sub_82C1F610(ctx, base);
-}
+// hooks: post_origin_hook.hooks.cpp

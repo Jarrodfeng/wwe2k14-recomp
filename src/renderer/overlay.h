@@ -22,6 +22,10 @@ inline std::atomic<uint64_t> g_presented{0};
 inline std::atomic<uint64_t> g_gpu_ns_total{0};
 inline std::atomic<uint64_t> g_gpu_frames{0};
 inline std::atomic<uint32_t> g_gpu_last_us{0};
+// S115 DISPMODE: the panel's refresh duration in ns as the swapchain last read it (VK_GOOGLE_display_timing: at each build and at each change
+// Swapchain::Present detects, about once a second), 0 = unknown (no display timing). src/android_frame_rate.h reads it: SDL's figure is Android's
+// Display.getRefreshRate() from the last surface change and does not follow a mode switch.
+inline std::atomic<uint64_t> g_display_refresh_ns{0};
 // S102 S0-3 (--wwe2k14_rdr_gpu_stamps, default OFF): a stamp after each run of same-class steps, so the GPU line splits by role and shows the start gap [0]-[1]. Off = lane 269's
 // two-timestamp bracket only. The PC cost was ~0.1 ms a frame in the Bryan replay (above the 0.05 bar). The live sink sets this from the per-frame switch table (rdr_sw::kGpuStamps);
 // rplay: --gpu-stamps 1.
@@ -85,7 +89,7 @@ inline std::atomic<uint64_t> g_render_thread_ns_total{0};
 inline std::atomic<uint64_t> g_render_thread_passes{0};
 inline std::atomic<uint32_t> g_present_gap_max_us{0};  // S102 R25-C2: the largest present gap (us) seen since the frames csv last took it (NotePresent raises it, the row writer takes and clears it): a 2-present row keeps its larger gap
 inline std::atomic<uint64_t> g_record_thread_ns_total{0};  // S102 R21-B review F2: rdr_record's CPU (wwe2k14_rdr_stage_split); render_thread_ms stays the bind stage alone
-// S112 ENDFREEZE review: what our renderer made, whole-run totals, for the slow-frame line's "made by our renderer" in owner mode (frame_stats.h FrameStats::OnSwap; the
+// S112 ENDFREEZE review: what our renderer made, whole-run totals, for the slow-frame line's "made by our renderer" in owner mode (frame_stats.cpp FrameStats::OnSwap; the
 // SDK's frame_events pipelines / images / shaders / texture loads count the SDK's renderer, which draws nothing there). Pipelines built on demand inside a Render
 // (GetPipeline: out_pipe_n), images created (Renderer::CreateImage), image uploads (subresources) and their bytes (ApplyUploads: out_up_images / out_up_bytes).
 inline std::atomic<uint64_t> g_pipelines_built_total{0}, g_images_made_total{0}, g_image_uploads_total{0}, g_image_upload_bytes_total{0};

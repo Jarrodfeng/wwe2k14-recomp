@@ -19,6 +19,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "../mouse_ask.h"  // Ask, RowCol: the goal's word (pure, no SDK)
+
 namespace wwe2k14::mouse_jukebox {
 
 // ---- the game's facts (docs\research\s112\JUKEBOX.md, JUKEMOUSE.md) ----
@@ -96,17 +98,14 @@ struct Goal {
   uint32_t act = 0;  // 0 = select only; kAccept = then the game's CB_InputDecision (tick / untick, or open the USER PLAYLIST)
   bool live = false;
 };
-// One word: target + 1 (16 bits), first + 1 (16 bits), act (16 bits), live (bit 63).
-constexpr uint64_t Pack(const Goal& g) {
-  return !g.live ? 0
-                 : (uint64_t(uint16_t(g.target + 1)) | uint64_t(uint16_t(g.first + 1)) << 16 | uint64_t(uint16_t(g.act)) << 32 |
-                    (uint64_t(1) << 63));
+// The goal as ONE mouse_ask word (jukebox_sdk.h State::goal, an AskCell: who armed it and its serial ride with it, S115 TIPGREEN3):
+// target = RowCol(goal row + 1, window first + 1) (row -1..32766, first -1..65534; the list holds at most a few hundred rows,
+// src\jukebox_custom_core.h kMaxRows for our tab), act = the press once there (16 bits: kAccept or 0); no goal = the empty ask (target -1).
+inline mouse_ask::Ask GoalAsk(const Goal& g) {
+  return g.live ? mouse_ask::Ask{mouse_ask::RowCol(g.target + 1, g.first + 1), g.act} : mouse_ask::Ask{};
 }
-constexpr Goal Unpack(uint64_t w) {
-  Goal g;
-  if (!(w >> 63)) return g;
-  g.target = int(w & 0xFFFF) - 1, g.first = int((w >> 16) & 0xFFFF) - 1, g.act = uint32_t((w >> 32) & 0xFFFF), g.live = true;
-  return g;
+inline Goal GoalOf(const mouse_ask::Ask& a) {
+  return a.target < 0 ? Goal{} : Goal{mouse_ask::RowOf(a.target) - 1, mouse_ask::ColOf(a.target) - 1, a.act, true};
 }
 
 // What one fill does toward a goal. The press is a direction (kUp / kDown: the game's own move, its sound and its legend refresh) or

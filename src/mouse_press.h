@@ -26,7 +26,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include "frame_stats.h"   // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "input_script.h"  // g_mouse_user, g_input_script (Busy); it includes mouse_script_core.h (Scripted)
 #include "mouse_press_stand.h"  // S114 SCRIPTSTAND: the arm's source and the script stand-down
 #include "touch_tap.h"     // S114 TOUCHMENU: the touch tap policy at this press sink
@@ -150,12 +151,4 @@ inline void OnFill(PPCContext& ctx, uint8_t* base, uint32_t m, uint32_t pad);
 }
 #include "mouse_creation.h"
 
-REX_EXTERN(__imp__sub_823BD788);
-// The mixin's per-pad fill (slot +32 of every mixin; r3 = the mixin, r5 = the pad index): the armed press of that mixin.
-REX_HOOK_RAW(sub_823BD788) {
-  const uint32_t m = ctx.r3.u32, pad = ctx.r5.u32;
-  __imp__sub_823BD788(ctx, base);
-  const wwe2k14::mouse_press_stand::FillScope in_fill;  // S114 SCRIPTSTAND: an arm made by a step / fill hook continues its source
-  wwe2k14::mouse_press::OnFill(ctx, base, m, pad);
-  wwe2k14::mouse_creation::OnFill(ctx, base, m, pad);  // S111 WIRE: story / mixin-page notes, the colour square
-}
+// hooks: mouse_press.hooks.cpp

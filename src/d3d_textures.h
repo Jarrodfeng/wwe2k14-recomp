@@ -41,22 +41,10 @@
 
 #include "d3d_noring.h"  // d3d_layer helpers, the no-ring queue (Push / PublishPiece / Level), g_guest_frame
 #include "guest_view.h"  // S100 strip-360 tier C: the 0xE0000000 view rule, one place
-#include "keep_stream.h"  // S103 P9: WWE2K14_KEEP_STREAM
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-#include "renderer_adapter/reader.h"  // Session 100: the adapter reader (the one guarded call in each hook below)
-#endif
-#if WWE2K14_STREAM()  // S103 P9 (A17): the thumbnail deferral reads the stream's read-backs; without it the game's job runs as it always did (the GPU read-back it needs is R7, landing 2 P7: NOT built)
-#include "thumb_defer.h"  // lane 232: the replay-thumbnail job hook (sub_8274FA70) and the present-time delivery
-#else
 #include "renderer_game/readback_ours.h"  // S103 RBC: the stream-free lock body (the game's GPU-to-CPU read-backs, docs\research\s103\RBK.md)
 #include "renderer_game/thumb_defer_off.h"  // S103 RBC fix: R1, the replay-clip thumbnail, deferred (never blocks a frame)
-#endif
-#if !WWE2K14_STREAM()  // S103 RBC fix: the thumbnail scope serves the stream-free 2D tap only
 #include "renderer_game/thumb_scope_hook.h"  // S103 RBC / P2D: the replay-thumbnail render scope
-#endif
-#if !WWE2K14_STREAM()  // S103 CPB: the Create a Superstar portrait (G3 untile answer, docs\research\s103\CPR.md); the stream-free build only
 #include "renderer_game/caw_portrait.h"
-#endif
 #include "scene_live/guest_tex_dirty.h"  // S105 A5c: the unlock flush marks a watched guest-model picture dirty
 #include "scene_live/quads2d_tap.h"  // S103 I1: the 2D record's flush stamp (OnFlush)
 #include "scene_live/movie_planes_tap.h"  // S103 P4: the movie planes from guest memory at this flush (default off)
@@ -574,98 +562,7 @@ inline void LogCensusIfDue(bool force) {
   }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------
-// The hooks
-// ------------------------------------------------------------------------------------------------------------------------------
-// 0x82CA87C0 create texture (r3 width, r4 height, r5 depth / array, r6 levels, r7 allocation flag, r8 format word, r9 0, r10 type code;
-// returns the object in r3 or 0; map H 1.1): the original runs, the object is registered at its return.
-REX_HOOK_RAW(sub_82CA87C0) {
-  if (!Mode()) {
-    __imp__sub_82CA87C0(ctx, base);
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-    if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnTextureCreated(ctx, base);
-#endif
-    return;
-  }
-  const uint32_t lr = uint32_t(ctx.lr);
-  const uint32_t args[8] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32, ctx.r10.u32};
-  __imp__sub_82CA87C0(ctx, base);
-  OnCreate(base, ctx.r3.u32, lr, args);
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnTextureCreated(ctx, base);
-#endif
-}
-
-// 0x82CAD760 destroy resource (r3 = the resource; every kind goes through it, only registered textures are acted on): the id is retired
-// before the library waits for the GPU and frees the blocks.
-REX_HOOK_RAW(sub_82CAD760) {
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnResourceReleased(ctx, base);
-#endif
-  if (Mode()) OnDestroy(base, ctx.r3.u32);
-  __imp__sub_82CAD760(ctx, base);
-}
-
-// 0x82CA7EB8 the library's texture lock (Session 100; reached by branch from LockRect 0x82CA8628 and the surface lock 0x82CA8AB0): r3 the
-// texture, r5 face / slice, r6 level. Owner mode: a picture our renderer made is read back into memory before the CPU reads it.
-REX_HOOK_RAW(sub_82CA7EB8) {
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnTextureLock(ctx, base);
-#else
-  wwe2k14::readback_ours::OnLock(ctx, base);  // S103 RBC: the site table; R1 / R2 get our presented picture, the rest are counted
-#endif
-  __imp__sub_82CA7EB8(ctx, base);
-}
-
-// 0x82CA6BE0 the unlock flush (r3 = the object; tail-called by the engine wrapper's unmap 0x82BD47F0): the engine says the object's
-// memory was written. Trace: which objects, when relative to the first bind. Cut: a Changed item for a defined object.
-REX_HOOK_RAW(sub_82CA6BE0) {
-  rdr_scene::live::guest_tex_dirty::NoteFlush(ctx.r3.u32);   // S105 A5c: both builds, before any mode return; a table probe for an unwatched object (the CAW composer copies 0x822F838C / the match composer 0x822F85DC flush here)
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnUnlockFlush(ctx, base);
-#endif
-  const int mode = Mode();
-  if (!mode) {
-    __imp__sub_82CA6BE0(ctx, base);
-    return;
-  }
-  const uint32_t addr = ctx.r3.u32;
-  const uint32_t lr = uint32_t(ctx.lr);
-  Counters& c = g_reg.c;
-  c.flushes.fetch_add(1, std::memory_order_relaxed);
-  if (t_via_unmap) c.flush_via_unmap.fetch_add(1, std::memory_order_relaxed);
-  if (t_loader_depth) c.flush_in_loader.fetch_add(1, std::memory_order_relaxed);
-  Obj o;
-  const bool reg = FindLive(addr, o);
-  if (reg) {
-    c.flush_registered.fetch_add(1, std::memory_order_relaxed);
-    c.flush_by_kind[o.kind].fetch_add(1, std::memory_order_relaxed);
-    (o.bound_ever ? c.flush_after_bind : c.flush_before_bind).fetch_add(1, std::memory_order_relaxed);
-    if (mode == 1 && LogRoom()) {
-      REXLOG_INFO("[d3d][tex] flush obj={:08X} id={} creator={} kind={} lr={:08X} via_unmap={} in_loader={} bound_ever={}", addr, o.id, o.creator,
-                  kKindNames[o.kind], lr, t_via_unmap, t_loader_depth != 0, o.bound_ever);
-    }
-  }
-  __imp__sub_82CA6BE0(ctx, base);
-  if (reg && o.defined_sent && Sending()) {
-    const std::vector<uint32_t> q = {kOpChanged, o.id, 0, 0};
-    PushOps(base, 0, false, q);
-    c.changed_pushed.fetch_add(1, std::memory_order_relaxed);
-  }
-}
-
-// 0x82BD47F0 the engine wrapper's unmap (vtable +72): marks the flush above as coming through it.
-REX_HOOK_RAW(sub_82BD47F0) {
-  if (!Mode()) {
-    __imp__sub_82BD47F0(ctx, base);
-    return;
-  }
-  const bool prev = t_via_unmap;
-  t_via_unmap = true;
-  __imp__sub_82BD47F0(ctx, base);
-  t_via_unmap = prev;
-}
-
+// hooks: d3d_textures.hooks.cpp
 // The movie planes' flush (0x827FB540, texset_flush_planes; r3 = the texture set): it names no texture object, only the memory of each plane
 // of each frame buffer of the set (the listing's loop, read in Session 87: the frame-buffer count at +128; per buffer i the four plane pointers
 // at +156 / +168 / +180 / +192 + 48 i and their byte sizes at +32 / +36 / +40 / +44 + 64 i). The registered engine-dynamic objects whose
@@ -711,42 +608,6 @@ inline void PlaneFlushChanged(uint8_t* base, uint32_t set) {
   if (q.empty()) return;
   PushOps(base, 0, false, q);
   g_reg.c.changed_pushed.fetch_add(q.size() / 4, std::memory_order_relaxed);
-}
-
-// 0x827FB540 the video display set's plane flush (once a frame on the display set; texset_flush_planes): counted; with the cut, the planes of
-// the flush are marked changed (above).
-REX_HOOK_RAW(sub_827FB540) {
-  wwe2k14::q2d_tap::OnFlush(ctx.r3.u32);   // S103 I1: the 2D record's flush stamp (default off: one relaxed load)
-#if WWE2K14_STREAM()  // S103 P9 (A9 / A10 / A11 / A12 / A13)
-  if (wwe2k14::rdr_reader::ReaderOn() /* S102 KO */) wwe2k14::rdr_reader::OnPlaneFlush(ctx, base);
-#endif
-  if (Mode()) g_reg.c.plane_flushes.fetch_add(1, std::memory_order_relaxed);
-  const uint32_t set = ctx.r3.u32;
-  wwe2k14::movie_planes_tap::OnFlush(set);  // S103 P4: the movie planes copied from guest memory for MovieOurs (--wwe2k14_rdr_movie_planes, default off: one relaxed load)
-  wwe2k14::scene_screens::OnDisplayFlush(base, set);  // S103 M: copy the display frame for the stage screens (mode != 0 and a bound channel only)
-  __imp__sub_827FB540(ctx, base);
-  if (Sending()) PlaneFlushChanged(base, set);
-}
-
-// 0x82CCCF30 the D3DX-style create from file image (called by the wrapper slot 0 through 0x82CCD708 / 82CCD778 / 82CCD7F0): the
-// textures created inside it are the file-loaded statics; the trace logs the caller and what the call made / flushed.
-REX_HOOK_RAW(sub_82CCCF30) {
-  if (!Mode()) {
-    __imp__sub_82CCCF30(ctx, base);
-    return;
-  }
-  const uint32_t lr = uint32_t(ctx.lr);
-  ++t_loader_depth;
-  t_loader_lr = lr;
-  const uint64_t created_before = t_loader_created;
-  g_reg.c.loader_calls.fetch_add(1, std::memory_order_relaxed);
-  __imp__sub_82CCCF30(ctx, base);
-  --t_loader_depth;
-  const uint64_t made = t_loader_created - created_before;
-  g_reg.c.loader_objects.fetch_add(made, std::memory_order_relaxed);
-  if (Mode() == 1 && LogRoom()) {
-    REXLOG_INFO("[d3d][tex] loader 0x82CCCF30 called from {:08X}: made {} texture object(s), result {:08X}", lr, made, ctx.r3.u32);
-  }
 }
 
 }  // namespace wwe2k14::d3d_tex

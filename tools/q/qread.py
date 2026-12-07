@@ -434,13 +434,18 @@ def show(arg, path=None, out=print):
             out('unit %d  %d answer(s)  best: %s  %s' % (u, b['n'], b['confidence'], (b['purpose'] or '')[:100]))
         return
     uid = int(arg) if isinstance(arg, int) else resolve_unit(arg)
+    ranked_rows = qreadbest.ranked(qreadbest.rows(c, uid))         # best first (qreadbest.py), not newest first
     rows = [(r['id'], r['purpose'], r['confidence'], r['because'], r['missing'], r['listing_needed'], r['batch'], r['model'], r['when_'], r['system'], r['fun'])
-            for r in qreadbest.ranked(qreadbest.rows(c, uid))]        # best first (qreadbest.py), not newest first
+            for r in ranked_rows]
+    import qtriage          # S115 TRIAGE: the labels the relevance triage gave the unit (unrelated = never read deep for that system)
     if not rows:
         out('unit %d: no stored answer' % uid)
+        for x in qtriage.show_lines(uid, c):
+            out(x)
         return
     for k, (i, p, cf, bc, ms, ln, b, m, w, sy, fu) in enumerate(rows):
         out('unit %d  %s  model %s  batch %s%s' % (uid, w, m or '?', b or '?', '  [BEST: the reading maps use]' if k == 0 and len(rows) > 1 else ''))
+        out('  trust: %s' % qreadbest.trust(ranked_rows[k]))
         out('  purpose: %s (%s)' % (p, cf))
         out('  system: %s   fun: %s' % (sy or '(not stated)', fu or '(none)'))
         out('  because: %s' % bc)
@@ -449,6 +454,8 @@ def show(arg, path=None, out=print):
             import qsettled      # S111 GAPCLOSE: a live [C] claim on a function of the unit denies the reading
             for x in qsettled.reading_flags(uid, p):
                 out(x)
+    for x in qtriage.show_lines(uid, c):
+        out(x)
     for f, n, ev, cf, m, b in c.execute('select func,name,evidence,confidence,model,batch from name_read where unit_id=? order by id desc', (uid,)):
         out('  name sub_%08X -> %s [r:%s] | %s | %s %s' % (f, n, cf, ev, m or '?', b or '?'))
     import qreadverify      # VERIFYMARK: what a probe confirmed or refuted

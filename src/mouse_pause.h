@@ -28,7 +28,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include "frame_stats.h"         // g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "input_script.h"        // g_mouse_user
 #include "mouse_hit.h"           // Word (checked guest reads)
 #include "mouse_pause_core.h"    // the state machine
@@ -150,12 +151,4 @@ inline void OnInMatchFill(uint32_t w, uint32_t pad_object);
 }
 #include "mouse_creation.h"
 
-REX_EXTERN(__imp__sub_824097A0);
-// The in-match list widgets' per-pad fill (r3 = the widget, r4 = the pad object): the mouse's press of the pause menu.
-REX_HOOK_RAW(sub_824097A0) {
-  const uint32_t w = ctx.r3.u32, pad_object = ctx.r4.u32;
-  __imp__sub_824097A0(ctx, base);
-  wwe2k14::mouse_pause::OnFill(w, pad_object);
-  wwe2k14::mouse_question::OnFill(w, pad_object);  // S111 MOUSECONFIRM: a question's widget (the pause's is refused there)
-  wwe2k14::mouse_creation::OnInMatchFill(w, pad_object);  // S114 MOUSECORE2: the families' (the entrance editor's, once it lands)
-}
+// hooks: mouse_pause.hooks.cpp

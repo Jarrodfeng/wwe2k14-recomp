@@ -27,12 +27,8 @@ inline void RegisterInputs() {
   for (int b : {kInRimCamera, kInRimCasterSet}) RequireInput(Pass::Rim, b);
 }
 
-// Readiness, as the render side reports it: "our pipelines and resources for the pass exist AND it can draw the pass WITHOUT STREAM ANCHORS". Today the classes that draw these passes (shadow_casters, rim_map,
-// circles, shadows_ours) take their anchors (constants, targets, the draws they re-target) from the stream's own draws, which a skipped node does not record: so the answer is false for both, whatever
-// switches are on. The live sink calls this at start (live.cpp); the day the readers of OWN_SHADOW_RIM.md section 5 feed the classes from the records, the call site passes true.
-inline void SetReadyFromSwitches(bool shadow_module_can_draw_without_stream, bool rim_can_draw_without_stream) {
-  SetReady(Pass::ShadowModule, shadow_module_can_draw_without_stream);
-  SetReady(Pass::Rim, rim_can_draw_without_stream);
-}
+// Readiness, as the render side reports it: "our pipelines and resources for the pass exist AND it can draw the pass WITHOUT STREAM ANCHORS". Nothing sets it for these two passes, so it stays
+// node_switch.h PassState::ready's default (false) and Decide() answers NotReady: the game walks both nodes. (S115 STREAMSRC: SetReadyFromSwitches, called only by the deleted stream sink and
+// always with false, false, is gone.) The day the readers of OWN_SHADOW_RIM.md section 5 feed the classes from the records, the render side calls SetReady(Pass::ShadowModule / Pass::Rim, true).
 
 }  // namespace rdr_own::shadow_rim

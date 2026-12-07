@@ -61,6 +61,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.normpath(os.path.join(HERE, '..', '..')))
     ap.add_argument('--size', default='640x360')
+    ap.add_argument('--viewer-arg', action='append', default=[],
+                    help="one argument for the viewer's vk reference shot (S115 VKGAMERULES twin: --viewer-arg=--plant-old-piece-cut)")
     args = ap.parse_args()
     root = os.path.abspath(args.root)
     emit = os.path.join(root, 'out', 'tools', 'wrestler_emit.exe')
@@ -91,7 +93,7 @@ def main():
         tag = f'w{wid}_{attire}'
         base = lane6.wrestler_cmds(wid, attire, (w, h))
         # the viewer's own picture (vk): the reference
-        shot, log, code = lane6.run_scene(viewer, 'vk', game, out, f'{tag}_vk', {}, base)
+        shot, log, code = lane6.run_scene(viewer, 'vk', game, out, f'{tag}_vk', list(args.viewer_arg), base)
         if not os.path.exists(shot):
             print(f'FAIL  {tag}: no vk shot (exit {code}); see {log}')
             fails.append(f'{tag}: no vk shot')

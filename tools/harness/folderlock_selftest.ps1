@@ -77,7 +77,8 @@ $gam = Get-Content -Raw (Join-Path $repo 'tools\android\build_game_android.ps1')
 $sdkS = Get-Content -Raw (Join-Path $repo 'tools\android\build_sdk_android.ps1')
 Check '11a build_apk.ps1: no run lock; reads sdk / game / launcher, writes apk-obj' (($apk -notmatch 'Enter-RunLock') -and $apk.Contains('Enter-FolderLocks -Read $readDirs -Write @($obj)'))
 Check '11b build_launcher.ps1: the run lock only inside the -Target pc branch; android writes its folder' ($lau.Contains('    $lock = Enter-RunLock -Name "build_launcher.ps1 $Target" -Mode Build') -and ($lau -notmatch '(?m)^\$lock = Enter-RunLock') -and $lau.Contains('Enter-FolderLocks -Write @($build)'))
-Check '11c build_game_android.ps1: BUILD run lock + reads the SDK install, writes its folder' ($gam.Contains('-Mode Build') -and $gam.Contains('Enter-FolderLocks -Read @($AndroidDirs.SdkInstall) -Write @($build)'))
+# S115 CREALBUILD: + generated\default written when the codegen inputs are newer than its stamp (the build's own codegen step then rewrites it)
+Check '11c build_game_android.ps1: BUILD run lock + reads the SDK install, writes its folder (+ generated\default when codegen is stale)' ($gam.Contains('-Mode Build') -and $gam.Contains('Enter-FolderLocks -Read @($AndroidDirs.SdkInstall) -Write (@($build) + $genLock)') -and $gam.Contains('$genLock = @(if ($newer) { "$ProjectRoot\generated\default" })'))
 Check '11d build_sdk_android.ps1: BUILD run lock + writes the install' ($sdkS.Contains('-Mode Build') -and $sdkS.Contains('Enter-FolderLocks -Write @($inst)'))
 # 11e (BUILDLOCK review): build_apk.ps1 checks the SDK stamp, the game / launcher CMakeCache.txt and the libraries only while it holds the read locks. All-or-none
 # means it holds NOTHING while it waits on any one folder, so a check made before the lock can be stale by the time it packs (a -Release APK with a dev libmain.so).

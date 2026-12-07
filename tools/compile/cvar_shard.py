@@ -14,7 +14,7 @@ Rules.
     definitions found in headers, and writes every shard again. Nothing else holds the definitions; do not edit a shard by hand (the check refuses a hand edit).
   * A cvar goes to shard crc32(name) % SHARDS: a new cvar moves no other cvar between shards. Inside a shard: by header path, then the order the definitions had in the header.
   * The condition of a definition = the header's own `#if` stack at the define, AND the conditions under which a unit of the game target includes the header (a walk of the
-    `#include "x.h"` lines from the unit list in CMakeLists.txt and the keep_stream lists: `#if !WWE2K14_STREAM()` around an include in wwe2k14_app.h is kept). A header reached by
+    `#include "x.h"` lines from the unit list in CMakeLists.txt: an `#if` around an include is kept). A header reached by
     several routes gets the OR of the routes. The definition text moves verbatim (chained .range() / .allowed() included).
   * PARKED: a header no unit of the game target includes (written, not wired: src\\nf\\all.h names three) keeps its definition. It compiles nowhere, so it cannot break the
     split, and its include route is unknown until a unit includes it: then --check fails on it and a run moves it under its real condition (S110 CVARSHARD review: before, it
@@ -382,21 +382,11 @@ class Tree:
         return None
 
     def unit_roots(self):
-        """[(unit, implied conds)]: the game target's units (CMakeLists.txt + the keep_stream lists)."""
+        """[(unit, implied conds)]: the game target's units (CMakeLists.txt; S115 STREAMDEL: one game build, no unit implies a condition)."""
         sys.path.insert(0, os.path.join(HERE, '..', 'handback'))
         import cvar_pp
         cm = cvar_pp.cmake_sources(self.rd('CMakeLists.txt') or '')
-
-        def lst(rel):
-            return {x.strip() for x in (self.rd(rel) or '').splitlines() if x.strip().startswith('src/')}
-        on_only, off_only = lst('tools/scene/keep_stream_sources.txt'), lst('tools/scene/keep_stream_off_sources.txt')
-        roots = []
-        for u in sorted(cm | off_only):
-            if not os.path.isfile(os.path.join(self.root, u)):
-                continue
-            imp = ('WWE2K14_STREAM()',) if u in on_only else ('!WWE2K14_STREAM()',) if u in off_only else ()
-            roots.append((u, imp))
-        return roots
+        return [(u, ()) for u in sorted(cm) if os.path.isfile(os.path.join(self.root, u))]
 
     def reach(self):
         """{header: set of condition tuples under which some unit of the game target includes it}."""
@@ -485,7 +475,6 @@ class Entry:
 
 PROLOGUE = '''%s
 // The definitions of the cvars whose headers only declare them (REXCVAR_DECLARE). Each group is the header it came from, its namespace and its condition.
-#include "../keep_stream.h"   // WWE2K14_STREAM()
 #include "cvar_defaults.h"    // the names a non-literal default may use
 
 #include <cstdint>
@@ -696,15 +685,13 @@ def selftest():
         bad += not cond
     try:
         put('CMakeLists.txt', 'set(WWE2K14_SOURCES\n    src/main.cpp\n)\n')
-        put('tools/scene/keep_stream_sources.txt', '')
-        put('tools/scene/keep_stream_off_sources.txt', '')
         put('src/main.cpp', '#include "app.h"\n')
-        put('src/keep_stream.h', '#pragma once\n#define WWE2K14_STREAM() 1\n')
-        put('src/app.h', '#pragma once\n#include "plain.h"\n#if !WWE2K14_STREAM()\n#include "under_if.h"\n#endif\n#include "chained.h"\n')
+        put('src/feature_x.h', '#pragma once\n#define FEATURE_X() 1\n')
+        put('src/app.h', '#pragma once\n#include "plain.h"\n#if !FEATURE_X()\n#include "under_if.h"\n#endif\n#include "chained.h"\n')
         put('src/plain.h', '#pragma once\n#include <rex/cvar.h>\nnamespace wwe2k14::plain {\n// a comment with REXCVAR_DEFINE_BOOL(fake, true, "x", "y"); and a ; and "quote\nREXCVAR_DEFINE_BOOL(wwe2k14_plain_flag, true, "wwe2k14",\n                    "first; second, third (fourth)");   // trailing\ninline bool Get() { return REXCVAR_GET(wwe2k14_plain_flag); }\n}\n')
         put('src/under_if.h', '#pragma once\n#ifndef SOME_GUARD_H\n#define SOME_GUARD_H\n#ifdef __ANDROID__\nREXCVAR_DEFINE_STRING(wwe2k14_under_if, "abc", "wwe2k14", "d");\n#endif\n#endif\n')
         put('src/chained.h', '#pragma once\nREXCVAR_DEFINE_INT32(wwe2k14_chained, 5, "wwe2k14", "r").range(1, 9);\nREXCVAR_DEFINE_DOUBLE(wwe2k14_chained_d, -1.5, "wwe2k14", "d");\n')
-        # the keep_stream include is resolved from src/; the unit list reads only the CMake text
+        # the unit list reads only the CMake text
         first = []
         rc = run(base, say=first.append)
         ok('apply exit 0', rc == 0, '; '.join(first))
@@ -716,7 +703,7 @@ def selftest():
         sh = lambda n: shards[shard_of(n)]   # noqa: E731
         ok('definition in its crc32 shard', 'REXCVAR_DEFINE_BOOL(wwe2k14_plain_flag' in sh('wwe2k14_plain_flag'))
         ok('plain: same namespace', re.search(r'namespace wwe2k14::plain \{\nREXCVAR_DEFINE_BOOL\(wwe2k14_plain_flag', sh('wwe2k14_plain_flag')) is not None)
-        ok('under #if: android guard and the include route kept (type, namespace-free)', re.search(r'#if !WWE2K14_STREAM\(\) && defined\(__ANDROID__\)\nREXCVAR_DEFINE_STRING\(wwe2k14_under_if, "abc"', sh('wwe2k14_under_if')) is not None, sh('wwe2k14_under_if')[-400:])
+        ok('under #if: android guard and the include route kept (type, namespace-free)', re.search(r'#if !FEATURE_X\(\) && defined\(__ANDROID__\)\nREXCVAR_DEFINE_STRING\(wwe2k14_under_if, "abc"', sh('wwe2k14_under_if')) is not None, sh('wwe2k14_under_if')[-400:])
         ok('under #if: header declares with the same #if', '#ifdef __ANDROID__\nREXCVAR_DECLARE(std::string, wwe2k14_under_if);\n#endif' in get('src/under_if.h'))
         ok('chained call moved verbatim', 'REXCVAR_DEFINE_INT32(wwe2k14_chained, 5, "wwe2k14", "r").range(1, 9);' in sh('wwe2k14_chained') and 'REXCVAR_DECLARE(int32_t, wwe2k14_chained);' in get('src/chained.h'))
         ok('double type', 'REXCVAR_DECLARE(double, wwe2k14_chained_d);' in get('src/chained.h'))
@@ -799,7 +786,7 @@ def selftest():
         # not a header (.inc) and alone has neither the namespace nor the #if its parent opens around the include line: it is read inside its parent.
         run(base, say=lambda *a: None)
         ok('split part: the tree is clean before the planted part', run(base, check=True, say=lambda *a: None) == 0)
-        put('src/split_p.h', '#pragma once\n#include <rex/cvar.h>\nnamespace wwe2k14::sp {\n#if WWE2K14_STREAM()\n#include "split_p/part.inc"  // split: part\n#endif\n'
+        put('src/split_p.h', '#pragma once\n#include <rex/cvar.h>\nnamespace wwe2k14::sp {\n#if FEATURE_X()\n#include "split_p/part.inc"  // split: part\n#endif\n'
             'inline int K() { return 1; }\n}  // namespace wwe2k14::sp\n')
         put('src/split_p/part.inc', 'inline int Before() { return 0; }\nREXCVAR_DEFINE_BOOL(wwe2k14_split_part, true, "wwe2k14", "in a part");\n'
             'inline bool PartOn() { return REXCVAR_GET(wwe2k14_split_part); }\n')
@@ -811,7 +798,7 @@ def selftest():
         run(base, say=lambda *a: None)
         ok('split part: apply declares it IN the part; the parent keeps its include line (the split stays)', 'REXCVAR_DECLARE(bool, wwe2k14_split_part);' in get('src/split_p/part.inc')
            and 'REXCVAR_DEFINE_BOOL' not in get('src/split_p/part.inc') and get('src/split_p.h') == parent_before, get('src/split_p/part.inc') + '|' + get('src/split_p.h'))
-        ok('split part: the shard entry has the parent header, its namespace and its #if', re.search(r'//@ src/split_p\.h \| wwe2k14::sp \| WWE2K14_STREAM\(\)\n#if WWE2K14_STREAM\(\)\nnamespace wwe2k14::sp \{\nREXCVAR_DEFINE_BOOL\(wwe2k14_split_part',
+        ok('split part: the shard entry has the parent header, its namespace and its #if', re.search(r'//@ src/split_p\.h \| wwe2k14::sp \| FEATURE_X\(\)\n#if FEATURE_X\(\)\nnamespace wwe2k14::sp \{\nREXCVAR_DEFINE_BOOL\(wwe2k14_split_part',
                                                                                                          get(shard_path(shard_of('wwe2k14_split_part')))) is not None,
            get(shard_path(shard_of('wwe2k14_split_part')))[-500:])
         ok('split part: --check clean after apply', run(base, check=True, say=lambda *a: None) == 0)

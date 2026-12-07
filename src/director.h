@@ -38,7 +38,7 @@
 #include <string>
 #include <vector>
 
-#include "kernel_overrides.h"  // g_vdswap_hook
+#include "vdswap_hook.h"  // g_vdswap_hook (S115 S3h: not kernel_overrides.h)
 #include "replay.h"
 
 REXCVAR_DECLARE(std::string, wwe2k14_director);

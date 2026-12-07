@@ -37,5 +37,4 @@ inline void Run(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::crowd_skin_report
 
-REX_HOOK_RAW(sub_825085F8) { wwe2k14::crowd_skin_report::Run<__imp__sub_825085F8>(ctx, base); }
-REX_HOOK_RAW(sub_82508C08) { wwe2k14::crowd_skin_report::Run<__imp__sub_82508C08>(ctx, base); }
+// hooks: crowd_skin_report.hooks.cpp

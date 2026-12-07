@@ -65,27 +65,9 @@ def build_and_run(root, out, name, src_text_override=None, args=()):
 def lint(files):
     """Returns the list of problems in the wiring texts (a dict name -> text)."""
     bad = []
-    sw, rd, lv, bd, d3b = files['rdr_switches.h'], files['reader.h'], files['live.cpp'], files['binder.h'], files['d3_binder.h']
+    sw, bd, d3b = files['rdr_switches.h'], files['binder.h'], files['d3_binder.h']   # S115 STREAMSRC: the stream sink's cvar / per-frame reads went with it
     if not re.search(r'X\(LastingNoGroup, "wwe2k14_rdr_lasting_nogroup", PerFrame, 0\)', sw):
         bad.append('rdr_switches.h: LastingNoGroup is not a PerFrame switch with default 0')
-    if not re.search(r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_lasting_nogroup, false,', rd):
-        bad.append('reader.h: the cvar wwe2k14_rdr_lasting_nogroup (default false) is missing')
-    if not re.search(r'BoolSeen\(rdr_sw::kLastingNoGroup, false, message\.guest_frame\)', lv):
-        bad.append('live.cpp: the switch is not read through BoolSeen with message.guest_frame')
-    if 'pruner.group = !nogroup_now;' not in lv:
-        bad.append('live.cpp: the pruner is not told group = !switch')
-    if not re.search(r'pruned_now && nogroup_now\) binder\.ord_full_ops = &all_ops, binder\.ord_keep = &pruner\.kept_mask;', lv):
-        bad.append('live.cpp: the binder is not given the full ops and the kept mask for the lasting bind')
-    if not re.search(r'pruner\.lasting_targets = rdr_sw::BoolSeen\(rdr_sw::kLastingNoGroupTargets, false, message\.guest_frame\)', lv):
-        bad.append('live.cpp: the lasting-target sub-switch is not read through BoolSeen with message.guest_frame')
-    if 'states for the Surface arm' not in lv:
-        bad.append('live.cpp: the census line does not carry the switch states (review F8)')
-    if 'pruner.images = &source.images();' not in lv:
-        bad.append('live.cpp: the pruner is not given the image table (lasting render targets)')
-    if 'binder.ord_full_ops = nullptr, binder.ord_keep = nullptr;' not in lv:
-        bad.append('live.cpp: the ordinal view is not cleared after the lasting Bind')
-    if 'nogroup %s: lasting binds with an object pass' not in lv:
-        bad.append('live.cpp: the [rdr][skip_cost] census line does not name nogroup')
     if not (re.search(r'mutable_frame\.ops = full;', bd) and re.search(r'mutable_frame\.ops = bound_ops;', bd) and bd.count('observe_keep = nullptr') >= 4):
         bad.append('binder.h: the End calls do not swap the ops for the full view and back (or leave an observe_keep set)')
     if not re.search(r'if \(observe_keep && !\(r\.first_op < observe_keep->size\(\) && \(\*observe_keep\)\[r\.first_op\]\)\)', d3b):
@@ -120,15 +102,11 @@ def main():
             continue
         ok, rc, text = build_and_run(root, out, 'plant_' + name, src_text_override=pl)
         say(ok and rc != 0, 'twin %s: CAUGHT (exit %s, %d FAIL lines)' % (name, rc, text.count('FAIL ')))
-    files = {n: read(root, p) for n, p in (('rdr_switches.h', 'src/renderer_adapter/rdr_switches.h'), ('reader.h', 'src/renderer_adapter/reader.h'), ('live.cpp', 'src/renderer_adapter/live.cpp'),
+    files = {n: read(root, p) for n, p in (('rdr_switches.h', 'src/renderer_adapter/rdr_switches.h'),
                                            ('binder.h', 'src/renderer_adapter/binder.h'), ('d3_binder.h', 'src/renderer_adapter/d3_binder.h'))}
     bad = lint(files)
     say(not bad, 'wiring lints on the real files: %d problem(s)%s' % (len(bad), (': ' + '; '.join(bad)) if bad else ''))
-    for fname, a, b in (('live.cpp', 'message.guest_frame);   // S102 K2 (R16 piece C)', 'message.guest_frame + 0);   // S102 K2 (R16 piece C)'),
-                        ('live.cpp', 'pruner.group = !nogroup_now;', 'pruner.group = true;'),
-                        ('binder.h', 'mutable_frame.ops = bound_ops;', ''),
-                        ('live.cpp', 'pruner.images = &source.images();', ''),
-                        ('live.cpp', 'pruner.lasting_targets = rdr_sw::BoolSeen(rdr_sw::kLastingNoGroupTargets, false, message.guest_frame);', 'pruner.lasting_targets = true;'),
+    for fname, a, b in (('binder.h', 'mutable_frame.ops = bound_ops;', ''),
                         ('d3_binder.h', 'if (observe_keep && !(r.first_op', 'if (false && !(r.first_op')):
         mutated = dict(files)
         if a not in mutated[fname]:

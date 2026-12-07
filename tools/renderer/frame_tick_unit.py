@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """S103 landing 2, piece P6: builds and runs tools\\renderer\\frame_tick_unit.cpp (src\\renderer_game\\frame_tick.h, the scene record's frame boundary out of
 the stream reader: no game, no GPU, 0 game runs), then its planted twins (each must exit 1), then the wiring lints of the game side (compiled, NOT run):
-  - reader.h makes the boundary calls through frame_tick (SceneEnd / SceneLatch / SceneEmit / NoteStreamPost) and never calls rdr_scene::live::EndFrame,
-    LatchFrame or EmitLatched itself; the display table lives in frame_tick (no g_display_curve left in the reader);
-  - the present hook sub_82CB37C0 (half2_hooks.h) runs the reader's present OR frame_tick::StreamFreePresent, exactly one, before KoLatchAtPresent;
+  - the present hook sub_82CB37C0 (half2_hooks.h) runs frame_tick::StreamFreePresent exactly once and no reader present (S115 STREAMDEL: one game build), before the original;
   - the gamma hook sub_82CBABB0 calls frame_tick::OnGammaRamp outside the ReaderOn() gate;
   - the release hook sub_82C3BB38 (tail_release_hook.h) finishes through frame_tick::FinishTailAtRelease, not a reader function;
   - nothing else in src calls the scene writer's boundary (EndFrame / LatchFrame / EmitLatched) outside frame_tick.h.
@@ -56,35 +54,14 @@ def lints(texts):
         if not ok:
             bad.append(what)
 
-    reader = strip_comments(texts['src/renderer_adapter/reader.h'])
-    for fn in ('EndFrame', 'LatchFrame', 'EmitLatched'):
-        need(re.search(r'rdr_scene::live::%s\s*\(' % fn, reader) is None, 'reader.h does not call rdr_scene::live::%s itself' % fn)
-    for fn in ('SceneEnd', 'SceneLatch', 'SceneEmit', 'NoteStreamPost', 'TheCurve().TakePending', 'TheCurve().RepostIfKnown'):
-        need(('frame_tick::%s' % fn) in reader, 'reader.h calls frame_tick::%s' % fn)
-    need(re.search(r'\bg_display_curve(_pending|_known)?\b', reader) is None, 'reader.h keeps no display table of its own')
-    m = re.search(r'inline void OnPresent\(PPCContext& ctx, uint8_t\* base\) \{(.*?)\n\}', reader, re.S)
-    need(m is not None and m.group(1).count('frame_tick::SceneEnd(') == 1, 'reader.h OnPresent: exactly one SceneEnd')
-
     h2 = texts['src/half2_hooks.h']
     pres = hook_body(h2, 'sub_82CB37C0')
     need(pres is not None, 'half2_hooks.h has the present hook sub_82CB37C0')
     if pres:
         p = strip_comments(pres)
-        # S103 P7 review: the hook is two branches (#if WWE2K14_STREAM() / #else / #endif, P9). Each is read alone: ON = the reader's present OR frame_tick's (one if / else, each called once),
-        # OFF = frame_tick's present only (once, never the reader's).
-        i_on = p.find('#if WWE2K14_STREAM()')
-        i_else = p.find('#else', i_on + 1) if i_on >= 0 else -1
-        i_end = p.find('#endif', i_else + 1) if i_else >= 0 else -1
-        need(0 <= i_on < i_else < i_end, 'present hook: the boundary is split #if WWE2K14_STREAM() / #else / #endif')
-        on_b = p[i_on:i_else] if 0 <= i_on < i_else else ''
-        off_b = p[i_else:i_end] if 0 <= i_else < i_end else ''
-        m = re.search(r'if \(wwe2k14::rdr_reader::ReaderOn\(\)\s*\) wwe2k14::rdr_reader::OnPresent\(ctx, base\);\s*else wwe2k14::frame_tick::StreamFreePresent\(base, ctx\.r3\.u32, ctx\.r4\.u32\);', on_b)
-        need(m is not None, 'present hook (stream build): the reader\'s present OR frame_tick::StreamFreePresent (one if / else)')
-        need(on_b.count('StreamFreePresent(') == 1 and on_b.count('rdr_reader::OnPresent(') == 1, 'present hook (stream build): StreamFreePresent( once and rdr_reader::OnPresent( once')
-        need(off_b.count('StreamFreePresent(') == 1 and off_b.count('rdr_reader::OnPresent(') == 0, 'present hook (no stream): StreamFreePresent( once, no reader present')
-        k = p.find('KoLatchAtPresent')
-        need(m is not None and k > i_on + m.end() - 1, 'present hook: KoLatchAtPresent after the boundary')
-        need(p.find('StreamFreePresent') < p.find('__imp__sub_82CB37C0'), 'present hook: the boundary before the original (as the reader\'s was)')
+        # S115 STREAMDEL: one game build, so one path (the stream build's reader-or-frame_tick branch is gone): frame_tick's present once, never the reader's, before the original.
+        need(p.count('StreamFreePresent(') == 1 and p.count('rdr_reader::OnPresent(') == 0, 'present hook: StreamFreePresent( once, no reader present')
+        need(0 <= p.find('StreamFreePresent') < p.find('__imp__sub_82CB37C0'), 'present hook: the boundary before the original (as the reader\'s was)')
     gam = hook_body(h2, 'sub_82CBABB0')
     need(gam is not None, 'half2_hooks.h has the gamma hook sub_82CBABB0')
     if gam:
@@ -116,7 +93,7 @@ def load_src(root):
                 p = os.path.join(dp, f)
                 if os.path.realpath(p) in parts:
                     continue
-                texts[os.path.relpath(p, root).replace('\\', '/')] = read_path(p)
+                texts[os.path.relpath(p, root).replace('\\', '/')] = read_path(p)   # a converted header with its hooks part (S115 READPATH; part_files skips the part)
     return texts
 
 
@@ -124,20 +101,19 @@ def selftest_lints(root):
     """Planted copies of the pre-P6 wiring: each must fail the lints."""
     base = load_src(root)
     twins = {}
-    t = dict(base)   # the old present hook: the reader only
-    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\n  else wwe2k14::frame_tick::StreamFreePresent(base, ctx.r3.u32, ctx.r4.u32);', '')
-    twins['hook_reader_only'] = t
-    thumb = "  if (wwe2k14::readbacks_start::On()) wwe2k14::thumb_off::OnPresent(ctx, base);   // S111 RBSWITCH: the start value\n"   # S103 RBC (thumb_defer_off.h): the no-stream branch also posts the replay thumbnails
-    off_line = "  wwe2k14::frame_tick::StreamFreePresent(base, ctx.r3.u32, ctx.r4.u32);\n" + thumb + "#endif\n  rex::graphics::CommandProcessor* cp = Cp();"
-    t = dict(base)   # the no-stream branch loses its boundary (a build with no stream would post no tick)
-    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\r\n', '\n').replace(off_line, thumb + "#endif\n  rex::graphics::CommandProcessor* cp = Cp();")
-    twins['hook_off_branch_empty'] = t
-    t = dict(base)   # a second call in the no-stream branch (two ticks per present)
-    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\r\n', '\n').replace(off_line, off_line.replace('#endif', off_line.split('\n')[0] + '\n#endif', 1))
-    twins['hook_off_branch_twice'] = t
-    t = dict(base)   # the reader calling the writer itself again
-    t['src/renderer_adapter/reader.h'] = t['src/renderer_adapter/reader.h'].replace('wwe2k14::frame_tick::SceneEnd(guest_frame,', 'rdr_scene::live::EndFrame(guest_frame,', 1)
-    twins['reader_endframe'] = t
+    call = "  wwe2k14::frame_tick::StreamFreePresent(base, ctx.r3.u32, ctx.r4.u32);\n"   # S115 STREAMDEL: the one present path (no #if / #else branches left)
+    t = dict(base)   # the reader's present back in the hook (the stream build's path)
+    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\r\n', '\n').replace(call, "  if (wwe2k14::rdr_reader::ReaderOn()) wwe2k14::rdr_reader::OnPresent(ctx, base);\n  else" + call[1:], 1)
+    twins['hook_reader_back'] = t
+    t = dict(base)   # the hook loses its boundary (no tick posted)
+    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\r\n', '\n').replace(call, '', 1)
+    twins['hook_boundary_gone'] = t
+    t = dict(base)   # a second call (two ticks per present)
+    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\r\n', '\n').replace(call, call + call, 1)
+    twins['hook_twice'] = t
+    t = dict(base)   # a hook calling the scene writer's boundary itself (S115 STREAMSRC: was the reader's, now planted in the present hook)
+    t['src/half2_hooks.h'] = t['src/half2_hooks.h'].replace('\r\n', '\n').replace(call, call + '  rdr_scene::live::EndFrame(0, 0);\n', 1)
+    twins['hook_endframe'] = t
     t = dict(base)   # the release hook calling the reader
     t['src/tail_release_hook.h'] = t['src/tail_release_hook.h'].replace('wwe2k14::frame_tick::FinishTailAtRelease();', 'wwe2k14::rdr_reader::TailFinishAt(rdr_adapter::tail::kAtRelease);')
     twins['release_reader'] = t

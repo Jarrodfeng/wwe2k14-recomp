@@ -188,6 +188,22 @@ int main(int argc, char** argv) {
     const mh::Grid g = mh::Layout(p);
     CHECK(g.side >= std::floor(p.min_fit * 1.5f) - 1);  // never below min_fit (the page scrolls instead)
   }
+  // S115 TELAUNCH: the PC home stacks two wide buttons (ARENA VIEWER, the TRON EDITOR directly under it); one (the phone) is as before
+  for (auto wh : {std::pair<float, float>{1280, 720}, {1920, 1080}}) {
+    mh::Params p;
+    p.width = PcPageW(wh.first, 1), p.height = PcTilesH(wh.second, 1), p.unit = 1;
+    const mh::Grid one = mh::Layout(p);
+    p.wides = 2;
+    const mh::Grid two = mh::Layout(p);
+    CHECK(one.wides == 1 && std::fabs(one.height - (one.wide.y + one.wide.h)) < 0.01f);
+    CHECK(two.wides == 2 && two.cols == 3 && GridSound(two, p.width));
+    CHECK(two.height <= p.height + 0.5f);                                  // both fit the window
+    CHECK(two.side >= std::floor(p.min_fit) && two.side <= one.side);    // the tiles make the room, never below min_fit
+    const mh::Rect a = two.Wide(0), b = two.Wide(1);
+    CHECK(a.y == two.wide.y && a.h == two.wide.h && a.w == two.width);
+    CHECK(std::fabs(b.y - (a.y + a.h + two.gap)) < 0.01f && b.x == a.x && b.w == a.w && b.h == a.h);  // directly under, as wide
+    CHECK(std::fabs(two.height - (b.y + b.h)) < 0.01f);
+  }
 
   // (e) the picture's crop
   for (auto box : {std::pair<float, float>{300, 300}, {900, 84}, {84, 300}}) {
@@ -252,6 +268,39 @@ int main(int argc, char** argv) {
     CHECK(Has(phone_group, "GoPage(kMods);"));  // a category page opens through GoPage (the MODS page's opening work)
     // (review) the PC test build reaches a category page without a tap (--page 8 --mods-cat N: the shots, the --music-play sheets)
     CHECK(Has(phone, "a == \"--mods-cat\"") && Has(phone, "mods_cat_ = test_.mods_cat"));
+    // S115 TELAUNCH: the PC home's TRON EDITOR starts the Arena Viewer through LaunchArenaViewer (the same arguments) plus --tron-editor
+    const std::string pc_home = Slurp(root + "/src/launcher/app/mods_home.inc");
+    CHECK(Has(pc_home, "\"TRON EDITOR\"") && Has(pc_home, "\"--tron-editor\"") && Has(pc_home, "p.wides = kModsWideCount"));
+    CHECK(Has(pc_home, "LaunchArenaViewer(kModsWide[i].more)") && Has(pc_mods, "void LaunchArenaViewer(const std::string& more"));
+    // (review) LaunchArenaViewer's own body adds `more` to the arguments before they are handed over (LaunchImporter holds the same line,
+    // so only the slice from LaunchArenaViewer to LaunchImporter counts); its twin takes `more` and drops it.
+    auto passes_more = [](const std::string& src) {
+      const size_t from = src.find("void LaunchArenaViewer("), to = src.find("void LaunchImporter(");
+      if (from == std::string::npos || to == std::string::npos || to < from) return false;
+      const std::string body = src.substr(from, to - from);
+      const size_t m = body.find("a += \" \" + more;"), w = body.find("Widen(a)");
+      return m != std::string::npos && w != std::string::npos && m < w;
+    };
+    std::string twin_mods = pc_mods;
+    const size_t drop = twin_mods.find("a += \" \" + more;");
+    if (drop != std::string::npos) twin_mods.erase(drop, std::strlen("a += \" \" + more;"));
+    CHECK(passes_more(pc_mods) && !passes_more(twin_mods));
+    // S115 TEPHONE: the phone home's TRON EDITOR under ARENA VIEWER starts the viewer through StartViewer with --tron-editor; every
+    // non-importer start passes the save folder (--user-data), and only the importer gets the importer's name and settings file
+    CHECK(Has(phone_group, "\"TRON EDITOR\"") && Has(phone_group, "\"--tron-editor\"") && Has(phone_group, "p.wides = kModsWideCount"));
+    CHECK(Has(phone_group, "g.Wide(i)") && Has(phone_group, "StartViewer({kModsWide[i].more})"));
+    CHECK(Has(phone, "more.front() == \"--importer\"") && Has(phone, "if (importer) {"));
+    CHECK(Has(phone, "if (!importer) args.push_back(\"--user-data\"), args.push_back(U8(SaveDir()));"));
+    {  // the phone's layout (no height: the page scrolls): two wide buttons stack, the tiles keep their size
+      mh::Params p;
+      p.width = 400, p.unit = 1;
+      const mh::Grid one = mh::Layout(p);
+      p.wides = 2;
+      const mh::Grid two = mh::Layout(p);
+      const mh::Rect b = two.Wide(1);
+      CHECK(two.side == one.side && std::fabs(b.y - (two.wide.y + two.wide.h + two.gap)) < 0.01f);
+      CHECK(std::fabs(two.height - (b.y + b.h)) < 0.01f && std::fabs(two.height - one.height - two.gap - two.wide.h) < 0.01f);
+    }
   } else {
     std::printf("(static checks skipped: no repo root given)\n");
   }

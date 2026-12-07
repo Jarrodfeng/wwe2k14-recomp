@@ -704,7 +704,9 @@ def main(argv):
         except S.Refused as x:
             check('a plain blood request still runs on a pre-ENT exe', False, str(x))
         # the game side the builder door relies on (src\scenario.h, src\build_spec.h): pinned as text, the order is the point
-        scen = open(os.path.join(ROOT, 'src', 'scenario.h'), encoding='utf-8').read()
+        sys.path.insert(0, os.path.join(ROOT, 'tools', 'compile'))
+        from module_text import module_text   # S115 SPLIT-4 review: the sub_822CBD28 hook lives in scenario.hooks.cpp; the module = header + part
+        scen = module_text(ROOT, 'src/scenario.h')
         spec_h = open(os.path.join(ROOT, 'src', 'build_spec.h'), encoding='utf-8').read()
         hook = scen[scen.find('REX_HOOK_RAW(sub_822CBD28) {'):]
         hook = hook[:hook.find('\n}') + 2]

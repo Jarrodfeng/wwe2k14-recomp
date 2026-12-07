@@ -20,6 +20,7 @@ $v = Join-Path $repo 'src\assets\view'
 $srcs = @((Join-Path $PSScriptRoot 'ring_ours_test.cpp'), (Join-Path $v 'loader_seam_game.cpp'), (Join-Path $repo 'src\renderer_scene\record_io.cpp'),
           (Join-Path $repo 'src\importer\importer_core.cpp'), (Join-Path $v 'mods_win32.cpp'), (Join-Path $repo 'src\assets\ring_game_space.cpp'),
           (Join-Path $repo 'src\renderer_scene\ring_ours_core.cpp'))
+$srcs += @(Join-Path $repo 'src\assets\asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only)
 # compile-only: the GPU side of the hook (needs the renderer's headers; not linked into the test)
 $check = @((Join-Path $repo 'src\renderer_scene\ring_ours.cpp'))
 $all = $srcs + $check

@@ -15,6 +15,7 @@
 
 #include "../../src/renderer/renderer.h"
 #include "../../src/renderer_scene/live_maps.h"
+#include "../../src/renderer_scene/front_end.h"   // S115 HUBSPLIT2: FrontEnd, SceneFrame (record_frame.h no longer carries them)
 #include "../../src/renderer_scene/prop_cache_sweep.h"
 #include "../../src/renderer_scene/props_map_switch.h"
 #include "../../src/renderer_scene/record_frame.h"

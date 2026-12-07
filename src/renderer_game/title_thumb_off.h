@@ -20,7 +20,8 @@
 #include <rex/logging.h>
 
 #include "../d3d_layer.h"
-#include "../frame_stats.h"   // g_guest_frame
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../shown_frame.h"   // g_scene_request_owner
 #include "../renderer_adapter/thumb_defer_core.h"
 #include "readback_ours.h"
@@ -146,8 +147,4 @@ inline void OnPresent(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace wwe2k14::title_thumb
 
-// SKIP-ORIGINAL: OnJobEnter defers the title thumbnail callback until its picture is here (the present runs it later); every other call runs the original
-REX_HOOK_RAW(sub_833438B0) {
-  if (wwe2k14::title_thumb::OnJobEnter(ctx, base)) return;
-  __imp__sub_833438B0(ctx, base);
-}
+// hooks: title_thumb_off.hooks.cpp

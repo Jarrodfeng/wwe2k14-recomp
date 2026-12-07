@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>   // S115 V2WRITER: SourceMaker
 #include <memory>
 #include <mutex>
 #include <string>
@@ -34,6 +35,10 @@ namespace rdr_scene {
 class LiveSceneDraw {
  public:
   explicit LiveSceneDraw(rdr::Renderer& renderer);
+  // S115 V2WRITER (the Arena Viewer's own backend, src\assets\view\scene_draw_own.h): the assets come from `make_source` instead of the game folder
+  // (GameFilesSource): it is called once for the render thread's caches and once on the loader thread (one source per thread). The game never passes one.
+  using SourceMaker = std::function<std::unique_ptr<rf::AssetSource>()>;
+  LiveSceneDraw(rdr::Renderer& renderer, SourceMaker make_source);
   ~LiveSceneDraw();  // stops the loader; the caller waits for the GPU first
   void SetGameRoot(const std::string& root);  // the game folder may only be known after start (live.cpp hands it over each frame)
   // S103 SCS: the stream-free host's draw of the in-scene 2D rows (frame_hooks.h LiveScene2D) into the LIVE frame's scene pass. Null (the default, the stream build) = no hook, the rows stay with whoever drew them.
@@ -129,6 +134,8 @@ class LiveSceneDraw {
   void LoaderLoop();
   rdr::Renderer& renderer_;
   std::unique_ptr<GameFilesSource> source_;        // the render thread's (mirror loads on miss)
+  SourceMaker make_source_;                        // S115 V2WRITER: null = the game folder (source_ and the loader's own GameFilesSource)
+  std::unique_ptr<rf::AssetSource> own_source_;    // S115 V2WRITER: the render thread's instance of make_source_ (both caches use it)
   std::unique_ptr<DrawLists> lists_;               // S103 G2: made with the front-end (declared first: destroyed after it); Tick(guest frame) before each live Record
   std::unique_ptr<FrontEnd> fe_;
   std::unique_ptr<rf::ModelCache> mirror_cache_;   // load_on_miss = true

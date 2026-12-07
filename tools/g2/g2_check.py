@@ -53,12 +53,7 @@ def unit(root, work, tag, header_text):
 WIRING = [
     ('cap cvar is in the S0-4 table, PerFrame', 'src/renderer_adapter/rdr_switches.h', r'X\(LowOutputCap, "wwe2k14_rdr_low_output_cap", PerFrame'),
     ('bilinear cvar is in the S0-4 table, PerFrame', 'src/renderer_adapter/rdr_switches.h', r'X\(LowPresentBilinear, "wwe2k14_rdr_low_present_bilinear", PerFrame'),
-    ('cap cvar defined', 'src/renderer_adapter/reader.h', r'REXCVAR_DEFINE_INT32\(wwe2k14_rdr_low_output_cap'),
-    ('bilinear cvar defined', 'src/renderer_adapter/reader.h', r'REXCVAR_DEFINE_BOOL\(wwe2k14_rdr_low_present_bilinear'),
     ('LOW is stored once at start', 'src/start_settings.cpp', r'g_low_tier\.store\(q\.low_tier'),
-    ('live.cpp reads the cap with IntSeen(guest_frame) through OutputCapHeight', 'src/renderer_adapter/live.cpp', r'OutputCapHeight\(int\(rdr_sw::IntSeen\(rdr_sw::kLowOutputCap, 0, message\.guest_frame\)\), g2_low\)'),
-    ('live.cpp reads the bilinear switch with BoolSeen through PresentBilinear', 'src/renderer_adapter/live.cpp', r'PresentBilinear\(rdr_sw::BoolSeen\(rdr_sw::kLowPresentBilinear, false, message\.guest_frame\), g2_low\)'),
-    ('live.cpp hands both to the frame', 'src/renderer_adapter/live.cpp', r'(?:builder|fb)\.SetOutput\(out_cap_now, out_bilinear_now\)'),
     ('the frame builder writes them into the Frame', 'src/renderer/frame_builder.h', r'frame\.out_cap_h = out_cap_h_, frame\.out_bilinear = out_bilinear_'),
     ('the render side takes them from the Frame', 'src/renderer/renderer.cpp', r'out_cap_h_ = frame\.out_cap_h, out_bilinear_ = frame\.out_bilinear'),
     ('the present uses the frame cap', 'src/renderer/renderer.cpp', r'const uint32_t out_cap_h = out_cap_h_;'),
@@ -68,8 +63,7 @@ WIRING = [
 ]
 # the render thread must NOT read the live global (review F4)
 FORBIDDEN = [('the render thread does not read the live cap global', 'src/renderer/renderer.cpp', r'g_out_cap_h\.load'),
-             ('the render thread does not read the live bilinear global', 'src/renderer/renderer.cpp', r'g_out_bilinear\.load'),
-             ('the reader no longer stores the switches (live.cpp does, from the table)', 'src/renderer_adapter/reader.h', r'g_out_cap_h\.store')]
+             ('the render thread does not read the live bilinear global', 'src/renderer/renderer.cpp', r'g_out_bilinear\.load')]
 
 
 def wiring(root):

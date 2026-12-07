@@ -5,6 +5,32 @@
 cmake_minimum_required(VERSION 3.25)
 project(wwe2k14 LANGUAGES CXX)
 enable_language(C)  # lane 283: libopus (third_party/audio/opus) is C; S111 SHOTDIET: libwebp (third_party/libwebp) is C, on the PC and the phone
+# S115 GAMELAUNCH (docs/research/s115/GAMELAUNCH.md): every compile of the PC game build is admitted at its own launch by the machine-wide reservation
+# ledger. tools/admit/admit_ledger.py run waits while free memory is below the unit's price (its last recorded peak; a never-seen unit at least its
+# kind's row in tools/admit/admit.json), then runs the compiler as given (its exit code and output passed through) and records a clean compile's peak,
+# so tools/build.ps1 runs ninja at its thread share alone. A normal variable (it wins over a cache entry), set before any target exists; the generated code's
+# target takes the kind cc.generated below rexglue_setup_target.
+# S115 ANDROIDLEDGER (docs/research/s115/ANDROIDLEDGER.md): the Android game build too (tools/android/build_game_android.ps1 runs ninja at its thread
+# share), under kinds of its own, cc.android_game_src / cc.android_generated: the NDK clang's peaks are recorded apart from the PC's. WWE2K14_LAUNCH_CHAIN
+# (a cache entry, empty by default) is a second launcher the ledger runs after admitting the unit: build_game_android.ps1 -Cache passes sccache. Its
+# compile then runs in the sccache server, outside the ledger's job object, so a chained launch records no peak (--no-record).
+if(CMAKE_HOST_WIN32)
+    set(WWE2K14_LAUNCH_CHAIN "" CACHE STRING "S115 ANDROIDLEDGER: a launcher run after the admission ledger (sccache); empty = none")
+    set(WWE2K14_ADMIT_LAUNCH py -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/admit/admit_ledger.py" run --root "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(ANDROID)
+        set(WWE2K14_ADMIT_KIND cc.android_game_src)
+        set(WWE2K14_ADMIT_KIND_GEN cc.android_generated)
+    else()
+        set(WWE2K14_ADMIT_KIND cc.game_src)
+        set(WWE2K14_ADMIT_KIND_GEN cc.generated)
+    endif()
+    set(WWE2K14_ADMIT_TAIL --)
+    if(WWE2K14_LAUNCH_CHAIN)
+        set(WWE2K14_ADMIT_TAIL --no-record -- ${WWE2K14_LAUNCH_CHAIN})
+    endif()
+    set(CMAKE_C_COMPILER_LAUNCHER ${WWE2K14_ADMIT_LAUNCH} --kind ${WWE2K14_ADMIT_KIND} ${WWE2K14_ADMIT_TAIL})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${WWE2K14_ADMIT_LAUNCH} --kind ${WWE2K14_ADMIT_KIND} ${WWE2K14_ADMIT_TAIL})
+endif()
 if(WIN32)
     include(third_party/audio/opus/opus_sources.cmake)
 endif()
@@ -30,20 +56,205 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 message(STATUS "wwe2k14 version ${WWE2K14_VERSION}")
 
 # Sources
-set(WWE2K14_SOURCES
+# S115 SPLIT (docs/research/s115/SPLITPROBE.md section 2a): the MAIN GROUP, the units compiled with src/pch_main.h as their precompiled header: src/main.cpp
+# and the hook parts src/**/<stem>.hooks.cpp (tools/compile/hook_units.py moves a header's strong definitions there and owns the marked block). They are the
+# object library wwe2k14_main (below, at the precompiled headers); its objects are linked first, in this order. The tools read this list by its TEXT
+# (game_syntax, cvar_pp, hook_units, fast_game_exe, guest_variant_exe ...): keep it a set() in this file.
+set(WWE2K14_MAIN_SOURCES
     src/main.cpp
+    # S115 S3 (tools/compile/app_units.py): the App's method bodies, out of src/wwe2k14_app.h
+    src/app/app_pre_setup.cpp
+    src/app/app_post_setup.cpp
+    src/app/app_dialogs.cpp
+    src/app/app_run_wiring.cpp  # S115 LONGPOLE: OnPostSetup's owner window + scripts / recorders (out of app_post_setup.cpp)
+    src/app/app_mouse.cpp  # S115 LONGPOLE: the App's mouse / touch wiring (out of app_post_setup.cpp and app_dialogs.cpp)
+    src/scene_live/register_contributors_stage.cpp  # S115 LONGPOLE: the stage-side contributors (out of register_contributors.cpp)
+    src/kernel_alloc.cpp  # S115 LONGPOLE: kernel_overrides.h's MmAllocatePhysicalMemoryEx override
+    src/kernel_file_open.cpp  # S115 LONGPOLE: kernel_overrides.h's NtCreateFile / NtOpenFile overrides
+    src/kernel_vdswap.cpp  # S115 LONGPOLE: kernel_overrides.h's VdSwap override
+    src/app/app_close.cpp
+    src/app/app_registrations.cpp
+    src/scene_live/register_contributors.cpp
+    src/frame_stats.cpp  # S115 HUBSPLIT: FrameStats::OnSwap's bodies, out of src/frame_stats.h (an edit there recompiles this unit alone)
+    # BEGIN hook units (tools/compile/hook_units.py)
+    src/android_lifecycle.hooks.cpp
+    src/android_memory.hooks.cpp
+    src/android_touch.hooks.cpp
+    src/arena_logo_ext.hooks.cpp
+    src/barrier_probe.hooks.cpp
+    src/boot_skip.hooks.cpp
+    src/caa_edit_fix.hooks.cpp
+    src/camera_cut_hold.hooks.cpp
+    src/case/case_jni.hooks.cpp
+    src/cinecam.hooks.cpp
+    src/coverage.hooks.cpp
+    src/cpu_heap_overflow.hooks.cpp
+    src/cpu_heap_topedge.hooks.cpp
+    src/crowd_cards.hooks.cpp
+    src/crowd_skin_report.hooks.cpp
+    src/crowd_wide.hooks.cpp
+    src/d3d_layer_copy.hooks.cpp
+    src/d3d_noring.hooks.cpp
+    src/d3d_textures.hooks.cpp
+    src/decode_probe.hooks.cpp
+    src/determinism.hooks.cpp
+    src/dlc.hooks.cpp
+    src/draw_origin.hooks.cpp
+    src/entrance_music.hooks.cpp
+    src/entrance_preread.hooks.cpp
+    src/entrance_theme.hooks.cpp
+    src/file_trace.hooks.cpp
+    src/finisher_pick.hooks.cpp
+    src/flash_edge_fix.hooks.cpp
+    src/flight_recorder.hooks.cpp
+    src/flow_probe.hooks.cpp
+    src/focus_widget.hooks.cpp
+    src/fp_probe.hooks.cpp
+    src/gfx_menu.hooks.cpp
+    src/gpu_timeline.hooks.cpp
+    src/gpu_window_overflow.hooks.cpp
+    src/gsf_tint_hook.hooks.cpp
+    src/half2_hooks.hooks.cpp
+    src/heap_alloc_log.hooks.cpp
+    src/heap_free_check.hooks.cpp
+    src/icall_observe.hooks.cpp
+    src/input_script.hooks.cpp
+    src/jukebox_custom.hooks.cpp
+    src/jukebox_header.hooks.cpp
+    src/jukebox_header_art.hooks.cpp
+    src/jukebox_legend.hooks.cpp
+    src/jukebox_play.hooks.cpp
+    src/kernel_overrides.hooks.cpp
+    src/keyboard_typing.hooks.cpp
+    src/letter_jump.hooks.cpp
+    src/letter_ui.hooks.cpp
+    src/lighting_mod.hooks.cpp
+    src/load_probe.hooks.cpp
+    src/load_turbo.hooks.cpp
+    src/load_turbo_preload.hooks.cpp
+    src/loader_cache_skip.hooks.cpp
+    src/logo_scale.hooks.cpp
+    src/logo_slots_cas.hooks.cpp
+    src/logo_slots_file.hooks.cpp
+    src/logo_slots_loaders.hooks.cpp
+    src/logo_slots_pages.hooks.cpp
+    src/logo_slots_paint.hooks.cpp
+    src/logo_slots_picker.hooks.cpp
+    src/logo_store_catalog.hooks.cpp
+    src/logo_store_ext.hooks.cpp
+    src/logo_store_side_preview.hooks.cpp
+    src/logo_store_warn.hooks.cpp
+    src/lzx_probe.hooks.cpp
+    src/mem_plan.hooks.cpp
+    src/menu_goto.hooks.cpp
+    src/mode_pick.hooks.cpp
+    src/motion_fix.hooks.cpp
+    src/mouse_menu.hooks.cpp
+    src/mouse_pause.hooks.cpp
+    src/mouse_press.hooks.cpp
+    src/move_log_hook.hooks.cpp
+    src/msgbox_post_hook.hooks.cpp
+    src/music_picker.hooks.cpp
+    src/music_preview.hooks.cpp
+    src/music_singleton.hooks.cpp
+    src/music_slots.hooks.cpp
+    src/mywwe_abc.hooks.cpp
+    src/native_mem_probe.hooks.cpp
+    src/native_skin.hooks.cpp
+    src/nf/atan2_d.hooks.cpp
+    src/nf/component_find_by_tag.hooks.cpp
+    src/nf/d3d_bind_fetch_slot.hooks.cpp
+    src/nf/d3d_flush_fetch_constants.hooks.cpp
+    src/nf/d3d_flush_register_runs.hooks.cpp
+    src/nf/d3d_set_vs_float_constants.hooks.cpp
+    src/nf/frustum_cull.hooks.cpp
+    src/nf/mat4_mul.hooks.cpp
+    src/nf/memcpy_fwd.hooks.cpp
+    src/nf/memcpy_vmx.hooks.cpp
+    src/nf/palette_transpose.hooks.cpp
+    src/nf/reg_save.hooks.cpp
+    src/nf/rope_grid.hooks.cpp
+    src/nf/rope_spring.hooks.cpp
+    src/nf/sincos_vmx.hooks.cpp
+    src/nf/skin_3bone.hooks.cpp
+    src/nf/vec4_arm.hooks.cpp
+    src/nf/vec4_mat4_inplace.hooks.cpp
+    src/nf/vec4_mat4_row.hooks.cpp
+    src/omg_wish.hooks.cpp
+    src/owner_timing.hooks.cpp
+    src/pac_answer_hook.hooks.cpp
+    src/pacing_hooks.hooks.cpp
+    src/perf_overlay.hooks.cpp
+    src/photo_mode.hooks.cpp
+    src/post_origin_hook.hooks.cpp
+    src/ramp_camera.hooks.cpp
+    src/ramp_menu.hooks.cpp
+    src/renderer_game/caw_portrait.hooks.cpp
+    src/renderer_game/pack_skip.hooks.cpp
+    src/renderer_game/thumb_defer_off.hooks.cpp
+    src/renderer_game/thumb_scope_hook.hooks.cpp
+    src/renderer_game/title_thumb_off.hooks.cpp
+    src/replay_fx_skip.hooks.cpp
+    src/replay_watch.hooks.cpp
+    src/rig_cadence_glue.hooks.cpp
+    src/roster_abc.hooks.cpp
+    src/runin.hooks.cpp
+    src/scenario.hooks.cpp
+    src/scene_crowd.hooks.cpp
+    src/scene_director.hooks.cpp
+    src/scene_freeze.hooks.cpp
+    src/scene_live/arena_hooks.hooks.cpp
+    src/scene_live/bake_skip_hook.hooks.cpp
+    src/scene_live/caa_overlay_hooks.hooks.cpp
+    src/scene_live/crowd_hooks.hooks.cpp
+    src/scene_live/crowd_skip.hooks.cpp
+    src/scene_live/model_release_hook.hooks.cpp
+    src/scene_live/own_node_hook.hooks.cpp
+    src/scene_live/picture_hooks.hooks.cpp
+    src/scene_live/ring_side_hook.hooks.cpp
+    src/scene_live/scene_skip_nodes.hooks.cpp
+    src/scene_live/stage_look_probe_hook.hooks.cpp
+    src/scene_live/trace_census_hook.hooks.cpp
+    src/scene_live/walk_single.hooks.cpp
+    src/scene_mid_bodies.hooks.cpp
+    src/scene_start_wait_hooks.hooks.cpp
+    src/seat_attires.hooks.cpp
+    src/seat_bind.hooks.cpp
+    src/seat_gaps.hooks.cpp
+    src/seats.hooks.cpp
+    src/sign_store.hooks.cpp
+    src/slot_handover.hooks.cpp
+    src/step_rate.hooks.cpp
+    src/store_watch.hooks.cpp
+    src/superstars_save.hooks.cpp
+    src/surface_roles_hook.hooks.cpp
+    src/table_act_log.hooks.cpp
+    src/table_break.hooks.cpp
+    src/table_fire.hooks.cpp
+    src/tail_release_hook.hooks.cpp
+    src/tiling_hooks.hooks.cpp
+    src/title_logo_ext.hooks.cpp
+    src/touch_padvis.hooks.cpp
+    src/tron_shim.hooks.cpp
+    src/ui_box_recorder.hooks.cpp
+    src/universe_rebuild.hooks.cpp
+    src/user_playlist.hooks.cpp
+    src/vb_unlock_report.hooks.cpp
+    src/victory_theme.hooks.cpp
+    src/vintage_look.hooks.cpp
+    src/wm30_fire.hooks.cpp
+    src/wm30_jump.hooks.cpp
+    # END hook units
+)
+set(WWE2K14_SOURCES
     src/cvars/cvars_0.cpp  # S110 CVARSHARD (step 1 of the main.cpp split): every cvar DEFINITION of the headers (tools/compile/cvar_shard.py writes these 6 shards; the headers only REXCVAR_DECLARE), so main.cpp no longer builds the cvar machinery; both builds, Android too
     src/cvars/cvars_1.cpp
     src/cvars/cvars_2.cpp
     src/cvars/cvars_3.cpp
     src/cvars/cvars_4.cpp
     src/cvars/cvars_5.cpp
+    src/renderer_adapter/rdr_switches_cvar.cpp  # S115 HUBSPLIT: the switch table's cvar side (RefreshFromCvars, NoteWriteCvar), out of its header
     src/cvars/cvars_hand.cpp  # S110 CVARSHARD: the case ring's five cvars, defined by hand (src/cvars/cvars_hand.cpp says why)
-    src/scene/spirv/scene_spirv_data_0.cpp  # S110 SPIRVDATA: our scene shaders' SPIR-V words (the headers only declare them; tools/shaders/spv_emit.py writes the units), 4 shards so they compile in parallel; both builds, Android too
-    src/scene/spirv/scene_spirv_data_1.cpp
-    src/scene/spirv/scene_spirv_data_2.cpp
-    src/scene/spirv/scene_spirv_data_3.cpp
-    src/post/spirv/post_spirv_data.cpp  # S110 SPIRVDATA: the post-effect shaders' SPIR-V words
     src/build_stamp.cpp  # S101 lane 19 review: the only file that includes the generated stamp header (a new commit recompiles just this one)
     src/dev_build.cpp  # S103 L33F: IsDevBuild() / VersionString() for every TU (it gets the WWE2K14_VERSION define below; no other TU does)
     src/blood_keep.cpp  # S108 EXEB-B1: GBF-1 (the blood-keeping game fix), a unit of its own so a change to it does not recompile main.cpp; both builds, Android too
@@ -54,9 +265,6 @@ set(WWE2K14_SOURCES
     # S101 lane 292 (the music picker's VIEW, docs/systems/music.md): the ImGui dialog, the owner-mode texture uploader and the Android touch hook; the cover + menu-font decoders (own STATIC stb_image like crowd_body.cpp). Same list for the phone.
     src/music_picker_ui.cpp
     src/music_picker_assets.cpp
-    src/renderer_adapter/capture.cpp
-    # Session 100: the new renderer and the live adapter's sink (docs/renderer/LIVE_ADAPTER.md); off unless --wwe2k14_rdr_live.
-    src/renderer_adapter/live.cpp
     # S101 lane28: the arena as a live scene contributor (docs/systems/arena_look.md "What is live"). Needs lane 26's live writer (live_scene.cpp) at link.
     src/scene_live/arena_contrib.cpp
     # Session 101 (lane 5/11): the bug button's case zip (docs/systems/case_zip.md). No case_selftest.cpp: that is its own exe (tools/case/build.ps1).
@@ -117,107 +325,66 @@ set(WWE2K14_SOURCES
     src/renderer_scene/live_particles.cpp
     # S101 lane 35 (the crowd's first promotion, docs/renderer/CROWD_PROMOTION.md): our crowd drawn inside the game's frame from the live scene record, on --wwe2k14_rdr_crowd_ours.
     # crowd_body.cpp holds its own STATIC stb_image (no stbi_* symbol is exported: the SDK's copies must not be rebound on Android). Same list for the phone (shared library).
-    src/renderer_scene/crowd_ours.cpp
-    src/renderer_scene/crowd_cards_core.cpp
-    src/renderer_scene/crowd_cards.cpp
     src/assets/crowd_body.cpp
+    src/assets/asset_load.cpp  # S115 ASSETLOAD / ASSETONE: the asset loader's bodies, compiled once (asset_load.h holds the declarations for every build); both builds, Android too
     # S101 lane 45 (the wrestlers drawn in place, docs/renderer/WRESTLER_PROMOTION_MAP.md section 11): the DrawReplaceHook and the roster of the player's character models
     # (wrestler_roster.cpp holds its own STATIC stb_image like crowd_body.cpp). Registered by InstallReplaceFactories() (replace_factories.h). Same list for the phone.
-    src/renderer_scene/wrestler_ours.cpp
-    src/renderer_scene/caw_ours.cpp
     src/assets/wrestler_roster.cpp
     # S111 NODENAMES: the game exe reads node_alias.h's alias names from guest memory (node_alias_guest.cpp installs the reader; tools read out\harness\index\image.bin). Exe only. Same list for the phone.
     src/assets/node_alias_guest.cpp
     # S101 lane 40 (the arena's first promotion, docs/renderer/ARENA_OURS.md): our arena drawn in place, on --wwe2k14_rdr_arena_ours. arena_game_space.cpp holds its own STATIC stb_image like crowd_body.cpp. Same list for the phone.
     src/assets/arena_game_space.cpp
-    src/renderer_scene/arena_ours_core.cpp
-    src/renderer_scene/arena_ours.cpp
     # S101 lane 66 (our UI textures, docs/renderer/UI_OURS.md): the 2D draws' slot 0 from the player's menu pacs, on --wwe2k14_rdr_ui_ours. ui_file_index.cpp (KEPT in the OFF build, S103 PN1) holds its own STATIC stb_image like crowd_body.cpp; ui_ours_core.cpp is the stream-only half. Same list for the phone.
     src/renderer_scene/ui_file_index.cpp
-    src/renderer_scene/ui_ours_core.cpp
-    src/renderer_scene/ui_ours.cpp
-    # S101 lane 148 (the UI's sprite / rectangle quads drawn with our own quad and program, docs/renderer/UI_QUADS_OURS.md): reads no game file. Same list for the phone.
-    src/renderer_scene/ui_quads.cpp
     # S101 lane 89 (UT, the game's text laid out by us, docs/renderer/UI_TEXT_OURS.md): on --wwe2k14_rdr_ui_text_ours. ui_text_fonts.cpp holds its own STATIC stb_image like ui_file_index.cpp. Same list for the phone.
     src/renderer_scene/ui_text_fonts.cpp
-    src/renderer_scene/ui_text_ours.cpp
     # S101 lane 68 (the crowd flashes drawn in place, docs/renderer/PARTICLES_PROMOTION_MAP.md lane F): flash_game_space.cpp holds its own STATIC stb_image like arena_game_space.cpp. Same list for the phone.
     src/assets/flash_game_space.cpp
-    src/renderer_scene/flash_ours.cpp
     # S101 lane 70 (our ring drawn in place, docs/renderer/RING_OURS.md): ring_game_space.cpp holds its own STATIC stb_image like arena_game_space.cpp. Same list for the phone.
     src/assets/ring_game_space.cpp
-    src/renderer_scene/ring_ours_core.cpp
-    src/renderer_scene/ring_ours.cpp
     # S101 lane 84 (props of other pacs, docs/renderer/PROPS_OURS.md): prop_game_space.cpp holds its own STATIC stb_image like ring_game_space.cpp.
     src/assets/prop_game_space.cpp
-    src/renderer_scene/props_ours_core.cpp
-    src/renderer_scene/props_ours.cpp
     # S101 lane PO (the post chain's promotion, docs/renderer/POST_OURS.md): our own pass (post_pass.cpp) recorded from the stream's chain (post_plan.cpp, post_ours_core.cpp, post_ours.cpp), on --wwe2k14_rdr_post_ours. Same list for the phone.
     src/renderer_scene/post_pass.cpp
-    src/renderer_scene/post_plan.cpp
-    src/renderer_scene/post_ours_core.cpp
-    src/renderer_scene/post_ours.cpp
+    # S115 TIPGREEN115: the viewer's click-to-inspect pass on our renderer (pick_pass.h; its owner is the viewer's OwnPick). A scene unit like its siblings: the game
+    # never records it, but the game build compiles it (so the stream-free compile checks it) and the viewer's rdr build takes it from this list (build_viewer.ps1).
+    src/renderer_scene/pick_pass.cpp
     # S101 lane 115 (the stage screens, docs/renderer/SCREENS_OURS.md): screen_game_space.cpp holds its own STATIC stb_image like ring_game_space.cpp.
     src/assets/screen_game_space.cpp
-    src/renderer_scene/screens_ours_core.cpp
-    src/renderer_scene/screens_ours.cpp
     # S101 lane 131 (the movie planes, docs/renderer/MOVIE_OURS.md): reads no game file.
     src/renderer_scene/movie_ours.cpp
     # S101 lane 99 (the shadow passes' casters, docs/renderer/SHADOW_CASTERS_OURS.md): chcommon_proxy.cpp holds its own STATIC stb_image like prop_game_space.cpp.
     src/assets/chcommon_proxy.cpp
-    src/renderer_scene/shadow_casters_core.cpp
-    src/renderer_scene/shadow_casters_ours.cpp
     # S101 lane 133 (the crowd's sign / foam-hand draws, docs/renderer/CROWD_PROMOTION.md N4): crowd_prop_game_space.cpp holds its own STATIC stb_image like flash_game_space.cpp. Same list for the phone.
     src/assets/crowd_prop_game_space.cpp
-    src/renderer_scene/crowd_props_ours.cpp
-    src/renderer_scene/rim_map_ours.cpp  # lane 124
-    src/renderer_scene/circle_shadows_ours.cpp  # lane 136
-    src/renderer_scene/plane_shadow_ours.cpp  # lane 139
-    src/renderer_scene/small_passes_ours.cpp  # lane 135
-    src/renderer_scene/rim_chain_ours.cpp  # lane 151
     src/renderer/device.cpp
     src/renderer/frame_pump.cpp
     src/renderer/memory.cpp
     src/renderer/problem.cpp
     src/renderer/renderer.cpp
     src/renderer/shaders/spv/fx_own_shaders.cpp  # S111 TOOLLINK-D: the kOwnShaders table (our own shaders' words), its own small unit
-    src/renderer/shaders/spv/fx_spv_data.cpp  # S105 SPV: the effects' SPIR-V words, the one unit that parses them (the headers only declare); in BOTH builds (stream ON and OFF)
+    src/renderer/shaders/spv/fx_spv_data.cpp  # S105 SPV: the effects' SPIR-V words, the one unit that parses them (the headers only declare)
     src/renderer/swapchain.cpp
     src/renderer/vk_api.cpp
     src/renderer/streamline.cpp
+    # S103 P7: the scene host (our renderer: it presents every frame) and its start, and the cvars the old stream reader defined (owner_cvars_off.cpp)
+    src/renderer_game/owner_cvars_off.cpp
+    src/renderer_host/scene_host.cpp
+    src/renderer_host/host_start.cpp
 )
 
-# S103 P9 (docs/renderer/LANDING2_PLAN.md section 5, docs/renderer/COMPILE_OUT_LIST.md): WWE2K14_KEEP_STREAM keeps the command stream's reader / binder / replayer in the exe.
-# 2026-11-18 (Jarrod): the PLAYER build is stream-free, set by the release scripts (tools/release/release_configure_args.ps1 passes OFF + RUN explicitly on every configure; tools/android/build_all.ps1 -Release passes -StreamFree), NOT by this file: the CMake default stays ON so a dev build / the tools that need the stream keep working, and the scripts are the one place that makes a player build. The line below stays a comment on purpose.
-# EARLIER (S103 P9): ON in every configuration. The plan's eventual rule is the commented line below (ON unless WWE2K14_RELEASE); it is NOT
-# active: a release that cannot draw a frame without the stream must not be built until the landing-2 sweep says B = 0 (docs/renderer/LANDING2_PLAN.md section 3).
-#   if(WWE2K14_RELEASE) set(WWE2K14_KEEP_STREAM OFF CACHE BOOL "" FORCE) endif()
-# OFF is built and linked offline (tools/scene/keep_stream_off_link.py) and is never run: src/keep_stream.h is what every `#if WWE2K14_KEEP_STREAM` includes, the OFF source
-# list is tools/scene/keep_stream_sources.txt (the same file the lint and the off-link script read).
-option(WWE2K14_KEEP_STREAM "Keep the command stream (reader / binder / replayer / in-place replacers) in the game exe" ON)
-option(WWE2K14_KEEP_STREAM_LINK_TEST "Allow WWE2K14_KEEP_STREAM=OFF for an offline link test (tools/scene/keep_stream_off_link.py)" OFF)
-option(WWE2K14_KEEP_STREAM_RUN "Allow WWE2K14_KEEP_STREAM=OFF for a runnable stream-free exe (landing 2 P7 SceneHost present host landed; preset win-amd64-release-off)" OFF)
-if(NOT WWE2K14_KEEP_STREAM AND NOT WWE2K14_KEEP_STREAM_LINK_TEST AND NOT WWE2K14_KEEP_STREAM_RUN)
-    message(FATAL_ERROR "WWE2K14_KEEP_STREAM=OFF needs -DWWE2K14_KEEP_STREAM_RUN=ON (a runnable stream-free exe, SceneHost presents; preset win-amd64-release-off) or -DWWE2K14_KEEP_STREAM_LINK_TEST=ON (offline link test, never run).")
-endif()
-if(NOT WWE2K14_KEEP_STREAM)
-    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/tools/scene/keep_stream_sources.txt" WWE2K14_STREAM_ONLY_SOURCES REGEX "^src/")
-    list(REMOVE_ITEM WWE2K14_SOURCES ${WWE2K14_STREAM_ONLY_SOURCES})
-    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/tools/scene/keep_stream_off_sources.txt" WWE2K14_OFF_ONLY_SOURCES REGEX "^src/")
-    list(APPEND WWE2K14_SOURCES ${WWE2K14_OFF_ONLY_SOURCES})
-    message(STATUS "wwe2k14: WWE2K14_KEEP_STREAM=OFF (the stream's reader / binder / replayer are left out; SceneHost presents)")
-endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/scene/keep_stream_sources.txt")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/scene/keep_stream_off_sources.txt")
+# S115 STREAMDEL (docs/research/s115/STREAMDEL.md; Jarrod, 2026-12-05): ONE game build, the stream-free one (the player build since 2026-11-18). The command-stream build
+# (its reader / binder / replayer and the in-place replacers) and its options left the current code; it lives on in git history and the release tags (v0.5.3 and older).
+# The stream-era units fview still compiles (tools/fview/session_deps.txt) stay on disk for it; the game builds none of them.
 
 if(ANDROID)
     # Session 63 (Android port, ANDROID_PLAN.md 3.1): a shared library; SDL's Java activity loads libmain.so and calls
     # SDL_main (the SDK's windowed_app_main_sdl.cpp). Built by tools/android/build_game_android.ps1.
-    add_library(wwe2k14 SHARED ${WWE2K14_SOURCES})
+    add_library(wwe2k14 SHARED $<TARGET_OBJECTS:wwe2k14_main> ${WWE2K14_SOURCES})
     set_target_properties(wwe2k14 PROPERTIES OUTPUT_NAME main)
     # Lane 297 / 283: the game on the phone only looks songs up in the cache the PHONE LAUNCHER wrote (lookup.cpp: stat + small files); it never converts.
     target_sources(wwe2k14 PRIVATE src/audio_import/lookup.cpp)
-    # Session 95: the portable native functions (src/nf/all.h), for TRUE NATIVE's wwe2k14_nf_lean / wwe2k14_nf_reg_save on phones.
+    # Session 95: the portable native functions (src/nf/*.h, each compiled by its part src/nf/<name>.hooks.cpp under this define), for TRUE NATIVE's wwe2k14_nf_lean / wwe2k14_nf_reg_save on phones.
     target_compile_definitions(wwe2k14 PRIVATE WWE2K14_NF_ANDROID)
     # Codegen stays on the PC: the PC SDK's rexglue.exe (the script passes it), never the Android build of the tool.
     if(TARGET rex::rexglue AND WWE2K14_PC_REXGLUE)
@@ -225,25 +392,23 @@ if(ANDROID)
                                                       IMPORTED_LOCATION_RELEASE "${WWE2K14_PC_REXGLUE}")
     endif()
 elseif(WIN32)
-    add_executable(wwe2k14 WIN32 ${WWE2K14_SOURCES})
+    add_executable(wwe2k14 WIN32 $<TARGET_OBJECTS:wwe2k14_main> ${WWE2K14_SOURCES})
     # Lane 283: the song importer (decoders, loudness normaliser, cover art; the player only plays its cache). Windows has the player.
     target_sources(wwe2k14 PRIVATE src/audio_import/lookup.cpp)  # lane 283: cache lookups ONLY (stat + small files); the converter is in the launcher
 else()
-    add_executable(wwe2k14 ${WWE2K14_SOURCES})
+    add_executable(wwe2k14 $<TARGET_OBJECTS:wwe2k14_main> ${WWE2K14_SOURCES})
 endif()
 
 rexglue_setup_target(wwe2k14 GPU_PLUGINS xenos)
 wwe2k14_add_webp(wwe2k14)   # S111 SHOTDIET: libwebp (static, C) for src/webp_shot.h; the phone library gets it the same way (this file builds both)
-# S103 P9: an explicit 0 / 1 for every unit of the exe (never undefined); the generated guest code (wwe2k14_recomp) does not see it.
-target_compile_definitions(wwe2k14 PRIVATE WWE2K14_KEEP_STREAM=$<BOOL:${WWE2K14_KEEP_STREAM}>)
+if(TARGET wwe2k14_recomp AND DEFINED WWE2K14_ADMIT_LAUNCH)   # S115 GAMELAUNCH: the generated code's units are priced as cc.generated (its admit.json row until each unit has a record); S115 ANDROIDLEDGER: cc.android_generated on Android
+    set_target_properties(wwe2k14_recomp PROPERTIES CXX_COMPILER_LAUNCHER "${WWE2K14_ADMIT_LAUNCH};--kind;${WWE2K14_ADMIT_KIND_GEN};${WWE2K14_ADMIT_TAIL}")
+endif()
 # S106 FU1: the MSVC UCRT marks std::getenv / fopen ... "deprecated" (a warning only: no code changes). The game target never defined this (the launcher and the tools
 # do), so every unit that reads an environment variable (see_through_order.h, stage_lmpage.h, char_effects.cpp, post_from_record.cpp ...) warned in every full build,
 # before and after the pch_units.h force-include (21 in out\s105\build_0006.log). Target-wide, so no unit's include order matters.
 if(WIN32)
     target_compile_definitions(wwe2k14 PRIVATE _CRT_SECURE_NO_WARNINGS)
-endif()
-if(WWE2K14_KEEP_STREAM_LINK_TEST)
-    target_compile_definitions(wwe2k14 PRIVATE WWE2K14_KEEP_STREAM_LINK_TEST=1)
 endif()
 
 # Session 95 (guest CPU power, out/s95/gcpu): compile switches for the recompiled guest code only (wwe2k14_recomp), all OFF by default.
@@ -338,9 +503,9 @@ if(ANDROID)
     target_link_libraries(wwe2k14 PRIVATE adrenotools)
     add_dependencies(wwe2k14 hook_impl main_hook)
 endif()
-# Only main.cpp (our code): a target-wide define would rebuild all the generated code on every version change.
-set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "WWE2K14_VERSION=\"${WWE2K14_VERSION}\"")
-# S103 L33F (review F1): and src/dev_build.cpp, the one place every other TU asks (src/dev_build.h; tools/lint/version_define_lint.py). Never test the macro in another .cpp: it is undefined there.
+# The version reaches ONE game source, src/dev_build.cpp (S103 L33F; S115 RELEASEFOLLOW: no longer main.cpp, so a VERSION commit recompiles that tiny unit,
+# not the biggest one): a target-wide define would rebuild all the generated code on every version change. Every other TU asks wwe2k14::VersionString() /
+# IsDevBuild() (src/dev_build.h; tools/lint/version_define_lint.py). Never test the macro in another .cpp: it is undefined there.
 set_property(SOURCE src/dev_build.cpp APPEND PROPERTY COMPILE_DEFINITIONS "WWE2K14_VERSION=\"${WWE2K14_VERSION}\"")
 # S101 lane 19: the build stamp (git hash, dirty flag, SDK pin, APK number) for the case zip's manifest. tools/build_stamp.cmake runs on every
 # build and rewrites <build>/stamp/wwe2k14_build_stamp.h only when its text changed; only src/build_stamp.cpp sees that folder (src/build_stamp.h declares Get(); it reads it
@@ -356,23 +521,32 @@ add_custom_target(wwe2k14_stamp ALL
     VERBATIM)
 add_dependencies(wwe2k14 wwe2k14_stamp)
 set_property(SOURCE src/build_stamp.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/stamp")
-# Session 30 (#9): precompiled header for main.cpp: the generated declarations, the SDK, the C++ library, Windows
-# (src/pch_main.h). With CMake's default PCH_INSTANTIATE_TEMPLATES (clang: -fpch-instantiate-templates) main.cpp
-# compiles in ~24 s instead of ~37 s; the PCH is rebuilt only when codegen or the SDK headers change.
-target_precompile_headers(wwe2k14 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/pch_main.h")
-# The PCH is for main.cpp only: every other source in this target has no PCH (SKIP_PRECOMPILE_HEADERS below: windows.h
-# macros in a forced header could rename their identifiers); they get only the STL-only force-include below.
-get_target_property(WWE2K14_TARGET_SOURCES wwe2k14 SOURCES)
-foreach(src IN LISTS WWE2K14_TARGET_SOURCES)
-    if(src MATCHES "\\.(cpp|cc|cxx)$" AND NOT src MATCHES "(^|/)src/main\\.cpp$")
-        set_source_files_properties("${src}" TARGET_DIRECTORY wwe2k14 PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-        # S106 G4-4: every plain unit force-includes src/pch_units.h (STL only, no windows.h); tools/compile/game_syntax.py precompiles the same file for its
-        # compile check, so the check and the build parse the same text (review_PCH finding 1). Windows and Android: one target, one loop.
-        # S106 (main session, 12:3x, the first real build of this line): the SOURCE property COMPILE_OPTIONS takes no `SHELL:` prefix (that is
-        # target_compile_options' de-duplication syntax): clang got the literal text and every unit failed. Two list items instead.
-        set_property(SOURCE "${src}" TARGET_DIRECTORY wwe2k14 APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_SOURCE_DIR}/src/pch_units.h")
-    endif()
-endforeach()
+# S115 SPLIT step T (docs/research/s115/SPLITPROBE.md section 2a; lane PCHOPT's design): two targets, two precompiled headers (CMake allows one PCH set per target).
+#   wwe2k14_main  the main group (WWE2K14_MAIN_SOURCES: main.cpp and the hook parts), an OBJECT library whose objects are sources of wwe2k14 (all linked, first).
+#                 Its PCH is src/pch_main.h (Session 30 #9: the generated declarations, the SDK, the C++ library, Windows; with CMake's default
+#                 PCH_INSTANTIATE_TEMPLATES main.cpp compiles in ~24 s instead of ~37 s; rebuilt only when codegen or the SDK headers change). Its flags ARE the
+#                 game target's: the generator expressions read wwe2k14's properties at generate time, so every option this file sets on wwe2k14, before or
+#                 after this point (PGO, ISA, -ferror-limit, -ffp-contract, defines, the Android include rewrite), reaches it; the libraries give the same usage
+#                 requirements in the same order.
+#   wwe2k14       every other unit (ours, the cvar shards, the SDK's app sources): PCH src/pch_units.h, STL only (no windows.h: its macros in a forced header could
+#                 rename their identifiers). S106 G4-4 forced that file in as TEXT per unit (SKIP_PRECOMPILE_HEADERS + -include); now it is parsed once per
+#                 build, the same text (tools/compile/game_syntax.py precompiles the same file for its compile check: check == build).
+add_library(wwe2k14_main OBJECT ${WWE2K14_MAIN_SOURCES})
+target_include_directories(wwe2k14_main PRIVATE $<TARGET_PROPERTY:wwe2k14,INCLUDE_DIRECTORIES>)
+target_compile_definitions(wwe2k14_main PRIVATE $<TARGET_PROPERTY:wwe2k14,COMPILE_DEFINITIONS>)
+target_compile_options(wwe2k14_main PRIVATE $<TARGET_PROPERTY:wwe2k14,COMPILE_OPTIONS>)
+target_link_libraries(wwe2k14_main PRIVATE rex::runtime wwe2k14_webp)
+if(ANDROID)
+    target_link_libraries(wwe2k14_main PRIVATE adrenotools)
+    set_target_properties(wwe2k14_main PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+get_target_property(_wwe2k14_rt wwe2k14 MSVC_RUNTIME_LIBRARY)
+if(_wwe2k14_rt)
+    set_property(TARGET wwe2k14_main PROPERTY MSVC_RUNTIME_LIBRARY "${_wwe2k14_rt}")
+endif()
+add_dependencies(wwe2k14_main wwe2k14_codegen)
+target_precompile_headers(wwe2k14_main PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/pch_main.h")
+target_precompile_headers(wwe2k14 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch_units.h>")
 
 # Session 17: the exe icon (game and launcher): game_logo.ico in the repo root (made from game_logo.png, a fan-made
 # SteamGridDB icon, with tools/icon/make_ico.py; both committed: Jarrod, CLAUDE.md rule 1). Icon resource id 1: the
@@ -461,10 +635,17 @@ if(WIN32)
             "${WWE2K14_SDK_THIRDPARTY}/inja/third_party/include" "${WWE2K14_SDK_THIRDPARTY}/stb"
             "${WWE2K14_SDK_THIRDPARTY}/Vulkan-Headers/include")  # Session 37: src/vk_devices.h (headers only)
         target_compile_definitions(wwe2k14_launcher PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS _SILENCE_CXX20_U8PATH_DEPRECATION_WARNING
-            WWE2K14_VERSION="${WWE2K14_VERSION}"
-            WWE2K14_KEEP_STREAM=$<BOOL:${WWE2K14_KEEP_STREAM}>)  # S105 A1b: the launcher knows its game exe is the stream-free build (src/stream_free_target.h)
+            WWE2K14_VERSION="${WWE2K14_VERSION}")
         set_property(TARGET wwe2k14_launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
         wwe2k14_add_opus(wwe2k14_launcher)  # lane 283: Ogg Opus songs
+        # S115 PCHOPT: the STL (+ nlohmann/json, Dear ImGui) its units parse, precompiled once (src/pch_tools.h says what may go in it; C++ only).
+        # Dear ImGui's own sources keep their own include order. src/audio_import/lookup.cpp (also a game unit) takes this header here and src/pch_units.h in the
+        # game (S115 SPLIT step T: the game target's per-source SKIP_PRECOMPILE_HEADERS loop, which also reached this target's lookup.cpp, is gone).
+        target_precompile_headers(wwe2k14_launcher PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch_tools.h>")
+        set_source_files_properties(${WWE2K14_IMGUI}/imgui.cpp ${WWE2K14_IMGUI}/imgui_draw.cpp ${WWE2K14_IMGUI}/imgui_tables.cpp
+            ${WWE2K14_IMGUI}/imgui_widgets.cpp ${WWE2K14_IMGUI}/misc/cpp/imgui_stdlib.cpp
+            ${WWE2K14_IMGUI}/backends/imgui_impl_win32.cpp ${WWE2K14_IMGUI}/backends/imgui_impl_dx11.cpp
+            PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
         if(WWE2K14_ICON_RC)
             target_sources(wwe2k14_launcher PRIVATE "${WWE2K14_ICON_RC}")
         endif()

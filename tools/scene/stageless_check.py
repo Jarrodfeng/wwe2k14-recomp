@@ -40,8 +40,10 @@ def main():
         bad += 0 if ok else 1
 
     def text(rel):
-        with open(os.path.join(root, rel), encoding='utf-8') as f:
-            return f.read()
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+        from module_text import module_text
+        return module_text(root, rel)
     need = [
         ('src/scene_live/inputs_contrib.h', 'scene_inputs::ReadWord(read_, rdr_scene::kLoadedStage, holder) && holder == 0;', 'the latch reads the game stage holder'),
         ('src/scene_live/inputs_contrib.h', 'rdr_scene::stageless::NoStageHeldBits(f->no_stage_held)', 'the Emit writes header bit 6'),

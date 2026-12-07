@@ -35,7 +35,7 @@ TABLE = os.path.join(HERE, 'feature_proofs.toml')
 MODIFIED = re.compile(r"modified: (\w+) = '([^']*)'")
 OFF = {'', '0', 'false', 'off', 'no'}
 NEEDLES = ('[d3d', '[pace]', '[native]', '[m6]', 'modified:', 'wakes', 'coherency',  # ([m6]: the translation store's open line)
-           '[quirks]', 'left off (vulkan_', '[tex]', '[storage-window]', '[crowd]', '[eds]', '[post_swap]', '[scene_swap]', '[s94]', '[jobs]', '[s95]', '[mirror]', '[diag]', '[vfetch]', '[vinput]', '[sparse]', '[skin1]', '[wwe2k14][power]', '[wwe2k14][turbo]', '[wwe2k14][nf]', '[wwe2k14][idle]', '[wwe2k14][tick]', '[display]',  # Session 93 (+ Session 94: [s94]): the quirks / transcode / window / crowd proofs
+           '[quirks]', 'left off (vulkan_', '[tex]', '[storage-window]', '[crowd]', '[eds]', '[s94]', '[jobs]', '[s95]', '[mirror]', '[diag]', '[vfetch]', '[vinput]', '[sparse]', '[skin1]', '[wwe2k14][power]', '[wwe2k14][turbo]', '[wwe2k14][nf]', '[wwe2k14][idle]', '[wwe2k14][tick]', '[display]',  # Session 93 (+ Session 94: [s94]): the quirks / transcode / window / crowd proofs
            '[s59]', '[life]', '[hang]', '[vkpc]', '[mem]', '[dynres]', '[perf_hint]', 'SYNC-HAZARD')  # Session 95: the Android wave (LIFE, HANG, PLAIN, DEATH, PACE, TILER)
 
 

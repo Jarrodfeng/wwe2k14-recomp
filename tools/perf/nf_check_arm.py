@@ -14,7 +14,7 @@ import tempfile
 
 MAIN = r'C:\Users\Jarrod\wwe2k14-recomp'
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-NINJA = os.path.join(MAIN, 'out', 'android', 'game-arm64', 'build.ninja')
+NINJA = os.path.join(MAIN, 'out', 'android', 'game-arm64-off', 'build.ninja')   # S115 STREAMDEL: the one game build's tree (game-arm64 was the stream build's)
 
 
 def main():

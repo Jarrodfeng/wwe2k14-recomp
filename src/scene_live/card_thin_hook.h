@@ -21,10 +21,10 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
-#include "../frame_stats.h"   // wwe2k14::g_guest_frame (the stamp of the per-frame tally)
+#include "../guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "../run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "../renderer_adapter/rdr_switches.h"   // S102 T2 F2: the per-frame switch table (no game includes)
 #include "card_thin_core.h"
-#include "../keep_stream.h"   // WWE2K14_STREAM() (S112 DEADGATES: the stream-free build has no binder to prove the cut, so the cut is Off there)
 
 REXCVAR_DECLARE(int32_t, wwe2k14_rdr_crowd_bake_skip);
 REXCVAR_DECLARE(int32_t, wwe2k14_scene_crowd);   // S102 T2: the legacy runs path (scene_crowd.h)
@@ -90,33 +90,12 @@ inline std::atomic<uint64_t> g_logged_runs{0};
 
 inline int RawMode() { return REXCVAR_GET(wwe2k14_rdr_crowd_card_thin); }
 inline Mode EffectiveMode(bool cut) {   // S102 T2: called ONCE per run (OnCrowdDraw); F5: the exclusion cvars are read only when the cut is on
-#if WWE2K14_STREAM()
-  if (!cut) return RawMode() <= 0 ? Mode::Off : Mode::Census;
-  return ResolveMode(RawMode(), true, REXCVAR_GET(wwe2k14_scene_crowd), REXCVAR_GET(wwe2k14_rdr_crowd_bake_skip));
-#else
   // S112 DEADGATES: the stream-free build has no binder, so the cut's gate (g_gate) is never reported into and could never prove a frame: the cut and its
   // census are Off there whatever the switches say (they default off), and every read of the gate below is compiled out (tools\scene\gate_reach_lint.py).
   (void)cut;
   return Mode::Off;
-#endif
 }
 
-#if WWE2K14_STREAM()
-inline void MaybeLog(Mode mode) {
-  const uint64_t n = g_counters.runs.load(std::memory_order_relaxed);
-  static census_flush::Site cf_site;   // S102 CEN1: a flip phase end prints the census now (census_flush.h)
-  if (n == 0 || (!census_flush::Due(cf_site) && (n % 600 != 1 || g_logged_runs.exchange(n) == n))) return;
-  const Counters& c = g_counters;
-  const GateCounters& g = g_gate.c;
-  REXLOG_INFO(
-      "[rdr][crowd] card thin ({}): runs {}, proof runs {}, card loops {}, card draws seen {}, kept as first of a type {}, would drop {}, dropped {}, not proven {}; gate: full ok {}, full refused {}, thin ok {}, thin holes {}, "
-      "resets {}, hole resets {}, latched {}",
-      mode == Mode::Skip ? "skip" : "census, nothing touched", (unsigned long long)n, (unsigned long long)c.proof_runs.load(), (unsigned long long)c.loops.load(), (unsigned long long)c.card_calls.load(),
-      (unsigned long long)c.kept_first.load(), (unsigned long long)c.would_drop.load(), (unsigned long long)c.dropped.load(), (unsigned long long)c.not_proven.load(), (unsigned long long)g.full_ok.load(),
-      (unsigned long long)g.full_bad.load(), (unsigned long long)g.thin_ok.load(), (unsigned long long)g.thin_hole.load(), (unsigned long long)g.resets.load(), (unsigned long long)g.hole_resets.load(),
-      g_gate.latched.load() ? "YES" : "no");
-}
-#endif
 
 // The observers.
 inline void ct_mask_publish(int64_t rs) { g_rs_mask.store(rs, std::memory_order_relaxed); }   // S102 UQ2: member_thin's OnCrowdDrawBegin (bits 2 / 4) reads it, after this
@@ -125,11 +104,7 @@ inline void OnCrowdDraw() {   // sub_82519508 entry: a new run of the crowd draw
   const bool cut = rdr_sw::BoolSeen(rdr_sw::kCardCut, CutRequested(), wwe2k14::g_guest_frame.load(std::memory_order_relaxed));
   const Mode m = EffectiveMode(cut);
   if (BinderFlagCards(m)) g_counts.MarkSkip(wwe2k14::g_guest_frame.load(std::memory_order_relaxed));   // S102 T13 review F1 / F2: the binder's flag for THIS guest frame comes from the run's mode (Skip), never from the switch alone, never sticky
-#if WWE2K14_STREAM()
-  t_dec.BeginRun(g_gate.policy, g_counters, g_runs, g_gate, NowMs(), m);
-#else
   t_dec.mode = m, t_dec.type_first = false, t_dec.proven_run = false;   // S112 DEADGATES: BeginRun's Off path (m is always Off here: EffectiveMode)
-#endif
   // S102 UQ1: wwe2k14_rdr_record_skip bit 1 is read ONCE per run, here, through the per-frame table (logs "[switch] seen"), like the cut; the run is armed only while the cut is doing its work (Skip).
   FlushOp21Tally();
   const int64_t rs = rdr_sw::IntSeen(rdr_sw::kRecordSkip, REXCVAR_GET(wwe2k14_rdr_record_skip), wwe2k14::g_guest_frame.load(std::memory_order_relaxed));
@@ -142,9 +117,6 @@ inline void OnCrowdDraw() {   // sub_82519508 entry: a new run of the crowd draw
     g_op21.runs_armed.fetch_add(1, std::memory_order_relaxed);
     MaybeLogOp21();
   }
-#if WWE2K14_STREAM()
-  if (m != Mode::Off) MaybeLog(m);
-#endif
 }
 inline void OnCardLoop() {    // sub_82512F70 entry: the cards of one person type
   t_tail.pending = false;   // S102 UQ1 F1
@@ -154,27 +126,16 @@ inline void OnCardLoop() {    // sub_82512F70 entry: the cards of one person typ
 inline thread_local bool t_replay = false;   // review F1: the op-15 step kept a card whose op-21 had been skipped: the hook replays the op-21 before the op-15 (TakeReplay)
 inline bool TakeReplay() { const bool r = t_replay; t_replay = false; return r; }
 inline bool DropCard(uint32_t lr, bool tiled = false) {
-#if WWE2K14_STREAM()
-  bool replay = false;
-  const bool drop = Op15Step(t_dec, g_gate.policy, g_gate, g_counters, g_counts, wwe2k14::g_guest_frame.load(std::memory_order_relaxed), NowMs(), lr, tiled, t_op21_tally, &replay, &t_tail);
-  if (replay) t_replay = true;   // the replayed op-21 IS recorded: nothing left to repair at the loop exit
-  return drop;   // the pure body is in card_thin_core.h (unit-tested as shipped)
-#else
   (void)lr, (void)tiled;
   return false;   // S112 DEADGATES: the cut is Off in this build (EffectiveMode), and Op15Step of an Off run drops nothing
-#endif
 }
 
 // S102 UQ1: the op-21 recorder hook's question (scene_crowd.h, AFTER crowd_live::OnOp21 has read the card's world from guest memory). true = do not record this card's op-21. `tiled` is a thunk so the command
 // processor is asked only for a card that would otherwise be skipped.
 template <class TiledFn, class ReadFn>
 inline bool SkipCardOp21(uint32_t lr, uint32_t src, TiledFn tiled, ReadFn read32, uint32_t r4 = 76, uint32_t r6 = 3) {
-#if WWE2K14_STREAM()
-  return Op21Step(t_dec, g_gate.policy, g_gate, NowMs(), lr, tiled, src, read32, t_tail, t_op21_tally, r4, r6);
-#else
   (void)lr, (void)tiled, (void)src, (void)read32, (void)r4, (void)r6;
   return false;   // S112 DEADGATES: an Off run never skips an op-21 (Decider::PeekOp21 answers NotSkipMode)
-#endif
 }
 // Review F1: at the exit of the card loop sub_82512F70, true = the last card's op-21 was skipped and `out` holds its 12 words: the hook records ONE op-21 with them (as scene_crowd.h Flush does for its runs), so the
 // constant shadow of c76-c78 ends the loop as the game's own would. Cleared at every loop entry (OnCardLoop).

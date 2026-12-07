@@ -12,8 +12,9 @@ CLANG = r'C:\Program Files\LLVM\bin\clang++.exe'
 
 
 def text(root, rel):
-    with open(os.path.join(root, rel), encoding='utf-8') as f:
-        return f.read()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'compile'))   # S115 SPLIT-4: a header's text = header + hooks part
+    from module_text import module_text
+    return module_text(root, rel)
 
 
 def main():

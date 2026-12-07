@@ -50,15 +50,14 @@ function Add-RunListSettingsFlag([string]$Flags, [string]$Repo, [string]$Work, [
     return "$Flags --wwe2k14_settings_file=$Repo\out\bench\$Work.settings.json"
 }
 
-function Test-RunListTipName([string]$Exe) { return ($Exe -ceq 'tip' -or $Exe -ceq 'tip-stream') }
+function Test-RunListTipName([string]$Exe) { return ($Exe -ceq 'tip') }   # S115 STREAMDEL: tip-stream (the stream-keeping exe) is gone
 
 function Resolve-RunListTipExe([string]$Name, [string]$Runner, [string]$ForCommit) {
-    # S109 WARM: -Exe tip | tip-stream -> the current exe of the main checkout's HEAD, from tools\exe\tip_exe.ps1 in the foreground (it answers at once when the
+    # S109 WARM: -Exe tip -> the current exe of the main checkout's HEAD, from tools\exe\tip_exe.ps1 in the foreground (it answers at once when the
     # warm build already ran, waits for a running one, or builds). -> @{ Exe; Abort; Lines }. Nothing else is needed on the command line: an out\exe exe finds
     # the game files and out\scenarios from its folder, run_list adds the replay dir, the mute and the speed (docs\research\s109\WARM_plan.md (c)).
     if ($ForCommit) { return @{ Exe = ''; Abort = "-Exe $Name is judged against HEAD by content; -ForCommit names another judge: give one of them"; Lines = @() } }
     $a = @('-NoProfile', '-File', $Runner)
-    if ($Name -ceq 'tip-stream') { $a += @('-Preset', 'win-amd64-release') }
     $lines = @(& pwsh @a 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE
     $m = $lines | Where-Object { $_ -cmatch '^TIP_EXE (.+)$' } | Select-Object -Last 1
     if ($code -eq 0 -and $m -and ($m -cmatch '^TIP_EXE (.+)$')) {

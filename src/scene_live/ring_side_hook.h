@@ -10,7 +10,4 @@
 
 REX_EXTERN(__imp__sub_82609290);
 
-REX_HOOK_RAW(sub_82609290) {
-  rdr_scene::live::ringrecompute::NoteRingSide(ctx.r3.u32);   // S111 RINGLOD: Y, before the original reuses r3
-  __imp__sub_82609290(ctx, base);
-}
+// hooks: ring_side_hook.hooks.cpp

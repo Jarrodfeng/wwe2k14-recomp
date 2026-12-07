@@ -28,8 +28,8 @@ struct Event {
   enum Kind {
     kGamePicked,     // a = the address (content:// or a path), b = the name; ok = false: cancelled
     kDlcAdded,       // a = what happened (shown)
-    kSavesExported,  // a = what happened
-    kSavesImported,  // a = what happened
+    kSavesExported,  // a = what happened (S115 SLOTPHONE: the export zip copied where the player picked, or why not)
+    kSavesImported,  // S115 SLOTPHONE: ok = the picked zip copied to ImportSaves' file (a = that file, b = the picked name); else a = why not
     kUpdate,         // update = GitHub's answer
     kBack,           // Android's Back gesture
     kMessage,        // a = text to show
@@ -94,10 +94,11 @@ std::string OpenGameFile(const std::string& address);
 void AddDlc(const fs::path& dlc_dir);
 // The system's share sheet with these files (logs).
 void Share(const std::vector<fs::path>& files);
-// A .zip of the save folder to a place the player picks / the save folder replaced from one (the old one kept as
-// <save>.before_import).
-void ExportSaves(const fs::path& save_dir);
-void ImportSaves(const fs::path& save_dir);
+// S115 SLOTPHONE (save slots: the zip is saveslots' one format, written / read by the launcher): ExportSaves hands the export zip the
+// launcher wrote to Android's "save as" (the player picks the place; the launcher's copy is deleted after; answers kSavesExported).
+// ImportSaves opens the system picker; the picked file is copied to `dest` (answers kSavesImported).
+void ExportSaves(const fs::path& zip);
+void ImportSaves(const fs::path& dest);
 // Session 98 (IMPORT TRON PREVIEWS): the system's file picker for the PC launcher's EXPORT FOR PHONE zip (answers kTronZipPicked).
 // OpenPickedZip gives a path the launcher reads it through in place (the phone: /proc/self/fd/N; empty = it cannot be read in place,
 // e.g. a cloud folder that streams), ClosePickedZip lets it go after the import.

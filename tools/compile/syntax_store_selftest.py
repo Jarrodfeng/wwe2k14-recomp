@@ -7,6 +7,8 @@
 #   5 two "worktrees" with different header content never share a hit; with identical content they do (positive control)
 #   6 --no-cache (GAME_SYNTAX_NO_CACHE) neither reads nor writes
 #   7 prune() removes the oldest entries first (LRU: a touched entry survives) and only over the cap
+#   16 S115 CWTREE: main and a worktree inside it, the unit's header expanding __FILE__ and the flags holding both trees' paths as game_syntax builds
+#      them: identical source hits across the two trees; a content change in the worktree still misses (test 5's world had neither)
 import os, shutil, sys, tempfile, time
 from pathlib import Path
 
@@ -127,6 +129,9 @@ def main():
         def fake(kind):
             def run(cmd, *a, **k):
                 if '-fsyntax-only' in cmd:
+                    if '-MF' in cmd:   # S115 CHECKBUILD: the store keys on clang's -MD list; a fake parse writes the one a real parse would
+                        with open(cmd[cmd.index('-MF') + 1], 'w') as f_:
+                            f_.write('gsdeps: %s %s\n' % (cmd[-1], os.path.join(os.path.dirname(cmd[-1]), 'h.h')))
                     return kind
                 return real_run(cmd, *a, **k)
             return run
@@ -152,7 +157,8 @@ def main():
             gs._proc.run = real_run
         ok(nfiles() == 1, '9 an exit-1 with a real file:L:C: error: diagnostic is stored')
         shutil.rmtree(Fz)
-        # 10 the second-preprocess race guard (moved here from keep_stream_syntax_twin): a header FIXED between the first preprocess and the parse is not stored under the broken text's key
+        # 10 the race guard (moved here from keep_stream_syntax_twin): a header written while the check runs, after the parse read the old bytes, is not stored.
+        # S115 CHECKBUILD: the guard is the mtime of every file of the parse's own -MD list against the parse / snapshot start (it was a second preprocess)
         st.prune(cap_mb=0)
         G = tree('wtG', 'inline int f() { return missing_g; }\n')
         gh = G / 'src' / 'h.h'
@@ -160,19 +166,22 @@ def main():
 
         def racing(cmd, *a, **k):
             r_ = real_run(cmd, *a, **k)
-            if '-E' in cmd and not fired:
+            if '-fsyntax-only' in cmd and not fired:
                 fired.append(1)
-                gh.write_text('inline int f() { return 1; }\n')   # fixed right after the first preprocess read the broken text
+                time.sleep(0.05)
+                gh.write_text('inline int f() { return 1; }\n')   # fixed right after the parse read the broken text
             return r_
         gs._proc.run = racing
         try:
             rr = check(G)
         finally:
             gs._proc.run = real_run
-        ok(rr[0] == 0 and rr[2] is not None and st.get(rr[2]) is None and len(gs.NOT_STORED) == n_before + 1, '10 race guard: the parse saw the fixed text, nothing is stored under the broken text\'s key, NOT_STORED +1')
+        ok(rr[0] != 0 and rr[2] is not None and st.get(rr[2]) is None and nfiles() == 0 and len(gs.NOT_STORED) == n_before + 1, '10 race guard: the parse saw the broken text and nothing is stored (not under the fixed text\'s key either), NOT_STORED +1')
+        rf = check(G)
+        ok(rf[0] == 0 and not rf[3], '10 the fixed text then parses and passes (never served the raced failure)')
         gh.write_text('inline int f() { return missing_g; }\n')
         rb = check(G)
-        ok(rb[0] != 0 and not rb[3], '10 the broken text still FAILS afterwards (not served the raced pass)')
+        ok(rb[0] != 0 and not rb[3], '10 the broken text still FAILS afterwards (a miss: nothing was stored for it)')
         # 11 clang's default-error diagnostics are not silenced (-w, not -Wno-everything): a narrowing conversion in braces fails
         N = tree('wtN', 'inline int f() { double d = 1.5; int x{d}; return x; }\n')
         rn = check(N)
@@ -204,26 +213,115 @@ def main():
         wt = str(H).replace('\\', '/')
         job = ('u [on]', ['-std=c++17', '-x', 'c++'], wt + '/src/u.cpp')
         held = []
+        real_gate = gs._admit.Gate
 
-        class Hold:
+        class Hold(real_gate):   # S115 ADMITDYN: the parse pool opens a per-launch Gate (it used to take a hold)
             def __init__(s, *a, **k):
                 held.append(1)
-
-            def __enter__(s):
-                return 1
-
-            def __exit__(s, *a):
-                return False
-        real_hold = gs._admit.hold
-        gs._admit.hold = Hold
+                super().__init__(*a, **k)
+        old_peaks = os.environ.get('WWE_ADMIT_PEAKS')
+        os.environ['WWE_ADMIT_PEAKS'] = str(H / 'peaks.jsonl')   # the parse's peak is recorded here, not in the PC's record
+        gs._admit.Gate = Hold
         try:
             res = gs.run_jobs([job], wt, wt)
-            ok(res[0][1] == 0 and res[0][4] and not held, '14 an all-hit pool does not take compile-queue admission (hold never called)')
+            ok(res[0][1] == 0 and res[0][4] and not held, '14 an all-hit pool does not take compile-queue admission (no gate opened)')
             (H / 'src' / 'h.h').write_text('inline int f() { return 22; }\n')
             res = gs.run_jobs([job], wt, wt)
             ok(res[0][1] == 0 and not res[0][4] and held, '14 a pool with a miss does take admission and parses it')
+            fz = Fake(1, '', 'u.cpp:1:10: fatal error: \'gone.h\' file not found')
+            fz.peak_job_commit = 1 << 27
+            ok(gs._clean_peak(fz) == 0.0, '14 S115 ADMITDYN review: a FAILED parse (a fatal missing include stops it early) hands on no peak: it would price the fixed unit low')
+            fz = Fake(0, '', '')
+            fz.peak_job_commit = 1 << 28
+            ok(gs._clean_peak(fz) == 0.25, '14 control: a clean parse hands on its peak (%s GB)' % gs._clean_peak(fz))
         finally:
-            gs._admit.hold = real_hold
+            gs._admit.Gate = real_gate
+            if old_peaks is None:
+                os.environ.pop('WWE_ADMIT_PEAKS', None)
+            else:
+                os.environ['WWE_ADMIT_PEAKS'] = old_peaks
+        # 17 S115 CHECKBUILD: a hit runs no clang at all; a file added under src (an #include / __has_include could resolve to it) misses; a unit whose
+        # include is missing (clang writes no -MD list after a fatal error) fails and is not stored
+        st.prune(cap_mb=0)
+        K = tree('wtK', 'inline int f() { return 31; }\n')
+        check(K)
+        calls = []
+
+        def counting(cmd, *a, **k):
+            calls.append(cmd)
+            return real_run(cmd, *a, **k)
+        gs._proc.run = counting
+        try:
+            k2 = check(K)
+        finally:
+            gs._proc.run = real_run
+        ok(k2[3] and k2[0] == 0 and not calls, '17 a hit runs no clang (no preprocess, no parse): %d calls' % len(calls))
+        (K / 'src' / 'new.h').write_text('// a new file\n')
+        k3 = check(K)
+        ok(k3[3] and k3[0] == 0, '17 a file added under src that no include names or probes still hits (the include probes are in the content key, not the whole file list)')
+        (K / 'src' / 'u.cpp').write_text('#include "h.h"\n#include "nofile.h"\nint use() { return f(); }\n')
+        n0 = nfiles()
+        k4 = check(K)
+        ok(k4[0] != 0 and not k4[3] and nfiles() == n0, '17 a fatal missing include fails and is not stored (no -MD list)')
+        # 18 S115 CHECKBUILD review: the race guard on Python 3.12's 15.6 ms clock (time_ns and a file's mtime tick together: a write right after t0
+        # mostly gets mtime == t0, measured 375 of 400), a hash read across a snapshot, and a tree whose file list differs from another's
+        dd = gs._deps
+        dd.snapshot()
+        t18 = dd.T_SNAP[0]
+        p18 = K / 'src' / 'h.h'
+        os.utime(p18, ns=(t18, t18))
+        ok(dd.changed_since([str(p18)], t18), '18 a listed file whose mtime EQUALS the parse / snapshot start counts as written during it (same clock tick)')
+        real_hl = dd.hashlib
+
+        class SnapMid:   # a snapshot() of another thread lands while this hash is being read
+            @staticmethod
+            def sha256(b=b''):
+                dd.snapshot()
+                return real_hl.sha256(b)
+        dd.hashlib = SnapMid
+        try:
+            dd.file_sha(str(p18))
+        finally:
+            dd.hashlib = real_hl
+        ok(os.path.normcase(os.path.abspath(str(p18))) not in dd._SHA, '18 a hash begun before a snapshot is not kept in the new snapshot\'s cache')
+        # 19 S115 CHECKBUILD review (the S95 sccache direct-mode hole): a header created on an EARLIER include path that shadows a listed one, and a
+        # __has_include probe that did not find its file, change the key wherever they are (here an -I dir outside src); a probe target created
+        # while the parse runs is not stored as the old verdict
+        P = tree('wtP', 'inline int f() { return 51; }\n')
+        (P / 'inc').mkdir()
+        (P / 'src' / 'u.cpp').write_text('#if __has_include(<opt.h>)\n#include <opt.h>\n#endif\n#include <h.h>\nint use() { return f(); }\n')
+        wp = str(P).replace('\\', '/')
+
+        def checkI():
+            return gs.syntax_check(['-std=c++17', '-x', 'c++', '-I' + wp + '/inc', '-I' + wp + '/src'], wp + '/src/u.cpp', roots=((wp, '<ROOT>'),))
+        p1 = checkI()
+        p2 = checkI()
+        ok(p1[0] == 0 and not p1[3] and p2[3] and p2[0] == 0, '19 control: the unit passes, then hits')
+        (P / 'inc' / 'h.h').write_text('#error planted shadow\n')
+        p3 = checkI()
+        ok(p3[0] != 0 and not p3[3], '19 a header created in an earlier -I dir (outside src) that shadows a listed one misses and FAILS (rc %s hit %s)' % (p3[0], p3[3]))
+        (P / 'inc' / 'h.h').unlink()
+        (P / 'inc' / 'opt.h').write_text('#error planted probe\n')
+        p4 = checkI()
+        ok(p4[0] != 0 and not p4[3], '19 the file a __has_include probe did not find, created outside src, misses and FAILS (rc %s hit %s)' % (p4[0], p4[3]))
+        (P / 'inc' / 'opt.h').unlink()
+        (P / 'src' / 'h.h').write_text('inline int f() { return 52; }\n')
+        fired19 = []
+
+        def racing19(cmd, *a, **k):
+            r_ = real_run(cmd, *a, **k)
+            if '-fsyntax-only' in cmd and not fired19:
+                fired19.append(1)
+                time.sleep(0.05)
+                (P / 'inc' / 'opt.h').write_text('#error planted race\n')   # the probe's file appears after the parse found none
+            return r_
+        gs._proc.run = racing19
+        try:
+            checkI()
+        finally:
+            gs._proc.run = real_run
+        p6 = checkI()
+        ok(p6[0] != 0 and not p6[3], '19 a probe target created while the parse ran is not served the parse\'s pass afterwards (rc %s hit %s)' % (p6[0], p6[3]))
         # 15 concurrent writers of one key (F3: the temp name carries the thread id) and the entry-count cap (F5)
         errs = []
 
@@ -244,6 +342,27 @@ def main():
         n = st.prune(cap_mb=1000, max_entries=3)
         left = sorted(k for k in ('ee%d' % i for i in range(6)) if os.path.exists(st._path(k)))
         ok(n == 3 and left == ['ee3', 'ee4', 'ee5'], '15 an entry-count cap removes the oldest entries (left %s)' % left)
+        # 16 S115 CWTREE: __FILE__ in the text + main's include dirs kept in a worktree's flags (the real asymmetry): the same source hits across trees
+        st.prune(cap_mb=0)
+        hdr = 'inline const char* where() { return __FILE__; }\ninline int f() { return 3; }\n'
+        M16 = tree('m16', hdr)
+        W16 = M16 / 'out' / 'wt' / 'land_x'
+        (W16 / 'src').mkdir(parents=True)
+        (W16 / 'src' / 'h.h').write_text(hdr)
+        (W16 / 'src' / 'u.cpp').write_text((M16 / 'src' / 'u.cpp').read_text())
+        m16, w16 = os.path.abspath(str(M16)), os.path.abspath(str(W16))
+        mf, wf = m16.replace('\\', '/'), w16.replace('\\', '/')
+
+        def chk16(root, args):
+            return gs.syntax_check(['-std=c++17', '-x', 'c++'] + args, os.path.join(root, 'src/u.cpp'), roots=gs._roots(root, m16))
+        rm = chk16(m16, ['-I' + mf + '/src', '-I' + mf + '/inc'])
+        rw = chk16(w16, ['-I' + wf + '/src', '-I' + mf + '/inc'])
+        ok(rm[0] == 0 and not rm[3] and rw[3] and rw[2] == rm[2], '16 a worktree with main\'s source hits main\'s entry although __FILE__ and the flags name different trees (%s / %s)' % (rm[2], rw[2]))
+        (W16 / 'src' / 'h.h').write_text(hdr.replace('return 3', 'return 4'))
+        rw2 = chk16(w16, ['-I' + wf + '/src', '-I' + mf + '/inc'])
+        ok(rw2[0] == 0 and not rw2[3] and rw2[2] != rm[2], '16 a content change in the worktree still misses')
+        ok(gs.unit_key(['-I' + mf + '/src', '-I' + mf + '/inc'], os.path.join(m16, 'src/u.cpp'), gs._roots(m16, m16)) ==
+           gs.unit_key(['-I' + wf + '/src', '-I' + mf + '/inc'], os.path.join(w16, 'src/u.cpp'), gs._roots(w16, m16)), '16 the unit key names no tree (S115 CHECKBUILD: one placeholder, as CWTREE made the text key)')
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     print('FAIL: %d' % len(FAILS) if FAILS else 'PASS: syntax_store selftest')

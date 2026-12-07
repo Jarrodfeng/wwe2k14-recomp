@@ -5,8 +5,8 @@ r"""S103 lane RBC (stream-free GPU read-backs): the offline proof. 0 game runs, 
 
   unit    tools\readback\rbc_unit.cpp: the tiled guest writer (8888 128x128 and 1280x720, tiled / linear, endian, the swizzle's channel order), the box scale, the site table;
           then four planted twins on the same code built with -DRBC_PLANTS (the wrong swap, a skipped endian swap, the tiled bit ignored, a nearest scale): each must make the unit exit 1.
-  wiring  text lints: the OFF branch of the lock hook calls readback_ours::OnLock (and the stream build still calls OnTextureLock), the include is gated to the stream-free build, the switch
-          wwe2k14_rdr_readbacks exists with default true, the stream build's WriteCopyBack is still in reader.h (not moved), and the site table lists every lock return RBK.md names.
+  wiring  text lints: the lock hook calls readback_ours::OnLock, d3d_textures.h includes readback_ours.h, the switch wwe2k14_rdr_readbacks exists with default true, and the site
+          table lists every lock return RBK.md names (S115 STREAMRIGS: the stream build's branch / #if gates / reader.h WriteCopyBack lints went with the stream).
 Exit 0 = pass."""
 import argparse
 import os
@@ -27,11 +27,12 @@ def say(ok, text):
 
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'split'))
-from read_unit import read_path  # a split file is read with its parts expanded (tools/split/read_unit.py)
+from pathlib import Path
+from read_unit import read_path, part_files, hooks_part  # a split file is read with its parts expanded (tools/split/read_unit.py)
 
 
 def read(rel):
-    return read_path(os.path.join(ROOT, rel))
+    return read_path(os.path.join(ROOT, rel))   # a converted header with its hooks part (S115 READPATH)
 
 
 def run(cmd, timeout=900):
@@ -108,9 +109,8 @@ def part_wiring():
     tx = read('src/d3d_textures.h')
     i = tx.find('REX_HOOK_RAW(sub_82CA7EB8)')
     body = tx[i:tx.find('\n}\n', i)] if i >= 0 else ''
-    say('#if WWE2K14_STREAM()' in body and 'OnTextureLock(ctx, base)' in body and '#else' in body and 'readback_ours::OnLock(ctx, base)' in body and body.index('OnTextureLock') < body.index('#else') < body.index('OnLock'),
-        'the lock hook: the stream build calls OnTextureLock, the stream-free build calls readback_ours::OnLock (the #else branch)')
-    say(re.search(r'#else\s*\n#include "renderer_game/readback_ours.h"', tx) is not None, 'readback_ours.h is included only in the stream-free build (the #else of the thumb_defer include)')
+    say('readback_ours::OnLock(ctx, base)' in body and 'OnTextureLock' not in body, 'the lock hook calls readback_ours::OnLock')
+    say(re.search(r'^#include "renderer_game/readback_ours.h"', tx, re.M) is not None, 'd3d_textures.h includes readback_ours.h')
     ro = read('src/renderer_game/readback_ours.h')
     cv_dir = os.path.join(ROOT, 'src', 'cvars')   # S110 CVARSHARD: the definitions live in the generated shards src\cvars\cvars_<n>.cpp, not in the headers
     cvars = ''.join(read('src/cvars/' + f) for f in sorted(os.listdir(cv_dir)) if f.endswith('.cpp')) if os.path.isdir(cv_dir) else ''
@@ -127,27 +127,33 @@ def part_wiring():
             for m in re.finditer(r'REXCVAR_GET\(\s*wwe2k14_rdr_readbacks\s*\)', text):
                 bad.append('%s:%d' % (rel, text.count('\n', 0, m.start()) + 1))
         return bad
+    # S115 TIPGREEN4: the walk reads each file ONCE (READPATH's rule): a parent with its marked split parts expanded and those parts
+    # skipped (part_files), a converted header ALONE (header_only) and its <stem>.hooks.cpp as its own file, so a finding cites the
+    # file:line that holds it. The readers pins below need the whole module (the read may sit in the header or its hooks part).
+    src_dir = os.path.join(ROOT, 'src')
+    skip = {str(s) for s in part_files(src_dir, header_only=True)}
     srcfiles = {}
-    for dp, _dn, fns in os.walk(os.path.join(ROOT, 'src')):
+    for dp, _dn, fns in os.walk(src_dir):
         for fn in fns:
-            if fn.endswith(('.h', '.cpp', '.inc')):
-                rel = os.path.relpath(os.path.join(dp, fn), ROOT)
-                srcfiles[rel] = read(rel)
+            p = os.path.join(dp, fn)
+            if fn.endswith(('.h', '.cpp', '.inc')) and str(Path(p).resolve()) not in skip:
+                srcfiles[os.path.relpath(p, ROOT)] = read_path(p, header_only=True)
     lr = live_readers(srcfiles)
     say(lr == [], 'wwe2k14_rdr_readbacks is START-ONLY: no reader uses the live cvar (all call readbacks_start::On())' + ('' if lr == [] else ': ' + ', '.join(lr)))
     readers = ('src/half2_hooks.h', 'src/renderer_game/readback_ours.h', 'src/renderer_game/title_thumb_off.h', 'src/renderer_game/thumb_defer_off.h')
     for rel in readers:
-        say('readbacks_start::On()' in srcfiles[os.path.normpath(rel)], '%s reads the switch through readbacks_start::On()' % rel)
+        say('readbacks_start::On()' in read(rel), '%s reads the switch through readbacks_start::On()' % rel)
         k = os.path.normpath(rel)
+        hp = hooks_part(os.path.join(ROOT, k))
+        keys = [k] + ([os.path.relpath(str(hp), ROOT)] if hp is not None else [])
         twin = dict(srcfiles)
-        twin[k] = twin[k].replace('readbacks_start::On()', 'REXCVAR_GET(wwe2k14_rdr_readbacks)')
-        say(twin[k] != srcfiles[k] and live_readers(twin) != [], 'planted twin (%s reads the live cvar) is caught by the start-only lint' % rel)
+        for kk in keys:
+            twin[kk] = twin[kk].replace('readbacks_start::On()', 'REXCVAR_GET(wwe2k14_rdr_readbacks)')
+        say(any(twin[kk] != srcfiles[kk] for kk in keys) and live_readers(twin) != [], 'planted twin (%s reads the live cvar) is caught by the start-only lint' % rel)
     sh = srcfiles[os.path.normpath('src/renderer_game/readbacks_start.h')]
     say('g_start' in sh and 'compare_exchange_strong' in sh and sh.count('REXCVAR_GET(wwe2k14_rdr_readbacks)') == 1, 'readbacks_start.h latches the cvar once (one REXCVAR_GET, held in g_start)')
     i0 = cvars.find('REXCVAR_DEFINE_BOOL(wwe2k14_rdr_readbacks')
     say('START-ONLY' in cvars[i0:cvars.find('REXCVAR_DEFINE_BOOL(wwe2k14_rdr_reel_readbacks', i0)], 'the cvar\'s help says START-ONLY')
-    rd = read('src/renderer_adapter/reader.h')
-    say('inline bool WriteCopyBack(' in rd, 'the stream build\'s WriteCopyBack is still in reader.h (not moved)')
     for lr in ('0x8274FADC', '0x822A635C', '0x8341B75C', '0x83327B20', '0x8334398C', '0x82295A2C', '0x8228F3FC'):
         say(lr in ro, 'the site table names the lock return %s' % lr)
     th = read('src/renderer_game/thumb_scope_hook.h')
@@ -195,8 +201,8 @@ def part_wiring():
     say(all(('REX_HOOK_RAW(sub_%s)' % a) in td for a in ('8274FA70', '8274FC60', '82750580')), 'thumb_defer_off.h hooks the job, the file writer and the destructor')
     hh = read('src/half2_hooks.h')
     say('thumb_off::OnPresent(ctx, base)' in hh, 'the stream-free present hook delivers landed thumbnails (thumb_off::OnPresent)')
-    say(re.search(r'#if !WWE2K14_STREAM\(\)[^\n]*\n#include "renderer_game/thumb_scope_hook.h"', tx) is not None, 'd3d_textures.h includes the thumbnail scope hook only in the stream-free build')
-    say(re.search(r'#if !WWE2K14_STREAM\(\)[^\n]*\n#include "../renderer_game/thumb_scope.h"', tp) is not None and re.search(r'#if !WWE2K14_STREAM\(\)[^\n]*\n\s*if \(wwe2k14::thumb_scope::Active\(\)', tp) is not None, 'quads2d_tap.h: the thumbnail scope include and its early return are stream-free only')
+    say(re.search(r'^#include "renderer_game/thumb_scope_hook.h"', tx, re.M) is not None, 'd3d_textures.h includes the thumbnail scope hook')
+    say(re.search(r'^#include "../renderer_game/thumb_scope.h"', tp, re.M) is not None and re.search(r'^\s*if \(wwe2k14::thumb_scope::Active\(\)', tp, re.M) is not None, 'quads2d_tap.h: the thumbnail scope include and its early return')
     say('scene_rules::Fresh(' in read('src/renderer_host/scene_host.h') and 'scene_rules::Decide(' in host and 'scene_rules::Retry(' in host and 'scene_rules::ShotRefusalIsWait(' in host and 'last_out_frame_ = j' in host,
         'scene_host: the scene read-backs use the pure rules (fresh within 2 frames, shot priority, retries) and stamp last_out_frame_ where last_out_ is set')
     say('VirtualQuery(' not in ro_text and 'GetPhysicalHeap' in ro_text and 'kMemoryProtectWrite' in ro_text, 'readback_ours.h: the writable check is the physical heap\'s own protect table (every platform), not VirtualQuery')

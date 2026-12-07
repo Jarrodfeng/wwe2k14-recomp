@@ -238,7 +238,7 @@ int main(int argc, char** argv) {
   // (g) the hook: src/mem_plan.h hooks sub_8225F0F0, applies the plan before the original in the cvar-on path, restores after it;
   //     src/kernel_overrides.h includes it instead of the two per-budget fixes
   {
-    const std::string hk = Slurp(root + "/src/mem_plan.h");
+    const std::string hk = Slurp(root + "/src/mem_plan.h") + Slurp(root + "/src/mem_plan.hooks.cpp");   // S115 SPLIT-4: header + hooks part
     CHECK(Count(hk, "REX_HOOK_RAW(sub_8225F0F0)") == 1);
     CHECK(Count(hk, "__imp__sub_8225F0F0(ctx, base);") == 2);
     const size_t apply = hk.find("plan_ns::Apply(rd, wr, ctx.r3.u32);");
@@ -246,7 +246,7 @@ int main(int argc, char** argv) {
     const size_t restore = hk.find("plan_ns::Restore(wr, plan);");
     CHECK(apply != std::string::npos && call != std::string::npos && restore != std::string::npos);
     CHECK(apply < call && call < restore);
-    const std::string ko = Slurp(root + "/src/kernel_overrides.h");
+    const std::string ko = Slurp(root + "/src/kernel_overrides.h") + Slurp(root + "/src/kernel_overrides.hooks.cpp");
     CHECK(Count(ko, "#include \"mem_plan.h\"") == 1);
     CHECK(Count(ko, "#include \"char_heap_room.h\"") == 0);
     CHECK(Count(ko, "#include \"pool_window_room.h\"") == 0);

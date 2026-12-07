@@ -58,6 +58,16 @@ inline Decision Decide(double panel_hz, int requested) {
   return d;
 }
 
+// S115 DISPMODE (src/android_frame_rate.h FrameRate): is the panel's refresh hz a whole multiple of the declared rate want? Within 3 % of
+// the nearest multiple k * want (k >= 1), the slack Swapchain::Present uses to call a reading a change: a 120 Hz panel read 8.263 ms
+// (121.02 Hz, report r124), so a tighter slack would call a working 120 panel "not a multiple of 60" and switch its mode. The nearest
+// non-multiples real panels run (90 / 72 / 100 under 60, 144 under 120, 165 under 60) are 8 % or more away.
+inline bool IsMultiple(double hz, double want) {
+  if (want <= 0.0) return true;
+  const double k = std::round(hz / want);
+  return k >= 1.0 && std::fabs(hz - k * want) <= 0.03 * k * want;
+}
+
 }  // namespace rdr_adapter::rate
 
 #if !defined(WWE2K14_RATE_PURE)

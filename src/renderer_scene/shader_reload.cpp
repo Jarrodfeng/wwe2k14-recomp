@@ -1,6 +1,7 @@
 // Live shader reload (Session 101, lane 24). See shader_reload.h and docs\renderer\SCENE_FRONTEND.md "Live reload".
 #include "../thread_name.h"  // S102 H1
 #include "shader_reload.h"
+#include "../diag_log.h"   // S115 DIAGLOG: the [reload] lines reach the run log in the game (stderr in a tool)
 
 #include <algorithm>
 #include <chrono>
@@ -273,11 +274,11 @@ ShaderReload::ShaderReload(const Options& options) : opt_(options) {
   opt_.dir = fs::absolute(opt_.dir, ec);
   if (!opt_.src_dir.empty()) opt_.src_dir = fs::absolute(opt_.src_dir, ec);
   LoadFolder();
-  std::fprintf(stderr, "[reload] shader folder %s: %d variant(s) overridden at start; watching %s\n", opt_.dir.string().c_str(), overrides(),
+  wwe2k14::diag::Print("[reload] shader folder %s: %d variant(s) overridden at start; watching %s", opt_.dir.string().c_str(), overrides(),
                opt_.watch && !opt_.src_dir.empty() ? opt_.src_dir.string().c_str() : "(nothing)");
   if (opt_.watch) {
     if (opt_.root.empty() || opt_.src_dir.empty() || !fs::exists(opt_.root / "tools" / "fview" / "reload_effect.py", ec))
-      std::fprintf(stderr, "[reload] the watcher is off: tools\\fview\\reload_effect.py not found from the exe or the working folder (WWE_SHADER_ROOT names the repo)\n");
+      wwe2k14::diag::Print("[reload] the watcher is off: tools\\fview\\reload_effect.py not found from the exe or the working folder (WWE_SHADER_ROOT names the repo)");
     else worker_ = std::thread([this] { wwe2k14::NameThread(L"ours_shaderrel"); WorkerMain(); });
   }
 }
@@ -304,20 +305,20 @@ void ShaderReload::LoadFolder() {
     if (name.size() > 6 && name.compare(name.size() - 6, 6, ".alpha") == 0) name.resize(name.size() - 6), alpha = true;
     const int v = VariantIndex(name);
     if (v < 0) {
-      std::fprintf(stderr, "[reload] %s: not a variant of the compiled registry, ignored\n", entry.path().filename().string().c_str());
+      wwe2k14::diag::Print("[reload] %s: not a variant of the compiled registry, ignored", entry.path().filename().string().c_str());
       continue;
     }
     const fs::path layout = opt_.dir / (name + ".json");
     if (fs::exists(layout, ec)) {
       const std::string why = CheckLayoutJson(v, ReadText(layout));
       if (!why.empty()) {
-        std::fprintf(stderr, "[reload] %s: REFUSED, the layout differs from the compiled table (%s)\n", name.c_str(), why.c_str());
+        wwe2k14::diag::Print("[reload] %s: REFUSED, the layout differs from the compiled table (%s)", name.c_str(), why.c_str());
         continue;
       }
     }
     std::vector<uint32_t> words;
     if (!ReadWords(entry.path(), words)) {
-      std::fprintf(stderr, "[reload] %s: cannot read\n", entry.path().string().c_str());
+      wwe2k14::diag::Print("[reload] %s: cannot read", entry.path().string().c_str());
       continue;
     }
     (alpha ? active_[v].alpha : active_[v].spirv) = std::move(words);
@@ -503,7 +504,7 @@ bool ShaderReload::BuildEffect(const std::string& effect, std::map<int, Entry>& 
   if (!errors.empty()) {
     std::string all;
     for (const std::string& e : errors) {
-      std::fprintf(stderr, "[reload] FAILED %s\n", e.c_str());
+      wwe2k14::diag::Print("[reload] FAILED %s", e.c_str());
       all += (all.empty() ? "" : "\n") + e;
     }
     {
@@ -513,7 +514,7 @@ bool ShaderReload::BuildEffect(const std::string& effect, std::map<int, Entry>& 
     fs::remove_all(staging, ec);
     return false;
   }
-  for (const std::string& s : skipped) std::fprintf(stderr, "[reload] %s: not in the compiled registry (a new variant needs tools\\renderer\\compile_shaders.py); not drawable\n", s.c_str());
+  for (const std::string& s : skipped) wwe2k14::diag::Print("[reload] %s: not in the compiled registry (a new variant needs tools\\renderer\\compile_shaders.py); not drawable", s.c_str());
   // Published: the files move into the folder (so a restart keeps the reload), then the render thread adopts the SPIR-V at its next frame.
   for (const auto& file : fs::directory_iterator(staging, ec)) {
     std::error_code e2;
@@ -531,7 +532,7 @@ bool ShaderReload::BuildEffect(const std::string& effect, std::map<int, Entry>& 
     last_error_.clear();
   }
   for (auto& item : entries) published[item.first] = std::move(item.second);  // (published once for all the effects of this change: WorkerMain)
-  std::fprintf(stderr, "[reload] %s: %d variant(s) rebuilt in %.0f ms\n", effect.c_str(), variants, std::chrono::duration<double, std::milli>(Clock::now() - started).count());
+  wwe2k14::diag::Print("[reload] %s: %d variant(s) rebuilt in %.0f ms", effect.c_str(), variants, std::chrono::duration<double, std::milli>(Clock::now() - started).count());
   return true;
 }
 
@@ -560,14 +561,14 @@ void ShaderReload::WorkerMain() {
     known = now;
     const std::vector<std::string> effects = EffectsFor(changed);
     if (effects.empty()) {
-      std::fprintf(stderr, "[reload] %zu file(s) changed, no effect uses them\n", changed.size());
+      wwe2k14::diag::Print("[reload] %zu file(s) changed, no effect uses them", changed.size());
       continue;
     }
     bool ok = true;
     std::map<int, Entry> all;  // every effect this change touched, adopted by the render thread in ONE step (a shared include never shows half its effects)
     for (const std::string& effect : effects) ok = BuildEffect(effect, all) && ok;
     if (!all.empty()) {
-      std::fprintf(stderr, "[reload] published %zu variant(s) of %zu effect(s) in one step\n", all.size(), effects.size());
+      wwe2k14::diag::Print("[reload] published %zu variant(s) of %zu effect(s) in one step", all.size(), effects.size());
       Publish(std::move(all));
     }
     if (ok) {

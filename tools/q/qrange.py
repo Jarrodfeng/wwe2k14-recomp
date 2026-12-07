@@ -6,8 +6,9 @@ LO..HI is [LO, HI): a function is in when its start address is. --loads OFF = a 
 register, update forms too); --stores OFF the same for stores; --calls X = a `bl X` or a tail `b X` (a direct call; an indirect call has no target);
 several filters must ALL hold (a function with a load of OFF and a call of X). --exclude LO-HI drops the functions starting in that sub-range (the
 scan "users of +1056 outside 0x82B55xxx" = `range 0x82000000 0x83000000 --loads 1056 --exclude 0x82B55000-0x82B56000`).
-Reads each function's own listing (qdecomp.read_listing, the reader q decomp uses): no dataflow, no cache, ~10 ms per function; a range of 1500 functions
-takes about 15 s. Indexed forms (lwzx) carry no displacement and never match; a displacement written 0x420 is read as 1056. Output: one line per function
+Reads each function's own listing (qdecomp.read_listing, the reader q decomp uses): no dataflow. With a filter, only the functions the range index
+(tools/q/qrangeidx.py, out/harness/index/rangemem.s1.db, kept by the library refresh) names as candidates are read; without a fresh index every function's
+listing is read, a generated file's functions together (~22 s for the whole image). Indexed forms (lwzx) carry no displacement and never match; a displacement written 0x420 is read as 1056. Output: one line per function
 (start, size, name, db name) with the matching instructions' addresses. Errors: `q: ...` on stderr, exit 2.
 """
 import argparse
@@ -68,7 +69,16 @@ def scan(con, lo, hi, loads=None, stores=None, calls=None, exclude=None, gen=Non
     n = 0
     res, nolist = [], 0
     filt = loads is not None or stores is not None or calls is not None
+    cand = None
+    if filt:        # S115 QTAIL2: a file's functions one after another (qdecomp keeps the last files read): neighbouring addresses sit in different
+        rows = sorted(rows, key=lambda r: (r[2] or '', r[3] or 0, r[0]))     # generated files, so address order read a 2-6 MB file per function
+        cand = _candidates(con, lo, hi, loads, stores, calls, gen)
     for r in rows:
+        if cand is not None and r[0] not in cand[0]:    # the range index (qrangeidx.py): not a candidate = no match; its listing is not read
+            if not (exclude and exclude[0] <= r[0] < exclude[1]):
+                n += 1
+                nolist += r[0] in cand[1]
+            continue
         a = r[0]
         if exclude and exclude[0] <= a < exclude[1]:
             continue
@@ -88,7 +98,24 @@ def scan(con, lo, hi, loads=None, stores=None, calls=None, exclude=None, gen=Non
                 continue
             rec['hits'] = h
         res.append(rec)
+    res.sort(key=lambda x: x['addr'])
     return n, res, nolist
+
+
+def _candidates(con, lo, hi, loads, stores, calls, gen):
+    """(candidate functions, functions without a listing) from the range index, or None: no fresh index, or a planted generated folder"""
+    import qrangeidx
+    if os.path.normcase(os.path.abspath(gen)) != os.path.normcase(os.path.abspath(qdecomp.GEN)) and not os.environ.get('WWE_QRANGEIDX_DB'):
+        return None
+    want = {k: v for k, v in (('loads', loads), ('stores', stores), ('calls', calls)) if v is not None}
+    try:
+        got = qrangeidx.candidates(con, lo, hi, want)
+    except Exception:       # noqa: BLE001 - an unreadable index = the scan
+        got = None
+    if got is None:
+        print('q range: no fresh range index (out\\harness\\index\\%s): every function\'s listing is read. Build it: py -I tools\\q\\qrangeidx.py --build '
+              '(~25 s; the library refresh keeps it)' % qrangeidx.NAME, file=sys.stderr)
+    return got
 
 
 def db_names():

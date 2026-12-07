@@ -23,30 +23,25 @@ log sweep_pause: pause
 press START 4 0
 wait_frames 60
 log_text 8
-cvar wwe2k14_rdr_live_picture sc_sweep_pause_list
 screenshot sc_sweep_pause_list
 mark 3 paused
 press UP
 wait_frames 30
 press UP
 wait_frames 30
-cvar wwe2k14_rdr_live_picture sc_sweep_pause_row
 screenshot sc_sweep_pause_row
 log sweep_pause: A on PHOTO MODE
 press A
 wait_frames 120
-cvar wwe2k14_rdr_live_picture sc_sweep_photo
 screenshot sc_sweep_photo
 cvar wwe2k14_photo_save 1
 wait_frames 60
 mark 4 photo
 cvar wwe2k14_photo_mode_on false
 wait_frames 120
-cvar wwe2k14_rdr_live_picture sc_sweep_after_photo
 screenshot sc_sweep_after_photo
 mark 5 resumed
 wait_frames 1400
-cvar wwe2k14_rdr_live_picture sc_sweep_match_end
 screenshot sc_sweep_match_end
 log scene=end
 mark 6 end

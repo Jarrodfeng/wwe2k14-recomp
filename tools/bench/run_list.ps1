@@ -73,7 +73,7 @@ param([string[]]$Scripts, [string]$Extra = '', [string]$Data = 'userdata_frozen'
       [switch]$NoKill, [switch]$NoTriage, [switch]$SkipRouteLint,   # H2: run even when route_lint.py refuses the flags
       [switch]$AllowStaleExe,   # S103 H3: run an exe built before HEAD's code (also WWE_ALLOW_STALE_EXE=1)
       [string]$ForCommit = '',   # S106 G2L: the commit this run was queued for; an -Exe under out\exe\ is judged against it (default: the commit its exe_info.json names), never HEAD
-      [string]$Exe = 'C:\Users\Jarrod\wwe2k14-recomp\out\build\win-amd64-release\wwe2k14.exe',   # S109 WARM: 'tip' = the current exe of the main checkout's HEAD (tools\exe\tip_exe.ps1; 'tip-stream' = the stream-keeping one), no other flag needed
+      [string]$Exe = 'C:\Users\Jarrod\wwe2k14-recomp\out\build\win-amd64-release\wwe2k14.exe',   # S109 WARM: 'tip' = the current exe of the main checkout's HEAD (tools\exe\tip_exe.ps1), no other flag needed
       [switch]$Exclusive,   # Session 8: -Exclusive = timed run (perf, fps, clips): no other game may run alongside.
       [switch]$Alone,       # S106 C5: -Alone = -Exclusive + no compile runs either (the run lock's pause file: tools\harness\runlock_alone.ps1); prints `alone: yes|held|broken|NO ...`, exit 3 when it could not be alone
       [int]$Parallel = 1,   # task L1: run the list N (1..3) at a time in shared slots; 1 = one at a time (as before)
@@ -496,7 +496,7 @@ function Invoke-RunListParallel {
 if ($Parallel -lt 1 -or $Parallel -gt $script:RunLockMaxShared) { "ABORT: -Parallel must be 1..$($script:RunLockMaxShared) (the shared slots), got $Parallel"; exit 2 }
 if ($Parallel -gt 1 -and $Exclusive) { "ABORT: -Parallel $Parallel runs games side by side in shared slots; -Exclusive (timed runs) never runs next to another game: use one or the other"; exit 2 }
 if (@($ScriptExtras).Count -and @($ScriptExtras).Count -ne @($Scripts).Count) { "ABORT: -ScriptExtras has $(@($ScriptExtras).Count) entries for $(@($Scripts).Count) scripts (one per script, '' for none)"; exit 2 }
-# S109 WARM: -Exe tip | tip-stream -> the tip's current exe (built now if the warm build did not run), resolved here in the parent, so -Parallel workers get the path.
+# S109 WARM: -Exe tip -> the tip's current exe (built now if the warm build did not run), resolved here in the parent, so -Parallel workers get the path.
 $script:RunListTip = $false
 if (Test-RunListTipName $Exe) {
     $tipR = Resolve-RunListTipExe $Exe "$R\tools\exe\tip_exe.ps1" $ForCommit

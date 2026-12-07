@@ -12,6 +12,8 @@
 //   5. Numbers: Emit / EmitCached / EmitRuns microbenchmark at 405 and 1,419 stands members, record bytes a frame, heap allocations a frame, the expansion's own time.
 //   6. Planted twins (a run not broken where the LOD / palette changes, a member dropped from a run, the old format no longer read, ids off by one): each must make a check fail.
 // Usage: crowd_run_markers_test [--frames N] [--members N] [--rsc-dir DIR [--step N]]      Exit 0 = every check passed, 1 = a failure.
+//        crowd_run_markers_test --write-v1 DIR [--frames N] [--members N]   S115 FASTTESTS-B: the synthetic walk's plain records as version 1 files in DIR (the capture
+//        arm's small default fixture: our own data, written as the folder sink writes them; crowd_run_markers_check.py feeds it to --rsc-dir and the python readers).
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -684,16 +686,44 @@ Perf Measure(int mode, int members, int frames) {   // 0 plain, 1 T11 cache, 2 m
 
 int main(int argc, char** argv) {
   int frames = 300, members = 800, step = 5, plant = 0;
-  std::string rsc_dir, write_v2;
+  std::string rsc_dir, write_v2, write_v1;
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!std::strcmp(argv[i], "--frames")) frames = std::atoi(argv[i + 1]);
     else if (!std::strcmp(argv[i], "--members")) members = std::atoi(argv[i + 1]);
     else if (!std::strcmp(argv[i], "--rsc-dir")) rsc_dir = argv[i + 1];
     else if (!std::strcmp(argv[i], "--step")) step = std::atoi(argv[i + 1]);
     else if (!std::strcmp(argv[i], "--plant")) plant = std::atoi(argv[i + 1]);
+    else if (!std::strcmp(argv[i], "--write-v1")) write_v1 = argv[i + 1];   // S115 FASTTESTS-B: the synthetic fixture of the capture arm
     else if (!std::strcmp(argv[i], "--write-v2")) write_v2 = argv[i + 1];   // capture arm: write the sampled records as version 2 files into DIR\scene (the python readers must refuse them)   // capture arm only: a planted fault (1, 2 or 4); the arm must then FAIL (exit 1)
   }
 
+  if (!write_v1.empty()) {   // ---- S115 FASTTESTS-B: the synthetic walk's plain records (pose objects on) as version 1 files: the capture arm's default fixture
+    namespace fsys = std::filesystem;
+    std::error_code ec;
+    fsys::create_directories(write_v1, ec);
+    const auto fx = MakeFrames(frames, members, 4243);
+    crowd::Contributor c;
+    c.SetPoseObjects(true);
+    Out p;
+    int written = 0;
+    for (size_t i = 0; i < fx.size(); ++i) {
+      Feed(c, fx[i]);
+      SetPlain(false);
+      EmitOne(c, fx[i], p);
+      if (p.t.objects.empty()) continue;
+      const std::vector<uint8_t> bytes = SerializeRecord(p.t);
+      uint32_t ver = 0;
+      std::memcpy(&ver, bytes.data() + 4, 4);
+      if (ver != 1) { std::printf("FAIL a plain synthetic record is version %u\n", ver); return 1; }
+      char name[32];
+      std::snprintf(name, sizeof name, "frame_%06u.rsc", unsigned(i));
+      std::ofstream f(fsys::path(write_v1) / name, std::ios::binary);
+      f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+      ++written;
+    }
+    std::printf("[crowd_run_markers_test] wrote %d synthetic version 1 records into %s\n", written, write_v1.c_str());
+    return written > 0 ? 0 : 1;
+  }
   if (!rsc_dir.empty() && !write_v2.empty()) {   // ---- F1: the sampled records of a capture as version 2 files (so the python readers can be shown to refuse them)
     namespace fsys = std::filesystem;
     std::error_code ec;

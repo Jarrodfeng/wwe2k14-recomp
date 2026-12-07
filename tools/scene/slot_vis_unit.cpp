@@ -401,8 +401,7 @@ int main(int argc, char** argv) {
       for (uint32_t s = 0; s < kSlotVisSlots * kStageRecordSize; ++s) g.B(kStage + kStageSlotRecordsAt + s, g_recs[s]);
       static Guest* gp;
       gp = &g;
-      static int mode = 2;   // scene_frame mode "on" (the cvar the latch reads)
-      scene_frame::g_mode_cvar.store(&mode);
+      // S115 STREAMDEL: scene_frame's mode is the constant Ours (no cvar the latch reads any more)
       rdr_scene::live::stagefx::StageFxContributor con;
       con.SetReader(+[](uint32_t a, void* d, size_t n) { return gp->Read(a, d, n); });
       const uint32_t g0 = con.StageGen();

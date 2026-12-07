@@ -88,12 +88,12 @@ def signature(files):
     import hashlib
     import qcodestamp   # the builder's own code, by content (tools\lint\qcache_lint.py: a stat of this file missed a same-size edit / another worktree's copy)
     h = hashlib.sha1((str(VERSION) + qcodestamp.stamp('qdrops.py')).encode())
+    import qcontent     # S115 QTAIL: each file's bytes, not its mtime (a fresh worktree has a new mtime on every file)
     for p in files:
-        try:
-            st = os.stat(p)
-        except OSError:
+        s = qcontent.stamp(p)
+        if s is None:
             continue
-        h.update(f'{os.path.relpath(p, ROOT)}|{st.st_size}|{st.st_mtime_ns}\n'.encode('utf-8', 'replace'))
+        h.update(f'{os.path.relpath(p, ROOT)}|{s}\n'.encode('utf-8', 'replace'))
     return h.hexdigest()
 
 
@@ -513,6 +513,9 @@ def ensure(force=False):
     """the store, rebuilt when any scanned source (or this file) changed (a stat walk). -> (data, rebuilt_seconds or None)"""
     p = index_path()
     sig = signature(source_files())
+    if not force:
+        import qcontent     # S115 QTAIL: a worktree without the store starts from main's copy (kept when the signature matches)
+        qcontent.seed(ROOT, p)
     if not force and os.path.exists(p):
         try:
             with open(p, encoding='utf-8') as f:

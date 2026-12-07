@@ -204,8 +204,10 @@ int main(int argc, char** argv) {
   // heap_alloc_log.h; every hook reads the switch before its original.
   if (argc > 1) {
     const std::string root = argv[1];
-    const std::string hk = Slurp(root + "/src/cpu_heap_overflow.h"), log = Slurp(root + "/src/heap_alloc_log.h");
-    const std::string ko = Slurp(root + "/src/kernel_overrides.h");
+    // S115 SPLIT-4: each module = its header + its hooks part (tools\compile\hook_units.py moved the hooks there)
+    const std::string hk = Slurp(root + "/src/cpu_heap_overflow.h") + Slurp(root + "/src/cpu_heap_overflow.hooks.cpp");
+    const std::string log = Slurp(root + "/src/heap_alloc_log.h") + Slurp(root + "/src/heap_alloc_log.hooks.cpp");
+    const std::string ko = Slurp(root + "/src/kernel_overrides.h") + Slurp(root + "/src/kernel_overrides.hooks.cpp");
     CHECK(!hk.empty() && !log.empty() && !ko.empty());
     for (const char* fn : {"sub_82C2D8C0", "sub_82C2F718", "sub_82C2EA70", "sub_82C2F000", "sub_82C2DC88"}) {
       CHECK(Count(hk, std::string("REX_HOOK_RAW(") + fn + ")") == 1);

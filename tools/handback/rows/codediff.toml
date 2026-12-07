@@ -1,4 +1,4 @@
 name = "codediff"
 order = 60
-reads = '''src files of the diff: q codediff of their functions' pairs (a DIFF / GAME-ONLY without `// DEPARTS:` = FAIL), their DEPARTS markers; a db\claims / db\seams edit: the whole tree's new DIFF / GAME-ONLY against the base (the diff)'''
+reads = '''src files of the diff: q codediff of their functions' pairs (a DIFF / GAME-ONLY without `// DEPARTS:` = FAIL), their DEPARTS markers; a db\claims / db\seams edit: the new DIFF / GAME-ONLY of the functions whose q pairs rows it changes (the edited db files against their base versions, over the same src)'''
 func = "check_codediff"

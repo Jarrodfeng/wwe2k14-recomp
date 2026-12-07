@@ -31,8 +31,9 @@ CAT_NAMES = ['rin_ep01', 'rin_ep02', 'rin_mat00', 'ar_rop01', 'rin_tb03', 'rin_t
 B_LAYER = frozenset((8, 9, 11, 16, 17, 18, 19, 20, 21, 22))
 # sub_822AA1D0: categories painted from ONE colour (the work blob's +536 table of 4-byte colours); the others from a 20-byte entry (+156)
 # sub_822AAD90: category -> index into that table / array
-SINGLE_AT = {3: 0, 10: 12, 12: 13, 14: 14, 24: 16, 25: 17, 26: 18, 27: 19}   # k 3 = the twelve rope colours 0..11
-ENTRY_OF = {0: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 11: 9, 13: 10, 15: 11, 16: 12, 17: 13, 18: 14, 19: 15, 20: 16, 21: 17, 22: 18, 23: 15}
+SINGLE_AT = {3: 0, 10: 12, 12: 13, 14: 14, 23: 15, 24: 16, 25: 17, 26: 18, 27: 19}   # k 3 = the twelve rope colours 0..11
+# S115 TECAAPAINT review: sub_822AA1D0(23) = 1, so category 23 (caa_glow00) is a single colour at +536 + 4 x 15, not a 20-byte entry
+ENTRY_OF = {0: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 11: 9, 13: 10, 15: 11, 16: 12, 17: 13, 18: 14, 19: 15, 20: 16, 21: 17, 22: 18}
 # sub_822AAC30: category -> the catalogue kind the load paint's preset (sub_822A22A8 -> sub_822A0CB8) is looked up in
 KIND_OF = [0, 0, 1, 2, 3, 3, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 10, 10, 11, 12, 13, 14, 15, 15, 15, 16, 16]
 ENTRIES_AT, ENTRY_SIZE, ENTRY_COUNT = 156, 20, 19

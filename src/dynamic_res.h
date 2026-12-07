@@ -38,7 +38,7 @@ namespace wwe2k14::dynres {
 
 class Controller {
  public:
-  // Session 95 (PACE): gpu_ms = the latest GPU frame time (frame_stats.h last_gpu_ms_, carried over frames with no fresh reading; -1 =
+  // Session 95 (PACE): gpu_ms = the latest GPU frame time (frame_stats.cpp last_gpu_ms_, carried over frames with no fresh reading; -1 =
   // none yet) and cpu_ms = the game thread's CPU time for the frame (-1 = none). With a GPU reading the controller judges on it:
   // a step is kept when the GPU got faster even if the picture still shows 33 ms frames (vblank quantised), and no step is taken
   // while the GPU is far under the frame budget (a CPU- or wait-bound frame is not helped by a smaller picture).
@@ -78,9 +78,12 @@ class Controller {
   // frames (the normal over-target path in Window) step down. Never called with the switch off.
   void OnThermal(bool hot, float headroom) {
     if (hot != thermal_hot_) {
+      // S115 HEADROOM review: with dynamic resolution off (--wwe2k14_dynamic_res, default off; the phone launcher does not pass
+      // it) thermal_hot_ is never read, so the line says so instead of promising a hold.
       REXLOG_INFO("[wwe2k14][dynres] phone {} (headroom {:.2f}): {}", hot ? "hot" : "cool again", headroom,
-                  hot ? "no probe back up for up to 120 s after a step; frames decide steps"
-                      : "probing back up is free again");
+                  !active_ ? "dynamic resolution is off, nothing changes"
+                  : hot    ? "no probe back up for up to 120 s after a step; frames decide steps"
+                           : "probing back up is free again");
     }
     thermal_hot_ = hot;
   }
@@ -122,7 +125,7 @@ class Controller {
   }
 
  public:
-  // Session 73: the truth passes' draw height now (frame_stats.h's CSV): the step's rows while dynamic resolution
+  // Session 73: the truth passes' draw height now (frame_stats.cpp's CSV): the step's rows while dynamic resolution
   // runs, else the chosen draw height (0 = the whole size).
   int Rows() const {
     if (active_) return Height(step_);

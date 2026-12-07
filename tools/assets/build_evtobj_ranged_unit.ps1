@@ -15,7 +15,7 @@ if (-not (Test-Path (Join-Path $stb 'stb_image.h'))) {
   $stb = Join-Path $main 'thirdparty\rexglue-sdk-src\thirdparty\stb'
 }
 $opt = if ($Real) { '-O2' } else { '-O1' }
-& clang++ $opt -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" (Join-Path $repo 'tools\assets\evtobj_ranged_unit.cpp') -o $exe
+& py -I (Join-Path $repo 'tools\compile\unit_cc.py') cc $opt -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" (Join-Path $repo 'tools\assets\evtobj_ranged_unit.cpp') (Join-Path $repo 'src\assets\asset_load.cpp') -o $exe
 if ($LASTEXITCODE -ne 0) { throw "clang++ failed ($LASTEXITCODE)" }
 Push-Location $repo
 try {

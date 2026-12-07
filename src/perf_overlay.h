@@ -183,9 +183,5 @@ inline void Install(rex::ui::ImGuiDrawer* drawer, std::function<void(std::functi
 }  // namespace wwe2k14::perf_overlay
 
 #if defined(__ANDROID__)
-// GameActivity.java: Android's battery broadcast (EXTRA_TEMPERATURE, tenths of a degree C), at start and on changes.
-extern "C" JNIEXPORT void JNICALL Java_io_github_jarrodfeng_wwe2k14_GameActivity_nativeBatteryTemperature(JNIEnv*, jclass,
-                                                                                                         jint tenths) {
-  wwe2k14::perf_overlay::D().battery_tenths.store(int(tenths), std::memory_order_relaxed);
-}
+// hooks: perf_overlay.hooks.cpp
 #endif

@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_gates   # noqa: E402  S111 CHECKFAST: the input list of each gated row
+import cmake_text   # noqa: E402  S115 LINTBLIND: a CMakeLists comment is not a list entry
 REPO = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, 'tools', 'compile'))
@@ -257,12 +258,12 @@ def check_game_text(ch):
 
 
 def _real_lists(ch):
-    """The real build lists of the tree: CMakeLists.txt, the keep_stream source lists, tools\\**\\build*.ps1 / .bat. {path: text}."""
+    """The real build lists of the tree: CMakeLists.txt, tools\\**\\build*.ps1 / .bat. {path: text}. (S115 STREAMDEL: the keep_stream source lists are gone.)"""
     out = {}
-    for rel in ('CMakeLists.txt', 'tools/scene/keep_stream_sources.txt', 'tools/scene/keep_stream_off_sources.txt'):
+    for rel in ('CMakeLists.txt',):
         t = ch.read(rel)
         if t is not None:
-            out[rel] = t.replace('\\', '/')
+            out[rel] = cmake_text.strip_comments(t).replace('\\', '/')
     # S112: the other CMake projects (the phone launcher / viewer: src\launcher_mobile\CMakeLists.txt names `${VIEW}/ui_attires.cpp`)
     for top in ('src', 'android'):
         for dp, _dn, fn in os.walk(os.path.join(ch.root, top)):
@@ -270,7 +271,7 @@ def _real_lists(ch):
                 rel = os.path.relpath(os.path.join(dp, 'CMakeLists.txt'), ch.root).replace('\\', '/')
                 t = ch.read(rel)
                 if t is not None:
-                    out[rel] = t.replace('\\', '/')
+                    out[rel] = cmake_text.strip_comments(t).replace('\\', '/')
     for dp, _dn, fn in os.walk(os.path.join(ch.root, 'tools')):
         for f in fn:
             if f.lower().startswith('build') and f.lower().endswith(('.ps1', '.bat')):
@@ -286,7 +287,6 @@ def check_new_src(ch):
     siblings are game units."""
     lists = _real_lists(ch)
     cm = lists.get('CMakeLists.txt', '')
-    off = lists.get('tools/scene/keep_stream_off_sources.txt', '')
     fails, notes = [], []
     new = ch.files('A', 'R')
     for p in new:
@@ -300,14 +300,14 @@ def check_new_src(ch):
                        or (rel.startswith('tools/') and rel.endswith(('.ps1', '.bat')) and (p[4:] in t or ("'%s'" % stem) in t))
                        or (rel != 'CMakeLists.txt' and rel.endswith('CMakeLists.txt') and ('/' + base) in t))
         if not named:
-            fails.append('%s: a new src unit named by no build list (CMakeLists.txt, the keep_stream source lists, a tools build*.ps1 / .bat): nothing compiles it' % p)
+            fails.append('%s: a new src unit named by no build list (CMakeLists.txt, a tools build*.ps1 / .bat): nothing compiles it' % p)
             continue
         d = os.path.dirname(p)
         try:
             sib = [s for s in os.listdir(os.path.join(ch.root, d)) if s.endswith('.cpp') and s != os.path.basename(p) and (d + '/' + s) in cm]
         except OSError:
             sib = []
-        if sib and p not in cm and p not in off:
+        if sib and p not in cm:
             fails.append('%s: its siblings (%s) are game units in CMakeLists.txt, it is not (only in %s): the game build does not compile it' % (p, ', '.join(sib[:3]), ', '.join(named[:3])))
     for p in new:
         if p.endswith('.cpp') and p.startswith('tools/') and not any(os.path.basename(p) in t for rel, t in lists.items() if rel.startswith('tools/')):
@@ -418,13 +418,18 @@ def check_units(ch):
     """S111 UNITROW: builds and runs the offline units (tools\\**\\build_X_unit.ps1 + X_unit.cpp, tools\\handback\\check_units.py) whose inputs (the source, its
     #include closure, the names the script lists) the diff touches; a build error, a missing exe or a non-zero exit fails. Compiles: a few seconds per unit."""
     import check_units
+    import unit_record   # S115 FASTTESTS-C: a unit that passed on the same inputs is not rebuilt; each unit's seconds in the row
     paths = [p for p in ch.status]
-    fails, ran, blocked, known = check_units.check(ch.root, paths, ch.read)
+    rep = {}
+    fails, ran, blocked, known = check_units.check(ch.root, paths, ch.read, record=unit_record.default_dir(check_units.main_checkout(ch.root)), report=rep)
+    secs = 'seconds (build+run): ' + check_units.secs_text(rep)
     if fails:
-        return Result('units', 'FAIL', fails[0][:260], details=fails)
+        return Result('units', 'FAIL', fails[0][:260], details=fails + [secs])
     if blocked:
-        raise Blocked(blocked[0])
-    return Result('units', 'PASS', ('%d of %d units touched, built and run: %s' % (len(ran), known, ', '.join(ran))) if ran else 'no unit touched (%d known)' % known)
+        raise Blocked(blocked[0] + ' | ' + secs[:600])
+    if not ran and not rep.get('cached'):
+        return Result('units', 'PASS', 'no unit touched (%d known)' % known)
+    return Result('units', 'PASS', '%d of %d units touched, %d built and run: %s; %s' % (len(ran) + len(rep.get('cached', [])), known, len(ran), ', '.join(ran) or '-', secs))
 
 
 def check_marks(ch):

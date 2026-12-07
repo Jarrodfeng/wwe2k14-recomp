@@ -64,7 +64,7 @@ def unit(root):
 
 
 # ---- wiring -------------------------------------------------------------------------------------------------------------------------------------------------------------
-FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/reader.h', 'src/renderer_adapter/live.cpp', 'src/renderer_adapter/stage_split.h', 'src/renderer/renderer.cpp',
+FILES = ('src/renderer_adapter/rdr_switches.h', 'src/renderer_adapter/stage_split.h', 'src/renderer/renderer.cpp',
          'src/renderer/depth_nostencil.h', 'src/fview/main.cpp', 'src/renderer/player/rplay.cpp')
 
 
@@ -74,15 +74,8 @@ def lint(fs):
     m = re.search(r'X\(StencilDead, "wwe2k14_rdr_stencil_dead", (\w+), (\d+)\)', fs['src/renderer_adapter/rdr_switches.h'])
     if not m or m.group(1) != 'PerFrame' or m.group(2) != '0':
         bad.append('table line StencilDead (PerFrame, default 0)')
-    if 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stencil_dead, false,' not in fs['src/renderer_adapter/reader.h']:
-        bad.append('cvar default false')
     if 'stencil_dead = false' not in fs['src/renderer_adapter/stage_split.h']:
         bad.append('stage_split Packet field')
-    lv = fs['src/renderer_adapter/live.cpp']
-    if 'rdr_sw::BoolSeen(rdr_sw::kStencilDead, rdr::g_stencil_dead.load(std::memory_order_relaxed), message.guest_frame)' not in lv:
-        bad.append('live.cpp per-frame BoolSeen read with the guest frame')
-    if 'rdr::g_stencil_dead.store(p.stencil_dead' not in lv or 'rdr::g_stencil_dead.store(render_globals.stencil_dead' not in lv:
-        bad.append('live.cpp stores the global (set_globals and per frame)')
     r = fs['src/renderer/renderer.cpp']
     for needle, what in (('sd_on = g_stencil_dead.load(std::memory_order_relaxed)', 'Compile reads the switch every frame'),
                          ('if ((clear.flags & kClearStencil) && !sd_on) plan.stencil_used = true;', '(b) an in-pass clear is not a use'),
@@ -108,10 +101,7 @@ def wiring(root):
     bad = lint(fs)
     line(not bad, 'wiring: every link of the switch is in the source%s' % ('' if not bad else ' - MISSING: ' + '; '.join(bad)))
     plants = (('src/renderer_adapter/rdr_switches.h', 'X(StencilDead, "wwe2k14_rdr_stencil_dead", PerFrame, 0)', 'X(StencilDead, "wwe2k14_rdr_stencil_dead", StartOnly, 1)'),
-              ('src/renderer_adapter/reader.h', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stencil_dead, false,', 'REXCVAR_DEFINE_BOOL(wwe2k14_rdr_stencil_dead, true,'),
               ('src/renderer_adapter/stage_split.h', 'stencil_dead = false', 'stencil_dead_x = false'),
-              ('src/renderer_adapter/live.cpp', 'rdr::g_stencil_dead.store(render_globals.stencil_dead', 'rdr::g_stencil_dead.store(false'),
-              ('src/renderer_adapter/live.cpp', 'rdr_sw::BoolSeen(rdr_sw::kStencilDead, rdr::g_stencil_dead.load(std::memory_order_relaxed), message.guest_frame)', 'rdr::g_stencil_dead.load(std::memory_order_relaxed)'),
               ('src/renderer/renderer.cpp', 'sd_on = g_stencil_dead.load(std::memory_order_relaxed)', 'sd_on = false'),
               ('src/renderer/renderer.cpp', '!plan.stencil_used && !plan.stencil_after', '!plan.stencil_used'),
               ('src/renderer/renderer.cpp', 'stencil_needed[copy.source.image] = 1;', ';'),

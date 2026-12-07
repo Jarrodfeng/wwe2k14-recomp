@@ -7,6 +7,6 @@ $outDir = Join-Path $repo 'out\tools'
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $srcs = @((Join-Path $PSScriptRoot 'asset_memo_unit.cpp'), (Join-Path $repo 'src\renderer_scene\record_io.cpp'))
 $exe = Join-Path $outDir 'asset_memo_unit.exe'
-& clang++ -O1 -g -std=c++20 -fuse-ld=lld -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS @srcs -o $exe
+& py -I (Join-Path $repo 'tools\compile\unit_cc.py') cc -O1 -g -std=c++20 -fuse-ld=lld -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS @srcs -o $exe
 if ($LASTEXITCODE -ne 0) { throw 'asset_memo_unit build failed' }
 Write-Host "built $exe"

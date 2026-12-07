@@ -10,6 +10,6 @@ $vkh = Join-Path (Split-Path $stb -Parent) 'vulkan-headers\include'
 $sdk = (Get-ChildItem 'C:\VulkanSDK' -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1)
 $inc = @('-I', (Join-Path $repo 'src'), '-I', $stb, '-I', $vkh, '-I', (Join-Path $repo 'src\launcher'))
 if ($sdk) { $inc += @('-I', (Join-Path $sdk.FullName 'Include')) }
-& clang++ -O1 -g -std=c++20 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS -DRDR_DEV -Wno-unused-command-line-argument @inc (Join-Path $PSScriptRoot 'l32f_unit.cpp') (Join-Path $repo 'src\renderer_scene\rf_ring.cpp') (Join-Path $repo 'src\renderer_scene\record_io.cpp') (Join-Path $repo 'src\renderer\problem.cpp') -fuse-ld=lld -o (Join-Path $outDir 'l32f_unit.exe')
+& py -I (Join-Path $repo 'tools\compile\unit_cc.py') cc -O1 -g -std=c++20 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS -DRDR_DEV -Wno-unused-command-line-argument @inc (Join-Path $PSScriptRoot 'l32f_unit.cpp') (Join-Path $repo 'src\renderer_scene\rf_ring.cpp') (Join-Path $repo 'src\renderer_scene\record_io.cpp') (Join-Path $repo 'src\renderer\problem.cpp') -fuse-ld=lld -o (Join-Path $outDir 'l32f_unit.exe')
 if ($LASTEXITCODE -ne 0) { throw 'l32f_unit compile failed' }
 Write-Host "built $(Join-Path $outDir 'l32f_unit.exe')"

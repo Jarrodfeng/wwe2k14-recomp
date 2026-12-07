@@ -3,9 +3,7 @@
 // Copyright (c) the wwe2k14-recomp authors. BSD-3-Clause.
 #pragma once
 
-#include "../keep_stream.h"
 
-#if !WWE2K14_STREAM()
 
 #include <atomic>
 #include <cstdint>
@@ -37,14 +35,4 @@ inline bool SkipUntile(uint32_t lr) {
 
 }  // namespace wwe2k14::pack_skip
 
-// SKIP-ORIGINAL: the DXT encode of an untiled buffer at the three repack sites (R4 / R5 / R6) does not run; every other caller runs the original
-REX_HOOK_RAW(sub_82CFD8F0) {
-  const wwe2k14::pack_skip::Site s = wwe2k14::pack_skip::EncodeSite(uint32_t(ctx.lr));
-  if (s != wwe2k14::pack_skip::Site::None) {
-    wwe2k14::pack_skip::Note(wwe2k14::pack_skip::g_encodes_skipped, "encode", s);
-    return;
-  }
-  __imp__sub_82CFD8F0(ctx, base);
-}
-
-#endif  // !WWE2K14_STREAM()
+// hooks: pack_skip.hooks.cpp

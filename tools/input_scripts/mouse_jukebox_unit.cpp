@@ -106,14 +106,28 @@ int main(int argc, char** argv) {
   CHECK(jb::FirstForDrag(10, -80, 40, 151) == 12 && jb::FirstForDrag(10, 80, 40, 151) == 8 && jb::FirstForDrag(1, 200, 40, 151) == 0,
         "a drag up shows later rows; clamped at the top");
 
-  // ---- the goal word ----
+  // ---- the goal word (the AskCell word the SDK layer stores: GoalAsk / GoalOf, S115 TIPGREEN3) ----
   {
+    namespace ma = wwe2k14::mouse_ask;
     const jb::Goal g{150, 137, jb::kAccept, true};
-    const jb::Goal u = jb::Unpack(jb::Pack(g));
-    CHECK(u.live && u.target == 150 && u.first == 137 && u.act == jb::kAccept, "pack / unpack");
-    CHECK(jb::Pack({}) == 0 && !jb::Unpack(0).live, "no goal = 0");
-    const jb::Goal k = jb::Unpack(jb::Pack({4, -1, 0, true}));
-    CHECK(k.target == 4 && k.first == -1 && k.act == 0, "first -1 (the game's window) survives the word");
+    const jb::Goal u = jb::GoalOf(jb::GoalAsk(g));
+    CHECK(u.live && u.target == 150 && u.first == 137 && u.act == jb::kAccept, "goal word: row, first and act survive (got %d %d %x)",
+          u.target, u.first, u.act);
+    CHECK(jb::GoalAsk({}).target < 0 && !jb::GoalOf(ma::Ask{}).live, "no goal = the empty ask");
+    const jb::Goal k = jb::GoalOf(jb::GoalAsk({4, -1, 0, true}));
+    CHECK(k.live && k.target == 4 && k.first == -1 && k.act == 0, "first -1 (the game's window) survives the word (got %d %d)", k.target,
+          k.first);
+    const jb::Goal z = jb::GoalOf(jb::GoalAsk({0, 0, 0, true}));
+    CHECK(z.live && z.target == 0 && z.first == 0, "row 0, first 0 is a live goal, not the empty ask");
+    const jb::Goal top = jb::GoalOf(jb::GoalAsk({32766, 65534, jb::kAccept, true}));
+    CHECK(top.live && top.target == 32766 && top.first == 65534, "the word's top row / first survive (got %d %d)", top.target, top.first);
+    // the step's drop (ClearIf of the word it read) keeps the same row clicked again since (its serial differs): a second action
+    ma::AskCell cell;
+    cell.Click(jb::GoalAsk(g), ma::Src::kOs);
+    const ma::Ask seen = cell.Load();
+    cell.Click(jb::GoalAsk(g), ma::Src::kOs);
+    CHECK(!cell.ClearIf(seen) && jb::GoalOf(cell.Load()).live, "a re-click of the same row after the step's load survives its drop");
+    CHECK(cell.ClearIf(cell.Load()) && !jb::GoalOf(cell.Load()).live, "the word read is dropped");
   }
 
   // ---- the plan ----

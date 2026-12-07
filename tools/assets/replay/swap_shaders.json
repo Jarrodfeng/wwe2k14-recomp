@@ -1,0 +1,1292 @@
+{
+ "_note": "S115 DEADSWAP: the table the frame-replay tools read from src\\scene_swap.h, src\\scene_vs_swap.h and src\\scene\\*.frag before those were deleted (the SDK shader swap never runs: docs\\research\\s115\\DEADPATH.md). swap: guest pixel shader hash -> our replacement shader of that capture era (shader_map.py); material: guest pixel shader hash -> [class, name] (replay_index.py); regs: shader -> {guest float register: packed slot} (shader_map.py); vs_names: guest vertex shader hash -> its row label (bank_diff.py). Frozen data for the S98 captures; nothing writes it.",
+ "swap": {
+  "022F374B74F15579": "side_liquid_layer",
+  "047BBF321B125654": "arena_prop_lm",
+  "072B4BDE9B14E56F": "arena_prop_spec_mask",
+  "0DC910FA641514C0": "side_blur4_mask",
+  "12280371DFCC7F44": "arena_bg_scroll_lm",
+  "156FA9A105B45F9B": "side_bloom_bright4",
+  "1B66FF87A6433D53": "wrestler_body",
+  "1D20CB5D36B02E5B": "wrestler_head_entrance",
+  "2B8A869CF01395DB": "arena_prop_bump_mp",
+  "2BC8853B576D423E": "arena_bg_lm",
+  "34B29856453FE506": "arena_particle",
+  "3C06B3329BE81996": "wrestler_reflect",
+  "468C06E826088769": "arena_prop",
+  "4C9D02186B6E5E9D": "wrestler_skin_plain",
+  "4E1A94BC95B4C2E9": "arena_prop_psm_lm",
+  "58782AADE08EE063": "wrestler_hair",
+  "632189BAFAE233F0": "side_blur13",
+  "694A6D148DC33CFF": "side_blur5",
+  "741439F55F5B15D4": "arena_prop_bump_reflect_mp",
+  "748BF8B0868777D3": "arena_bg_spec_plain",
+  "755AC86C4301F2BB": "side_blur15",
+  "75641266549A40C0": "side_glare_blur8",
+  "7754C61815DA6614": "sprite_modes",
+  "775AF960824D6ADC": "arena_bg_spec",
+  "7ABDFEFBCADB4BF9": "audience_copy",
+  "7C650AA1C792DFF6": "side_blur10",
+  "8479D8DA0BB01D6B": "side_prelight",
+  "901118D1EF082BEC": "side_blur4_mask_inv",
+  "91BF021CA7C0C1A5": "wrestler_skin_entrance",
+  "925085B612A44F10": "wrestler_skin2_entrance",
+  "9864A5F6683152D7": "wrestler_trans_lobes",
+  "9A39D20F274CF7D9": "default_textured",
+  "9B46FDF960C4CC1F": "arena_bg_shadow_spec_mask_lm_mp",
+  "9C2FD0E90E71F4A3": "wrestler_skin2",
+  "9C84E33D39058FB0": "side_glare_combine",
+  "9C85DA5F0879DA76": "side_downscale4",
+  "9F8F910305279A11": "wrestler_skin_plain_entrance",
+  "A0A9844B8A45CC6B": "arena_bg_bump_lm_mp",
+  "A4A965C189287B99": "debug_primitive",
+  "A5C9AC54E4868DC1": "side_dof_blur",
+  "A7AD68BE21C46E7A": "side_dof_downsample",
+  "AA33C0D66574EE32": "arena_bg_spec_mask_lm_mp",
+  "AFB4E9E073971D7A": "arena_prop_bump_rope_mp",
+  "B08B5E734D48F5D0": "wrestler_skin",
+  "B1F58C0AA0E3C83A": "wrestler_body_entrance",
+  "B57EADC321958E8F": "sprite_movie_yuv_alpha",
+  "B5853824AE01D2D8": "movie_yuv",
+  "B63CD5FCA34C147D": "arena_bg_shadow_plain",
+  "B73643DDFFC89BAC": "arena_prop_spec",
+  "B87AA657F15D8EC5": "arena_prop_psm",
+  "BBB2E028DCF36E8D": "wrestler_reflect_entrance",
+  "C61723668154F870": "arena_prop_bump_rope2_mp",
+  "CA3E51C5BA993041": "wrestler_trans",
+  "D03E7D4C719B0EDB": "rim_light_map",
+  "D05BFEA12F4350AD": "circle_shadow",
+  "DA494C9383E18961": "shadow_map",
+  "DB603A91AD911046": "arena_bg_scroll",
+  "DDBEB05B1F79ABF4": "arena_bg_scroll_blend_lm",
+  "E1AD4BB4E0563253": "side_blur21",
+  "E86BD728B5D916BA": "wrestler_skin_decal",
+  "E98D0C3605046302": "arena_bg_shadow",
+  "ED3793930D3A2C1D": "arena_bg_shadow_lm_mp",
+  "EFC4EFCB5FC51945": "crowd_2d",
+  "F235532B75570EAF": "liquid_map_copy",
+  "F335375CE1CC39E4": "arena_bg",
+  "F75AE782D8A42A61": "wrestler_skin_decal_entrance",
+  "F7FA89EF70876EFF": "arena_prop_spec_mask_lm_mp",
+  "FEE45804EDD0EC05": "wrestler_head"
+ },
+ "material": {
+  "022F374B74F15579": [
+   "lighting build (shadow / rim / cubes)",
+   "sweat map layer (yLiquidMap)"
+  ],
+  "047BBF321B125654": [
+   "arena / stage lightmap",
+   "arena prop lit (yProp_DefaultLM)"
+  ],
+  "072B4BDE9B14E56F": [
+   "arena / stage",
+   "arena prop masked highlight (yProp_Default)"
+  ],
+  "0DC910FA641514C0": [
+   "blur / downscale",
+   "4-tap mask blur (yBlur)"
+  ],
+  "12280371DFCC7F44": [
+   "arena / stage lightmap",
+   "arena background scroll lit (yBG_UVScrollLM)"
+  ],
+  "156FA9A105B45F9B": [
+   "post",
+   "bloom bright pass (yDownScale)"
+  ],
+  "1B66FF87A6433D53": [
+   "wrestler gear",
+   "body / gear material (match)"
+  ],
+  "1D20CB5D36B02E5B": [
+   "wrestler skin head",
+   "head skin (entrance)"
+  ],
+  "2B8A869CF01395DB": [
+   "arena / stage",
+   "arena prop normal-mapped (yProp_BumpMap)"
+  ],
+  "2BC8853B576D423E": [
+   "arena / stage lightmap",
+   "arena background lit (yBG_DefaultLM)"
+  ],
+  "34B29856453FE506": [
+   "arena / stage",
+   "arena particle (yParticle)"
+  ],
+  "3C06B3329BE81996": [
+   "wrestler eyes / reflect",
+   "wrestler reflect (yCh_Reflect)"
+  ],
+  "468C06E826088769": [
+   "arena / stage",
+   "arena prop (yProp_Default)"
+  ],
+  "4C9D02186B6E5E9D": [
+   "wrestler skin",
+   "skin plain (match)"
+  ],
+  "4E1A94BC95B4C2E9": [
+   "arena / stage lightmap",
+   "arena prop plane shadow lit (yProp_PSMLM)"
+  ],
+  "58782AADE08EE063": [
+   "wrestler hair",
+   "hair / anisotropic"
+  ],
+  "632189BAFAE233F0": [
+   "blur / downscale",
+   "13-tap blur (yBlur)"
+  ],
+  "694A6D148DC33CFF": [
+   "lighting build (shadow / rim / cubes)",
+   "shadow 5-tap blur (yBlur)"
+  ],
+  "741439F55F5B15D4": [
+   "arena / stage",
+   "arena prop normal-mapped, reflecting (yProp_BumpMap)"
+  ],
+  "748BF8B0868777D3": [
+   "arena / stage",
+   "arena background highlight, unmasked (yBG_Default)"
+  ],
+  "755AC86C4301F2BB": [
+   "blur / downscale",
+   "15-tap blur (yBlur)"
+  ],
+  "75641266549A40C0": [
+   "post",
+   "glare 8-tap blur (yBlur)"
+  ],
+  "7754C61815DA6614": [
+   "sprite / overlay",
+   "sprite, moded (ySprite)"
+  ],
+  "775AF960824D6ADC": [
+   "arena / stage",
+   "arena background highlight (yBG_Default)"
+  ],
+  "7ABDFEFBCADB4BF9": [
+   "crowd",
+   "crowd atlas copy (yAudience)"
+  ],
+  "7C650AA1C792DFF6": [
+   "lighting build (shadow / rim / cubes)",
+   "shadow 10-tap blur (yBlur)"
+  ],
+  "803205E3BEA932C8": [
+   "crowd",
+   "crowd (entrance)"
+  ],
+  "8479D8DA0BB01D6B": [
+   "lighting build (shadow / rim / cubes)",
+   "lighting cubes (yPreLight)"
+  ],
+  "901118D1EF082BEC": [
+   "blur / downscale",
+   "4-tap inverted mask blur (yBlur)"
+  ],
+  "91BF021CA7C0C1A5": [
+   "wrestler skin",
+   "skin (entrance)"
+  ],
+  "925085B612A44F10": [
+   "wrestler skin",
+   "wrestler skin 2 (entrance, yCh_skin)"
+  ],
+  "9864A5F6683152D7": [
+   "wrestler trans (hair / lids)",
+   "wrestler trans, light lobes (yCh_trans)"
+  ],
+  "9A39D20F274CF7D9": [
+   "other",
+   "textured (yDefault)"
+  ],
+  "9B46FDF960C4CC1F": [
+   "arena / stage lightmap",
+   "arena floor shadowed masked highlight lit (yBG_DefaultLM)"
+  ],
+  "9C2FD0E90E71F4A3": [
+   "wrestler skin",
+   "wrestler skin 2 (yCh_skin)"
+  ],
+  "9C84E33D39058FB0": [
+   "post",
+   "glare streak combine (yBlur)"
+  ],
+  "9C85DA5F0879DA76": [
+   "blur / downscale",
+   "4-tap downscale (yDownScale)"
+  ],
+  "9F8F910305279A11": [
+   "wrestler skin",
+   "skin plain (entrance)"
+  ],
+  "A0A9844B8A45CC6B": [
+   "arena / stage lightmap",
+   "arena background normal-mapped lit (yBG_BumpMapLM)"
+  ],
+  "A4A965C189287B99": [
+   "other",
+   "flat-colour primitive (yDebugPrimitive)"
+  ],
+  "A5C9AC54E4868DC1": [
+   "post",
+   "depth of field blur (yBlur)"
+  ],
+  "A7AD68BE21C46E7A": [
+   "post",
+   "depth of field downsample (yDownScale)"
+  ],
+  "AA33C0D66574EE32": [
+   "arena / stage lightmap",
+   "arena background highlight lit (yBG_DefaultLM)"
+  ],
+  "AFB4E9E073971D7A": [
+   "arena / stage",
+   "arena ropes (yProp_BumpMap)"
+  ],
+  "B08B5E734D48F5D0": [
+   "wrestler skin",
+   "skin (match)"
+  ],
+  "B1F58C0AA0E3C83A": [
+   "wrestler gear",
+   "body / gear material (entrance)"
+  ],
+  "B57EADC321958E8F": [
+   "sprite / overlay",
+   "sprite, video with alpha plane (ySprite)"
+  ],
+  "B5853824AE01D2D8": [
+   "screen / movie",
+   "titantron video colour conversion (yMovieDefault)"
+  ],
+  "B63CD5FCA34C147D": [
+   "arena / stage",
+   "arena floor shadowed (yBG_Default)"
+  ],
+  "B73643DDFFC89BAC": [
+   "arena / stage",
+   "arena prop highlight (yProp_Default)"
+  ],
+  "B87AA657F15D8EC5": [
+   "arena / stage",
+   "arena ring mat plane shadow (yProp_PSM)"
+  ],
+  "BBB2E028DCF36E8D": [
+   "wrestler eyes / reflect",
+   "wrestler reflect (entrance, yCh_Reflect)"
+  ],
+  "C61723668154F870": [
+   "arena / stage",
+   "arena ropes, mask in the normal map (yProp_BumpMap)"
+  ],
+  "CA3E51C5BA993041": [
+   "wrestler trans (hair / lids)",
+   "wrestler trans (yCh_trans)"
+  ],
+  "D03E7D4C719B0EDB": [
+   "lighting build (shadow / rim / cubes)",
+   "rim light map (yRimLightMap)"
+  ],
+  "D05BFEA12F4350AD": [
+   "lighting build (shadow / rim / cubes)",
+   "circle shadow (yCircleShadow)"
+  ],
+  "DA494C9383E18961": [
+   "lighting build (shadow / rim / cubes)",
+   "shadow map depth (yShadowMap)"
+  ],
+  "DB603A91AD911046": [
+   "arena / stage",
+   "arena background two-layer scroll (yBG_UVScroll)"
+  ],
+  "DDBEB05B1F79ABF4": [
+   "arena / stage lightmap",
+   "arena background two-layer scroll lit (yBG_UVScrollLM)"
+  ],
+  "E1AD4BB4E0563253": [
+   "lighting build (shadow / rim / cubes)",
+   "plane shadow 21-tap blur (yBlur)"
+  ],
+  "E86BD728B5D916BA": [
+   "wrestler skin",
+   "skin decal (match)"
+  ],
+  "E98D0C3605046302": [
+   "arena / stage",
+   "arena floor shadowed highlight (yBG_Default)"
+  ],
+  "ED3793930D3A2C1D": [
+   "arena / stage lightmap",
+   "arena floor shadowed lit (yBG_DefaultLM)"
+  ],
+  "ED94EC2F6D52E14F": [
+   "crowd",
+   "crowd (match)"
+  ],
+  "EFC4EFCB5FC51945": [
+   "crowd",
+   "2D crowd sprites (yAudience)"
+  ],
+  "F235532B75570EAF": [
+   "lighting build (shadow / rim / cubes)",
+   "sweat map copy (yLiquidMap)"
+  ],
+  "F335375CE1CC39E4": [
+   "arena / stage",
+   "arena background (yBG_Default)"
+  ],
+  "F75AE782D8A42A61": [
+   "wrestler skin",
+   "skin decal (entrance)"
+  ],
+  "F7FA89EF70876EFF": [
+   "arena / stage lightmap",
+   "arena prop masked highlight lit (yProp_DefaultLM)"
+  ],
+  "FEE45804EDD0EC05": [
+   "wrestler skin head",
+   "head skin (match)"
+  ]
+ },
+ "regs": {
+  "arena_bg": {
+   "248": 0
+  },
+  "arena_bg_lm": {
+   "184": 0,
+   "248": 1
+  },
+  "arena_bg_scroll": {
+   "255": 0
+  },
+  "arena_bg_scroll_blend_lm": {
+   "184": 0,
+   "255": 1
+  },
+  "arena_bg_scroll_lm": {
+   "184": 0
+  },
+  "arena_bg_shadow": {
+   "8": 0,
+   "168": 1,
+   "169": 2,
+   "170": 3,
+   "200": 4,
+   "201": 5,
+   "202": 6,
+   "248": 7,
+   "255": 8
+  },
+  "arena_bg_shadow_plain": {
+   "168": 0,
+   "169": 1,
+   "170": 2,
+   "248": 3,
+   "255": 4
+  },
+  "arena_bg_spec": {
+   "8": 0,
+   "200": 1,
+   "201": 2,
+   "202": 3,
+   "248": 4,
+   "255": 5
+  },
+  "arena_bg_spec_plain": {
+   "8": 0,
+   "200": 1,
+   "201": 2,
+   "202": 3,
+   "248": 4,
+   "255": 5
+  },
+  "arena_particle": {},
+  "arena_prop": {
+   "248": 0
+  },
+  "arena_prop_lm": {
+   "184": 0,
+   "248": 1
+  },
+  "arena_prop_psm": {
+   "207": 0,
+   "254": 1,
+   "255": 2
+  },
+  "arena_prop_psm_lm": {
+   "184": 0,
+   "207": 1,
+   "254": 2,
+   "255": 3
+  },
+  "arena_prop_spec": {
+   "8": 0,
+   "200": 1,
+   "201": 2,
+   "202": 3,
+   "248": 4,
+   "255": 5
+  },
+  "arena_prop_spec_mask": {
+   "8": 0,
+   "200": 1,
+   "201": 2,
+   "202": 3,
+   "248": 4,
+   "255": 5
+  },
+  "audience_copy": {},
+  "circle_shadow": {
+   "255": 0
+  },
+  "crowd_2d": {
+   "184": 0
+  },
+  "debug_primitive": {},
+  "default_textured": {},
+  "liquid_map_copy": {},
+  "movie_yuv": {
+   "253": 0,
+   "254": 1,
+   "255": 2
+  },
+  "rim_light_map": {},
+  "shadow_map": {
+   "168": 0
+  },
+  "side_bloom_bright4": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "16": 4,
+   "255": 5
+  },
+  "side_blur10": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "16": 4,
+   "17": 5
+  },
+  "side_blur13": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "5": 5,
+   "6": 6,
+   "7": 7,
+   "8": 8,
+   "9": 9,
+   "10": 10,
+   "11": 11,
+   "12": 12
+  },
+  "side_blur15": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "5": 5,
+   "6": 6,
+   "7": 7,
+   "8": 8,
+   "9": 9,
+   "10": 10,
+   "11": 11,
+   "12": 12,
+   "13": 13,
+   "14": 14
+  },
+  "side_blur21": {
+   "34": 0,
+   "253": 1,
+   "254": 2,
+   "255": 3
+  },
+  "side_blur4_mask": {
+   "0": 0,
+   "1": 1,
+   "255": 2
+  },
+  "side_blur4_mask_inv": {
+   "0": 0,
+   "1": 1,
+   "255": 2
+  },
+  "side_blur5": {
+   "0": 0,
+   "1": 1,
+   "16": 2,
+   "17": 3
+  },
+  "side_dof_blur": {
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "5": 5,
+   "6": 6,
+   "7": 7,
+   "8": 8,
+   "9": 9,
+   "10": 10,
+   "11": 11,
+   "12": 12,
+   "255": 26
+  },
+  "side_dof_downsample": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "21": 4,
+   "255": 5
+  },
+  "side_downscale4": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "255": 4
+  },
+  "side_glare_blur8": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "5": 5,
+   "6": 6,
+   "7": 7
+  },
+  "side_glare_combine": {
+   "16": 0,
+   "17": 1,
+   "18": 2,
+   "19": 3
+  },
+  "side_liquid_layer": {
+   "203": 0,
+   "204": 1,
+   "255": 2
+  },
+  "side_prelight": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "8": 4,
+   "9": 5,
+   "10": 6,
+   "11": 7,
+   "16": 8,
+   "17": 9,
+   "18": 10,
+   "19": 11,
+   "198": 12,
+   "199": 13,
+   "204": 14,
+   "205": 15,
+   "206": 16,
+   "207": 17,
+   "208": 18,
+   "209": 19,
+   "254": 20,
+   "255": 21
+  },
+  "sprite_modes": {
+   "254": 0,
+   "255": 1
+  },
+  "sprite_movie_yuv_alpha": {
+   "253": 0,
+   "254": 1,
+   "255": 2
+  },
+  "wrestler_body": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "161": 7,
+   "162": 8,
+   "166": 9,
+   "168": 10,
+   "169": 11,
+   "170": 12,
+   "180": 13,
+   "181": 14,
+   "182": 15,
+   "187": 16,
+   "189": 17,
+   "190": 18,
+   "195": 19,
+   "197": 20,
+   "204": 21,
+   "205": 22,
+   "206": 23,
+   "208": 24,
+   "218": 25,
+   "234": 26,
+   "246": 27,
+   "252": 28,
+   "253": 29,
+   "254": 30,
+   "255": 31
+  },
+  "wrestler_body_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "161": 12,
+   "162": 13,
+   "166": 14,
+   "168": 15,
+   "169": 16,
+   "170": 17,
+   "180": 18,
+   "181": 19,
+   "182": 20,
+   "187": 21,
+   "189": 22,
+   "190": 23,
+   "195": 24,
+   "197": 25,
+   "204": 26,
+   "205": 27,
+   "206": 28,
+   "208": 29,
+   "210": 30,
+   "218": 31,
+   "234": 32,
+   "246": 33,
+   "252": 34,
+   "253": 35,
+   "254": 36,
+   "255": 37
+  },
+  "wrestler_hair": {
+   "4": 0,
+   "12": 1,
+   "161": 2,
+   "162": 3,
+   "180": 4,
+   "181": 5,
+   "182": 6,
+   "187": 7,
+   "189": 8,
+   "190": 9,
+   "195": 10,
+   "197": 11,
+   "201": 12,
+   "204": 13,
+   "205": 14,
+   "218": 15,
+   "249": 16,
+   "250": 17,
+   "251": 18,
+   "253": 19,
+   "254": 20,
+   "255": 21
+  },
+  "wrestler_head": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "155": 7,
+   "156": 8,
+   "158": 9,
+   "161": 10,
+   "162": 11,
+   "166": 12,
+   "168": 13,
+   "169": 14,
+   "170": 15,
+   "180": 16,
+   "181": 17,
+   "182": 18,
+   "187": 19,
+   "189": 20,
+   "190": 21,
+   "195": 22,
+   "197": 23,
+   "199": 24,
+   "201": 25,
+   "204": 26,
+   "205": 27,
+   "210": 28,
+   "218": 29,
+   "230": 30,
+   "234": 31,
+   "246": 32,
+   "253": 33,
+   "254": 34,
+   "255": 35
+  },
+  "wrestler_head_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "155": 12,
+   "156": 13,
+   "158": 14,
+   "161": 15,
+   "162": 16,
+   "166": 17,
+   "168": 18,
+   "169": 19,
+   "170": 20,
+   "180": 21,
+   "181": 22,
+   "182": 23,
+   "187": 24,
+   "189": 25,
+   "190": 26,
+   "195": 27,
+   "197": 28,
+   "199": 29,
+   "201": 30,
+   "204": 31,
+   "205": 32,
+   "210": 33,
+   "218": 34,
+   "230": 35,
+   "234": 36,
+   "246": 37,
+   "253": 38,
+   "254": 39,
+   "255": 40
+  },
+  "wrestler_reflect": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "161": 7,
+   "162": 8,
+   "166": 9,
+   "168": 10,
+   "169": 11,
+   "170": 12,
+   "180": 13,
+   "181": 14,
+   "182": 15,
+   "187": 16,
+   "189": 17,
+   "190": 18,
+   "195": 19,
+   "197": 20,
+   "204": 21,
+   "205": 22,
+   "218": 23,
+   "247": 24,
+   "254": 25,
+   "255": 26
+  },
+  "wrestler_reflect_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "161": 12,
+   "162": 13,
+   "166": 14,
+   "168": 15,
+   "169": 16,
+   "170": 17,
+   "180": 18,
+   "181": 19,
+   "182": 20,
+   "187": 21,
+   "189": 22,
+   "190": 23,
+   "195": 24,
+   "197": 25,
+   "204": 26,
+   "205": 27,
+   "218": 28,
+   "247": 29,
+   "253": 30,
+   "254": 31,
+   "255": 32
+  },
+  "wrestler_skin": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "155": 7,
+   "156": 8,
+   "158": 9,
+   "161": 10,
+   "162": 11,
+   "166": 12,
+   "168": 13,
+   "169": 14,
+   "170": 15,
+   "180": 16,
+   "181": 17,
+   "182": 18,
+   "187": 19,
+   "189": 20,
+   "190": 21,
+   "195": 22,
+   "197": 23,
+   "199": 24,
+   "201": 25,
+   "204": 26,
+   "205": 27,
+   "210": 28,
+   "218": 29,
+   "234": 30,
+   "246": 31,
+   "253": 32,
+   "254": 33,
+   "255": 34
+  },
+  "wrestler_skin2": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "155": 7,
+   "156": 8,
+   "158": 9,
+   "161": 10,
+   "162": 11,
+   "166": 12,
+   "168": 13,
+   "169": 14,
+   "170": 15,
+   "180": 16,
+   "181": 17,
+   "182": 18,
+   "187": 19,
+   "189": 20,
+   "190": 21,
+   "195": 22,
+   "197": 23,
+   "199": 24,
+   "201": 25,
+   "204": 26,
+   "205": 27,
+   "218": 28,
+   "254": 29,
+   "255": 30
+  },
+  "wrestler_skin2_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "155": 12,
+   "156": 13,
+   "158": 14,
+   "161": 15,
+   "162": 16,
+   "166": 17,
+   "168": 18,
+   "169": 19,
+   "170": 20,
+   "180": 21,
+   "181": 22,
+   "182": 23,
+   "187": 24,
+   "189": 25,
+   "190": 26,
+   "195": 27,
+   "197": 28,
+   "199": 29,
+   "201": 30,
+   "204": 31,
+   "205": 32,
+   "218": 33,
+   "254": 34,
+   "255": 35
+  },
+  "wrestler_skin_decal": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "155": 7,
+   "156": 8,
+   "158": 9,
+   "161": 10,
+   "162": 11,
+   "166": 12,
+   "168": 13,
+   "169": 14,
+   "170": 15,
+   "180": 16,
+   "181": 17,
+   "182": 18,
+   "187": 19,
+   "189": 20,
+   "190": 21,
+   "195": 22,
+   "197": 23,
+   "199": 24,
+   "201": 25,
+   "204": 26,
+   "205": 27,
+   "210": 28,
+   "218": 29,
+   "234": 30,
+   "246": 31,
+   "249": 32,
+   "250": 33,
+   "253": 34,
+   "254": 35,
+   "255": 36
+  },
+  "wrestler_skin_decal_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "155": 12,
+   "156": 13,
+   "158": 14,
+   "161": 15,
+   "162": 16,
+   "166": 17,
+   "168": 18,
+   "169": 19,
+   "170": 20,
+   "180": 21,
+   "181": 22,
+   "182": 23,
+   "187": 24,
+   "189": 25,
+   "190": 26,
+   "195": 27,
+   "197": 28,
+   "199": 29,
+   "201": 30,
+   "204": 31,
+   "205": 32,
+   "210": 33,
+   "218": 34,
+   "234": 35,
+   "246": 36,
+   "249": 37,
+   "250": 38,
+   "253": 39,
+   "254": 40,
+   "255": 41
+  },
+  "wrestler_skin_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "155": 12,
+   "156": 13,
+   "158": 14,
+   "161": 15,
+   "162": 16,
+   "166": 17,
+   "168": 18,
+   "169": 19,
+   "170": 20,
+   "180": 21,
+   "181": 22,
+   "182": 23,
+   "187": 24,
+   "189": 25,
+   "190": 26,
+   "195": 27,
+   "197": 28,
+   "199": 29,
+   "201": 30,
+   "204": 31,
+   "205": 32,
+   "210": 33,
+   "218": 34,
+   "234": 35,
+   "246": 36,
+   "253": 37,
+   "254": 38,
+   "255": 39
+  },
+  "wrestler_skin_plain": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "155": 7,
+   "156": 8,
+   "158": 9,
+   "161": 10,
+   "162": 11,
+   "166": 12,
+   "168": 13,
+   "169": 14,
+   "170": 15,
+   "180": 16,
+   "181": 17,
+   "182": 18,
+   "187": 19,
+   "189": 20,
+   "190": 21,
+   "195": 22,
+   "197": 23,
+   "199": 24,
+   "201": 25,
+   "204": 26,
+   "205": 27,
+   "210": 28,
+   "218": 29,
+   "254": 30,
+   "255": 31
+  },
+  "wrestler_skin_plain_entrance": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "155": 12,
+   "156": 13,
+   "158": 14,
+   "161": 15,
+   "162": 16,
+   "166": 17,
+   "168": 18,
+   "169": 19,
+   "170": 20,
+   "180": 21,
+   "181": 22,
+   "182": 23,
+   "187": 24,
+   "189": 25,
+   "190": 26,
+   "195": 27,
+   "197": 28,
+   "199": 29,
+   "201": 30,
+   "204": 31,
+   "205": 32,
+   "210": 33,
+   "218": 34,
+   "254": 35,
+   "255": 36
+  },
+  "wrestler_trans": {
+   "4": 0,
+   "12": 1,
+   "52": 2,
+   "53": 3,
+   "54": 4,
+   "142": 5,
+   "144": 6,
+   "161": 7,
+   "162": 8,
+   "180": 9,
+   "181": 10,
+   "182": 11,
+   "187": 12,
+   "189": 13,
+   "190": 14,
+   "195": 15,
+   "197": 16,
+   "201": 17,
+   "204": 18,
+   "205": 19,
+   "218": 20,
+   "253": 21,
+   "254": 22,
+   "255": 23
+  },
+  "wrestler_trans_lobes": {
+   "0": 0,
+   "1": 1,
+   "2": 2,
+   "3": 3,
+   "4": 4,
+   "8": 5,
+   "9": 6,
+   "10": 7,
+   "11": 8,
+   "12": 9,
+   "142": 10,
+   "144": 11,
+   "161": 12,
+   "162": 13,
+   "180": 14,
+   "181": 15,
+   "182": 16,
+   "187": 17,
+   "189": 18,
+   "190": 19,
+   "195": 20,
+   "197": 21,
+   "201": 22,
+   "204": 23,
+   "205": 24,
+   "218": 25,
+   "254": 26,
+   "255": 27
+  }
+ },
+ "vs_names": {
+  "0093A3F475E9BA3F": "yBG_Default",
+  "080ACF65B1E3A6E1": "yProp_Default, four interpolators",
+  "0BBBF514D70CF0F4": "yShadowMap, skinned",
+  "0D34F45940731536": "yBG_DefaultLM, shadow, lighting map per vertex",
+  "0D7075D53FCA3F02": "yShadowMap, skinned, 11-dword vertices",
+  "0E2A3DF5BAA2CA18": "yAudDefault, the match's spectator figures",
+  "0E92FB108A675C39": "yCh_skin, with two lookups",
+  "0EB3593F948BBFF0": "yBG_UVScrollLM, two layers",
+  "13B1BADF537A2BFF": "yProp_BumpMap",
+  "1456901233B6564C": "library textured quad",
+  "1D3A5C6685E70D68": "yFlashDefault",
+  "1E2294D64E4D2958": "yBlur kernel, second form",
+  "1E6883FCCDE1F688": "library flat-colour primitive",
+  "20395ADD7E10418F": "yBlur, vertex-side mask lookup",
+  "222898168D2A226A": "yShadowMap, rigid, 9-dword vertices",
+  "24807879C84EB46B": "yBG_DefaultLM, shadow",
+  "2A2E40D0D036855D": "yProp_Default, two interpolators",
+  "2A3E3B9E6EDE114E": "yBG_Default, highlight",
+  "2C132E0B6039C3F8": "library textured quad, 3-float position",
+  "2D1389E128EA124E": "yRect",
+  "2F1B8D1655D529F5": "yBG_DefaultLM, highlight faded by depth",
+  "34E8768C641C186C": "yProp_PSM",
+  "3834DE7318E253D5": "yDefault, lit mesh",
+  "3E4670E18A977431": "yBG_Default, edge fade",
+  "3F63A55561994118": "yRimLightMap, skinned, 11-dword vertices",
+  "3F91EC05EDABDF7B": "yCh_skin, with the material lookup",
+  "3FCE6872E9C04D68": "ySprite",
+  "4B04CB1F86EEE25B": "yBG_UVScroll, one layer",
+  "4F1118D4B3F6D388": "yBG_DefaultLM",
+  "5344BF064B17B7C2": "yAudience, the crowd atlas quad",
+  "54C931B2B2BDF71B": "yBG_BumpMapLM",
+  "56DD2E94E20F2826": "yCh_Anisotropic",
+  "5C0694B2FE1B593A": "yBG_DefaultLM, shadow + highlight",
+  "5D2AE398B797CF87": "yLiquidMap copy",
+  "63170EAB428C7EFA": "yCircleShadow",
+  "6DC7C61EB5985AE8": "yProp_Default",
+  "7D652F24E7C76062": "yProp_DefaultLM, five interpolators",
+  "89D348AA9B28527C": "yBG_DefaultLM, highlight",
+  "8F60149686CB59D1": "yLiquidMap layer",
+  "8FCFA0833E3DB382": "yBG_Default, highlight faded by depth",
+  "94B69B274F560003": "yBG_DefaultLM, highlight, lighting map per vertex",
+  "94FE8F169F50CF85": "yBG_Default, highlight, lighting map per vertex",
+  "962408F804CE9071": "yProp_BumpMap, without the depth fade",
+  "9B582C106A74AE63": "yBG_UVScrollLM",
+  "9CB11A97F230260C": "yCh_Reflect, 11-dword vertices",
+  "A0C9935FB47C5A28": "yProp_BumpMap, with the depth fade",
+  "A441E84E647C3D9F": "yRimLightMap, rigid",
+  "A6767C4D4522DFAA": "yCh_gear, 9-dword vertices",
+  "A878C3FD5E27FB35": "yPlaneShadowMap, rigid",
+  "A8E30EED87562597": "yCh_Reflect, 9-dword vertices",
+  "A96C8C4D28D28F80": "yPlaneShadowMap, weighted",
+  "AEE317D87B2A9CB8": "yBG_UVScroll",
+  "B15688766DA713DC": "yCh_Reflect, 9-dword vertices, with the projected position",
+  "BDAF8155EBF110C2": "yShadowMap, rigid",
+  "BDFD77B5991F86C8": "yBlur kernel",
+  "C18C56D2C1C2D589": "yBG_Default, shadow + highlight",
+  "C3570DF53E3AC981": "yParticle",
+  "CAA5A55D7869AA08": "yBG_Default, lighting map per vertex",
+  "CB5B16DA1312E5AB": "yAudDefault, the entrances' spectator figures",
+  "CED7FD64EC433C69": "yProp_DefaultLM, three interpolators",
+  "D261C3CC487FA436": "yPreLight",
+  "D345ACFD67B8D83F": "yCh_Reflect, 12-dword vertices",
+  "D6B8DEB0775CC47F": "yGlareEtc quad",
+  "E50620DCD7526CF0": "yBG_Default, shadow",
+  "E8AC5C3074483B96": "yRimLightMap, skinned",
+  "EFCB021A03BA3E6A": "yBG_DefaultLM, lighting map per vertex",
+  "F006439D879C5FDB": "yCh_skin, 9-dword vertices",
+  "F709D14F30FCC95C": "yCh_gear, 12-dword vertices",
+  "FE6B770B3CC9FA15": "yProp_PSMLM"
+ }
+}

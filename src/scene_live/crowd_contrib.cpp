@@ -543,7 +543,7 @@ bool Contributor::Latch(const FrameInfo& f) {
   else if (!b.skip && latch_ok_ && walked_valid_) b.pictures = walked_pictures_;   // S103 SG2 (the holders stay held back)
   b.judged = snap_verdict_, b.presence = presence_;   // judged on THIS snapshot (SnapLocked, mu_ held); stamped for the record that carries it
   // The pairing (latch_period.h Pick, the scene camera's rule), fed under the camera's own condition: the camera is picked only on a latch with the mode on (inputs_contrib.h Latch runs Take only then), and
-  // SnapActive() is that test here (the sink's active() is CurrentMode() != Off, crowd_hooks.h RegisterCrowd). Record f carries latch f - 1's snapshot; at the first latch or after a gap (a mode-Off latch is one:
+  // SnapActive() is that test here (the sink's active(): true in the game, crowd_hooks.h RegisterCrowd). Record f carries latch f - 1's snapshot; at the first latch or after a gap (a mode-Off latch is one:
   // it does not feed the pairing), its own, copied into the other slot so slots_[w] stays whole for record f + 1. A mode-Off latch: its own, not copied (the next active latch sees a gap; Off judges nothing).
   uint8_t take = w;
   bool paired = SnapActive();

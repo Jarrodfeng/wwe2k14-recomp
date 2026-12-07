@@ -1,5 +1,5 @@
 // Assets by name from the player's own game folder, for the record -> frame path (Session 103, lane S; FRAME_CONTRACT.md 7).
-// The SAME loaders offline (the rig, rsc_draw) and live (the game exe): asset_load.h (header-only, already in the game exe) and
+// The SAME loaders offline (the rig, rsc_draw) and live (the game exe): asset_load.h (bodies in src\assets\asset_load.cpp, already in the game exe) and
 // assets::crowd_body. No viewer, no game memory. Thread: Load() may run on any thread; one instance is not shared between threads at once.
 #pragma once
 #include <cstdint>

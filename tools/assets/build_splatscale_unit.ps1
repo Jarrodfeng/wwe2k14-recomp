@@ -16,7 +16,7 @@ foreach ($base in @($repo.Path, $main)) {
   $g = Join-Path $base 'game_data\extracted'
   if (Test-Path (Join-Path $g 'pac\bg\bg05.pac')) { $game = $g; break }
 }
-& clang++ -O1 -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" (Join-Path $repo 'tools\assets\splatscale_unit.cpp') -o $exe
+& py -I (Join-Path $repo 'tools\compile\unit_cc.py') cc -O1 -std=c++20 -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_SILENCE_CXX20_U8PATH_DEPRECATION_WARNING -w "-I$stb" (Join-Path $repo 'tools\assets\splatscale_unit.cpp') (Join-Path $repo 'src\assets\asset_load.cpp') -o $exe
 if ($LASTEXITCODE -ne 0) { throw "clang++ failed ($LASTEXITCODE)" }
 $gameArgs = @()
 if ($game) { $gameArgs = @('--game', $game) } else { Write-Host 'NOTE  no game_data\extracted found: the real-file checks do not run' }

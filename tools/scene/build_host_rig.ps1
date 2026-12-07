@@ -32,6 +32,7 @@ $srcs = @((Join-Path $PSScriptRoot 'host_rig.cpp'), (Join-Path $repo 'src\render
           (Join-Path $repo 'src\importer\importer_core.cpp'), (Join-Path $repo 'src\assets\view\mods_win32.cpp'), (Join-Path $repo 'src\assets\view\loader_seam_game.cpp'), (Join-Path $repo 'src\assets\crowd_body.cpp'), (Join-Path $repo 'src\assets\crowd_prop_game_space.cpp'),
           (Join-Path $rs 'quads2d_draw.cpp'), (Join-Path $rs 'quads2d_register.cpp'),   # S103 P7 H2: the 2D rows' drawer and its programs
           (Join-Path $rs 'ui_file_index.cpp'))   # S103 PN4: the file index of the real picture resolver (--real)
+$srcs += @(Join-Path $repo 'src\assets\asset_load.cpp')   # S115 ASSETONE: the asset loader's bodies (src\assets\asset_load.h is declarations only)
 $srcs += @(Get-ChildItem (Join-Path $repo 'src\renderer') -Recurse -Filter '*.cpp' | Where-Object { $_.FullName -notmatch '\\player\\' -and $_.Name -notlike '*_test.cpp' } | Select-Object -ExpandProperty FullName)
 $newestHdr = (Get-ChildItem (Join-Path $repo 'src'), (Join-Path $repo 'tools/scene') -Recurse -Include *.h, *.hpp | Measure-Object LastWriteTimeUtc -Maximum).Maximum
 $repoLen = $repo.Path.Length + 1

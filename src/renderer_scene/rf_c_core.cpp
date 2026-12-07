@@ -478,11 +478,13 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
     for (const assets::Texture& tx : full.textures) has_base = has_base || tx.name == "fade_lightmap00";
     wwe2k14::pageskip::PublishPageFlag(view.arena_id, has_base);
   }
-  if (std::getenv("WWE_RDR_L2_LOG")) {  // S103 L2 (dev): what the page cache got
-    std::fprintf(stderr, "[L2] arena %d page cache: ok %d, %dx%d, base %zu, match %zu, sprite %dx%d (%zu floats), span %g %g; textures:", view.arena_id, int(as->pcache.ok), as->pcache.w, as->pcache.h, as->pcache.base.size(), as->pcache.match.size(), as->pcache.sw, as->pcache.sh, as->pcache.sprite.size(), as->pcache.lm_xy[0], as->pcache.lm_xy[1]);
+  if (std::getenv("WWE_RDR_L2_LOG")) {  // S103 L2 (dev): what the page cache got (S115 DIAGLOG: one rdr::Log line, so the game's run log keeps it)
+    char head[320];
+    const int hn = std::snprintf(head, sizeof head, "[L2] arena %d page cache: ok %d, %dx%d, base %zu, match %zu, sprite %dx%d (%zu floats), span %g %g; textures:", view.arena_id, int(as->pcache.ok), as->pcache.w, as->pcache.h, as->pcache.base.size(), as->pcache.match.size(), as->pcache.sw, as->pcache.sh, as->pcache.sprite.size(), as->pcache.lm_xy[0], as->pcache.lm_xy[1]);
+    std::string ln(head, hn > 0 ? std::min<size_t>(size_t(hn), sizeof head - 1) : 0);
     for (const assets::Texture& tx : full.textures)
-      if (tx.name.find("lightmap") != std::string::npos) std::fprintf(stderr, " '%s'(%d,%d)", tx.name.c_str(), int(tx.format), int(tx.live));
-    std::fprintf(stderr, "\n");
+      if (tx.name.find("lightmap") != std::string::npos) ln += " '" + tx.name + "'(" + std::to_string(int(tx.format)) + "," + std::to_string(int(tx.live)) + ")";
+    rdr::Log("%s", ln.c_str());
   }
   as->slots_hidden = uint32_t(ap.slots_hidden), as->twins_dropped = uint32_t(ap.twins_dropped);
   const auto rebase = [&](FamilyModel& fm) {  // sets = the file's baseline for the ids the loader had; the sets ApplyToModel appended keep their values
@@ -653,7 +655,7 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
   static const int kRingKeys[] = {951, 952, 953, 956, 960, 964, 973, 974, 980, 981, 982, 1017, 1021, 1041, 1050, 1051, 1052, 1053, 1064, 1065, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1080, 1081, 1082, 1083};   // (S103 CRR: + the alt ring)
   if (std::getenv("WWE_RDR_C4_LOG"))
     for (const assets::Mesh& me : full.meshes)
-      if (SlotOf(me) >= 940 && SlotOf(me) <= 990) std::fprintf(stderr, "[C4] full mesh %s skipped %d verts %zu part-family %d\n", me.part.c_str(), int(Skipped(me)), me.vertices.size(), int(PartOf(me)));
+      if (SlotOf(me) >= 940 && SlotOf(me) <= 990) rdr::Log("[C4] full mesh %s skipped %d verts %zu part-family %d", me.part.c_str(), int(Skipped(me)), me.vertices.size(), int(PartOf(me)));
   for (int rk : kRingKeys) {
     std::vector<size_t> pick;
     for (size_t i = 0; i < full.meshes.size(); ++i)
@@ -692,19 +694,19 @@ ArenaSet* EnsureArenaImpl(BuildCtx& ctx, std::string& why, bool& miss) {
       for (size_t i = 0; i < baseline.size() && i < g.sets.size(); ++i) g.sets[i] = baseline[i];   // (rebase: the file's baseline for the ids the loader had)
       piece.gpu = std::move(g);
     }
-    if (std::getenv("WWE_RDR_C4_LOG")) {      // S103 C4 (dev): what each ring key's meshes are
-      std::fprintf(stderr, "[C4] ring key %d: %zu meshes, bound %d:", rk, piece.stored.meshes.size(), int(all_bound));
+    if (std::getenv("WWE_RDR_C4_LOG")) {      // S103 C4 (dev): what each ring key's meshes are (S115 DIAGLOG: one rdr::Log line; tools\scene\ring_low_check.py reads its head)
+      std::string ln = "[C4] ring key " + std::to_string(rk) + ": " + std::to_string(piece.stored.meshes.size()) + " meshes, bound " + std::to_string(int(all_bound)) + ":";
       for (const assets::Mesh& me : piece.stored.meshes) {
         std::set<int> bs;
         for (const assets::Vertex& v : me.vertices)
           for (int k = 0; k < 4; ++k)
             if (v.weights[k] > 0.f) bs.insert(int(v.bones[k]));
-        std::fprintf(stderr, " (v%zu skin_pairs %u rigid_node %d bones{", me.vertices.size(), me.src_skin_pairs, me.rigid_node);
+        ln += " (v" + std::to_string(me.vertices.size()) + " skin_pairs " + std::to_string(unsigned(me.src_skin_pairs)) + " rigid_node " + std::to_string(int(me.rigid_node)) + " bones{";
         int shown = 0;
-        for (int b : bs) if (shown++ < 12) std::fprintf(stderr, "%d ", b);
-        std::fprintf(stderr, "} palette '%s' bones in model %zu)", me.palette.c_str(), piece.stored.bones.size());
+        for (int b : bs) if (shown++ < 12) ln += std::to_string(b) + " ";
+        ln += "} palette '" + me.palette + "' bones in model " + std::to_string(piece.stored.bones.size()) + ")";
       }
-      std::fprintf(stderr, "\n");
+      rdr::Log("%s", ln.c_str());
     }
     as->ring_piece[rk] = std::move(piece);
   }

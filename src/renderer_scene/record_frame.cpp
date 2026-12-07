@@ -2,6 +2,7 @@
 // (tools\scene\frame_rig, rsc_draw) and, with lane S's loader, the live record on the render thread (every frame: nothing here may cost a per-frame
 // allocation storm, a stderr line, a GPU upload of something already uploaded, or a deep copy of the record).
 #include "record_frame.h"
+#include "front_end.h"   // S115 HUBSPLIT2: FrontEnd::ImageKey, SceneFrame's fields (record_frame.h no longer includes it)
 #include "rows_part_clock.h"   // S106 G4-2
 #include "rows_stage_look.h"
 #include "../renderer_host/wide_frame.h"   // S105 A2: TallScale (pure)

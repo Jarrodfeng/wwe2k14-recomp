@@ -9,7 +9,8 @@
 
 #include <rex/cvar.h>
 
-#include "frame_stats.h"  // RunCaptureDir, g_guest_frame
+#include "guest_frame.h"  // S115 GUESTFRAME: the frame clock, the per-frame counters, NoteScene (were frame_stats.h)
+#include "run_log.h"      // S115 GUESTFRAME: CurrentLogNumber, RunCaptureDir (likewise)
 #include "renderer_scene/tex_dump.h"
 
 REXCVAR_DECLARE(std::string, wwe2k14_tex_dump);

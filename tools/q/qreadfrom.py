@@ -19,11 +19,15 @@ cheap sheet-readers (.claude/agents/sheet-reader.md) before narrow probes settle
   --match   W1,W2: the precision proxy, how many reached units' stored readings mention one of the words.
   library   a unit is cut (not listed, not walked through) when its functions are called from more than --k (default 25) distinct units
             OUTSIDE the units reached so far: memcpy, the allocator, the draw submit. The cut is a heuristic and is printed by unit name.
-  middleware (--middleware on|off, default on) a qlib Havok unit (how = strings) is cut like a library unit when its OWN functions
-            carry the evidence: at least half of them reference a Havok string, carry a Havok game name or sit in a Havok RTTI class's
-            vtable, and none has a db name that is not Havok's (middleware_units). qlib's label alone rests on one hit anywhere in the
-            unit (unit 100, the CAE screen's unit: one hkMultipleVertexBuffer slot among 150 functions). The report prints
-            `cut as middleware: N units`.
+  middleware (--middleware on|off, default on) a unit of the Havok LIBRARY is cut like a library unit (S115 HAVOKCUT, havok_blocks):
+            in address order, a stretch runs from a qlib Havok unit (how = strings) to the last one before the next unit that names
+            something else (a game name, a lua binding, a non-Havok RTTI class, another library); every unit of the stretch is cut,
+            evidence or not, when the stretch lies inside the library span: from the first stretch holding a Havok source path
+            (hk*.cpp / hcl*.cpp, the library's own file strings) to the last. A unit with no Havok label of its own is cut only between
+            the first and the last source-path unit: past it the linker puts every object's initializers and other libraries (the
+            game's shader-name registrations, kernel timer wrappers), where an address says nothing. Game code that drives Havok sits
+            outside that span (CGameHavokAction 4610, CHavokMotionControlStation 6779) or between game names inside it, and is walked.
+            The report prints `cut as middleware: N units`.
   path      every sheet's second line: `reached: depth D from sub_SEED via sub_PARENT (unit U)` (entries: `reached: depth 0 (entry)`); a unit
             first reached through a class slot ends `(unit U; class slot: sub_PARENT builds the table that holds it)`: that parent does not
             call it and sits at the same depth (cae entries: 118 of 305 non-entry units).
@@ -62,7 +66,7 @@ def reach(seeds, out, uof, ucallers, members, depth=DEPTH, k=LIB_K, expand='all'
     called function walks on (S111 SYSPICK measured on the CAC title editor: recall 41 / 19 / 7 of 51).
     -> dict(units [(unit, depth)] in reach order, funcs {func: depth}, cut [unit] in cut order, via {unit: (parent func, seed func)} the BFS
     parent that first added the unit and the entry its path started at; (None, seed) for an entry unit (S111 PICKPATH), middleware [unit]).
-    mw: a set of units that are third-party middleware (Havok: middleware_units): such a unit is cut like a library unit (not listed, not
+    mw: a set of units that are third-party middleware (Havok: havok_blocks): such a unit is cut like a library unit (not listed, not
     walked through) unless it is an entry; None = no middleware cut (the twin the selftest must see fail).
     why (S111 GATEPICK): {seed func: text} for seeds that are not plain entries (callers of a gate); the first seed of a unit that has a text
     labels the unit in the result's 'why' {unit: text} (reached_line says `reached: TEXT`)."""
@@ -347,54 +351,90 @@ def run(g, entries, depth=DEPTH, k=LIB_K):
     return reach(entries, g.out, g.uof, g.ucallers, g.members, depth, k, g.expand, g.cls if g.use_cls else None, g.mw, g.why)
 
 
-def middleware_units(cand, members, fev, dbn):
-    """cand {unit} qlib Havok `strings` units; members {unit: [func]}; fev {func} the functions with Havok evidence of their OWN (a string
-    they reference, a game-carried name, the RTTI class of a vtable holding them); dbn {func: db name} (db/*.json, medium / high).
-    -> {unit}: the units of cand where at least half the functions are in fev and no function has a db name that does not name Havok
-    (qlib.db_name_ok). qlib's label rests on one hit anywhere in the unit (S111 PICKPATH review on the cae / moveset / rumble entries:
-    unit 100 the CAE screen's unit, 4601, 7261 (a `wepn` fourcc), 4610 (CGameHavokAction / CGameHavokUpdate strings) were each labelled
-    by 1 to 5 functions among 34-150)."""
+# S115 HAVOKCUT: a Havok source path (Dynamics\Inertia\hkpInertiaTensorComputer.cpp, Mesh\hkxMeshSection.cpp): the library's own assert
+# file strings. Every unit of the image that references one lies in the library's address range; the game's code holds none.
+HK_SRC = re.compile(r'(?i)\b(?:hk|hcl)\w*\.(?:cpp|inl|h)\b')
+
+
+def havok_kinds(per, lab):
+    """per {unit: {'texts': [(kind, text)]}} (qlib.gather: kind str / name / game / rtti); lab {unit: (lib, how)} (lib.s1.db)
+    -> ({unit: 'H' | 'G'}, {unit} that reference a Havok source path (HK_SRC)).
+    H: qlib labels the unit Havok by its own evidence (how = strings). G: the unit names something that is NOT Havok: another library's
+    label or string, a game-carried name (fn_string, lua binding, name table) or an RTTI class that does not match Havok's patterns.
+    G wins over H. Every other unit (no evidence, plain strings only, qlib's `range` guess) is neither."""
     import qlib
-    out = set()
-    for u in cand:
-        fs = members.get(u, ())
-        if not fs or 2 * sum(1 for f in fs if f in fev) < len(fs):
-            continue
-        if any(f in dbn and not qlib.db_name_ok(dbn[f], 'Havok') for f in fs):
-            continue
-        out.add(u)
-    return out
+    kind, src = {}, set()
+    for u, d in per.items():
+        lb = lab.get(u)
+        game = bool(lb and lb[0] != 'Havok')
+        for k, t in d.get('texts', ()):
+            libs = qlib.libs_of(t)
+            if k == 'str' and HK_SRC.search(t or ''):
+                src.add(u)
+            if libs - {'Havok'} or (k != 'str' and 'Havok' not in libs):
+                game = True
+        if game:
+            kind[u] = 'G'
+        elif lb == ('Havok', 'strings'):
+            kind[u] = 'H'
+    return kind, src
+
+
+def havok_blocks(order, kind, src):
+    """order [unit] in address order; kind / src from havok_kinds -> {unit} of the Havok library (S115 HAVOKCUT).
+    A stretch runs from an H unit to the last H unit before the next G unit, every unit between them included: a static library's
+    objects sit together, and most of its functions carry no evidence of their own (setters, transform math, qlib's `range` units), so
+    the old per-unit test (half the unit's functions named Havok) let ~70 of them into the tron reach (24795, 24069, 18716, 20519 ...).
+    The library span runs from the first stretch holding a HK_SRC unit to the last; every stretch inside it is middleware. A stretch
+    outside it is game code that drives Havok (4610 CGameHavokAction, 6779 CHavokMotionControlStation, the game's ray collectors
+    7153..7164) and is walked; the game's own island inside the range (0x8332AA50..0x8344A540, nCAB readers, lua bindings) carries
+    names, so its G units end every stretch at its edge.
+    The address says "library" only inside the library's own objects, between the first and the last HK_SRC unit: an H unit of the
+    span is cut wherever it sits, any other unit only there. Past the last HK_SRC unit the linker merges every object's initializer
+    subsections and the libraries linked after Havok (review: 0x8346DC28..0x83596990 holds the game's shader-name registrations
+    26964 / 27046 / 27085 and kernel timer wrappers 26892 / 26893 between Havok's class-descriptor registrations, none naming the
+    game), so the last stretch ran 1.2 MB through them."""
+    at = [i for i, u in enumerate(order) if u in src]
+    if not at:
+        return set()
+    lo, hi = at[0], at[-1]
+    pos = {u: i for i, u in enumerate(order)}
+    stretches, run = [], []
+
+    def close():
+        hs = [i for i, u in enumerate(run) if kind.get(u) == 'H']
+        if hs:
+            stretches.append(run[hs[0]:hs[-1] + 1])
+    for u in order:
+        if kind.get(u) == 'G':
+            close()
+            run = []
+        else:
+            run.append(u)
+    close()
+    marked = [i for i, s in enumerate(stretches) if any(u in src for u in s)]
+    if not marked:
+        return set()
+    return {u for s in stretches[marked[0]:marked[-1] + 1] for u in s if kind.get(u) == 'H' or lo <= pos[u] <= hi}
 
 
 def load_middleware(ctx):
-    """{unit} of Havok middleware for the walk: the qlib Havok units (how = strings; the `range` guess is not used) that middleware_units
-    keeps, from the same evidence qlib reads (index.db strrefs + strings, names.s2.db, RTTI vtables) taken per function"""
+    """{unit} of Havok middleware for the walk (havok_blocks), from the evidence qlib's own build reads (qlib.gather: index.db strrefs +
+    strings, names.s2.db, RTTI vtables with folded slots dropped) and qlib's labels (lib.s1.db), units in address order"""
     import qlib
     import qnames
     c = qlib.open_lib()
     try:
-        cand = {u for (u,) in c.execute("select unit_id from lib_unit where lib='Havok' and how='strings'")}
+        lab = {u: (lib, how) for u, lib, how in c.execute('select unit_id,lib,how from lib_unit')}
     finally:
         c.close()
-    members = collections.defaultdict(list)
-    for f, u in ctx.units.execute('select func,unit_id from units'):
-        if u in cand:
-            members[u].append(f)
-    funcs = {f for fs in members.values() for f in fs}
-
-    def havok(t):
-        return 'Havok' in qlib.libs_of(t)
-    fev = {f for f, t in ctx.ix.execute('select r.func,s.text from strrefs r join strings s on s.addr=r.addr') if f in funcs and havok(t)}
     nm = qlib.ro(qnames.NAMES_DB)
     try:
-        fev |= {f for f, n, src in nm.execute('select func,name,source from names') if f in funcs and src not in qlib.GAME_SRC and havok(n)}
+        per, spans = qlib.gather(ctx.ix, ctx.units, nm, {})
     finally:
         nm.close()
-    if ctx.ix.execute("select 1 from sqlite_master where name='rtti_vtable'").fetchone():
-        for vt, ns, name in ctx.ix.execute('select v.vt,v.nslots,c.name from rtti_vtable v join rtti_class c on c.td=v.td').fetchall():
-            if name and havok(name):
-                fev |= {v for (v,) in ctx.ix.execute("select value from ptrs where at>=? and at<? and kind='func'", (vt, vt + 4 * ns)) if v in funcs}
-    return middleware_units(cand, members, fev, qlib.db_names())
+    kind, src = havok_kinds(per, lab)
+    return havok_blocks(sorted(spans, key=lambda u: spans[u][0]), kind, src)
 
 
 RANGE_RE = re.compile(r'(?:0x)?([0-9A-Fa-f]{8})-(?:0x)?([0-9A-Fa-f]{8})')
@@ -454,7 +494,7 @@ def miss_reason(g, entries, f, depth, k):
     if g.uof[f] in deep['cut']:
         return 'library cut: unit %d is called from > %d units outside the reach' % (g.uof[f], k)
     if g.uof[f] in deep.get('middleware', ()):
-        return 'middleware cut: unit %d is labelled Havok by its own evidence (q lib %d; --middleware off walks it)' % (g.uof[f], g.uof[f])
+        return 'middleware cut: unit %d lies in a Havok library block (q lib %d; --middleware off walks it)' % (g.uof[f], g.uof[f])
     if k is not None and f in run(g, entries, 12, None)['funcs']:
         return 'library cut: only reachable through a unit cut as library'
     if g.mw:
@@ -608,7 +648,7 @@ def main(rest):
                                        ' ... (+%d more)' % (len(res['cut']) - 40) if len(res['cut']) > 40 else ''))
     print('classes %s: %d units first reached through a constructed class\'s slot; cut by direction (callers only, never walked): %d units; '
           'cut as library: %d units' % ('on' if g.use_cls else 'off', len(res['viaclass']), direction_strays(g, res), len(res['cut'])))
-    print('cut as middleware: %d units%s' % (len(res['middleware']), (' (Havok: half or more of the unit\'s functions carry Havok strings / names / RTTI, no game db name): ' + '; '.join(
+    print('cut as middleware: %d units%s' % (len(res['middleware']), (' (Havok library blocks: the stretches of Havok units inside the span its hk*.cpp source paths mark): ' + '; '.join(
         'unit %d %s' % (u, top(u)[:60] or '(unnamed)') for u in res['middleware'][:40]) + (' ... (+%d more)' % (len(res['middleware']) - 40) if len(res['middleware']) > 40 else '')) if res['middleware'] else ''))
     if '--match' in rest:                    # precision proxy: reached units with a stored reading that mentions the system's words
         words = [w.lower() for w in opt('--match', '').split(',') if w]

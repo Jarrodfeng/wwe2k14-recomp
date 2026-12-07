@@ -1,7 +1,7 @@
 r"""qshapes (S112, Jarrod 2026-11-29 23:5x: "Wasn't part of the plan coming up with other kinds of questions and ensuring they answer back just as
 quick? Kinda like what we did with a drop here?"): sort past probe QUESTIONS by the shape of their symptom, the way a bug report arrives.
 
-    py -I tools\q\qshapes.py [--examples SHAPE [--n N]]
+    py -I tools\q\qshapes.py INVENTORY [--examples SHAPE [--n N]]      (INVENTORY: the step-1 inventory json, e.g. out\s112\inventory.json)
 
 Question kind served: this picks WHICH symptom shapes get a join next (the drop-site index answers the `not_drawn` shape). Reads the step-1
 inventory (out\s112\inventory.json: built + menu notes only; the held-back set is never read). A question takes every shape whose pattern it
@@ -14,7 +14,6 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-INV = os.path.join(ROOT, 'out', 's112', 'inventory.json')
 SHAPES = [
     ('not_drawn', 'something is missing / not drawn / invisible / floating without its holder',
      r"(?i)\b(?:not|isn'?t|aren'?t|never|no longer)\s+(?:drawn|visible|showing|shown|rendered|appear\w*)|\b(?:invisible|missing|disappear\w*|vanish\w*|floating|hole|holes|dropped|absent)\b"),
@@ -35,7 +34,11 @@ RX = [(n, w, re.compile(r)) for n, w, r in SHAPES]
 
 
 def main(argv):
-    inv = json.load(open(INV, encoding='utf-8'))
+    if not argv or argv[0].startswith('--'):
+        raise SystemExit('usage: py -I tools\\q\\qshapes.py INVENTORY [--examples SHAPE [--n N]]   (INVENTORY: the step-1 inventory json)')
+    if not os.path.isfile(argv[0]):
+        raise SystemExit('qshapes: no inventory %s (S112 step 1 wrote it; out\\ is cleared at session end)' % argv[0])
+    inv = json.load(open(argv[0], encoding='utf-8'))
     by, bug, grp = collections.Counter(), collections.Counter(), collections.defaultdict(collections.Counter)
     none = 0
     ex = collections.defaultdict(list)

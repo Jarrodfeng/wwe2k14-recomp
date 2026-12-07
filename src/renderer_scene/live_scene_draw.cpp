@@ -37,11 +37,13 @@
 
 namespace rdr_scene {
 
-LiveSceneDraw::LiveSceneDraw(rdr::Renderer& renderer) : renderer_(renderer), source_(std::make_unique<GameFilesSource>()) {
+LiveSceneDraw::LiveSceneDraw(rdr::Renderer& renderer) : LiveSceneDraw(renderer, SourceMaker()) {}
+
+LiveSceneDraw::LiveSceneDraw(rdr::Renderer& renderer, SourceMaker make_source)
+    : renderer_(renderer), source_(std::make_unique<GameFilesSource>()), make_source_(std::move(make_source)) {
+  if (make_source_) own_source_ = make_source_();   // S115 V2WRITER (before the loader starts: it reads make_source_)
   loader_ = std::thread([this] { wwe2k14::NameThread(L"live_scene_load"); LoaderLoop(); });
-#if !WWE2K14_STREAM()
   startwait::g_host_on.store(true, std::memory_order_relaxed);   // S110 ENTRWAIT2: the game's scene start may wait for this drawer's loads (scene_start_wait.h)
-#endif
 }
 
 LiveSceneDraw::~LiveSceneDraw() {
@@ -78,14 +80,13 @@ void LiveSceneDraw::SetGameRoot(const std::string& root) {
 void LiveSceneDraw::EnsureFrontEnd() {
   if (fe_) return;
   fe_ = std::make_unique<FrontEnd>(renderer_);
-#if !WWE2K14_STREAM()
   fe_->SetScaledTargets(renderer_.render_scale() != 1.0f && !g_a1_plant_host_unscaled.load(std::memory_order_relaxed));   // S105 A1: the launcher's 1440p / 4K / 360p-648p choice draws the scene at that size (the scene targets carry kUsageScaled)
-#endif
   rf::crowd::Attach(*fe_, /*async_bodies=*/true);   // S103 D2: LiveCrowd (lane D), its bodies loaded on a worker, never on the render thread
   lists_ = std::make_unique<DrawLists>();   // S103 G2 (SCENE_PACING.md 3c (10)): one per render thread
   fe_->SetDrawLists(lists_.get());
-  mirror_cache_ = std::make_unique<rf::ModelCache>(*fe_, *source_, /*load_on_miss=*/true);
-  live_cache_ = std::make_unique<rf::ModelCache>(*fe_, *source_, /*load_on_miss=*/false);
+  rf::AssetSource& src = own_source_ ? *own_source_ : static_cast<rf::AssetSource&>(*source_);   // S115 V2WRITER: the viewer's held models when given
+  mirror_cache_ = std::make_unique<rf::ModelCache>(*fe_, src, /*load_on_miss=*/true);
+  live_cache_ = std::make_unique<rf::ModelCache>(*fe_, src, /*load_on_miss=*/false);
   // S103 R2: the stage hooks + the game's see-through order (frame_hooks.h), one FrameHooks per cache (the maps' casters read the cache's wrestler CPU models); made before the first Get
   FrameHooksOptions mirror_opts;
   mirror_opts.maps_input_repeatable = true;   // S103 E3 (review 10): the mirror draws through RenderToPixels, whose seed frame eats a once-only maps input
@@ -105,6 +106,8 @@ void LiveSceneDraw::EnsureFrontEnd() {
 // The loader thread: loads what the live cache and lane C's arena seam missed, with its own source (asset_load.h is not shared between threads).
 void LiveSceneDraw::LoaderLoop() {
   GameFilesSource src;
+  const std::unique_ptr<rf::AssetSource> made = make_source_ ? make_source_() : nullptr;   // S115 V2WRITER: this thread's own instance of the given source
+  rf::AssetSource& load_src = made ? *made : static_cast<rf::AssetSource&>(src);
   std::string have_root;
   for (;;) {
     Job job;
@@ -125,9 +128,9 @@ void LiveSceneDraw::LoaderLoop() {
     if (job.arena >= 0) {
       char pac[32];
       std::snprintf(pac, sizeof pac, "pac\\bg\\bg%02d.pac", job.arena);
-      l.ok = src.Load(pac, "", 0, l.model, l.error);
+      l.ok = load_src.Load(pac, "", 0, l.model, l.error);
     } else {
-      l.ok = src.Load(job.m.pac, job.m.entry, job.m.variant, l.model, l.error);
+      l.ok = load_src.Load(job.m.pac, job.m.entry, job.m.variant, l.model, l.error);
     }
     std::lock_guard<std::mutex> lock(mu_);
     if (!l.m.bulk && in_flight_) --in_flight_;
@@ -162,9 +165,6 @@ void LiveSceneDraw::PublishStartDone(uint64_t guest_frame) { startwait::NoteHost
 // S114 RUMBLEHITCH: the board is per seat of the game's character table; a seat the game fills during a match (src\scene_mid_bodies.h) is asked the same way, and the bodies of the characters
 // who left their seats come back in `retire` (RetireLeftBodies).
 bool LiveSceneDraw::AskStartBodies() {
-#if WWE2K14_STREAM()
-  return false;
-#else
   if (!live_cache_) return false;   // no front end yet: the board is taken by the first build that has one
   std::vector<startbodies::Body> bodies, retire;
   const bool changed = startbodies::TheBoard().TakeIfNew(start_bodies_seen_, bodies, retire);
@@ -190,14 +190,12 @@ bool LiveSceneDraw::AskStartBodies() {
   }
   if (any) cv_.notify_all();
   return any;
-#endif
 }
 
 // S114 RUMBLEHITCH (start_bodies.h Board::Leave): the bodies of characters who left the game's seats (an eliminated Rumble entrant, a run-in gone, the last match's roster) are retired from the
 // live cache once nothing needs them: no seat's occupant is named by it again, the record of the last build does not name it (a departed body the game still draws, drawn_slots.h, keeps it),
 // and it is not loading (a pending load would be adopted after the retire). The front-end model goes through the deferred release (ReleaseRetiredLive). Render thread.
 void LiveSceneDraw::RetireLeftBodies() {
-#if !WWE2K14_STREAM()
   size_t keep = 0;
   for (size_t i = 0; i < retire_wait_.size(); ++i) {
     const std::string& k = retire_wait_[i];
@@ -209,7 +207,6 @@ void LiveSceneDraw::RetireLeftBodies() {
     }
   }
   retire_wait_.resize(keep);
-#endif
 }
 
 // S110 ENTRBODIES: while a start is held (scene_start_wait.h StartPending), every crowd class of the arena the game opened is asked now (rf_crowd.h PrefetchArena): the record carries the crowd only
@@ -218,13 +215,8 @@ void LiveSceneDraw::RetireLeftBodies() {
 // Review: never on a frame about to draw (`drew`, DrawLive): a prefetch for another arena than the crowd holds releases the held arena's class models (LiveCrowd::SetArena -> Release), and DrawLive draws the
 // frame its BuildFrame made, with those models, after this call. A drawing frame's own Prefetch (ApplyCrowd) already asked what its record needs.
 bool LiveSceneDraw::StartCrowdIn(bool drew) {
-#if WWE2K14_STREAM()
-  (void)drew;
-  return true;
-#else
   if (drew || !fe_ || game_arena_ < 0 || assets::car::IsCustomId(game_arena_) || !startwait::StartPending()) return true;
   return rf::crowd::PrefetchArena(*fe_, game_arena_);
-#endif
 }
 
 void LiveSceneDraw::SetBulkOk(bool v) {   // S105 SKB2
@@ -242,9 +234,7 @@ void LiveSceneDraw::QueueMisses() {
   asked_now_ = !arenas.empty();   // S110 ENTRWAIT2: this build asked for something (PublishStartWait); the bulk prewarm is not counted
   for (const rf::ModelCache::Missed& m : missed) asked_now_ = asked_now_ || !m.bulk;
   if (missed.empty() && arenas.empty()) return;
-#if !WWE2K14_STREAM()   // RRS: the stream build posts roster_ready / roster_failed from its roster worker (wrestler_ours.cpp)
   for (const rf::ModelCache::Missed& m : missed) roster_signal_.Ask(m.pac);
-#endif
   for (const rf::ModelCache::Missed& m : missed)   // S103 OFFT: name each asset the first time it is asked for (render thread; the loader thread never touches this)
     NoteLoadLine(true, std::string("pac ") + m.pac + " entry " + m.entry + " variant " + std::to_string(m.variant) + (m.gates ? " (gates)" : " (prop)"), m.key, -1);
   if (!arenas.empty() && !prewarm_queued_) NoteLoadLine(true, std::string("pac pac\\evt\\evtobj.pac entry ") + kEvtobjPrewarmEntry + " (bulk: the entrance's block index, started at match load; S105 SKB3: ~25 ms, the pac is read by blocks)", "evtobj-prewarm", -1);
@@ -302,9 +292,7 @@ void LiveSceneDraw::AdoptLoaded() {
       NoteLoadLine(false, std::string(l.ok ? "ok " : "FAILED ") + "pac " + l.m.pac + " entry " + l.m.entry + " (the entrance's unpack)", l.m.key, -1);
       continue;
     }
-#if !WWE2K14_STREAM()
     if (l.arena < 0) roster_signal_.Done(l.m.pac, l.ok);   // RRS; S103 DLF: a failed body counts as drawn only when the guest rows built a model (Poll below)
-#endif
     NoteLoadLine(false, std::string(l.ok ? "ok " : "FAILED ") + (l.arena >= 0 ? "arena " + std::to_string(l.arena) : "pac " + l.m.pac + " entry " + l.m.entry + " variant " + std::to_string(l.m.variant)),
                  l.arena >= 0 ? "arena " + std::to_string(l.arena) : l.m.key, l.arena);   // S103 OFFT: the arrival, named (the ask line above carries the same key)
     if (l.ok)   // S108 AL1: the ONE reader of what the loader could not give (model_load_report.h): dropped parts / an unopened texture pac -> draw_shortfall; textures not found -> a capped plain note
@@ -324,9 +312,7 @@ void LiveSceneDraw::AdoptLoaded() {
   }
   if (!done.empty())   // S108 AL1: the shortfall / note tally, only when it changed (a jump in textures not found is visible)
     if (const std::string c = LoadCensus(); !c.empty()) rdr::Log("%s", c.c_str());
-#if !WWE2K14_STREAM()
   roster_signal_.Poll(guestmodel::Counters().actors_drawn.load(std::memory_order_relaxed));   // RRS: once per call (a guest frame); S103 DLF: failed bodies the guest rows drew count as guest
-#endif
 }
 
 // (GPU idle) the front-end models the caches and lane C retired (an arena / roster change): FrontEnd::ReleaseModel needs an idle GPU.
@@ -355,7 +341,7 @@ void LiveSceneDraw::ReleaseRetiredLive(uint64_t guest_frame) {
 static bool DevForce() { return scene_frame::ForceInputs(); }
 // S103 OFF holes (run 002, 2026-11-17): in the stream-free build nothing catches a refused frame, so an object we cannot draw (an own-skeleton piece, a screen with no picture) or a missing shadow input froze the
 // picture for good (holes -> not ready -> Hold3D forever). Skip the object instead, as the forced A/B runs (7309) did, and count it (NoteTerms / the ready census still see the terms).
-static bool SkipHoles() { return DevForce() || !WWE2K14_STREAM(); }
+static bool SkipHoles() { return true; }
 
 // S103 S (lane H review, contract): only a frame with a stage is ever ours (menus with a 3D preview, CAW, character select stay the game's). S111 STAGELESS2: or a scene the game draws with NO stage held
 // (header bit 6 AND a model walk, stageless_scene.h StagelessGate, NoStageBlocks in BuildTerms); a no-stage record with no walk (a menu) is still never ours.
@@ -387,24 +373,16 @@ void LiveSceneDraw::FlatFacts3D(const SceneTables& rec, scene_kind::FlatFacts& f
   bool walked = false;   // S103 WB: a model-class hook (Model / Crowd / Ring) asked in this record's hook frame (scene_kind.h kWalkBit)
   for (const OwnedStamp& s : rec.owned_passes)
     if (s.pass == uint8_t(rdr_own::Pass::Scene3D))
-#if !WWE2K14_STREAM()
       walked = walked || scene_kind::WalkOfPad(s.pad),
       f.scene3d_stamp = f.scene3d_stamp ||scene_kind::StampMakes3D(s.decision, s.why_not);   // S103 FLAT F1: a NOT READY stamp (stageless) from post / plane / ... on a sequence-9 page is no 3D walk
-#else
-      f.scene3d_stamp = true;
-#endif
   if (rec.header.guest_frame != stage_gf_) {   // not the record this drawer built last: unknown = a 3D frame
     f.has_stage = true, f.objects3d = 1;
     return;
   }
   f.has_stage = stage_;
   f.objects3d = stage_objects_ + uint32_t(rec.objects.size());
-#if !WWE2K14_STREAM()
   // S103 WB (PM_post_match_menu.md 4): the record keeps a sticky arena after a match; no model / crowd / ring walk this frame = no 3D scene on screen, so the 2D checks decide (a walk with a NOT READY stamp stays not flat).
   scene_kind::ApplyWalk(walked, f);
-#else
-  (void)walked;
-#endif
 }
 
 void LiveSceneDraw::Warm(const SceneTables& rec, uint32_t w, uint32_t h) {
@@ -632,10 +610,6 @@ bool LiveSceneDraw::DrawLive(const SceneTables& rec, rdr::FrameBuilder& fb, uint
 
 // S112 ENTRYWARM: see live_scene_draw.h.
 bool LiveSceneDraw::WarmUpDue(bool black, uint64_t guest_frame) {
-#if WWE2K14_STREAM()
-  (void)black, (void)guest_frame;
-  return false;
-#else
   if (!fe_) return false;
   const bool held = startwait::StartPending();
   if (startwait::WarmUpNow(held, last_build_warm_, ready_, last_idle_, black)) return true;
@@ -650,7 +624,6 @@ bool LiveSceneDraw::WarmUpDue(bool black, uint64_t guest_frame) {
              !ready_ ? terms : "this frame's plan shows a 3D picture (its colour image is on screen)");
   }
   return false;
-#endif
 }
 
 bool LiveSceneDraw::WarmUp(const SceneTables& rec, rdr::FrameBuilder& fb, uint32_t w, uint32_t h, std::string& why) {

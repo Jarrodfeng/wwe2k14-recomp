@@ -1,32 +1,40 @@
 #!/usr/bin/env python3
-r"""Twin of compile_shaders.py's content-hash cache (S103 GSP). 0 game runs. Works on a temp copy of the shader tree, never the real one.
+r"""Twin of compile_shaders.py's content-hash compile cache (S103 GSP / GSP2). 0 game runs. Seconds: no shader is compiled.
 
   py -I tools\renderer\spv_cache_twin.py
 
-  1. cold --check: everything compiles (reused 0), headers current;
-  2. warm --check: nothing compiles (compiled 0), headers current, same verdict;
-  3. a comment added to one plain .frag: that one shader recompiles and the verdict stays current (the key changed, the words did not);
-  4. a real code change in that .frag (a literal): it recompiles and --check FAILS naming that header (the cache cannot hide a stale committed header);
-  5. a comment added to an include (fx_trans_ps.glsl): only the shaders that reach it recompile (some, not all);
-  6. a damaged cache entry is a miss, never a result;
-  7. (GSP2 review bug 4) a FOREIGN entry (another key's file copied under a current key) and a BARE valid-magic .spv dropped under a current key are rejected (counted, recompiled once), the committed-header verdict does not change;
-  8. (bug 4a) an include edited between a shader's key and its compile (SPV_TWIN_EDIT, a planted hook) is NOT stored: after the files are put back the shader compiles again (its old key was never filled);
-  9. (bug 4c) SPV_CACHE=0 --check on the same tree: headers current, nothing reused (the cache can never be what says "current");
-  10. (bug 5) lint of the real tree: no file name in both src\renderer\shaders and fx, no shader subfolders besides fx and spv, plain quoted include names only (glslang searches the including file's own
-      folder first; the key does not model that, so the tree must not need it).
+S115 FASTTESTS-C (rule 6): what tools\renderer\spv_check_selftest.py already plants (a code change / a comment in a source, one output byte, a stray .spv,
+the input hash over the include closure: the committed outputs' verdict) is not repeated here, and nothing is compiled (the old twin ran several cold
+`--check --full` builds of every shader: 683 s). What only this twin checks is the cache every compile goes through (cache_get / cache_put /
+cached_spv, the build, --force and a changed group of --check); it drives those functions in-process on a planted include folder (compile_shaders'
+FX / SOURCE / ROOT / CACHE_DIR pointed at a temp folder) with a stand-in build that counts its calls:
+  1. the key moves with the text (a comment too), the defines, the kind, an include the text reaches and an include THAT include reaches; it stays
+     when a file the text does not reach changes;
+  2. a stored entry reads back; a damaged entry, a FOREIGN entry (another key's file under this key), a bare valid-magic .spv and one flipped byte are
+     each a miss (counted as rejected), never a result (GSP2 review bug 4);
+  3. cached_spv: the first call builds and stores, the second returns the same words without building;
+  4. an include edited between a shader's key and its build (SPV_TWIN_EDIT, compile_shaders.twin_hook) is NOT stored, and after the file is put back
+     the shader builds again (its old key was never filled; bug 4a);
+  5. SPV_CACHE=0 (CACHE_ON off): every call builds, nothing is read or stored (bug 4c);
+  6. the include lint of the real tree (bug 5): no file name in both src\renderer\shaders and fx, no shader subfolders besides fx and spv, plain quoted
+     include names only (glslang searches the including file's own folder first; the key does not model that, so the tree must not need it).
 Exit 0 = all hold."""
 import os
 import re
 import shutil
-import subprocess
+import struct
 import sys
 import tempfile
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
-LAST = {'rejected': -1, 'unstored': -1}
-HEADER = 6 + 8 + 32   # entry magic + length + sha256 (compile_shaders.pack)
+BAD = []
+
+
+def expect(name, ok, why):
+    print('%s %s: %s' % ('PASS' if ok else 'FAIL', name, why), flush=True)
+    if not ok:
+        BAD.append(name)
 
 
 def include_lint():
@@ -57,102 +65,111 @@ def include_lint():
     return bad
 
 
-def check(tmp, env_extra=None):
-    env = dict(os.environ, SPV_CACHE_DIR=os.path.join(tmp, 'cache'))
-    env.update(env_extra or {})
-    t = time.time()
-    p = subprocess.run([sys.executable, '-I', os.path.join(tmp, 'tools', 'renderer', 'compile_shaders.py'), '--check'], capture_output=True, text=True, env=env, errors='replace')
-    out = p.stdout + p.stderr
-    m = re.search(r'(\d+) compiles reused, (\d+) compiled', out)
-    stale = re.search(r'STALE headers: (.*)', out)
-    r = re.search(r'(\d+) damaged entries rejected, (\d+) not stored', out)
-    LAST['rejected'], LAST['unstored'] = (int(r.group(1)), int(r.group(2))) if r else (-1, -1)
-    return p.returncode, int(m.group(2)) if m else -1, int(m.group(1)) if m else -1, stale.group(1) if stale else '', time.time() - t, out
+def spirv(tag):
+    """Stand-in SPIR-V: the magic, then words that differ by tag."""
+    return struct.pack('<5I', 0x07230203, 0x10000, 0, 1 + tag, 0) + struct.pack('<I', 0xC0DE0000 + tag)
+
+
+def cases(cs, tmp):
+    src = os.path.join(tmp, 'shaders')
+    fx = os.path.join(src, 'fx')
+    os.makedirs(fx)
+    cs.ROOT, cs.SOURCE, cs.FX, cs.CACHE_DIR, cs.CACHE_ON = tmp, src, fx, os.path.join(tmp, 'cache'), True
+
+    def put(path, text):
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
+    put(os.path.join(fx, 'twin_a.glsl'), '#include "twin_b.glsl"\nfloat twin_a() { return twin_b(); }\n')
+    put(os.path.join(fx, 'twin_b.glsl'), 'float twin_b() { return 1.0; }\n')
+    put(os.path.join(src, 'twin_far.glsl'), 'float twin_far() { return 2.0; }\n')
+    text = '#version 450\n#include "twin_a.glsl"\nvoid main() {}\n'
+
+    def k(t=text, defines=(), kind='file.frag'):
+        return cs.content_key(kind, t, defines)
+    k0 = k()
+    expect('key_text', k(text + '// twin comment\n') != k0, 'a comment in the text moves the key')
+    expect('key_defines_kind', k(defines=('TWIN',)) != k0 and k(kind='file.vert') != k0, 'the defines and the kind move the key')
+    for name, path, reached in (('key_include', os.path.join(fx, 'twin_a.glsl'), True), ('key_nested_include', os.path.join(fx, 'twin_b.glsl'), True),
+                                ('key_unreached_file', os.path.join(src, 'twin_far.glsl'), False)):
+        orig = open(path, encoding='utf-8', newline='').read()
+        put(path, orig + '// twin comment\n')
+        moved = k() != k0
+        put(path, orig)
+        expect(name, moved == reached and k() == k0, 'the key %s when %s changes (%s), and is back when it is put back' %
+               ('moves' if moved else 'stays', os.path.basename(path), 'reached' if reached else 'not reached'))
+
+    data, other = spirv(1), spirv(2)
+    k1, k2 = k(), k(text + '// other\n')
+    cs.cache_put(k1, '.spv', data)
+    cs.cache_put(k2, '.spv', other)
+    expect('entry_round_trip', cs.cache_get(k1, '.spv') == data and cs.cache_get(k2, '.spv') == other, 'a stored entry reads back')
+    entry = os.path.join(cs.CACHE_DIR, k1 + '.spv')
+    good = open(entry, 'rb').read()
+    for name, blob in (('damaged_entry', b'X' * 7), ('foreign_entry', open(os.path.join(cs.CACHE_DIR, k2 + '.spv'), 'rb').read()),
+                       ('bare_spirv_entry', data), ('flipped_byte', good[:-1] + bytes([good[-1] ^ 1]))):
+        open(entry, 'wb').write(blob)
+        before = cs.CACHE_STATS['rejected']
+        got = cs.cache_get(k1, '.spv')
+        expect(name, got is None and cs.CACHE_STATS['rejected'] == before + 1, 'read %s, rejected +%d (want a miss, +1)' % ('nothing' if got is None else '%d bytes' % len(got), cs.CACHE_STATS['rejected'] - before))
+    os.remove(entry)
+
+    builds = []
+
+    def build(tag):
+        def b():
+            builds.append(tag)
+            return spirv(tag)
+        return b
+    words1 = cs.cached_spv('file.frag', text, (), build(3), reread=lambda: text)
+    words2 = cs.cached_spv('file.frag', text, (), build(4), reread=lambda: text)
+    expect('cached_spv_hit', builds == [3] and words1 == words2 == struct.unpack('<6I', spirv(3)), 'builds %s (want [3]: the second call reads the entry)' % builds)
+
+    inc = os.path.join(fx, 'twin_b.glsl')
+    orig = open(inc, encoding='utf-8', newline='').read()
+    race_text = text + '// raced twin A\n'
+    key_before = k(race_text)
+    del cs._HOOK_FIRED[:]
+    os.environ['SPV_TWIN_EDIT'] = inc + '|\\n// raced twin B\\n'
+    try:
+        unstored = cs.CACHE_STATS['unstored']
+        builds[:] = []
+        cs.cached_spv('file.frag', race_text, (), build(5), reread=lambda: race_text)
+    finally:
+        del os.environ['SPV_TWIN_EDIT']
+    expect('race_not_stored', builds == [5] and cs.CACHE_STATS['unstored'] == unstored + 1 and cs.cache_get(key_before, '.spv') is None,
+           'not stored +%d (want +1), the old key %s' % (cs.CACHE_STATS['unstored'] - unstored, 'empty' if cs.cache_get(key_before, '.spv') is None else 'FILLED'))
+    put(inc, orig)
+    builds[:] = []
+    cs.cached_spv('file.frag', race_text, (), build(6), reread=lambda: race_text)
+    expect('race_key_empty', builds == [6], 'builds %s after the include is put back (want [6]: the old key was never filled)' % builds)
+
+    cs.CACHE_ON = False
+    builds[:] = []
+    n = len(os.listdir(cs.CACHE_DIR))
+    cs.cached_spv('file.frag', text, (), build(7), reread=lambda: text)
+    cs.cached_spv('file.frag', text, (), build(8), reread=lambda: text)
+    expect('cache_off', builds == [7, 8] and len(os.listdir(cs.CACHE_DIR)) == n and cs.cache_get(k1, '.spv') is None,
+           'builds %s (want [7, 8]: nothing read), entries %d -> %d (nothing stored)' % (builds, n, len(os.listdir(cs.CACHE_DIR))))
+    cs.CACHE_ON = True
 
 
 def main():
-    bad = []
-    outdir = os.path.join(ROOT, 'out')
-    os.makedirs(outdir, exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix='spv_twin_', dir=outdir)
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
+    sys.path.insert(0, HERE)
+    import compile_shaders as cs
+    tmp = tempfile.mkdtemp(prefix='spv_twin_')
     try:
-        os.makedirs(os.path.join(tmp, 'tools', 'renderer'))
-        shutil.copy(os.path.join(ROOT, 'tools', 'renderer', 'compile_shaders.py'), os.path.join(tmp, 'tools', 'renderer'))
-        shutil.copytree(os.path.join(ROOT, 'src', 'renderer', 'shaders'), os.path.join(tmp, 'src', 'renderer', 'shaders'))
-        src = os.path.join(tmp, 'src', 'renderer', 'shaders')
-
-        def expect(name, ok, why):
-            print('%s %s: %s' % ('PASS' if ok else 'FAIL', name, why))
-            if not ok:
-                bad.append(name)
-
-        rc, comp, reused, stale, secs, out = check(tmp)
-        distinct, total = comp, comp + reused   # (identical variants share a key: a cold run already reuses some)
-        expect('cold', rc == 0 and comp > 0, 'rc %d, compiled %d, reused %d, %.0fs, stale [%s]' % (rc, comp, reused, secs, stale))
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('warm', rc == 0 and comp == 0 and reused == total, 'rc %d, compiled %d, reused %d, %.0fs' % (rc, comp, reused, secs))
-        frag = os.path.join(src, 'rdr_2d_quad.frag')
-        orig = open(frag, encoding='utf-8', newline='').read()
-        open(frag, 'w', encoding='utf-8', newline='').write(orig + '\n// twin comment\n')
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('comment_in_one_frag', rc == 0 and comp == 1, 'rc %d, compiled %d (want 1), reused %d, %.0fs' % (rc, comp, reused, secs))
-        caught = False
-        for lit in re.findall(r'\b\d+\.\d+\b', orig)[:12]:
-            open(frag, 'w', encoding='utf-8', newline='').write(orig.replace(lit, '%.4f' % (float(lit) + 0.1234), 1))
-            rc, comp, reused, stale, secs, out = check(tmp)
-            if rc != 0 and 'rdr_2d_quad_frag.h' in stale and comp == 1:
-                caught = True
-                break
-        expect('code_change_in_one_frag', caught, 'rc %d, compiled %d, stale [%s] (the committed header must be reported stale)' % (rc, comp, stale))
-        open(frag, 'w', encoding='utf-8', newline='').write(orig)
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('restored', rc == 0 and comp == 0, 'rc %d, compiled %d (the original text is still cached), %.0fs' % (rc, comp, secs))
-        inc = os.path.join(src, 'fx', 'fx_trans_ps.glsl')
-        io = open(inc, encoding='utf-8', newline='').read()
-        open(inc, 'w', encoding='utf-8', newline='').write(io + '\n// twin comment\n')
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('comment_in_include', rc == 0 and 0 < comp < distinct, 'rc %d, compiled %d of %d (only the includers), %.0fs' % (rc, comp, distinct, secs))
-        open(inc, 'w', encoding='utf-8', newline='').write(io)
-        check(tmp)
-        # a damaged entry is a miss: the OLDEST .spv is a cold-run entry, still current (every edit above was restored), so exactly one compile happens
-        files = sorted((os.path.getmtime(os.path.join(tmp, 'cache', f)), f) for f in os.listdir(os.path.join(tmp, 'cache')) if f.endswith('.spv'))
-        open(os.path.join(tmp, 'cache', files[0][1]), 'wb').write(b'X' * 7)
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('damaged_entry', rc == 0 and comp == 1, 'rc %d, compiled %d (want 1: the damaged entry is a miss, never a result)' % (rc, comp))
-        # 7: a foreign entry and a bare valid-magic .spv under a current key. X = the oldest entry (current), Y = the largest entry of another file.
-        cdir = os.path.join(tmp, 'cache')
-        spvs = sorted((os.path.getmtime(os.path.join(cdir, f)), f) for f in os.listdir(cdir) if f.endswith('.spv'))
-        x = spvs[0][1]
-        y = max((f for _, f in spvs if f != x), key=lambda f: os.path.getsize(os.path.join(cdir, f)))
-        yblob = open(os.path.join(cdir, y), 'rb').read()
-        open(os.path.join(cdir, x), 'wb').write(yblob)   # another key's whole entry under X's key
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('foreign_entry', rc == 0 and comp == 1 and LAST['rejected'] >= 1 and not stale, 'rc %d, compiled %d (want 1), rejected %d (want >= 1), stale [%s]' % (rc, comp, LAST['rejected'], stale))
-        open(os.path.join(cdir, x), 'wb').write(yblob[HEADER:])   # bare SPIR-V words (valid magic), no header
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('bare_spirv_entry', rc == 0 and comp == 1 and LAST['rejected'] >= 1 and not stale, 'rc %d, compiled %d (want 1), rejected %d (want >= 1), stale [%s]' % (rc, comp, LAST['rejected'], stale))
-        # 8: an include edited between the key and the compile is not stored (rdr_light_cubes.comp includes fx_prelight.glsl: one shader, one compile, so the hook fires on it)
-        comp_src = os.path.join(src, 'rdr_light_cubes.comp')
-        pre = os.path.join(src, 'fx', 'fx_prelight.glsl')
-        co, po = open(comp_src, encoding='utf-8', newline='').read(), open(pre, encoding='utf-8', newline='').read()
-        open(comp_src, 'w', encoding='utf-8', newline='').write(co + '\n// raced twin A\n')
-        rc, comp, reused, stale, secs, out = check(tmp, {'SPV_TWIN_EDIT': pre + '|\\n// raced twin B\\n'})
-        expect('race_not_stored', rc == 0 and LAST['unstored'] >= 1, 'rc %d, compiled %d, not stored %d (want >= 1)' % (rc, comp, LAST['unstored']))
-        open(pre, 'w', encoding='utf-8', newline='').write(po)   # the include back to the text the build started under
-        rc, comp, reused, stale, secs, out = check(tmp)
-        expect('race_key_empty', rc == 0 and comp == 1, 'rc %d, compiled %d (want 1: the old key was never filled by the raced build), stale [%s]' % (rc, comp, stale))
-        open(comp_src, 'w', encoding='utf-8', newline='').write(co)
-        # 9: the uncached check says the same
-        rc, comp, reused, stale, secs, out = check(tmp, {'SPV_CACHE': '0'})
-        expect('cache_off_check', rc == 0 and reused == 0 and not stale and 'headers are current' in out, 'rc %d, compiled %d, reused %d, %.0fs, stale [%s]' % (rc, comp, reused, secs, stale))
+        cases(cs, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     lint = include_lint()
-    print('%s include lint (bug 5): %s' % ('PASS' if not lint else 'FAIL', 'clean' if not lint else '; '.join(lint)))
-    if lint:
-        bad.append('include_lint')
-    print('spv cache twin: %d failed' % len(bad))
-    return 1 if bad else 0
+    expect('include_lint', not lint, 'clean' if not lint else '; '.join(lint))
+    print('spv cache twin: %d failed' % len(BAD))
+    return 1 if BAD else 0
 
 
 if __name__ == '__main__':
